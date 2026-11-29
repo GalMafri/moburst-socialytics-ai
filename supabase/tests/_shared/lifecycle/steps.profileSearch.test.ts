@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { deps, PROFILE_SEARCH_DAYS, STEPS } from "../../../functions/_shared/lifecycle/steps";
 import { desiredProfiles } from "../../../functions/_shared/strategy/profiles";
 import { extractIndexedProfiles } from "../../../functions/_shared/competitive/extractSocialHandles";
+import { resultsLinkingSite, siteDomain } from "../../../functions/_shared/competitive/detectHandles";
 import { fakeDb, writeClientRpc } from "../../support/lifecycleFakeDb";
 import type { StepRow } from "../../../functions/_shared/lifecycle/policy";
 
@@ -90,5 +91,18 @@ describe("the client's own profiles, searched for when nothing else gives one", 
     expect(got.map((h) => [h.platform, h.handle])).toEqual([["instagram", "epicstudios.app"]]);
     // A one-word name needs the exact account name: a person called Faranak is not the brand.
     expect(extractIndexedProfiles([{ url: "https://www.instagram.com/__.faranak.__fa/", title: "Faranak Fa (@__.faranak.__fa)" }], "Faranak")).toEqual([]);
+  });
+
+  // EPIC Studios, 29 Nov 2026: the search took a Norwich music venue's Facebook page beside the app's own TikTok.
+  it("keeps only searched profiles whose result names the client's site, when it has one", () => {
+    const results = [
+      { url: "https://www.tiktok.com/@epic_studios_inc", title: "E.P.I.C. Studios (@epic_studios_inc) | TikTok", description: "The all-new social media app for epic content. Videos & Livestreams. www.epicstudios.ai" },
+      { url: "https://www.facebook.com/EpicStudioNch", title: "Epic Studios | Norwich | Facebook", description: "East Anglia's Favourite Live Events Venue. hello@epic-tv.com" },
+    ];
+    expect(siteDomain("https://www.epicstudios.ai/")).toBe("epicstudios.ai");
+    const kept = extractIndexedProfiles(resultsLinkingSite(results, siteDomain("https://www.epicstudios.ai/")!), "EPIC Studios");
+    expect(kept.map((h) => [h.platform, h.handle])).toEqual([["tiktok", "epic_studios_inc"]]);
+    // Without the site check both names match, which is how the venue got in.
+    expect(extractIndexedProfiles(results, "EPIC Studios").map((h) => h.platform).sort()).toEqual(["facebook", "tiktok"]);
   });
 });

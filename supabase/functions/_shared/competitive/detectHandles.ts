@@ -70,7 +70,26 @@ async function fetchRendered(cost: CostContext, url: string): Promise<SiteRead> 
 const FALLBACK_PATHS = ["/contact", "/about", "/about-us", "/company"];
 const ALL_PLATFORMS = ["instagram", "facebook", "tiktok", "linkedin", "youtube", "x"];
 
-async function searchProfiles(cost: CostContext, name: string): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
+/** The site's domain as a search result would show it: "epicstudios.ai" for https://www.epicstudios.ai/. */
+export function siteDomain(websiteUrl: string): string | null {
+  try {
+    return new URL(normalizeUrl(websiteUrl)).hostname.toLowerCase().replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The search results that name the brand's own site in their title or description. A client's own profile found by
+ * a search must link its site (EPIC Studios, 29 Nov 2026: the search took "Epic Studios | Norwich", a music venue's
+ * Facebook page, beside E.P.I.C. Studios's TikTok, whose bio links epicstudios.ai).
+ */
+export function resultsLinkingSite<T extends { title?: string; description?: string }>(results: T[], domain: string): T[] {
+  const d = domain.toLowerCase();
+  return results.filter((r) => `${r.title ?? ""} ${r.description ?? ""}`.toLowerCase().includes(d));
+}
+
+async function searchProfiles(cost: CostContext, name: string, opts: { siteDomain?: string | null } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
   if (!(await hasKey("firecrawl"))) return { handles: [], ok: false };
   try {
     const response = await firecrawl(cost, "/v1/search", {
@@ -80,13 +99,14 @@ async function searchProfiles(cost: CostContext, name: string): Promise<{ handle
     }, 20000);
     if (!response.ok) return { handles: [], ok: false };
     const data = await response.json();
-    return { handles: extractIndexedProfiles(Array.isArray(data.data) ? data.data : data.data?.web || [], name), ok: data.success !== false };
+    const results = Array.isArray(data.data) ? data.data : data.data?.web || [];
+    return { handles: extractIndexedProfiles(opts.siteDomain ? resultsLinkingSite(results, opts.siteDomain) : results, name), ok: data.success !== false };
   } catch {
     return { handles: [], ok: false };
   }
 }
 
-export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string) {
+export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean } = {}) {
   const base = normalizeUrl(websiteUrl);
   const direct = await fetchDirect(base);
   const groups = [extractSocialHandles(direct.html, brandName)];
@@ -97,7 +117,7 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
     groups.push(...more.map((r) => extractSocialHandles(r.html, brandName)));
   }
   const websiteHandles = mergeHandles(...groups);
-  const indexed = websiteHandles.length || !brandName ? { handles: [], ok: false } : await searchProfiles(cost, brandName);
+  const indexed = websiteHandles.length || !brandName ? { handles: [], ok: false } : await searchProfiles(cost, brandName, { siteDomain: opts.searchNeedsSite ? siteDomain(base) : null });
   return {
     handles: mergeHandles(websiteHandles, indexed.handles),
     searchedIndex: indexed.ok,
@@ -110,13 +130,14 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
 /**
  * A client's own public profiles when neither its homepage's links nor RivalIQ gave any (EPIC Studios, Faranak:
  * Lital, 26 Nov 2026, "didn't we say we will be able to scrape these?"). With a website, the same reads as a
- * competitor's (rendered homepage, contact and about pages, then the profile search); with none, the profile search
- * by name alone. A search result counts only when its title names the brand, and a one-word name only on an exact
+ * competitor's (rendered homepage, contact and about pages, then the profile search, whose results must name the
+ * client's site); with none, the profile search by name alone. A search result counts only when its title names the brand, and a one-word name only on an exact
  * account name (extractIndexedProfiles).
  */
 export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
   if (brand.website && validWebsite(brand.website)) {
-    const found = await detectForSite(cost, brand.website, brand.name);
+    // A searched profile must name the client's own site (resultsLinkingSite).
+    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true });
     return { handles: found.handles, ok: found.readSucceeded || found.searchedIndex };
   }
   return brand.name.trim() ? await searchProfiles(cost, brand.name) : { handles: [], ok: false };
