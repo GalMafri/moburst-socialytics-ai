@@ -8,6 +8,12 @@
 // any, a web search for the brand's profiles (the accounts step's
 // profile_search, source "search"), one profile per platform. The competitor_handles rules hold: a person's entry is never
 // overwritten, and a profile a person removed never comes back.
+//
+// A handle the competitor reads found does not exist (social_profiles,
+// confirmed_reason profile_not_found) is never written again, from any
+// source: the reads then search for the right one and record it as source
+// search (social-read/ownSearch.ts), and that row stays (Olo and European
+// Wax Center, 29 Nov 2026: the homepage linked handles that do not exist).
 
 import { canonicalProfileUrl } from "../competitive/extractSocialHandles.ts";
 import { normName, textHash } from "../lifecycle/names.ts";
@@ -30,13 +36,15 @@ const clean = (h: unknown) => String(h ?? "").trim().replace(/^@/, "");
  * homepage links several profiles on takes the one named like the brand, or
  * none.
  */
-export function desiredProfiles(i: { rows: ProfileRow[]; rivaliq: Array<{ platform: string; handle: string; profile_url?: string | null }>; site: string[]; brand: string; searched?: SearchedProfile[] }): ProfileRow[] {
+export function desiredProfiles(i: { rows: ProfileRow[]; rivaliq: Array<{ platform: string; handle: string; profile_url?: string | null }>; site: string[]; brand: string; searched?: SearchedProfile[]; missing?: string[] }): ProfileRow[] {
   const out = new Map<string, ProfileRow>();
   for (const r of i.rows) if (r.source === "person" || r.source === "removed") out.set(r.platform, r);
   const brand = normName(i.brand).replace(/\s+/g, "");
+  const missing = new Set((i.missing ?? []).map((k) => k.toLowerCase()));
+  const exists = (platform: string, h: unknown) => !missing.has(`${platform}:${clean(h).toLowerCase()}`);
   for (const platform of PROFILE_PLATFORMS) {
     if (out.has(platform)) continue;
-    const fromRivalIq = i.rivaliq.find((h) => h.platform === platform && clean(h.handle));
+    const fromRivalIq = i.rivaliq.find((h) => h.platform === platform && clean(h.handle) && exists(platform, h.handle));
     if (fromRivalIq) {
       const handle = clean(fromRivalIq.handle);
       out.set(platform, { platform, handle, url: fromRivalIq.profile_url || canonicalProfileUrl(platform, handle), source: "rivaliq" });
@@ -44,7 +52,7 @@ export function desiredProfiles(i: { rows: ProfileRow[]; rivaliq: Array<{ platfo
     }
     // One handle per lower-cased name, in the case a link wrote it (the list holds both).
     const byLower = new Map<string, string>();
-    for (const h of i.site.filter((k) => k.startsWith(`${platform}:`)).map((k) => k.slice(platform.length + 1)).filter(Boolean)) {
+    for (const h of i.site.filter((k) => k.startsWith(`${platform}:`)).map((k) => k.slice(platform.length + 1)).filter((h) => h && exists(platform, h))) {
       const lower = h.toLowerCase();
       if (!byLower.has(lower) || h !== lower) byLower.set(lower, h);
     }
@@ -54,7 +62,7 @@ export function desiredProfiles(i: { rows: ProfileRow[]; rivaliq: Array<{ platfo
       out.set(platform, { platform, handle, url: canonicalProfileUrl(platform, handle), source: "website" });
       continue;
     }
-    const searched = (i.searched ?? []).find((h) => h.platform === platform && clean(h.handle));
+    const searched = (i.searched ?? []).find((h) => h.platform === platform && clean(h.handle) && exists(platform, h.handle));
     if (searched) {
       const h = clean(searched.handle);
       out.set(platform, { platform, handle: h, url: searched.profile_url || canonicalProfileUrl(platform, h), source: "search" });
@@ -76,7 +84,14 @@ export async function profileInputs(db: Db, client: { id: string; name: string }
   const site = [...new Set([...listed(results.brand_read?.site_profiles), ...listed(results.accounts?.site_profiles)])];
   const search = (results.accounts?.profile_search as { handles?: unknown } | null | undefined)?.handles;
   const searched = Array.isArray(search) ? (search as SearchedProfile[]).filter((h) => h && typeof h.platform === "string" && typeof h.handle === "string") : [];
-  return { rows: (data ?? []) as ProfileRow[], rivaliq: Array.isArray(rivaliq) ? rivaliq : [], site, brand: client.name, searched };
+  return { rows: (data ?? []) as ProfileRow[], rivaliq: Array.isArray(rivaliq) ? rivaliq : [], site, brand: client.name, searched, missing: await missingOwnHandles(db, client.id) };
+}
+
+/** The client's own handles the competitor reads found do not exist, as "platform:handle" (lowercased). */
+export async function missingOwnHandles(db: Db, clientId: string): Promise<string[]> {
+  const { data, error } = await db.from("social_profiles").select("platform, handle").eq("client_id", clientId).is("competitor_id", null).eq("confirmed_reason", "profile_not_found");
+  if (error) throw new Error(`Could not read the client's missing profiles: ${error.message}`);
+  return ((data ?? []) as Array<{ platform: string; handle: string }>).map((r) => `${r.platform}:${clean(r.handle).toLowerCase()}`);
 }
 
 /** Write what changed: only rows the lifecycle made, never a person's. */

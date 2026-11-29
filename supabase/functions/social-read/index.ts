@@ -23,6 +23,8 @@ import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { apifyClient } from "../_shared/apify/client.ts";
 import { costCtx } from "../_shared/paid/index.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
+import { findBrandProfiles } from "../_shared/competitive/detectHandles.ts";
+import { OWN_SEARCH_FEATURE } from "./ownSearch.ts";
 import { runSocialRead, SOCIAL_READ_FEATURE } from "./readJob.ts";
 import { planReadRound } from "./plan.ts";
 
@@ -43,6 +45,7 @@ Deno.serve(async (req) => {
         now: () => new Date(),
         // The job's client, the schedule as the actor and the job as the execution (CLAUDE.md, paid calls).
         apify: (j) => apifyClient({ cost: costCtx({ clientId: j.client_id, feature: SOCIAL_READ_FEATURE, actor: "schedule", executionId: j.id }) }),
+        findBrandProfiles: (j) => (brand) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: OWN_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand),
       }));
     }
     if (body?.mode === "plan") {

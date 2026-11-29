@@ -10,6 +10,13 @@
 //   * The client's own profile is read on every platform, Sprout or not: the
 //     competitive report measures the client from its public reads like its
 //     competitors (Lital, 29 Nov 2026). One a person removed is not read.
+//   * Where the client's own handle comes from, per platform: a person's
+//     entry first, then the client's active Sprout account (its connected
+//     account, so it is the client's own: source sprout, confirmed at once),
+//     then client_public_profiles (RivalIQ, the homepage's links, a search).
+//     Olo and European Wax Center, 29 Nov 2026: the homepage linked an
+//     Instagram and a Facebook handle that do not exist, while Sprout held the
+//     real accounts.
 //   * A profile no longer wanted stays, inactive, with its posts; one that
 //     comes back is active again.
 //   * A profile a person entered, or one RivalIQ tracks, is confirmed at
@@ -26,6 +33,11 @@ import { isReadPlatform, READERS, type SocialPlatform } from "./readers/index.ts
 type Any = any;
 // deno-lint-ignore no-explicit-any
 type Db = any;
+
+/** handle_source of a client's own profile taken from its active Sprout account (confirm.ts confirms it at once). */
+export const SPROUT_SOURCE = "sprout";
+
+const cleanHandle = (h: unknown) => String(h ?? "").trim().replace(/^@/, "");
 
 /** The detection score the competitor review trusts as a link on the brand's own site (extractSocialHandles.ts isReviewReadyHandle). */
 export const ON_SITE_CONFIDENCE = 0.8;
@@ -47,8 +59,8 @@ export interface WantedProfile {
 export interface ProfileSources {
   client: { id: string; name: string; website_url: string | null };
   own: Array<{ platform: string; handle: string; url: string | null; source: string }>;
-  /** Platforms the client's active Sprout profiles cover, lowercased (instagram, facebook, ...). */
-  sprout: Set<string>;
+  /** The client's active Sprout accounts: platform lowercased (instagram, facebook, ...) and Sprout's handle (native_name). */
+  sprout: Array<{ platform: string; handle: string }>;
   competitors: Array<{ id: string; name: string; website_url: string | null }>;
   handles: Array<{ competitor_id: string; platform: string; handle: string | null; profile_url: string | null; is_active: boolean | null; source: string | null; detection_confidence: number | string | null }>;
 }
@@ -63,10 +75,18 @@ export function wantedProfiles(s: ProfileSources): WantedProfile[] {
     if (!handle || out.some((o) => o.competitor_id === p.competitor_id && o.platform === p.platform)) return;
     out.push({ ...p, client_id: s.client.id, handle, url });
   };
-  for (const o of s.own) {
-    const platform = String(o.platform).toLowerCase();
-    if (!isReadPlatform(platform) || o.source === "removed") continue;
-    add({ competitor_id: null, company: s.client.name, website: s.client.website_url, platform, handle: String(o.handle ?? ""), url: o.url, handle_source: o.source, found_on_site: o.source === "website" });
+  // The client's own, per platform: a person's entry, then its Sprout account, then the rest, in the order the platforms first appear.
+  const removed = new Set(s.own.filter((o) => o.source === "removed").map((o) => `${String(o.platform).toLowerCase()}|${cleanHandle(o.handle).toLowerCase()}`));
+  const candidates = [
+    ...s.own.map((o) => ({ ...o, rank: o.source === "person" ? 2 : 0 })),
+    // A Sprout account a person removed as the client's public profile (the same handle) is not read either.
+    ...s.sprout.filter((a) => !removed.has(`${a.platform}|${cleanHandle(a.handle).toLowerCase()}`)).map((a) => ({ platform: a.platform, handle: a.handle, url: null, source: SPROUT_SOURCE, rank: 1 })),
+  ].map((c) => ({ ...c, platform: String(c.platform).toLowerCase(), handle: cleanHandle(c.handle) }))
+    .filter((c) => c.source !== "removed" && c.handle && isReadPlatform(c.platform));
+  const best = new Map<string, (typeof candidates)[number]>();
+  for (const c of candidates) if (!best.has(c.platform) || c.rank > best.get(c.platform)!.rank) best.set(c.platform, c);
+  for (const c of best.values()) {
+    add({ competitor_id: null, company: s.client.name, website: s.client.website_url, platform: c.platform as SocialPlatform, handle: c.handle, url: c.url, handle_source: c.source, found_on_site: c.source === "website" });
   }
   for (const c of s.competitors) {
     // A person's handle first, then RivalIQ's, then the strongest detection, so a second one on the same platform is never the one read.
@@ -94,7 +114,7 @@ export async function readProfileSources(db: Db, clientId: string): Promise<Prof
   const [client, own, sprout, set] = await Promise.all([
     db.from("clients").select("id, name, website_url").eq("id", clientId).maybeSingle(),
     db.from("client_public_profiles").select("platform, handle, url, source").eq("client_id", clientId),
-    db.from("sprout_profiles").select("network_type").eq("client_id", clientId).eq("is_active", true),
+    db.from("sprout_profiles").select("network_type, native_name").eq("client_id", clientId).eq("is_active", true),
     latestCompetitorSet(db, clientId),
   ]);
   const row = must(client, "the client") as Any;
@@ -112,7 +132,10 @@ export async function readProfileSources(db: Db, clientId: string): Promise<Prof
   return {
     client: { id: row.id, name: String(row.name ?? ""), website_url: row.website_url ?? null },
     own: (must(own, "the client's public profiles") ?? []) as ProfileSources["own"],
-    sprout: new Set(((must(sprout, "the client's Sprout profiles") ?? []) as Any[]).map((a: Any) => platformName(a.network_type).toLowerCase()).filter(Boolean)),
+    // Accounts with no handle (a Facebook page Sprout knows only by its id) are left to the other sources.
+    sprout: ((must(sprout, "the client's Sprout profiles") ?? []) as Any[])
+      .map((a: Any) => ({ platform: platformName(a.network_type).toLowerCase(), handle: cleanHandle(a.native_name) }))
+      .filter((a) => a.platform && a.handle),
     competitors,
     handles,
   };
@@ -160,11 +183,13 @@ export function profileChanges(wanted: WantedProfile[], stored: StoredProfile[],
     const patch: Record<string, unknown> = {};
     if (!s.active) patch.active = true;
     if (s.url !== w.url) patch.url = w.url;
+    // The same handle written in another case (Sprout's "EuropeanWax" for the homepage's "europeanwax").
+    if (s.handle !== w.handle) patch.handle = w.handle;
     if (s.handle_source !== w.handle_source) {
       patch.handle_source = w.handle_source;
       // A person now stands behind it; or the reason it was confirmed is gone, so it is checked again.
       if (given) Object.assign(patch, { confirmed: true, confirmed_reason: given.reason, confirmed_at: at });
-      else if (s.confirmed_reason === "entered_by_person" || s.confirmed_reason === "tracked_in_rivaliq") Object.assign(patch, { confirmed: null, confirmed_reason: null, confirmed_at: null });
+      else if (s.confirmed_reason === "entered_by_person" || s.confirmed_reason === "tracked_in_rivaliq" || s.confirmed_reason === "connected_in_sprout") Object.assign(patch, { confirmed: null, confirmed_reason: null, confirmed_at: null });
     }
     if (Object.keys(patch).length) update.push({ id: s.id, patch: { ...patch, updated_at: at } });
   }

@@ -17,7 +17,7 @@ const sources = (o: Partial<ProfileSources> = {}): ProfileSources => ({
     { platform: "facebook", handle: "client", url: null, source: "removed" },
     { platform: "x", handle: "client", url: null, source: "website" },
   ],
-  sprout: new Set(["linkedin"]),
+  sprout: [],
   competitors: [{ id: "k1", name: "Brand", website_url: "https://brand.com" }],
   handles: [
     { competitor_id: "k1", platform: "instagram", handle: "brand_auto", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.95 },
