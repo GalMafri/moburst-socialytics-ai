@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHOSEN_AUTOMATICALLY, describeAnalysis, describeReport, describeSelection, describeTracking, pickRunSelection, competitiveRecovery, stateLine, type SetRow } from "@/lib/competitiveFlow";
+import { CHOSEN_AUTOMATICALLY, describeAnalysis, describeProfiles, describeReport, describeSelection, describeTracking, pickRunSelection, profileStatus, readsPublicly, competitiveRecovery, stateLine, type ReadProfile, type SetRow } from "@/lib/competitiveFlow";
 
 const set = (o: Partial<SetRow> & { id: string; status: string; created_at: string }): SetRow => o as SetRow;
 
@@ -52,7 +52,7 @@ describe("describeTracking", () => {
   it("tracked: says since when", () => {
     const since = describeTracking(set({ id: "a", status: "confirmed", created_at: "2026-09-01", rivaliq_landscape_id: "612909", tracked_since: "2026-09-23T12:44:47Z" }));
     expect(since).toEqual({ headline: "Tracked since Sep 23, 2026", ready: true, state: "tracked" });
-    expect(describeTracking(set({ id: "a", status: "complete", created_at: "2026-09-01", rivaliq_landscape_id: "612909" })).headline).toBe("Tracked in RivalIQ");
+    expect(describeTracking(set({ id: "a", status: "complete", created_at: "2026-09-01", rivaliq_landscape_id: "612909" })).headline).toBe("Tracked");
     // A set with no link of its own, once the shared decision found one landscape holding the whole selection.
     const found = describeTracking(set({ id: "a", status: "confirmed", created_at: "2026-09-01",
       tracking_check: { code: "ok", landscape_id: null, message: null, checked_at: "2026-11-17T07:00:00Z", found_landscape_id: "640" } }));
@@ -211,5 +211,35 @@ describe("stateLine", () => {
     expect(stateLine({ headline: "Tracked since Sep 23, 2026", detail: "Reports use this selection.", ready: true })).toBe("Tracked since Sep 23, 2026. Reports use this selection.");
     expect(stateLine({ headline: "Done.", ready: true })).toBe("Done.");
     expect(stateLine({ headline: "", detail: "Only detail.", ready: true })).toBe("Only detail.");
+  });
+});
+
+// Step 3 of the own competitor reads plan (25 Nov 2026): a set no RivalIQ landscape is linked to is read by
+// Socialytics itself, and its screens say how many of its profiles are read instead of naming a vendor.
+describe("a set Socialytics reads itself", () => {
+  const p = (o: Partial<ReadProfile>): ReadProfile => ({ competitor_id: "k", platform: "instagram", handle: "h", confirmed: null, confirmed_reason: null, last_read_at: null, last_read_status: null, ...o });
+  it("is a confirmed set with no RivalIQ landscape", () => {
+    expect(readsPublicly(set({ id: "a", status: "complete", created_at: "2026-11-01", rivaliq_landscape_id: null }))).toBe(true);
+    expect(readsPublicly(set({ id: "a", status: "confirmed", created_at: "2026-11-01", rivaliq_landscape_id: "587615" }))).toBe(false);
+    expect(readsPublicly(set({ id: "a", status: "draft", created_at: "2026-11-01" }))).toBe(false);
+    expect(readsPublicly(null)).toBe(false);
+  });
+  it("says how many of its profiles are read and when the newest read was", () => {
+    const state = describeProfiles([
+      p({ last_read_status: "done", last_read_at: "2026-11-29T07:40:00Z" }),
+      p({ last_read_status: "done", last_read_at: "2026-11-30T03:20:00Z" }),
+      p({ confirmed: false, confirmed_reason: "no_link_to_brand", last_read_status: "not_confirmed" }),
+      p({ active: false, last_read_status: "done", last_read_at: "2026-12-01T00:00:00Z" }),
+    ]);
+    expect(state.headline).toBe("2 of 3 profiles read");
+    expect(state.detail).toMatch(/^Last read Nov 30, 2026\.$/);
+    expect(describeProfiles([])).toEqual({ headline: "", ready: false });
+  });
+  it("labels each profile: when it was read, or why it is not compared", () => {
+    expect(profileStatus(p({ last_read_status: "done", last_read_at: "2026-11-29T07:40:00Z" }))).toMatch(/^Read Nov 29, 2026$/);
+    expect(profileStatus(p({ confirmed: false, confirmed_reason: "not_a_page" }))).toBe("Not compared: a personal profile, not a page");
+    expect(profileStatus(p({ confirmed: false, confirmed_reason: "something_new" }))).toBe("Not compared: profile not confirmed");
+    expect(profileStatus(p({ confirmed: true, last_read_status: "failed" }))).toBe("Not compared: the last read did not finish");
+    expect(profileStatus(p({}))).toBe("Not read yet");
   });
 });

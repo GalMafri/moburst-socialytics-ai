@@ -10,6 +10,10 @@ export { FEED_RETRY_MINUTES };
 /** Why a feed job tries again, or ends, when the feed was saved without its LinkedIn posts. */
 export const LINKEDIN_NOT_COLLECTED = "LinkedIn posts were not collected.";
 
+/** Why a feed built from the public profile reads waits: the client's reads of the week are not all done. */
+export const READS_PENDING = "Waiting for this week's profile reads.";
+export const READS_WAIT_MINUTES = 15;
+
 /** Why a feed job tries again, or ends, when the feed was saved but its topic pass gave no answer. */
 export const TOPICS_NOT_DETECTED = "Topics were not detected.";
 
@@ -35,7 +39,7 @@ export interface FeedDeps {
    * saved but its topic pass gave no answer. topicsSnapshotId asks for that
    * pass only, on that saved snapshot.
    */
-  refreshFeed(clientId: string, opts?: { topicsSnapshotId?: string; jobId?: string }): Promise<Record<string, unknown> & { linkedin_not_collected?: boolean; topics_not_detected?: boolean; snapshot_id?: string | null }>;
+  refreshFeed(clientId: string, opts?: { topicsSnapshotId?: string; jobId?: string }): Promise<Record<string, unknown> & { linkedin_not_collected?: boolean; topics_not_detected?: boolean; snapshot_id?: string | null; reads_pending?: boolean }>;
 }
 
 export async function runFeedJob(job: ScheduledJob, d: FeedDeps): Promise<JobOutcome> {
@@ -65,6 +69,11 @@ export async function runFeedJob(job: ScheduledJob, d: FeedDeps): Promise<JobOut
       return { status: "failed", reason };
     }
     return { status: "queued", reason, available_at: new Date(d.now().getTime() + FEED_RETRY_MINUTES * 60000).toISOString() };
+  }
+  // A feed built from the public profile reads waits for the client's reads of the week; nothing was saved. The
+  // wait does not count as an attempt.
+  if (result.reads_pending) {
+    return { status: "queued", reason: READS_PENDING, available_at: new Date(d.now().getTime() + READS_WAIT_MINUTES * 60000).toISOString(), deferred: true };
   }
   // Saved with every other post, without LinkedIn's (its in-app collection
   // stopped or could not start). The saved feed stays as it is; the refresh

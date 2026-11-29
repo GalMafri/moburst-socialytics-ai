@@ -111,7 +111,7 @@ export function describeTracking(set: SetRow | null, step?: OnboardingStep | nul
   const recorded = recordedTracking(set);
   if (recorded.state === "tracked") {
     const since = formatDate(set.tracked_since);
-    return { headline: since ? `Tracked since ${since}` : "Tracked in RivalIQ", ready: true, state: "tracked" };
+    return { headline: since ? `Tracked since ${since}` : "Tracked", ready: true, state: "tracked" };
   }
   // The linked landscape is there, but does not hold the confirmed selection. The link is kept, and the analysis waits.
   if (recorded.state === "not_covered") return { headline: "Does not cover this selection", detail: trackingNotCoveredSentence(recorded.uncovered), ready: false, state: "not_covered" };
@@ -174,4 +174,53 @@ export function competitiveRecovery(data: any, staff = true, madeAt?: string | n
     return { title, detail: `${staff ? "RivalIQ returned" : "The source returned"} no posts for the client or the selected competitors in this date range. This does not establish that these companies did not publish.${again}` };
   }
   return { title, detail: `Its source figures did not pass the checks, so it is not shared.${again}` };
+}
+
+/**
+ * Whether a confirmed set is read by Socialytics itself: no RivalIQ landscape
+ * is linked to it, so its competitors' public profiles are read every week
+ * (plan of 25 Nov 2026, step 3; the social-read function). A set linked to a
+ * landscape keeps RivalIQ tracking until the cut-over.
+ */
+export function readsPublicly(set: SetRow | null): boolean {
+  return !!set && RUNNABLE_SET_STATUSES.includes(set.status) && !String(set.rivaliq_landscape_id ?? "").trim();
+}
+
+/** A public profile the weekly reads cover (social_profiles, staff read only). */
+export type ReadProfile = {
+  client_id?: string;
+  competitor_id: string | null;
+  platform: string;
+  handle: string;
+  active?: boolean;
+  confirmed: boolean | null;
+  confirmed_reason: string | null;
+  last_read_at: string | null;
+  last_read_status: string | null;
+};
+
+/** The profiles of a set Socialytics reads, as one fact: how many are read, and when the newest read was. Says nothing when there are none. */
+export function describeProfiles(rows: ReadProfile[]): FlowState {
+  const live = rows.filter((r) => r.active !== false);
+  if (!live.length) return { headline: "", ready: false };
+  const read = live.filter((r) => r.last_read_status === "done");
+  const last = read.map((r) => r.last_read_at || "").sort().pop();
+  return { headline: `${read.length} of ${live.length} profiles read`, ...(last ? { detail: `Last read ${formatDate(last)}.` } : {}), ready: read.length > 0 };
+}
+
+/** Why a profile is not compared (social-read/confirm.ts reasons), in plain words. */
+const NOT_COMPARED: Record<string, string> = {
+  profile_not_found: "profile not found",
+  private: "private profile",
+  not_a_page: "a personal profile, not a page",
+  name_differs: "its name does not match the brand",
+  no_link_to_brand: "it does not link the brand's website",
+};
+
+/** One profile's read, as a short label: when it was read, or why it is not compared. */
+export function profileStatus(r: ReadProfile): string {
+  if (r.last_read_status === "done") return `Read ${formatDate(r.last_read_at)}`;
+  if (r.confirmed === false) return `Not compared: ${NOT_COMPARED[r.confirmed_reason ?? ""] ?? "profile not confirmed"}`;
+  if (r.last_read_status === "failed") return "Not compared: the last read did not finish";
+  return "Not read yet";
 }

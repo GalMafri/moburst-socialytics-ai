@@ -14,7 +14,9 @@
 //     a round of reads (plan.ts): which profiles it covers and its estimated
 //     cost. A dry run, writing nothing, unless "dry_run": false is sent; then
 //     it keeps the profiles in line with the handles and queues one
-//     social_read job per profile (paid: Apify). No cron calls it yet.
+//     social_read job per profile (paid: Apify). The social-reads-enqueue cron
+//     calls this every day at 03:00 UTC (migration 20261129100000); a profile is
+//     read once a week.
 
 import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";

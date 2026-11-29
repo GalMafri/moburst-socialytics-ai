@@ -17,7 +17,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CompetitiveSteps } from "@/components/competitive/CompetitiveSteps";
-import { describeAnalysis, describeSelection, describeTracking, pickRunSelection, stateLine, type SetRow } from "@/lib/competitiveFlow";
+import { describeAnalysis, describeProfiles, describeSelection, describeTracking, pickRunSelection, profileStatus, readsPublicly, stateLine, type SetRow } from "@/lib/competitiveFlow";
+import { useReadProfiles } from "@/hooks/useReadProfiles";
 import { useTrackingStep } from "@/hooks/useTrackingStep";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 
@@ -235,8 +236,19 @@ export default function CompetitorReview() {
   // not the set on screen while a newer draft waits for review.
   const trackingStep = useTrackingStep(clientId);
   const trackingState = describeTracking(runnableSet ?? currentSet, trackingStep.data);
-  const analysisState = describeAnalysis(selectionState, trackingState);
   const viewingDraftBesideRun = !!runnableSet && currentSet?.status === "draft";
+  // A confirmed set no RivalIQ landscape is linked to is read by Socialytics itself: its step is its profiles' reads,
+  // and its report runs from them in a later step of the plan of 25 Nov 2026 (until then the step says nothing).
+  const publicSet = readsPublicly((runnableSet ?? null) as SetRow | null);
+  const readProfiles = useReadProfiles(publicSet && clientId ? [clientId] : []);
+  const profilesState = describeProfiles(readProfiles.data ?? []);
+  const analysisState = publicSet ? { headline: "", ready: false } : describeAnalysis(selectionState, trackingState);
+  /** One handle's read, shown under it on the confirmed set Socialytics reads. */
+  const readStatusOf = (competitorId: string, platform: string, handle: string | null) => {
+    if (!publicSet || currentSet?.id !== runnableSet?.id) return "";
+    const row = readProfiles.data?.find((p) => p.competitor_id === competitorId && p.platform === platform && p.handle.toLowerCase() === String(handle ?? "").replace(/^@/, "").toLowerCase());
+    return row ? profileStatus(row) : "";
+  };
 
 
   const { data: competitors, isLoading: competitorsLoading, isError: competitorsFailed, error: competitorsError, refetch: refetchCompetitors } = useQuery({
@@ -600,7 +612,7 @@ export default function CompetitorReview() {
     },
     onSuccess: () => {
       track("competitor_set_confirmed", { client_id: clientId, entity_id: currentSet?.id, ok: true });
-      toast({ title: "Competitors confirmed", description: "Tracking for these three is connected automatically." });
+      toast({ title: "Competitors confirmed", description: "Their public profiles are read automatically." });
     },
     // QA 22 Nov 2026 (P20-2): a refusal re-enabled the button with nothing
     // else changing on screen; the page says the true state.
@@ -777,13 +789,14 @@ export default function CompetitorReview() {
           current={selectionState.ready ? 1 : 0}
           steps={[
             { title: "Competitors", ...selectionState },
-            // Connected by the lifecycle on its own; says since when, or that it has not started and what it waits for.
-            { title: "Tracking", ...trackingState },
+            // A set Socialytics reads: how many of its profiles are read. A RivalIQ-linked set: connected by the
+            // lifecycle on its own; says since when, or that it has not started and what it waits for.
+            publicSet ? { title: "Profiles", ...profilesState } : { title: "Tracking", ...trackingState },
             {
               title: "Analysis",
               // An analysis runs only when the selection is tracked; until then the step says so and links nowhere.
               ...analysisState,
-              href: selectionState.ready && trackingState.ready ? `/clients/${clientId}/competitive/run` : undefined,
+              href: selectionState.ready && trackingState.ready && !publicSet ? `/clients/${clientId}/competitive/run` : undefined,
               linkLabel: "Open the run page",
             },
             {
@@ -812,13 +825,17 @@ export default function CompetitorReview() {
                   connected one, and neither says anything about a report. */}
               {viewingDraftBesideRun ? (
                 <p>
-                  <span className="font-medium text-white">RivalIQ tracking:</span> Reports use the confirmed selection
-                  {trackingState.ready ? ` (${trackingState.headline.toLowerCase()})` : ""}.
-                  {" "}This draft is tracked once it is confirmed.
+                  Reports use the confirmed selection
+                  {!publicSet && trackingState.ready ? ` (${trackingState.headline.toLowerCase()})` : ""}.
+                  {" "}This draft's profiles are read once it is confirmed.
+                </p>
+              ) : publicSet ? profilesState.headline && (
+                <p>
+                  <span className="font-medium text-white">Profiles:</span> {stateLine(profilesState)}
                 </p>
               ) : trackingState.headline && (
                 <p>
-                  <span className="font-medium text-white">RivalIQ tracking:</span> {stateLine(trackingState)}
+                  <span className="font-medium text-white">Tracking:</span> {stateLine(trackingState)}
                 </p>
               )}
               {notSaved && <p role="status">{notSaved}</p>}
@@ -1003,7 +1020,10 @@ export default function CompetitorReview() {
                         <div key={h.id} className="glass-inner flex min-w-0 items-center gap-2 pl-3 pr-1 py-1">
                           <a href={h.profile_url || undefined} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-2 py-1" title={`${prettyPlatformName(h.platform)}: ${profileName(h, c.name)}`}>
                             <PlatformBadge platform={h.platform} size="sm" />
-                            <span className="min-w-0 break-words t-label !text-white">{profileName(h, c.name)}</span>
+                            <span className="min-w-0 flex flex-col">
+                              <span className="break-words t-label !text-white">{profileName(h, c.name)}</span>
+                              {readStatusOf(c.id, h.platform, h.handle) && <span className="t-label">{readStatusOf(c.id, h.platform, h.handle)}</span>}
+                            </span>
                           </a>
                           {isDraft && (
                             <Button
