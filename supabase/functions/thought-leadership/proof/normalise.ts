@@ -11,8 +11,9 @@
 //               characters dropped, whitespace collapsed, lowercased. The
 //               stored page_text and the quote check both use it.
 //   quoteFound  a fact is kept only when its quote, normalised, is in the
-//               normalised page. A quote under three words proves nothing and
-//               is refused.
+//               normalised page as whole words (a cut-off "grew 4" is not in
+//               "grew 45%"). A quote under three words proves nothing and is
+//               refused.
 //   ownDomain   the site's domain (without www.) or one of its subdomains,
 //               exactly: evil-acme.com and acme.com.evil.net are not acme.com.
 //   httpUrl     an http(s) address or null; no scheme means https.
@@ -73,18 +74,34 @@ function quoteCore(quote: string): string {
 
 export const MIN_QUOTE_WORDS = 3;
 
-/** True when the quote, normalised, is in the page, normalised. A quote under three words is refused. */
-export function quoteFound(quote: string, page: string): boolean {
-  const q = quoteCore(quote);
-  if (!q || q.split(" ").length < MIN_QUOTE_WORDS) return false;
-  return normalise(page).includes(q);
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const isWordChar = (c: string | undefined) => c !== undefined && WORD_CHAR.test(c);
+
+/**
+ * True when `q` is in `text` as whole words: at some occurrence, the
+ * character before is not a letter or digit (or it is the start of the
+ * text), and so is the character after (or the end). So "revenue grew 4" is
+ * not in "revenue grew 45%", nor "venue grew by" in "revenue grew by". Every
+ * occurrence is tried, so a whole one later in the page still counts.
+ */
+function wholeWordsIn(q: string, text: string): boolean {
+  for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1)) {
+    if (isWordChar(text[at - 1]) || isWordChar(text[at + q.length])) continue;
+    return true;
+  }
+  return false;
 }
 
-/** The page's normalised text when it is already normalised once, for many quotes. */
+/** True when the quote, normalised, is in the page, normalised, as whole words. A quote under three words is refused. */
+export function quoteFound(quote: string, page: string): boolean {
+  return quoteIn(quote, normalise(page));
+}
+
+/** quoteFound for a page already normalised once, for many quotes. */
 export function quoteIn(quote: string, normalisedPage: string): boolean {
   const q = quoteCore(quote);
   if (!q || q.split(" ").length < MIN_QUOTE_WORDS) return false;
-  return normalisedPage.includes(q);
+  return wholeWordsIn(q, normalisedPage);
 }
 
 /**

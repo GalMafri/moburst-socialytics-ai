@@ -56,6 +56,16 @@ describe("quoteFound", () => {
     expect(quoteFound("Onboarding time 21 days 4 days", CASE_STUDY)).toBe(true);
   });
 
+  it("matches whole words only: a cut-off figure or a word cut at the start is not on the page", () => {
+    // "grew 4" against "grew 45%", with a third word so the minimum length is not what refuses it.
+    expect(quoteFound("revenue grew 4", "Revenue grew 45% this year.")).toBe(false);
+    expect(quoteFound("venue grew by 45%", "Revenue grew by 45%.")).toBe(false);
+    expect(quoteFound("grew by 45%", "Revenue grew by 45% in 2026.")).toBe(true);
+    expect(quoteFound("revenue grew by 45%", "**Revenue** grew by 45%.")).toBe(true);
+    // The first occurrence is cut inside a figure, a later one is whole.
+    expect(quoteFound("revenue grew 4", "Revenue grew 45% in 2025, and revenue grew 4 times since 2020.")).toBe(true);
+  });
+
   it("refuses a quote that is not on the page, and one too short to stand as a quote", () => {
     expect(quoteFound("onboarding dropped to two days", CASE_STUDY)).toBe(false);
     expect(quoteFound("an 80% reduction in the first quarter", CASE_STUDY)).toBe(false);
