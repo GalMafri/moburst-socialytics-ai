@@ -36,12 +36,13 @@ import { callEnvFromDeno, callFunction } from "../_shared/invoke.ts";
 import { discoverPages } from "./proof/discover.ts";
 import { allowed, callerFor, isTlAction, sessionToken, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
+import { tlActions } from "./actions/table.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
-/** The handler of each action. An action with none answers 400 to the caller (501 in the log). */
-export const ACTIONS: TlActionTable = {};
+/** The handler of each action (actions/table.ts). An action with none answers 400 to the caller (501 in the log). */
+export const ACTIONS: TlActionTable = tlActions({ now: () => new Date() });
 
 /** One model call of a job, bounded by the person's wait (a leased job is waiting on it). */
 const ask: Ask = (cost, body) => anthropicMessages({ cost, body, waitMs: PERSON_WAIT_MS });

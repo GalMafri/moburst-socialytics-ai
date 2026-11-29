@@ -1,0 +1,66 @@
+// The proof library (spec 8.4): a URL someone adds (a pending manual_url row,
+// at most 20 a day per client), a soft remove (a removed page never comes back
+// from the site map), a refresh (the site map again; a client user once a
+// week). Spend off: the row is saved, 202 { queued: false }.
+
+import type { TlActionTable, TlCaller } from "../access.ts";
+import { HttpError, Reply } from "../http.ts";
+import { queueJob, spendOn } from "../jobs.ts";
+import { httpUrl, ownDomain, pageKey } from "../proof/normalise.ts";
+import { ago, type ActionDeps, DAY, LIMITS, limitJobs, must, requester, TAG } from "./limits.ts";
+
+// deno-lint-ignore no-explicit-any
+type Db = any;
+
+/** The waiting proof's job: the site map for a client with no read proof, else the pending rows. False when nothing waits or a job is open. */
+export async function queueWaitingProof(db: Db, caller: TlCaller, clientId: string, now: Date): Promise<boolean> {
+  const rows = (must(await db.from("tl_proof").select("status").eq("client_id", clientId).is("removed_at", null), "read the proof") ?? []) as Array<{ status: string }>;
+  const site = !rows.some((r) => r.status === "read");
+  if (!site && !rows.some((r) => r.status === "pending")) return false;
+  return (await queueJob(db, "tl_proof", clientId, { ...(site ? { site: true } : {}), ...requester(caller) }, now, site ? TAG.refresh : undefined)).queued;
+}
+
+export function proofActions(deps: ActionDeps): TlActionTable {
+  return {
+    "proof.add": async (db, caller, t, body) => {
+      const clientId = t.clientId!;
+      const url = httpUrl(typeof body.url === "string" ? body.url : null);
+      const key = url && pageKey(url);
+      if (!url || !key) throw new HttpError(400, "That is not a web address. Paste a link that starts with https://.");
+      const now = deps.now();
+      const today = (must(await db.from("tl_proof").select("id").eq("client_id", clientId).eq("kind", "manual_url").gte("created_at", ago(now, DAY)), "count the proof") ?? []) as unknown[];
+      if (today.length >= LIMITS.proofPerDay) throw new HttpError(429, `At most ${LIMITS.proofPerDay} proof links can be added a day. Try again tomorrow.`);
+      const rows = (must(await db.from("tl_proof").select("id, url, status, removed_at").eq("client_id", clientId), "read the proof") ?? []) as Array<{ id: string; url: string; status: string; removed_at: string | null }>;
+      const same = rows.filter((r) => pageKey(r.url) === key);
+      if (same.some((r) => !r.removed_at)) throw new HttpError(409, "This page is already in the proof library.");
+      let id: string, pending = true;
+      if (same.length) {
+        // Added again after a remove: it comes back as it was, and one that was not read is read again.
+        id = same[0].id;
+        pending = same[0].status !== "read";
+        must(await db.from("tl_proof").update({ removed_at: null, ...(pending ? { status: "pending" } : {}) }).eq("id", id), "restore the proof");
+      } else {
+        const c = must(await db.from("clients").select("website_url").eq("id", clientId).maybeSingle(), "read the client") as { website_url: string | null } | null;
+        id = (must(await db.from("tl_proof").insert({
+          client_id: clientId, person_id: typeof body.person_id === "string" ? body.person_id : null, kind: "manual_url", status: "pending", url, outside_domain: !ownDomain(url, c?.website_url),
+          created_at: now.toISOString(),
+        }).select("id").single(), "add the proof") as { id: string }).id;
+      }
+      const queued = pending && (await spendOn(db, clientId)) && (await queueJob(db, "tl_proof", clientId, requester(caller), now)).queued;
+      return new Reply({ proof_id: id, queued }, 202);
+    },
+
+    "proof.remove": async (db, _c, t, body) => {
+      must(await db.from("tl_proof").update({ removed_at: deps.now().toISOString() }).eq("id", String(body.proof_id)).eq("client_id", t.clientId).is("removed_at", null), "remove the proof");
+      return { ok: true };
+    },
+
+    "proof.refresh": async (db, caller, t) => {
+      const clientId = t.clientId!, now = deps.now();
+      if (!caller.staff) await limitJobs(db, "tl_proof", clientId, clientId, TAG.userRefresh, LIMITS.refreshDays * DAY, 1, now, "The proof library can be refreshed once a week. Try again later this week.");
+      const queued = (await spendOn(db, clientId)) &&
+        (await queueJob(db, "tl_proof", clientId, { site: true, ...requester(caller) }, now, caller.staff ? TAG.refresh : TAG.userRefresh)).queued;
+      return new Reply({ queued }, 202);
+    },
+  };
+}
