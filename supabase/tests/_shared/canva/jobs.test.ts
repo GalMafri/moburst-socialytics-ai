@@ -642,6 +642,33 @@ describe("settleRequest", () => {
     expect(typeof db.tables.design_requests[0].ended_at).toBe("string");
   });
 
+  // Buzznow, 26 Nov 2026: Regenerate visual in the Copy tab saved a copy edit (selected, no media), and the design
+  // made from the note half a minute later stayed out of use, folded under Earlier designs.
+  it("puts a finished design in use over the one before, beside a saved copy edit, and leaves the copy edit as it is", async () => {
+    const db = world(request(), undefined);
+    db.tables.canva_finish_jobs[0] = { ...failedJob(undefined), status: "done", step: "finished", output_path: "c1/out.png", error: null };
+    const key = db.tables.design_requests[0].calendar_post_key;
+    db.tables.post_iterations.push(
+      { id: "old-design", client_id: "c1", calendar_post_key: key, variant_angle: "Design option 1", media_urls: ["https://x/old.png"], is_selected: true },
+      { id: "copy-edit", client_id: "c1", calendar_post_key: key, variant_angle: null, media_urls: null, is_selected: true, source: "regeneration" },
+    );
+    await settleRequest(db, "req-1");
+    const rows = db.tables.post_iterations;
+    expect(rows.find((r: { id: string }) => r.id === "old-design").is_selected).toBe(false);
+    expect(rows.find((r: { id: string }) => r.id === "copy-edit").is_selected).toBe(true);
+    expect(rows.find((r: { variant_group_id?: string }) => r.variant_group_id === "req-1")).toMatchObject({ is_selected: true });
+  });
+
+  it("leaves an upload in use: a finished design waits beside it", async () => {
+    const db = world(request(), undefined);
+    db.tables.canva_finish_jobs[0] = { ...failedJob(undefined), status: "done", step: "finished", output_path: "c1/out.png", error: null };
+    const key = db.tables.design_requests[0].calendar_post_key;
+    db.tables.post_iterations.push({ id: "upload", client_id: "c1", calendar_post_key: key, variant_angle: null, media_urls: ["https://x/up.png"], is_selected: true });
+    await settleRequest(db, "req-1");
+    expect(db.tables.post_iterations.find((r: { id: string }) => r.id === "upload").is_selected).toBe(true);
+    expect(db.tables.post_iterations.find((r: { variant_group_id?: string }) => r.variant_group_id === "req-1")).toMatchObject({ is_selected: false });
+  });
+
   it("still replaces a still design that did not finish, from the next brief", async () => {
     const req = request({ briefs: [0, 1, 2].map((i) => ({ headline: [`Line ${i}`], picture: `picture ${i}` })) });
     const db = world(req, undefined);

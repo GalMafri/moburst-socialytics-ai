@@ -293,6 +293,14 @@ describe("mediaOf", () => {
     expect(mediaOf([{ variant_angle: "Design option 1", archived_at: "2026-11-01" }]).hasDesign).toBe(false);
     expect(mediaOf([{ variant_angle: "Design option 1" }]).hasDesign).toBe(true);
   });
+
+  // Buzznow, 26 Nov 2026: a saved copy edit (a selected row with no media) left posts out of Design this week as "media in use".
+  it("counts an upload as other media in use, never a saved copy edit", () => {
+    expect(mediaOf([{ is_selected: true, variant_angle: null, media_urls: null }]).otherMedia).toBe(false);
+    expect(mediaOf([{ is_selected: true, variant_angle: null, media_urls: [] }]).otherMedia).toBe(false);
+    expect(mediaOf([{ is_selected: true, variant_angle: null, media_urls: ["https://x/upload.png"] }]).otherMedia).toBe(true);
+    expect(mediaOf([{ is_selected: true, variant_angle: "Design option 1", media_urls: ["https://x/d.png"] }]).otherMedia).toBe(false);
+  });
 });
 
 describe("formats read through the shared format kind", () => {

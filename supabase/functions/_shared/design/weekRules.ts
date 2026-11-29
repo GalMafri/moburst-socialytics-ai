@@ -11,7 +11,7 @@
 // uses; only which posts, in what order and how many at once is decided here.
 
 import { type PostRequest, postInstant, weekDecision } from "./requestRules.ts";
-import { DESIGN_ANGLE } from "../canva/jobs.ts";
+import { DESIGN_ANGLE, isOtherMedia } from "../canva/jobs.ts";
 import { isStoryPost } from "./story.ts";
 import { formatKind } from "../calendar/reasonText.ts";
 
@@ -106,12 +106,12 @@ export function currentCopyOf(rows: Array<{ post_copy?: string | null; media_url
 }
 
 /** Whether a post has a finished design, and whether other media is in use for it, from its post_iterations rows. */
-export function mediaOf(rows: Array<{ variant_angle?: string | null; is_selected?: boolean | null; archived_at?: string | null; rejected_at?: string | null }>): { hasDesign: boolean; otherMedia: boolean } {
+export function mediaOf(rows: Array<{ variant_angle?: string | null; is_selected?: boolean | null; media_urls?: string[] | null; archived_at?: string | null; rejected_at?: string | null }>): { hasDesign: boolean; otherMedia: boolean } {
   return {
     // A design someone deleted (archived_at) or turned down with "Not right" (rejected_at) is not a design for the week.
     hasDesign: rows.some((r) => DESIGN_ANGLE.test(r.variant_angle ?? "") && !r.archived_at && !r.rejected_at),
     // The same test a finished design makes before it takes over its post (canva/jobs.ts takeOverPost).
-    otherMedia: rows.some((r) => r.is_selected === true && !DESIGN_ANGLE.test(r.variant_angle ?? "")),
+    otherMedia: rows.some(isOtherMedia),
   };
 }
 
