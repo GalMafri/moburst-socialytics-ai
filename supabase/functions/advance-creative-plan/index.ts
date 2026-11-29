@@ -34,7 +34,7 @@ import { artworkQuestionV2, heroPromptV2, isLibraryV2, pickV2, templateV2 } from
 import { FORMAT_DIMENSIONS } from '../_shared/design-system/types.ts';
 import { bytesToDataUrl, urlToDataUrl } from '../_shared/render/hero.ts';
 import { counterText, wholePostCorrection, wholePostExpectedText, wholePostPrompt, wholePostQuestion } from '../_shared/design-prompts/wholePost.ts';
-import { STALE_PENDING_MS, submittedGivenUp } from './stale.ts';
+import { STALE_PENDING_MS, settleSubmitted } from './stale.ts';
 import { costCtx } from '../_shared/paid/index.ts';
 
 /**
@@ -251,26 +251,14 @@ async function advancePlan(db: any, creative: any, budget: { reviews: number }):
       job = { ...job, status: 'failed', error: 'The submission did not complete.' };
     }
     if (job.status === 'submitted' && job.request_id) {
-      try {
-        const snapshot = await checkVideoJob(db, job.request_id, frameCost(creative, job.id, 'post.image'), { quantities: { images: 1 } });
-        if (snapshot.status === 'completed' && snapshot.url) {
-          const stored = await storeRemoteImage(db, creative.client_id, snapshot.url, `creative-${creative.id}-${index}-${attempt}`);
-          await db.from('media_jobs').update({ status: 'completed', output_url: stored, updated_at: new Date().toISOString() }).eq('id', job.id);
-          job = { ...job, status: 'completed', output_url: stored };
-        } else if (snapshot.status === 'failed') {
-          await db.from('media_jobs').update({ status: 'failed', error: snapshot.error, updated_at: new Date().toISOString() }).eq('id', job.id);
-          job = { ...job, status: 'failed', error: snapshot.error };
-        }
-      } catch (err) {
-        // A lookup failure is not evidence about the render; try again next tick, until the job is
-        // too old for a render still to be on its way (QA 22 Nov 2026, P37-03: it was asked about for ever).
-        console.warn('[advance-creative-plan] provider check failed:', err instanceof Error ? err.message : err);
-        if (submittedGivenUp(job.created_at, Date.now())) {
-          const error = 'The image service could not say where this image stands.';
-          await db.from('media_jobs').update({ status: 'failed', error, updated_at: new Date().toISOString() }).eq('id', job.id);
-          job = { ...job, status: 'failed', error };
-        }
-      }
+      // Completed, failed, or given up once its look-up keeps failing past two hours (stale.ts, P37-03; tested there).
+      const requestId = job.request_id, jobId = job.id, frame = index, tried = attempt;
+      job = await settleSubmitted(job, {
+        check: () => checkVideoJob(db, requestId, frameCost(creative, jobId, 'post.image'), { quantities: { images: 1 } }),
+        store: (url) => storeRemoteImage(db, creative.client_id, url, `creative-${creative.id}-${frame}-${tried}`),
+        update: async (patch) => { await db.from('media_jobs').update(patch).eq('id', jobId); },
+        now: () => Date.now(),
+      });
     }
     if (job.status === 'completed' && job.output_url && !job.review && budget.reviews > 0) {
       budget.reviews--;

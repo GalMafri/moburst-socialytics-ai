@@ -17,3 +17,45 @@ export function submittedGivenUp(createdAt: string, now: number): boolean {
   const at = Date.parse(createdAt);
   return Number.isFinite(at) && now - at > STALE_SUBMITTED_MS;
 }
+
+/** The fields of a frame's media job this step reads and writes. */
+export interface SubmittedJob { id: string; status: string; request_id?: string | null; created_at: string; error?: string | null; output_url?: string | null }
+
+export interface SubmittedDeps {
+  /** Higgsfield's answer for the job (checkVideoJob); throws when it cannot be looked up. */
+  check(): Promise<{ status: string; url?: string | null; error?: string | null }>;
+  /** Keeps the finished image and answers its stored address. */
+  store(url: string): Promise<string>;
+  /** Writes the job's media_jobs row. */
+  update(patch: Record<string, unknown>): Promise<void>;
+  now(): number;
+}
+
+const GIVEN_UP = "The image service could not say where this image stands.";
+
+/**
+ * One tick for a submitted job: completed with its stored image, failed with Higgsfield's reason, or, when the
+ * look-up fails, asked again next tick until it is STALE_SUBMITTED_MS old and given up (P37-03).
+ */
+export async function settleSubmitted<J extends SubmittedJob>(job: J, d: SubmittedDeps): Promise<J> {
+  let snapshot: { status: string; url?: string | null; error?: string | null };
+  try {
+    snapshot = await d.check();
+  } catch (err) {
+    // A lookup failure is not evidence about the render; try again next tick, until the job is too old for a render still to be on its way.
+    console.warn("[advance-creative-plan] provider check failed:", err instanceof Error ? err.message : err);
+    if (!submittedGivenUp(job.created_at, d.now())) return job;
+    await d.update({ status: "failed", error: GIVEN_UP, updated_at: new Date(d.now()).toISOString() });
+    return { ...job, status: "failed", error: GIVEN_UP };
+  }
+  if (snapshot.status === "completed" && snapshot.url) {
+    const stored = await d.store(snapshot.url);
+    await d.update({ status: "completed", output_url: stored, updated_at: new Date(d.now()).toISOString() });
+    return { ...job, status: "completed", output_url: stored };
+  }
+  if (snapshot.status === "failed") {
+    await d.update({ status: "failed", error: snapshot.error, updated_at: new Date(d.now()).toISOString() });
+    return { ...job, status: "failed", error: snapshot.error ?? null };
+  }
+  return job;
+}
