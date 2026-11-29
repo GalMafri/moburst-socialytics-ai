@@ -263,21 +263,25 @@ export function footageTextPrompt(): string {
     "List every piece of writing anywhere in them: letters, words, numbers, labels on screens, dashboards or charts, signs, captions, logos or watermarks, garbled ones included. " +
     "Give two facts for each. legible: true when a viewer at that size could read it, or could see its letters or digits, garbled or not; false only when it is too small for any letter to be made out. " +
     "far: true only when it is a small detail of the distant background, such as a road sign far down a street or a lit sign on a far-off building; false when it is on the subject, in the foreground or the middle ground, on a screen, or laid over the picture. " +
-    'Reply with JSON only: {"writing": [{"what": "what it is and where", "legible": true or false, "far": true or false}]}, with an empty list when there is none.';
+    "mark: true only when it is a small maker's mark on an object, such as a stamp or embossing on a key tag, a logo on a shoe or a zip, or a badge on a bag, too small for a viewer watching full screen to read what it says; false for anything on a screen, sign, label, page, packaging, clothing slogan or caption, and for any writing a viewer could read. " +
+    'Reply with JSON only: {"writing": [{"what": "what it is and where", "legible": true or false, "far": true or false, "mark": true or false}]}, with an empty list when there is none.';
 }
 
 /** One piece of writing the check saw in the footage's stills. */
-export interface FootageMark { what: string; legible: boolean; far: boolean }
+export interface FootageMark { what: string; legible: boolean; far: boolean; mark?: boolean }
 
 /**
  * Whether a piece of writing ends the footage. Everything counts except a
- * detail of the distant background too small for any letter to be made out:
- * a viewer cannot read it, the title is not laid against it as lettering,
- * and the video model has no letters there to garble. A fact the answer
- * left out counts against the footage.
+ * detail of the distant background too small for any letter to be made out,
+ * and a small maker's mark on an object (a stamp, a badge, a logo on a shoe)
+ * too small to read: a viewer cannot read either, the title is not laid
+ * against it as lettering, and the video model has no letters there to
+ * garble. A fact the answer left out counts against the footage.
  */
-export function writingCounts(mark: { legible?: unknown; far?: unknown }): boolean {
-  return !(mark.legible === false && mark.far === true);
+export function writingCounts(mark: { legible?: unknown; far?: unknown; mark?: unknown }): boolean {
+  // A small maker's mark on an object no viewer can read (29 Nov 2026: a stamp on a key tag threw away Bader Law's
+  // finished clip) is let through as well.
+  return !(mark.legible === false && mark.far === true) && mark.mark !== true;
 }
 
 /**
