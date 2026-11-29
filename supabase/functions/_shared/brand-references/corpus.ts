@@ -9,7 +9,10 @@
 //      (uploads not left out, plus posts a person kept), the library is
 //      exactly those: nothing is added, and everyday posts are offered as
 //      suggestions. With fewer than 3, the person's picks are pinned inside
-//      the automatic library.
+//      the automatic library. Picks lead only while the newest of them is
+//      younger than PICKS_FRESH_DAYS (or the live posts are too few to learn
+//      from); after that the library is automatic again and old picks only
+//      fill one that would be too thin (29 Nov 2026).
 //   2. An automatic library holds everyday posts only. A post made for an
 //      occasion never enters: a holiday or season; an awareness, heritage or
 //      cause day, week or month; a dated event; a named person; a giveaway,
@@ -59,14 +62,26 @@ export const RELEARN_CHANGES = 2;
 export const REVIEW_BATCH = 24;
 /** An image that could not be read is looked at again on a later weekly check. */
 export const UNREADABLE_RETRY_DAYS = 7;
-/** The library rule's version, the last part of the design_refs step's key: every client's library is rebuilt once when it changes. */
-export const LIBRARY_RULE = 2;
+/** The library rule's version, the last part of the design_refs step's key: every client's library is rebuilt once when it changes. 3: picks expire (PICKS_FRESH_DAYS). */
+export const LIBRARY_RULE = 3;
 /** The review question's version, stored on each review row: a designed post answered under an older one is asked once more. */
 export const REVIEW_RULE = 2;
 /** The rulebook's version (design_style_synthesis.reference_pipeline_version). */
 export const PIPELINE_VERSION = 3;
 /** References a person must have chosen before the library is theirs alone. */
 export const PERSON_MIN = MIN_REFERENCES;
+/**
+ * The team's picks lead the library while the newest of them is younger than this (the window the weekly refresh
+ * reads); after it the client's live posts take over, and old picks only fill a library that would be too thin
+ * (Lital, 29 Nov 2026: Moburst's April uploads kept every design in a look the brand had left).
+ */
+export const PICKS_FRESH_DAYS = 90;
+
+/** When an upload was made, from the time in its file name (<client>-<ms>-<tag>.<ext>); null when the name holds none. */
+export function uploadTime(path: string): number | null {
+  const m = /-(1\d{12})-[^/]*$/.exec(String(path));
+  return m ? Number(m[1]) : null;
+}
 /** The window read when 90 days hold too few everyday posts. */
 export const THIN_WINDOW_DAYS = 365;
 /** Past 90 days the year is read in parts of this many days, one part per read, so no run reads the whole year again. */
@@ -136,6 +151,8 @@ export interface CorpusInput {
   reviews: Review[];
   /** A person's choices, by storage path. */
   choices: Record<string, Choice>;
+  /** When each choice was made, by storage path (design_reference_choices.chosen_at). */
+  chosenAt?: Record<string, string>;
   /** The client's uploaded references (clients.design_references): kept unless left out. */
   uploads: string[];
   /** The library before this check (clients.harvested_design_references). */
@@ -489,7 +506,14 @@ export function selectLibrary(i: CorpusInput): Selection {
   }
   keptPosts.sort(newestFirst);
   const chosen = [...uploads, ...keptPosts];
-  const owner: Selection["owner"] = chosen.length >= PERSON_MIN ? "person" : "app";
+  // How old each pick is: when the team chose it, else an upload's own time; a pick with neither is current. A kept
+  // post's own date never counts: keeping an older post is a fresh choice.
+  const pickedAt = (e: StoredEntry): number | null => {
+    const chose = Date.parse(i.chosenAt?.[e.path] ?? "");
+    if (Number.isFinite(chose)) return chose;
+    return e.upload ? uploadTime(e.path) : null;
+  };
+  const current = (e: StoredEntry) => { const t = pickedAt(e); return t === null || i.now.getTime() - t < PICKS_FRESH_DAYS * DAY; };
 
   // The window's everyday posts (rules 2 and 3): the ones an automatic library may hold.
   const everyday: StoredEntry[] = [];
@@ -501,6 +525,10 @@ export function selectLibrary(i: CorpusInput): Selection {
     everyday.push(scored(fromReview(r, c)));
   }
   const pool = everyday.filter((e) => !before(e.posted_at, i.lookSince));
+  // The team's library while a pick is current, or while the live posts are too few to learn from.
+  const owner: Selection["owner"] = chosen.length >= PERSON_MIN && (chosen.some(current) || pool.length < MIN_REFERENCES) ? "person" : "app";
+  const freshUploads = uploads.filter(current), freshKept = keptPosts.filter(current);
+  const stalePicks = chosen.filter((e) => !current(e));
   const perPlatform = (entries: StoredEntry[]) => {
     const lists = new Map<string, StoredEntry[]>();
     for (const platform of platformOrder(entries)) {
@@ -530,11 +558,11 @@ export function selectLibrary(i: CorpusInput): Selection {
     return { library, suggestions: inTurn([...perPlatform(pool).values()]).slice(0, SUGGESTIONS_MAX), owner, platforms, enough: true };
   }
 
-  // An automatic library: the person's picks pinned, then each platform's everyday posts in turn.
-  const lists = perPlatform([...keptPosts.filter((e) => !!e.platform), ...pool]);
+  // An automatic library: the person's current picks pinned, then each platform's everyday posts in turn.
+  const lists = perPlatform([...freshKept.filter((e) => !!e.platform), ...pool]);
   const library: StoredEntry[] = [];
   const taken = new Set<string>();
-  for (const e of [...uploads, ...keptPosts.filter((e) => !e.platform), ...inTurn([...lists.values()])]) {
+  for (const e of [...freshUploads, ...freshKept.filter((e) => !e.platform), ...inTurn([...lists.values()])]) {
     if (library.length >= LIBRARY_MAX) break;
     if (taken.has(e.path)) continue;
     taken.add(e.path);
@@ -543,7 +571,8 @@ export function selectLibrary(i: CorpusInput): Selection {
   // Age alone never leaves it short: the newest everyday posts that left (by age or before a new look) stay until replaced.
   if (library.length < MIN_REFERENCES) {
     const reviewOf = (e: StoredEntry) => (e.source_post_id ? byId.get(e.source_post_id) : undefined) ?? i.reviews.find((r) => r.path === e.path && eligible(r));
-    const fill = [...previous, ...everyday].filter((e) => !left.has(e.path) && !taken.has(e.path) && !occasionPaths.has(e.path) && eligible(reviewOf(e))).sort(newestFirst);
+    // Old picks first: they were chosen by the team.
+    const fill = [...stalePicks, ...[...previous, ...everyday].filter((e) => !left.has(e.path) && !taken.has(e.path) && !occasionPaths.has(e.path) && eligible(reviewOf(e))).sort(newestFirst)];
     for (const e of fill) {
       if (library.length >= MIN_REFERENCES) break;
       if (taken.has(e.path)) continue;

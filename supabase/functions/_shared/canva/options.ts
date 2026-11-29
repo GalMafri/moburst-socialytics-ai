@@ -564,7 +564,10 @@ export function styleLines(brand: string, s: VideoStyle): string {
  * type of the client's posts, with the client's logo file (13 Oct: video must
  * follow the client's own videos, carry the exact copy and logo, and have sound).
  */
-export function videoPlannerPrompt(args: { brand: string; platform: string; copy: string; voice: string | null; visual?: string | null; count: number; postCount: number; recent: string; guidance?: string; guide?: string; filmed?: string | null; style?: VideoStyle | null; videos?: number; framesPer?: number; otherPlatforms?: boolean; note?: string | null; frame?: VideoShape }): string {
+/** A hook is set straight on the footage (Moburst, 29 Nov 2026: one came out on an off-white paper card no Moburst video has). */
+const HOOK_ON_FOOTAGE = "It sits directly on the footage with a soft glow or shadow: no card, box, band, panel, sticker or paper behind it.";
+
+export function videoPlannerPrompt(args: { brand: string; platform: string; copy: string; voice: string | null; visual?: string | null; count: number; postCount: number; recent: string; guidance?: string; guide?: string; filmed?: string | null; style?: VideoStyle | null; videos?: number; framesPer?: number; otherPlatforms?: boolean; note?: string | null; frame?: VideoShape; videoText?: string | null }): string {
   if (args.style && !args.filmed) {
     // Planned from the client's own videos (14 Oct: "make videos in a similar
     // style to their VIDEOS, not statics"): the images are stills from them.
@@ -632,7 +635,9 @@ export function videoPlannerPrompt(args: { brand: string; platform: string; copy
     "For each option give:",
     CHOOSE_POSTS(args.brand),
     `- headline: the hook set on screen, written in ${args.brand}'s voice from the copy, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,
-    "- text: one sentence on how the hook looks on screen, taken from the type in the posts you chose (weight, case, color, glow or shadow) and where on the frame it sits (top, center or lower third), so it reads clearly over moving footage.",
+    args.videoText
+      ? `- text: one sentence on how the hook looks on screen and where it sits (top, center or lower third), the way ${args.brand}'s own videos set their text: ${args.videoText}. ${HOOK_ON_FOOTAGE}`
+      : `- text: one sentence on how the hook looks on screen, taken from the type in the posts you chose (weight, case, color, glow or shadow) and where on the frame it sits (top, center or lower third), so it reads clearly over moving footage. ${HOOK_ON_FOOTAGE}`,
     `- footage: one shot, described for the video model in two or three sentences: what is in frame, how it moves, how the camera moves, the light and the palette, in the world of ${args.brand}'s posts and videos, all of it in sharp focus. It holds no lettering, numbers, signs, logos or brand marks, and no screens, dashboards, charts, documents or interfaces (the video model fills those with garbled writing), and names no brand. It shows no real or identifiable person: use objects, materials, places, hands or abstract motion instead. It is one whole scene: it holds no band, panel or empty area kept for the hook, which is laid over it as it is.`,
     "The options differ from each other in footage and wording. Put the strongest first: it is the one that will be made, so it should be the one you would publish.",
     'Reply with JSON only: {"options":[{"posts":[2],"layout":"...","headline":["line one","optional line two"],"text":"...","footage":"..."}]}',

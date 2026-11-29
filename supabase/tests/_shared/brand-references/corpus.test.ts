@@ -191,6 +191,39 @@ describe("whose library it is (the library's rules, 17 Nov 2026)", () => {
     expect(sel.suggestions).toEqual([]);
   });
 
+  // Moburst, 29 Nov 2026: 5 references uploaded in April kept every design in a look the brand had left, and the
+  // weekly refresh could only offer its newer posts.
+  it("stops being the team's once every pick is older than the refresh window, and the live posts take over", () => {
+    const april = (tag: string) => `Moburst/c1-${Date.parse("2026-04-29T09:00:00Z")}-${tag}.jpg`;
+    const uploads = [april("a"), april("b"), april("c")];
+    const sel = selectLibrary(input(rows, reviews, { uploads }));
+    expect(sel.owner).toBe("app");
+    expect(sel.library.map((e) => e.path)).toEqual([0, 1, 2, 3, 4].map((i) => pathOf(`ig:${i}`)));
+    expect(sel.suggestions).toEqual([]);
+  });
+
+  it("stays the team's while any pick is current, by when it was chosen", () => {
+    const april = (tag: string) => `Moburst/c1-${Date.parse("2026-04-29T09:00:00Z")}-${tag}.jpg`;
+    const uploads = [april("a"), april("b"), april("c")];
+    const sel = selectLibrary(input(rows, reviews, { uploads, chosenAt: { [april("c")]: "2026-10-20T09:00:00Z" } }));
+    expect(sel.owner).toBe("person");
+    // A kept post counts by when it was kept, never by when it was posted.
+    const kept = selectLibrary(input(rows, reviews, { uploads, choices: { [pathOf("ig:summer")]: "kept" }, chosenAt: { [pathOf("ig:summer")]: "2026-10-30T09:00:00Z" } }));
+    expect(kept.owner).toBe("person");
+  });
+
+  it("keeps old picks when the live posts are too few to learn from, and fills a thin library with them first", () => {
+    const april = (tag: string) => `Moburst/c1-${Date.parse("2026-04-29T09:00:00Z")}-${tag}.jpg`;
+    const uploads = [april("a"), april("b"), april("c")];
+    const two = days(2).map((d, i) => row(`ig:${i}`, d));
+    const sel = selectLibrary(input(two, days(2).map((d, i) => designed(`ig:${i}`, d)), { uploads }));
+    expect(sel.owner).toBe("person");
+    const pair = [april("a"), april("b")];
+    const thin = selectLibrary(input(two, days(2).map((d, i) => designed(`ig:${i}`, d)), { uploads: pair }));
+    expect(thin.owner).toBe("app");
+    expect(thin.library.map((e) => e.path)).toEqual([pathOf("ig:0"), pathOf("ig:1"), april("a")]);
+  });
+
   it("returns to automatic when an upload is left out so that 2 remain", () => {
     const uploads = ["c1/uploads/a.png", "c1/uploads/b.png", "c1/uploads/c.png"];
     expect(selectLibrary(input(rows, reviews, { uploads })).owner).toBe("person");
@@ -217,7 +250,7 @@ describe("everyday posts only (the library's rules, 17 Nov 2026)", () => {
     expect(selectLibrary(i).library.map((e) => e.source_post_id)).toEqual(["ig:plain", "ig:also"]);
     // The one answered under the old question is asked once more; the one with no answer waits its week.
     expect(reviewQueue(i).map((c) => c.source_post_id)).toEqual(["ig:old"]);
-    expect([REVIEW_RULE, LIBRARY_RULE, PIPELINE_VERSION]).toEqual([2, 2, 3]);
+    expect([REVIEW_RULE, LIBRARY_RULE, PIPELINE_VERSION]).toEqual([2, 3, 3]);
     // An answer stored under the old question does not count, whatever it says.
     const stale = [designed("ig:plain", days(5)[0]), designed("ig:old", days(5)[3], { rule: 1, kind: "everyday" })];
     expect(selectLibrary(input(rows, stale)).library.map((e) => e.source_post_id)).toEqual(["ig:plain"]);

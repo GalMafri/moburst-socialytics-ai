@@ -370,3 +370,18 @@ describe("a filmed clip edited the way the client's filmed videos are", () => {
   });
 });
 
+
+// Moburst, 29 Nov 2026: a video made from the posts set its hook on an off-white paper card, copied from an old
+// receipt post; Moburst's own videos set white text with no box.
+describe("a video made from the posts", () => {
+  const base = { brand: "Moburst", platform: "LinkedIn", copy: "Tie every AI budget line to a metric.", voice: null, count: 3, postCount: 5, recent: "" };
+  it("sets its hook straight on the footage, never on a card, box or paper", () => {
+    const p = videoPlannerPrompt(base);
+    expect(p).toContain("no card, box, band, panel, sticker or paper behind it");
+  });
+  it("sets its hook the way the brand's own videos set text, when that is known", () => {
+    const p = videoPlannerPrompt({ ...base, videoText: "clean white sans-serif, sentence case, one centered line near the bottom, with no box" });
+    expect(p).toContain("the way Moburst's own videos set their text: clean white sans-serif, sentence case, one centered line near the bottom, with no box.");
+    expect(p).not.toContain("taken from the type in the posts you chose");
+  });
+});
