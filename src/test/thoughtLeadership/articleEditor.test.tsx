@@ -98,6 +98,18 @@ describe("the article editor", () => {
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.mark_posted", piece_id: "a1", url: "https://www.linkedin.com/pulse/vanity-metrics" } }));
   });
 
+  it("lets the opening be edited, seeded from the piece, and saves it with the edit", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const opening = screen.getByLabelText("Opening") as HTMLTextAreaElement;
+    expect(opening.value).toBe("Most retention dashboards lie <politely>.");
+    fireEvent.change(opening, { target: { value: "Most retention dashboards flatter you." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({
+      piece_id: "a1", hook: "Most retention dashboards flatter you.", title: "The case against vanity retention metrics",
+    }));
+  });
+
   it("reads plainly: no dashes and nothing about the tool's own state", () => {
     show();
     expect(pageText()).not.toMatch(/[—–]/);

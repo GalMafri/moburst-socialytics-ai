@@ -66,6 +66,7 @@ function Body({ text }: { text: string }) {
 export function ArticleEditor({ piece, person, proof, viewer, onQueued }: EditorProps) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(piece.title ?? "");
+  const [hook, setHook] = useState(piece.hook ?? "");
   const [sections, setSections] = useState<Section[]>(sectionsOf(piece));
   const [live, setLive] = useState("");
   const { run, busy } = useTlAction();
@@ -73,7 +74,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
   const saved = sectionsOf(piece);
 
   const save = async () => {
-    if (await run("piece.edit", { piece_id: piece.id, title, sections })) setEditing(false);
+    if (await run("piece.edit", { piece_id: piece.id, title, hook, sections })) setEditing(false);
   };
   const copy = async () => {
     try {
@@ -94,6 +95,8 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
           <div className="space-y-3">
             <Label htmlFor={`title-${piece.id}`}>Title</Label>
             <Input id={`title-${piece.id}`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
+            <Label htmlFor={`hook-${piece.id}`}>Opening</Label>
+            <Textarea id={`hook-${piece.id}`} value={hook} onChange={(e) => setHook(e.target.value)} rows={3} maxLength={1000} />
             {sections.map((s, i) => (
               <div key={i} className="space-y-1">
                 <Input value={s.heading} onChange={(e) => setSection(i, { heading: e.target.value })} aria-label={`Heading ${i + 1}`} maxLength={200} />
@@ -139,7 +142,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
           </div>
         )}
         <PieceActions piece={piece} person={person} viewer={viewer} markPosted={false} onQueued={onQueued}>
-          {!editing && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setSections(sectionsOf(piece)); setEditing(true); }}><Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden />Edit</Button>}
+          {!editing && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setHook(piece.hook ?? ""); setSections(sectionsOf(piece)); setEditing(true); }}><Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden />Edit</Button>}
         </PieceActions>
         {canMarkPosted(piece, person, viewer) && (
           <div className="space-y-1">

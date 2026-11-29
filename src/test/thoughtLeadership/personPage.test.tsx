@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -25,7 +25,10 @@ function open() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={qc}><MemoryRouter initialEntries={["/clients/c1/thought-leadership/p1"]}>
-      <Routes><Route path="/clients/:id/thought-leadership/:personId" element={<ThoughtLeadershipPerson />} /></Routes>
+      <Routes>
+        <Route path="/clients/:id/thought-leadership/:personId" element={<ThoughtLeadershipPerson />} />
+        <Route path="/clients/:id/thought-leadership" element={<p>People list</p>} />
+      </Routes>
     </MemoryRouter></QueryClientProvider>,
   );
 }
@@ -111,6 +114,39 @@ describe("a person's page", () => {
     expect(screen.getByRole("button", { name: "Drop Pricing" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Drop Pricing" }));
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "person.update", person_id: "p1", topic: { name: "Pricing", state: "dropped" } } }));
+  });
+
+  it("offers an admin Delete person, which asks first, names the person, deletes and returns to the people list", async () => {
+    who.auth = { ...staff, isAdmin: true };
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete person" }));
+    expect(await screen.findByText(/Dana Levi/, { selector: "h2" })).toBeInTheDocument();
+    expect(screen.getByText(/posts, drafts and images/)).toBeInTheDocument();
+    expect(who.db.invoked.some((c) => c.body.action === "person.delete")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "person.delete", person_id: "p1" } }));
+    expect(await screen.findByText("People list")).toBeInTheDocument();
+  });
+
+  it("never offers Delete person to staff who are not admins, or to a client user", async () => {
+    who.auth = staff;
+    open();
+    await screen.findByRole("heading", { name: /Dana Levi/ });
+    expect(screen.queryByRole("button", { name: "Delete person" })).toBeNull();
+    cleanup();
+    who.auth = client;
+    who.db.userId = "u-dana";
+    open();
+    await screen.findByRole("heading", { name: /Dana Levi/ });
+    expect(screen.queryByRole("button", { name: "Delete person" })).toBeNull();
+  });
+
+  it("leaves discarded pieces out of the plan and the drafts", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces.push({ id: "pc5", person_id: "p1", client_id: "c1", kind: "post", status: "discarded", planned_for: "2026-12-09", hook: "A piece put aside", hashtags: [] });
+    open();
+    await screen.findAllByText("Why we stopped A/B testing onboarding");
+    expect(screen.queryByText("A piece put aside")).toBeNull();
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", async () => {

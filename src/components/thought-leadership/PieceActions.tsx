@@ -6,8 +6,9 @@
  */
 
 import { useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, ImagePlus, Loader2, PenLine, Send, Sparkles, Upload } from "lucide-react";
+import { CheckCircle2, ImagePlus, Loader2, PenLine, Send, Sparkles, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,6 +24,25 @@ const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   r.onerror = () => reject(r.error);
   r.readAsDataURL(file);
 });
+
+/** Put an idea or a draft aside, after one question. It leaves the plan and the drafts. */
+function DiscardButton({ pieceId, disabled, run }: { pieceId: string; disabled: boolean; run: ReturnType<typeof useTlAction>["run"] }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Button size="sm" variant="ghost" onClick={() => setAsking(true)} disabled={disabled}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Discard</Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Discard this piece?"
+        description="It leaves the plan and the drafts."
+        confirmLabel="Discard the piece"
+        destructive={false}
+        onConfirm={async () => { await run("piece.discard", { piece_id: pieceId }); setAsking(false); }}
+      />
+    </>
+  );
+}
 
 export function PieceActions({ piece, person, viewer, markPosted = true, onQueued, children }: {
   piece: TlPiece; person: TlPerson; viewer: TlViewer;
@@ -55,6 +75,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
     return (
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy}><Sparkles className="h-3.5 w-3.5 mr-1.5" aria-hidden />Write the draft</Button>
+        <DiscardButton pieceId={piece.id} disabled={!!busy} run={run} />
       </div>
     );
   }
@@ -75,6 +96,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
       {markPosted && canMarkPosted(piece, person, viewer) && (
         <Button size="sm" variant="outline" onClick={() => setAsk("posted")} disabled={!!busy}>Mark as posted</Button>
       )}
+      <DiscardButton pieceId={piece.id} disabled={!!busy} run={run} />
       {busy && <Loader2 className="h-4 w-4 animate-spin self-center text-[#b1b7c1]" aria-hidden />}
 
       <Dialog open={ask === "copy"} onOpenChange={(o) => { if (!o && !busy) setAsk(null); }}>

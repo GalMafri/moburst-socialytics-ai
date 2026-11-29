@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -89,6 +89,22 @@ describe("the piece editor", () => {
     await waitFor(() => expect(who.toasts.map((t) => t.title)).toContain("New copy can be asked for 5 times a day for each piece. Try again tomorrow."));
     expect(who.toasts.every((t) => t.variant !== "destructive")).toBe(true);
     expect(who.db.invoked.filter((c) => c.body.action === "piece.new_copy")).toHaveLength(1);
+  });
+
+  it("offers Discard on ideas and drafts, and discards after a confirm", async () => {
+    show({ piece: { ...piece, status: "idea", hook: null, body: null } });
+    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+    cleanup();
+    show({ piece: { ...piece, status: "draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(who.db.invoked.some((c) => c.body.action === "piece.discard")).toBe(false);
+    fireEvent.click(await screen.findByRole("button", { name: "Discard the piece" }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.discard", piece_id: "pc1" } }));
+  });
+
+  it("has no Discard on a posted piece", () => {
+    show({ piece: { ...piece, status: "published", published_url: "https://www.linkedin.com/feed/update/1" } });
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", () => {

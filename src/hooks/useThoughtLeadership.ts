@@ -20,9 +20,9 @@ import { sendQuietly } from "@/lib/quietSend";
 import type { TlPerson, TlPiece, TlProof } from "@/lib/thoughtLeadership";
 
 export type TlActionName =
-  | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read"
+  | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
-  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted"
+  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
   | "client.switch" | "client.sweep";
 
 /** The action's answer, or the plain words for why it did not go through (data is null then). */

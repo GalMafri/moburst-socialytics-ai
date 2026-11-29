@@ -22,7 +22,6 @@ export function ThoughtLeadershipSwitch({ clientId, on }: { clientId: string; on
       layout="split"
       eyebrow="Thought leadership"
       title={<><Feather className="h-4 w-4 text-[#b9e045]" aria-hidden /> Thought leadership tab</>}
-      description="Moburst's team always sees it. The client's own users see it when this is on."
     >
       <div className="flex items-center gap-4 glass-inner p-inner">
         <Switch id={`tl-switch-${clientId}`} checked={on} disabled={!!busy} onCheckedChange={(v) => void turn(v)} />

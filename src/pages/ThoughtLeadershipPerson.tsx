@@ -7,8 +7,8 @@
  */
 
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, CalendarPlus, ChevronRight, RefreshCw, UserX } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { Archive, ArrowLeft, CalendarPlus, ChevronRight, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useClientSweep, useSessionUserId, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -58,7 +58,9 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
 
 export default function ThoughtLeadershipPerson() {
   const { id, personId } = useParams();
-  const { isMoburstStaff } = useAuth();
+  const { isMoburstStaff, isAdmin } = useAuth();
+  const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   const viewerId = useSessionUserId();
   useClientSweep(id);
   const [watchUntil, setWatchUntil] = useState(0);
@@ -95,7 +97,10 @@ export default function ThoughtLeadershipPerson() {
           <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />Read posts again</Button>
           {isMoburstStaff && <LinkPersonDialog person={p} />}
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setArchiving(true)}><Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden />Archive</Button>
+          {isAdmin && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Delete person</Button>}
         </>
+      ) : p && isAdmin ? (
+        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Delete person</Button>
       ) : undefined}
     >
       {person.isLoading || pieces.isLoading ? (
@@ -171,6 +176,19 @@ export default function ThoughtLeadershipPerson() {
           confirmLabel="Archive"
           destructive={false}
           onConfirm={async () => { await run("person.archive", { person_id: p.id }); setArchiving(false); }}
+        />
+      )}
+      {p && isAdmin && (
+        <ConfirmDialog
+          open={deleting}
+          onOpenChange={setDeleting}
+          title={`Delete ${p.full_name || p.linkedin_slug}?`}
+          description={`This removes ${p.full_name || "this person"} with their posts, drafts and images. It cannot be undone.`}
+          onConfirm={async () => {
+            const done = await run("person.delete", { person_id: p.id });
+            setDeleting(false);
+            if (done) navigate(`/clients/${id}/thought-leadership`, { replace: true });
+          }}
         />
       )}
     </AppLayout>
