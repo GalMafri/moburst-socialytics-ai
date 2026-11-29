@@ -128,6 +128,28 @@ describe("runTlRead: checks before any Apify call", () => {
     expect(m.rows("tl_reads")).toHaveLength(0);
   });
 
+  it("sends a person with a good read before back to ready when a skip leaves them reading", async () => {
+    const good = "2026-06-01T00:00:00.000Z";
+    for (const [over, apifyThrows] of [[{ spend: "false" }, false], [{ client: { thought_leadership_enabled: false } }, false], [{}, true]] as const) {
+      const m = setup({ ...over, person: { last_good_read_at: good } });
+      const { client: apify } = fakeApify([]);
+      const { fetchImage } = images();
+      const out = await runTlRead(m.db, job({ person_id: "p1" }), { now: () => NOW, apify: () => { if (apifyThrows) throw new ApifyTokenMissing(); return apify; }, fetchImage, storage: m.db.storage });
+      expect(out.status).toBe("skipped");
+      expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", last_good_read_at: good, last_read_at: null });
+    }
+  });
+
+  it("leaves a person with no good read to the sweep when a skip leaves them reading, and never touches an archived or other client's person", async () => {
+    for (const over of [{ spend: "false" }, { person: { archived_at: "2026-11-29T00:00:00.000Z", last_good_read_at: "2026-06-01T00:00:00.000Z" } }, { person: { client_id: "c2", last_good_read_at: "2026-06-01T00:00:00.000Z" } }]) {
+      const m = setup(over);
+      const { client: apify } = fakeApify([]);
+      const { fetchImage } = images();
+      await runTlRead(m.db, job(), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+      expect(m.rows("tl_people")[0].status).toBe("reading");
+    }
+  });
+
   it("skips without an Apify token, with nothing started", async () => {
     const m = setup();
     const { fetchImage } = images();
@@ -292,8 +314,7 @@ describe("runTlRead: a read that succeeds", () => {
 
 describe("runTlRead: a read that fails", () => {
   it("starts a failed run again, then records the read as failed, never as no posts", async () => {
-    const good = "2026-06-01T00:00:00.000Z";
-    const m = setup({ person: { last_good_read_at: good } });
+    const m = setup();
     const { client: apify, started } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })));
     const { fetchImage, fetched } = images();
     const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
@@ -302,11 +323,24 @@ describe("runTlRead: a read that fails", () => {
     expect(outcomes.slice(0, -1).every((o) => o.status === "queued" && o.resetAttempts === true && o.deferred === true)).toBe(true);
     expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_failed" }, payload: { person_id: "p1", state: null } });
     expect(m.rows("tl_reads")).toEqual([expect.objectContaining({ status: "failed", reason: "posts_run_failed", job_id: "j1" })]);
-    expect(m.rows("tl_people")[0]).toMatchObject({ status: "read_failed", last_read_at: outcomes.length ? at(outcomes.length - 1).toISOString() : null, last_good_read_at: good });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "read_failed", last_read_at: at(outcomes.length - 1).toISOString(), last_good_read_at: null });
     expect(m.rows("tl_person_posts")).toHaveLength(0);
     expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(0);
     expect(fetched).toHaveLength(0);
     expect(m.files(BUCKET)).toEqual([]);
+  });
+
+  it("keeps a person with a good read before working: back to ready, the failure recorded, last_good_read_at unchanged", async () => {
+    const good = "2026-06-01T00:00:00.000Z";
+    const m = setup({ person: { last_good_read_at: good, headline: "CEO" } });
+    const { client: apify } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })));
+    const { fetchImage } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_failed" } });
+    expect(m.rows("tl_reads")[0]).toMatchObject({ status: "failed", reason: "posts_run_failed" });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", last_read_at: at(outcomes.length - 1).toISOString(), last_good_read_at: good, headline: "CEO" });
+    expect(m.rows("tl_person_posts")).toHaveLength(0);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(0);
   });
 
   it("takes a run that answered only with errors as failed", async () => {

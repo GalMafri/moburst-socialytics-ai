@@ -224,6 +224,7 @@ describe("sweepStuck", () => {
     clients: [client(over.client)],
     tl_people: [
       person({ id: "p-dead", status: "reading" }),
+      person({ id: "p-reread", status: "reading", last_good_read_at: "2026-11-01T00:00:00.000Z" }),
       person({ id: "p-live", status: "reading" }),
       person({ id: "p-ready", status: "ready" }),
       person({ id: "p-other", client_id: "c2", status: "reading" }),
@@ -258,13 +259,15 @@ describe("sweepStuck", () => {
   it("releases what a dead job left and leaves live work alone", async () => {
     const m = seed();
     const r = await sweepStuck(m.db, "c1", NOW);
-    expect(r).toEqual({ pieces: 1, people: 1, images: 1 });
+    expect(r).toEqual({ pieces: 1, people: 2, images: 1 });
     const pc = (id: string) => m.rows("tl_pieces").find((p) => p.id === id)!;
     const pe = (id: string) => m.rows("tl_people").find((p) => p.id === id)!;
     expect(pc("pc-dead")).toMatchObject({ status: "waiting_approval", status_before_claim: null, claim_job_id: null, claimed_at: null });
     expect(pc("pc-live")).toMatchObject({ status: "drafting", claim_job_id: "j-draft" });
     expect(pc("pc-other")).toMatchObject({ status: "drafting", claim_job_id: "j-x" });
     expect(pe("p-dead").status).toBe("read_failed");
+    // A person with a good read before keeps working: a dead re-read sends them back to ready.
+    expect(pe("p-reread").status).toBe("ready");
     expect(pe("p-live").status).toBe("reading");
     expect(pe("p-other").status).toBe("reading");
     expect(pc("pc-img-dead").image_source).toBe("none");

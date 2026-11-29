@@ -168,7 +168,8 @@ export async function claim(db: Db, pieceId: string, jobId: string, now: Date): 
  * Puts right what a dead job left for the client, cheaply and without spend:
  *   - a piece in drafting whose claiming job is not open goes back to
  *     status_before_claim (a draft or an idea when that was not kept);
- *   - a person in reading with no open read or learn job becomes read_failed;
+ *   - a person in reading with no open read or learn job goes back to ready
+ *     when they had a good read before (last_good_read_at), else read_failed;
  *   - a piece waiting for an image with no open image job gets
  *     image_source 'none' (Upload image is offered);
  *   - pending proof with no open proof job gets one, while spend and the
@@ -183,7 +184,8 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
   // a job queued before its row was set is then always in the open jobs read below.
   const drafting = (must(await db.from("tl_pieces").select("id, claim_job_id, status_before_claim, body").eq("client_id", clientId).eq("status", "drafting"), "read the pieces being drafted") ??
     []) as Array<{ id: string; claim_job_id: string | null; status_before_claim: string | null; body: string | null }>;
-  const stuckPeople = (must(await db.from("tl_people").select("id").eq("client_id", clientId).eq("status", "reading"), "read the people being read") ?? []) as Array<{ id: string }>;
+  const stuckPeople = (must(await db.from("tl_people").select("id, last_good_read_at").eq("client_id", clientId).eq("status", "reading"), "read the people being read") ?? []) as
+    Array<{ id: string; last_good_read_at: string | null }>;
   const waiting = (must(await db.from("tl_pieces").select("id").eq("client_id", clientId).eq("image_source", "pending"), "read the pieces waiting for an image") ?? []) as Array<{ id: string }>;
 
   const open = (must(await db.from("scheduled_jobs").select("id, kind, payload").eq("client_id", clientId).in("kind", KINDS).in("status", OPEN), "read the open jobs") ??
@@ -208,11 +210,12 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
     pieces += ((must(await q.select("id"), "release the piece") ?? []) as unknown[]).length;
   }
 
-  // People left reading.
+  // People left reading: one read well before keeps working (ready), anyone else's read failed.
   let people = 0;
   for (const p of stuckPeople) {
     if (reading.has(p.id)) continue;
-    const rows = must(await db.from("tl_people").update({ status: "read_failed" }).eq("id", p.id).eq("status", "reading").select("id"), "mark the read failed") as unknown[] | null;
+    const status = p.last_good_read_at ? "ready" : "read_failed";
+    const rows = must(await db.from("tl_people").update({ status }).eq("id", p.id).eq("status", "reading").select("id"), "release the person") as unknown[] | null;
     people += (rows ?? []).length;
   }
 
