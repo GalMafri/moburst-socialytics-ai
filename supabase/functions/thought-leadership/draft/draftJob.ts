@@ -29,11 +29,15 @@
 //            on whatever it finds.
 //   rewrite  tl.draft or tl.article: the whole piece again, fixing what the
 //            rules or the check named.
-//   save     no call: the tl_image job is queued first, then a new
-//            tl_piece_versions row (reason "draft"), and the piece takes the
-//            text, the snapshot, the check (what still fails is marked:
-//            unbacked figures, overlap, notes), current_version_id, status
-//            draft and image_source pending, with its claim released.
+//   save     no call: for a piece with no usable image yet (image_source
+//            null, none or pending) the tl_image job is queued first; then a
+//            new tl_piece_versions row (reason "draft", with the piece's
+//            current image_path), and the piece takes the text, the
+//            snapshot, the check (what still fails is marked: unbacked
+//            figures, overlap, notes, an unfinished rewrite),
+//            current_version_id, status draft and, when the image job was
+//            queued, image_source pending, with its claim released. A
+//            generated or uploaded image stays (New image is its own action).
 //            approved_version_id stays: approval follows the version, so a
 //            piece that was approved or waiting is a draft again.
 //
@@ -44,7 +48,9 @@
 // { status: "queued", available_at: now, resetAttempts: true, payload }, and
 // every payload keeps piece_id, person_id and who asked. A call that fails,
 // is cut off or cannot be read is tried again while attempts remain; after
-// the last, the piece goes back and the job fails. A database error is
+// the last, the piece goes back and the job fails, except a rewrite: the
+// draft it was fixing goes on as it was (rules, or save after a check), so a
+// paid, complete draft is never lost. A database error is
 // thrown, so the worker tries the job again.
 
 import { costCtx } from "../../_shared/paid/index.ts";
@@ -89,6 +95,8 @@ export interface TlDraftState {
   rewrite?: { for: "rules" | "check"; problems: string[] };
   rules_rewritten?: boolean;
   check_rewritten?: boolean;
+  /** A rewrite that gave no answer after its last attempt: the draft went on as it was. */
+  rewrite_unfinished?: { for: "rules" | "check"; reason: string };
   verdict?: CheckVerdict;
 }
 
@@ -103,7 +111,7 @@ export interface TlDraftDeps {
 interface PieceRow {
   id: string; person_id: string; client_id: string; kind: "post" | "article"; status: string; status_before_claim: string | null; planned_for: string | null; created_at: string | null;
   topic: string | null; angle: string | null; why_now: string | null; proof_kind: string | null; proof_id: string | null; own_post_id: string | null; proof_snapshot: ProofSnapshot | null;
-  body: string | null; image_path: string | null; claim_job_id: string | null;
+  body: string | null; image_path: string | null; image_source: string | null; claim_job_id: string | null;
 }
 
 interface PersonRow {
@@ -111,7 +119,9 @@ interface PersonRow {
   voice: (Partial<SocialVoice> & { corrections?: unknown }) | null; preferences: unknown;
 }
 
-const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, claim_job_id";
+const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, image_source, claim_job_id";
+/** A piece with one of these has no usable image yet, so a draft queues one; a generated or uploaded image is kept (New image is its own action). */
+const NEEDS_IMAGE = new Set([null, "none", "pending"]);
 
 const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
   if (r.error) throw new Error(`Could not ${what}: ${r.error.message}`);
@@ -191,6 +201,8 @@ export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): 
     if (!(e instanceof NoAnswer)) throw e;
     const reason = `The draft stopped at ${state.stage}: ${e.message}`;
     if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: { ...base, ...ids, state } };
+    // A rewrite that never finished keeps the whole draft it was fixing: the job moves on and save marks what still fails.
+    if (state.stage === "rewrite" && state.draft && state.rewrite) return next(rewriteGaveUp(state, reason));
     await release(db, piece, job.id, now);
     console.warn(`[thought-leadership] draft of ${pieceId} failed: ${reason}`);
     return end("failed", reason);
@@ -198,6 +210,20 @@ export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): 
 }
 
 // ── The stages ──────────────────────────────────────────────────────────────
+
+/**
+ * Where a draft goes when its rewrite gave no answer after the last attempt:
+ * a rules rewrite back to the rules (which then move on to the check), a
+ * check rewrite straight to save with the verdict it has (the draft is
+ * unchanged, so checking it again would pay for the same answer).
+ */
+function rewriteGaveUp(state: TlDraftState, reason: string): TlDraftState {
+  const { rewrite, ...rest } = state;
+  const unfinished = { for: rewrite!.for, reason: reason.slice(0, 300) };
+  return rewrite!.for === "rules"
+    ? { ...rest, stage: "rules", rules_rewritten: true, rewrite_unfinished: unfinished }
+    : { ...rest, stage: "save", check_rewritten: true, rewrite_unfinished: unfinished };
+}
 
 type End = (status: "skipped" | "failed" | "done", reason: string, extra?: Partial<JobOutcome>) => JobOutcome;
 
@@ -444,17 +470,21 @@ class Context {
     const check = {
       new_view: state.verdict?.new_view ?? null, sounds_like: state.verdict?.sounds_like ?? null, notes: state.verdict && !(state.verdict.new_view && state.verdict.sounds_like) ? state.verdict.notes : [],
       unbacked_figures: ev.unbacked, overlap: Math.round(ev.overlap * 1000) / 1000, overlap_with: ev.overlap > OVERLAP_LIMIT ? ev.overlapWith : null,
-      rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, checked_at: at,
+      rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
     };
 
     // The order rule (jobs.ts): the image job first, then the row that says an image is under way.
-    const image = await queueJob(this.db, "tl_image", this.job.client_id, { ...carried(payload), piece_id: this.piece.id, person_id: this.piece.person_id }, this.now);
+    // Only a piece with no usable image gets one; an image someone kept stays with the new copy.
+    const needsImage = NEEDS_IMAGE.has(this.piece.image_source ?? null);
+    const image = needsImage
+      ? await queueJob(this.db, "tl_image", this.job.client_id, { ...carried(payload), piece_id: this.piece.id, person_id: this.piece.person_id }, this.now)
+      : { queued: false };
     const version = must(await this.db.from("tl_piece_versions").insert({
       piece_id: this.piece.id, client_id: this.piece.client_id, title: text.title, hook: text.hook, body: text.body, sections: text.sections, hashtags: text.hashtags,
       image_path: this.piece.image_path, by, at, reason: "draft",
     }).select("id").single(), "save the version") as { id: string };
     const rows = must(await this.db.from("tl_pieces").update({
-      ...text, proof_snapshot: snapshot, check, current_version_id: version.id, status: "draft", image_source: "pending", drafted_by: by,
+      ...text, proof_snapshot: snapshot, check, current_version_id: version.id, status: "draft", ...(needsImage ? { image_source: "pending" } : {}), drafted_by: by,
       status_before_claim: null, claim_job_id: null, claimed_at: null, updated_at: at,
     }).eq("id", this.piece.id).eq("claim_job_id", this.job.id).select("id"), "save the draft") as unknown[] | null;
     // Taken over between this run's first read and this write: the version stays as history, never current.

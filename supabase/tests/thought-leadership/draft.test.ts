@@ -457,6 +457,52 @@ describe("runTlDraft", () => {
     expect(piece(m)).toMatchObject({ status: "approved", claim_job_id: null, status_before_claim: null, body: "Old body", current_version_id: "v-old" });
   });
 
+  it("keeps the draft when a rules rewrite never finishes, and saves it with the figure and the unfinished rewrite marked", async () => {
+    const m = seed();
+    const bad = post("I stopped trusting alert counts.", "Timing each response cut our response time by 73% in a quarter.");
+    const boom = new Error("overloaded");
+    const { ask, calls } = fakeAsk([bad, boom, boom, boom, PASS]);
+    const outs = await drive(m, job(), deps(ask), calls);
+    expect(outs.at(-1)).toMatchObject({ status: "done" });
+    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    expect(piece(m)).toMatchObject({ status: "draft", body: JSON.parse(bad).body, claim_job_id: null, check: { unbacked_figures: ["73%"], rewrite_unfinished: "rules" } });
+    expect(m.rows("tl_piece_versions")).toHaveLength(1);
+  });
+
+  it("keeps the draft when a check rewrite never finishes, and saves it with the check's notes without checking it again", async () => {
+    const m = seed();
+    const boom = new Error("overloaded");
+    const { ask, calls } = fakeAsk([GOOD_POST, fail("Repeats the team-growth post"), boom, boom, boom, PASS]);
+    const outs = await drive(m, job(), deps(ask), calls);
+    expect(outs.at(-1)).toMatchObject({ status: "done" });
+    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.check, DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.post]);
+    expect(piece(m)).toMatchObject({ status: "draft", body: JSON.parse(GOOD_POST).body, check: { new_view: false, notes: ["Repeats the team-growth post"], rewrite_unfinished: "check" } });
+  });
+
+  it("New copy on a piece with an uploaded image keeps the image and queues no image job", async () => {
+    const m = seed({ piece: { status: "draft", body: "Old body", hook: "Old hook", image_path: "c1/tl/piece-1-1.png", image_source: "uploaded" } });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    const outs = await drive(m, job(), deps(ask), calls);
+    expect(outs.at(-1)).toMatchObject({ status: "done", result: { image_queued: false } });
+    expect(m.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
+    expect(piece(m)).toMatchObject({ status: "draft", image_source: "uploaded", image_path: "c1/tl/piece-1-1.png" });
+    expect(m.rows("tl_piece_versions")[0]).toMatchObject({ image_path: "c1/tl/piece-1-1.png", reason: "draft" });
+  });
+
+  it("queues an image for a piece whose image is none, and keeps a generated one", async () => {
+    const none = seed({ piece: { image_source: "none" } });
+    const a = fakeAsk([GOOD_POST, PASS]);
+    await drive(none, job(), deps(a.ask), a.calls);
+    expect(none.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(1);
+    expect(piece(none).image_source).toBe("pending");
+
+    const generated = seed({ piece: { status: "approved", image_path: "c1/tl/piece-1-2.png", image_source: "generated" } });
+    const b = fakeAsk([GOOD_POST, PASS]);
+    await drive(generated, job(), deps(b.ask), b.calls);
+    expect(generated.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
+    expect(piece(generated)).toMatchObject({ status: "draft", image_source: "generated", image_path: "c1/tl/piece-1-2.png" });
+  });
+
   it("skips with the spend off and leaves the piece as it was", async () => {
     const m = seed();
     m.rows("app_settings")[0].value = "false";
