@@ -251,10 +251,11 @@ export function allowed(action: TlAction, caller: TlCaller, t: Target & { member
       return staff;
     case "client.sweep":
       return t.member || t.canWrite;
+    // A linked client user acts only while the switch is on; a person linked to a staff account (admin-only links) always may.
     case "piece.approve":
-      return linked;
+      return linked && (caller.staff || t.switchOn);
     case "piece.mark_posted":
-      return t.linkedUserId === null ? staff : linked;
+      return t.linkedUserId === null ? staff : linked && (caller.staff || t.switchOn);
     default:
       return staff || (t.member && t.switchOn);
   }

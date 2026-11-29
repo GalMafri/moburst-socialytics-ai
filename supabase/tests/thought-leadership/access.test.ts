@@ -137,8 +137,9 @@ describe("allowed", () => {
     [["person.link", "person.linkable_users", "estimate"], [true, true, false, false, false, false]],
     [["person.delete", "client.switch", "spend.switch"], [true, false, false, false, false, false]],
     [["client.sweep"], [true, true, true, true, true, true]],
-    [["piece.approve"], [false, false, false, false, true, true]],
-    [["piece.mark_posted"], [false, false, false, false, true, true]],
+    // A linked client user acts only while the switch is on, like any client user.
+    [["piece.approve"], [false, false, false, false, true, false]],
+    [["piece.mark_posted"], [false, false, false, false, true, false]],
   ];
 
   it("covers every action", () => {
@@ -158,6 +159,13 @@ describe("allowed", () => {
     expect(may("piece.mark_posted", STAFF, unlinked)).toBe(true);
     expect(may("piece.mark_posted", ADMIN, unlinked)).toBe(true);
     expect(may("piece.mark_posted", MEMBER, unlinked)).toBe(false);
+  });
+
+  it("lets a person linked to a staff account approve and mark posted while the switch is off", () => {
+    const toStaff = target({ linkedUserId: STAFF_ID, switchOn: false });
+    expect(may("piece.approve", STAFF, toStaff)).toBe(true);
+    expect(may("piece.mark_posted", STAFF, toStaff)).toBe(true);
+    expect(may("piece.approve", ADMIN, toStaff)).toBe(false);
   });
 
   it("lets nobody approve for an unlinked person", () => {
