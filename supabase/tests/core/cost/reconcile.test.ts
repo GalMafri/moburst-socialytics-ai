@@ -10,6 +10,7 @@ import {
   thresholdFrom,
   clearOwnKeyCache,
   hintMatches,
+  OPENAI_PACE_MS,
   type Credentials,
   type ReconcileDeps,
 } from "../../../functions/_shared/cost/reconcile";
@@ -61,6 +62,7 @@ function deps(routes: Record<string, Route>, missing: ProviderId[] = []) {
   const calls: Array<{ url: string; headers: Record<string, string> }> = [];
   const d: ReconcileDeps = {
     env: () => undefined,
+    sleep: async () => {},
     credentials: (p): Credentials => (missing.includes(p) ? { missing: `${p.toUpperCase()}_ADMIN_KEY` } : { headers: { "x-test-key": p } }),
     fetch: async (url, init) => {
       calls.push({ url, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
@@ -336,5 +338,73 @@ describe("this tool's own share of a shared organization", () => {
     await Promise.all([reconcileProvider("2026-11-22", "openai", ours(1), d), reconcileProvider("2026-11-23", "openai", ours(1), d)]);
     expect(calls.filter((u) => u.pathname === "/v1/organization/projects")).toHaveLength(1);
     expect(calls.filter((u) => u.pathname === "/v1/organization/projects/proj_a/api_keys")).toHaveLength(1);
+  });
+
+  // Every daily check from 24 Nov 2026 failed with OpenAI's "30 requests every 1 minute" 429:
+  // the key search read every project's key list back to back.
+  const KEY = "sk-proj-MINExxxxxxxxxxxxxxxxxxxxQ9z";
+  const projects = (ids: string[]) => ({ data: ids.map((id) => ({ id })), has_more: false, last_id: ids[ids.length - 1] });
+  const keys = (id: string, hint: string) => ({ data: [{ id, redacted_value: hint }], has_more: false, last_id: id });
+  const mineCost = (usd: number) => ({ object: "page", data: [{ object: "bucket", start_time: Date.UTC(2026, 10, 22) / 1000, end_time: Date.UTC(2026, 10, 23) / 1000, results: [{ object: "organization.costs.result", amount: { value: usd, currency: "usd" }, api_key_id: "key_mine" }] }], has_more: false, next_page: null });
+
+  it("OpenAI: stops looking through projects once this tool's key is found", async () => {
+    clearOwnKeyCache();
+    const { d, calls } = pathDeps({
+      "/v1/organization/projects": projects(["proj_a", "proj_b", "proj_c"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(1),
+    }, { openai: KEY });
+    const row = await reconcileProvider(DAY, "openai", ours(1), d);
+    expect(row).toMatchObject({ theirs_usd: 1, status: "ok" });
+    expect(calls.map((u) => u.pathname).filter((p) => p.endsWith("/api_keys"))).toEqual(["/v1/organization/projects/proj_a/api_keys"]);
+  });
+
+  it("OpenAI: spaces its organization calls under the 30-a-minute limit", async () => {
+    clearOwnKeyCache();
+    const { d, calls, slept } = pathDeps({
+      "/v1/organization/projects": projects(["proj_a", "proj_b"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_other", "sk-oth...aaa"),
+      "/v1/organization/projects/proj_b/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(1),
+    }, { openai: KEY });
+    await reconcileProvider(DAY, "openai", ours(1), d);
+    expect(calls).toHaveLength(4);
+    expect(slept).toEqual([OPENAI_PACE_MS, OPENAI_PACE_MS, OPENAI_PACE_MS]);
+    expect(OPENAI_PACE_MS).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it("OpenAI: a key id found in an earlier run is remembered, so the key list is not read again", async () => {
+    clearOwnKeyCache();
+    const saved = new Map<string, string[]>();
+    const remember = { get: async (name: string) => saved.get(name) ?? null, set: async (name: string, ids: string[]) => { saved.set(name, ids); } };
+    const first = pathDeps({
+      "/v1/organization/projects": projects(["proj_a"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(1),
+    }, { openai: KEY });
+    first.d.remember = remember;
+    await reconcileProvider(DAY, "openai", ours(1), first.d);
+    expect([...saved.values()]).toEqual([["key_mine"]]);
+    // The name it is kept under carries no part of the key.
+    expect([...saved.keys()][0]).not.toMatch(/MINE|Q9z|sk-proj/);
+
+    clearOwnKeyCache(); // the next day's run starts with nothing in memory
+    const second = pathDeps({ "/v1/organization/costs": mineCost(4) }, { openai: KEY });
+    second.d.remember = remember;
+    const row = await reconcileProvider(DAY, "openai", ours(4), second.d);
+    expect(second.calls.map((u) => u.pathname)).toEqual(["/v1/organization/costs"]);
+    expect(row).toMatchObject({ theirs_usd: 4, status: "ok" });
+  });
+
+  it("OpenAI: a memory that cannot be read falls back to the key list", async () => {
+    clearOwnKeyCache();
+    const { d } = pathDeps({
+      "/v1/organization/projects": projects(["proj_a"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(2),
+    }, { openai: KEY });
+    d.remember = { get: async () => { throw new Error("db down"); }, set: async () => { throw new Error("db down"); } };
+    const row = await reconcileProvider(DAY, "openai", ours(2), d);
+    expect(row).toMatchObject({ theirs_usd: 2, status: "ok" });
   });
 });

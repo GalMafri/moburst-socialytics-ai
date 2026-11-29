@@ -65,6 +65,15 @@ export interface ReconcileDeps {
   ownKey?: (provider: ProviderId) => Promise<string | null> | string | null;
   /** Waits between retries after a provider says "too many requests". Tests make it instant. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Keeps the key ids found for this tool's own key between runs, so a daily check reads the
+   * organization's key list once instead of every day. The name carries no part of the key.
+   * Left out, the key list is read once per process.
+   */
+  remember?: {
+    get(name: string): Promise<string[] | null>;
+    set(name: string, ids: string[]): Promise<void>;
+  };
 }
 
 export type Adapter = (day: string, deps: ReconcileDeps) => Promise<Theirs>;
@@ -154,10 +163,43 @@ type OwnKeys = { kind: "all" } | { kind: "ids"; ids: string[] } | { kind: "unrec
 const ownKeyCache = new Map<string, string[]>();
 /** Lookups in flight, so the days a run checks at the same time share one key-list read instead of each paging the organization. */
 const ownKeyInFlight = new Map<string, Promise<Scanned | { error: string }>>();
-/** Tests reset the cache of key ids. */
+
+/**
+ * OpenAI's organization endpoints allow 30 requests a minute for the admin key. Every
+ * call waits its turn, this long after the one before, so a key search through many
+ * projects never trips the limit (every daily check from 24 Nov 2026 failed with a 429).
+ */
+export const OPENAI_PACE_MS = 2_100;
+let openaiTurn: Promise<unknown> = Promise.resolve();
+let openaiCallsMade = 0;
+function openaiPaced<T>(deps: ReconcileDeps, call: () => Promise<T>): Promise<T> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const run = openaiTurn.then(async () => {
+    if (openaiCallsMade++ > 0) await sleep(OPENAI_PACE_MS);
+    return call();
+  });
+  openaiTurn = run.catch(() => undefined);
+  return run;
+}
+
+/** Tests reset the cache of key ids and the OpenAI pacing. */
 export function clearOwnKeyCache(): void {
   ownKeyCache.clear();
   ownKeyInFlight.clear();
+  openaiTurn = Promise.resolve();
+  openaiCallsMade = 0;
+}
+
+/** A short fingerprint of a key, so a remembered key id is filed under a name that carries none of the key. */
+function keyFingerprint(key: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 
 /** Finds this tool's key ids once per process, from the organization's key list read with the admin key. */
@@ -179,7 +221,7 @@ async function ownKeyIds(provider: ProviderId, deps: ReconcileDeps, list: (key: 
   if (cached) return { kind: "ids", ids: cached };
   let pending = ownKeyInFlight.get(cacheKey);
   if (!pending) {
-    pending = list(key);
+    pending = rememberedOrListed(provider, key, deps, list);
     ownKeyInFlight.set(cacheKey, pending);
   }
   let found: Scanned | { error: string };
@@ -196,6 +238,32 @@ async function ownKeyIds(provider: ProviderId, deps: ReconcileDeps, list: (key: 
   }
   ownKeyCache.set(cacheKey, found.ids);
   return { kind: "ids", ids: found.ids };
+}
+
+/**
+ * The key ids an earlier run found (deps.remember), else the organization's key list. Ids found
+ * in the list are remembered for the next run. A memory that cannot be read or written only costs a
+ * key-list read; it never fails the check.
+ */
+async function rememberedOrListed(provider: ProviderId, key: string, deps: ReconcileDeps, list: (key: string) => Promise<Scanned | { error: string }>): Promise<Scanned | { error: string }> {
+  const name = `own-key-ids:${provider}:${keyFingerprint(key)}`;
+  if (deps.remember) {
+    try {
+      const ids = await deps.remember.get(name);
+      if (Array.isArray(ids) && ids.length && ids.every((id) => typeof id === "string")) return { ids, keys: 0, hints: [] };
+    } catch {
+      /* read the key list instead */
+    }
+  }
+  const found = await list(key);
+  if (deps.remember && !("error" in found) && found.ids.length) {
+    try {
+      await deps.remember.set(name, found.ids);
+    } catch {
+      /* the next run reads the key list again */
+    }
+  }
+  return found;
 }
 
 /** Anthropic: GET /v1/organizations/api_keys (Admin API), paged with after_id; each key has partial_key_hint. */
@@ -227,7 +295,8 @@ async function openaiKeyIds(deps: ReconcileDeps, headers: Record<string, string>
     for (let i = 0; i < MAX_PAGES; i++) {
       const q = new URLSearchParams({ limit: "100" });
       if (after) q.set("after", after);
-      const r = await getJson(deps, "openai", providerUrl("openai", `${path}?${q}`, deps.env), headers);
+      const url = providerUrl("openai", `${path}?${q}`, deps.env);
+      const r = await openaiPaced(deps, () => getJson(deps, "openai", url, headers));
       if (!r.ok) return r.reason;
       for (const item of Array.isArray(r.body?.data) ? r.body.data : []) each(item);
       if (!r.body?.has_more || !r.body?.last_id) return null;
@@ -247,6 +316,8 @@ async function openaiKeyIds(deps: ReconcileDeps, headers: Record<string, string>
         if (hintMatches(k?.redacted_value, key) && typeof k?.id === "string") found.ids.push(k.id);
       });
       if (e) return { error: e };
+      // A key belongs to one project: once it is found, the other projects need not be read.
+      if (found.ids.length) break;
     }
     return found;
   });
@@ -321,7 +392,8 @@ export const openaiCosts: Adapter = async (day, deps) => {
     const q = new URLSearchParams({ start_time: String(s), end_time: String(e), bucket_width: "1d", limit: "1" });
     if (mine) q.set("group_by", "api_key_id");
     if (page) q.set("page", page);
-    const r = await getJson(deps, "openai", providerUrl("openai", `/v1/organization/costs?${q}`, deps.env), cred.headers);
+    const url = providerUrl("openai", `/v1/organization/costs?${q}`, deps.env);
+    const r = await openaiPaced(deps, () => getJson(deps, "openai", url, cred.headers));
     if (!r.ok) return { kind: "error", reason: r.reason };
     if (!Array.isArray(r.body?.data)) return { kind: "unreconciled", reason: "OpenAI's cost report did not have the documented shape (no data array)" };
     for (const bucket of r.body.data) {
