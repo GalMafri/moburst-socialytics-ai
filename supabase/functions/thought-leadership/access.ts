@@ -4,9 +4,10 @@
 // docs/superpowers/specs/2026-11-29-thought-leadership-design.md):
 //
 //   - targetOf: the client of an action comes from the row acted on (the
-//     person, piece or proof), never the body. Only adding a person, adding
-//     proof, the client switch, the estimate and the client's spend switch
-//     name their client in the body. Every other id in the body must belong
+//     person, piece or proof), never the body. Only the work on a client
+//     itself (adding a person, adding proof, the client switch, the estimate,
+//     the client's spend switch, the proof refresh and the sweep) names its
+//     client in the body. Every other id in the body must belong
 //     to that client, else 404, so a body can never pair one company's client
 //     with another company's row.
 //   - callerFor: a signed-in person. The operational secret never stands in
@@ -84,18 +85,19 @@ const ROW: Record<RowKind, { key: string; table: string; columns: string }> = {
 };
 type Row = { id: string; client_id: string; user_id?: string | null; person_id?: string | null };
 
-/** The actions whose client is named in the body (spend.switch only with client_id; without it, the global switch). */
-const BODY_CLIENT: ReadonlySet<TlAction> = new Set(["person.add", "proof.add", "client.switch", "estimate", "spend.switch"]);
-const ANY_ROW: RowKind[] = ["piece", "person", "proof"];
-/** For every other action, the rows that may carry its client, in order: the first one named in the body is the row acted on. */
+/**
+ * The actions whose client is named in the body: work on the client itself
+ * (the proof refresh and the sweep are client-wide). spend.switch only with
+ * client_id; without it, the global switch.
+ */
+const BODY_CLIENT: ReadonlySet<TlAction> = new Set(["person.add", "proof.add", "client.switch", "estimate", "spend.switch", "proof.refresh", "client.sweep"]);
+/** For every other action, the row that carries its client. */
 const ANCHOR: Partial<Record<TlAction, RowKind[]>> = {
   "person.archive": ["person"], "person.restore": ["person"], "person.update": ["person"], "person.link": ["person"],
   "person.linkable_users": ["person"], "person.read": ["person"], "person.delete": ["person"], "plan.extend": ["person"],
   "proof.remove": ["proof"],
   "piece.draft": ["piece"], "piece.edit": ["piece"], "piece.new_copy": ["piece"], "piece.new_image": ["piece"], "piece.upload_image": ["piece"],
   "piece.send": ["piece"], "piece.approve": ["piece"], "piece.mark_posted": ["piece"], "piece.discard": ["piece"],
-  // Client-wide work started from a screen about a person, a piece or proof.
-  "proof.refresh": ANY_ROW, "client.sweep": ANY_ROW,
 };
 
 /** The global spend switch's client: none. Named, so the cost guard does not read the target as a cost recorded without a client. */

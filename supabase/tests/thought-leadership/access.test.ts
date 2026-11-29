@@ -223,9 +223,11 @@ describe("targetOf", () => {
     await expect(targetOf(db, "person.add", { client_id: MISSING })).rejects.toMatchObject({ status: 404 });
   });
 
-  it("takes the client from the body only for adding a person, adding proof, the client switch, the estimate and the client's spend switch", async () => {
+  const BODY_CLIENT = ["person.add", "proof.add", "client.switch", "estimate", "spend.switch", "proof.refresh", "client.sweep"];
+
+  it("takes the client from the body only for adding a person, adding proof, the client switch, the estimate, the client's spend switch, the proof refresh and the sweep", async () => {
     const { db } = world();
-    for (const action of ["person.add", "proof.add", "client.switch", "estimate", "spend.switch"] as TlAction[]) {
+    for (const action of BODY_CLIENT as TlAction[]) {
       expect(await targetOf(db, action, { client_id: A }), action).toEqual({ clientId: A, linkedUserId: null, switchOn: true });
     }
     expect(await targetOf(db, "person.add", { client_id: C })).toMatchObject({ clientId: C, switchOn: false });
@@ -233,7 +235,7 @@ describe("targetOf", () => {
 
   it("never takes the client from the body for anything else", async () => {
     const { db } = world();
-    for (const action of TL_ACTIONS.filter((a) => !["person.add", "proof.add", "client.switch", "estimate", "spend.switch"].includes(a))) {
+    for (const action of TL_ACTIONS.filter((a) => !BODY_CLIENT.includes(a))) {
       await expect(targetOf(db, action, { client_id: A }), action).rejects.toMatchObject({ status: 400 });
     }
   });
@@ -248,10 +250,12 @@ describe("targetOf", () => {
     expect(await targetOf(db, "spend.switch", { on: true })).toEqual({ clientId: null, linkedUserId: null, switchOn: false });
   });
 
-  it("anchors the client-wide actions on any row of the client", async () => {
+  it("asks which client for the sweep and the proof refresh, and checks any row they name against it", async () => {
     const { db } = world();
-    expect(await targetOf(db, "client.sweep", { person_id: P_DANA })).toMatchObject({ clientId: A, linkedUserId: DANA });
-    expect(await targetOf(db, "proof.refresh", { proof_id: PR_B })).toMatchObject({ clientId: B });
+    await expect(targetOf(db, "client.sweep", { person_id: P_DANA })).rejects.toMatchObject({ status: 400 });
+    await expect(targetOf(db, "proof.refresh", { proof_id: PR_A })).rejects.toMatchObject({ status: 400 });
+    await expect(targetOf(db, "client.sweep", { client_id: A, person_id: P_B })).rejects.toMatchObject({ status: 404 });
+    expect(await targetOf(db, "proof.refresh", { client_id: B })).toEqual({ clientId: B, linkedUserId: null, switchOn: true });
   });
 });
 
@@ -401,6 +405,18 @@ describe("the door", () => {
       (w.rows("clients").find((c) => c.id === A) as Record<string, unknown>).thought_leadership_enabled = false;
       expect((await door.handle(req({ action: "piece.edit", piece_id: PC_A }, bearer("tok-a")), d)).status).toBe(403);
       expect(handler).not.toHaveBeenCalled();
+    });
+
+    it.each(["client.sweep", "proof.refresh"] as TlAction[])("refuses %s for another company's client_id (requireMember 403), and runs it for the member's own", async (action) => {
+      const handler = vi.fn(async () => ({ ok: true }));
+      const sweep = vi.fn(async () => ({ pieces: 0, people: 0, images: 0 }));
+      const { d } = deps({ actions: { [action]: handler }, sweep });
+      expect(await read(await door.handle(req({ action, client_id: B }, bearer("tok-a")), d))).toMatchObject({ status: 403, body: { error: "You do not have access to this client." } });
+      expect(handler).not.toHaveBeenCalled();
+      expect(sweep).not.toHaveBeenCalled();
+      expect(await read(await door.handle(req({ action, client_id: A }, bearer("tok-a")), d))).toEqual({ status: 200, cors: "*", body: { ok: true } });
+      expect(handler.mock.calls[0][2]).toEqual({ clientId: A, linkedUserId: null, switchOn: true });
+      expect(sweep).toHaveBeenCalledWith(expect.anything(), A, NOW);
     });
 
     it("refuses a client member linking a person", async () => {
