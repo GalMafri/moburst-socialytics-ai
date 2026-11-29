@@ -61,8 +61,21 @@ describe("personPosts", () => {
   it("reads the author's name and headline", () => {
     expect(r.author).toEqual({ name: "Jane Doe", headline: "CMO at Example Co" });
   });
+  it("matches an encoded or differently cased identifier, and falls back to the profile address when the identifier differs", () => {
+    const post = (a: Record<string, unknown>) => ({ type: "post", id: "9", content: "x", linkedinUrl: "https://www.linkedin.com/posts/a", author: a, postedAt: { date: "2026-11-01T00:00:00.000Z" } });
+    expect(personPosts([post({ publicIdentifier: "J%C3%A9r%C3%B4me-Bo" })], "jérôme-bo").posts).toHaveLength(1);
+    expect(personPosts([post({ publicIdentifier: "ACoAAB12345", linkedinUrl: "https://www.linkedin.com/in/jane-doe/" })], "jane-doe").posts).toHaveLength(1);
+    expect(personPosts([post({ publicIdentifier: "%E0%A4%A" })], "jane-doe").posts).toHaveLength(0);
+  });
+
+  it("counts the posts by someone else, so a read that found only those is not taken as a good read", () => {
+    const post = (who: string) => ({ type: "post", id: who, content: "x", linkedinUrl: "https://www.linkedin.com/posts/a", author: { publicIdentifier: who }, postedAt: { date: "2026-11-01T00:00:00.000Z" } });
+    expect(personPosts([post("someone-else"), post("another-one")], "jane-doe")).toMatchObject({ posts: [], others: 2 });
+    expect(r.others).toBeGreaterThan(0);
+  });
+
   it("gives nothing for an empty or error payload, never throws", () => {
-    const empty = { posts: [], author: { name: null, headline: null } };
+    const empty = { posts: [], author: { name: null, headline: null }, others: 0 };
     expect(personPosts([], "jane-doe")).toEqual(empty);
     expect(personPosts([{ error: "not_found" }], "jane-doe")).toEqual(empty);
     expect(personPosts(null as never, "jane-doe")).toEqual(empty);

@@ -6,6 +6,9 @@
 // stage per pending row (scrape, one extraction call, facts kept only when
 // their quote is in the page), ending when no pending row is left.
 // Spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md, 8.4.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import { useTestMeter } from "../paid/testMeter.ts";
@@ -64,6 +67,22 @@ describe("quoteFound", () => {
     expect(quoteFound("revenue grew by 45%", "**Revenue** grew by 45%.")).toBe(true);
     // The first occurrence is cut inside a figure, a later one is whole.
     expect(quoteFound("revenue grew 4", "Revenue grew 45% in 2025, and revenue grew 4 times since 2020.")).toBe(true);
+  });
+
+  it("reads a point or comma followed by a digit as part of the number, at either end of the quote", () => {
+    expect(quoteFound("revenue grew 45", "Revenue grew 45.5% this year.")).toBe(false);
+    expect(quoteFound("the team grew 1", "The team grew 1,200 people strong.")).toBe(false);
+    expect(quoteFound("5% this year says the report", "Revenue grew 45.5% this year says the report.")).toBe(false);
+    expect(quoteFound("200 people strong in total", "The team grew 1,200 people strong in total.")).toBe(false);
+    // A sentence's point or a list's comma still ends a number.
+    expect(quoteFound("revenue grew by 45", "Revenue grew by 45. Then it fell.")).toBe(true);
+    expect(quoteFound("revenue grew by 45", "Revenue grew by 45, then it fell.")).toBe(true);
+    expect(quoteFound("revenue grew 45.5%", "Revenue grew 45.5% this year.")).toBe(true);
+  });
+
+  it("has no invisible characters written into its source (the classes use escapes)", () => {
+    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "functions", "thought-leadership", "proof", "normalise.ts"), "utf8");
+    expect(src).not.toMatch(/[\u200B-\u200D\u2060\uFEFF\u00AD\u00A0\u2000-\u200A\u202F\u205F\u3000]/);
   });
 
   it("refuses a quote that is not on the page, and one too short to stand as a quote", () => {

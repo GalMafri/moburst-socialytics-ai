@@ -39,7 +39,7 @@ export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], fr
   const articleWeeks = ARTICLE_WEEKS[cadence.articles_per_month];
   const live = pieces.filter((p) => p.status !== "discarded" && p.planned_for);
   const heldPosts = new Set(live.filter((p) => p.kind === "post" && !p.date_passed).map((p) => String(p.planned_for).slice(0, 10)));
-  const articles = live.filter((p) => p.kind === "article").map((p) => String(p.planned_for).slice(0, 10));
+  const articles = live.filter((p) => p.kind === "article" && !p.date_passed).map((p) => String(p.planned_for).slice(0, 10));
   const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
   const slots: Slot[] = [];
   const wednesdays = new Map<string, Date[]>();

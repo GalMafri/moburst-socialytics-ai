@@ -37,6 +37,7 @@ export interface Target {
   pieceId?: string;
   linkedUserId: string | null;
   switchOn: boolean;
+  demo?: boolean;
 }
 
 export type TlActionHandler = (db: Db, caller: TlCaller, target: Target, body: Record<string, unknown>) => Promise<unknown>;
@@ -110,7 +111,7 @@ export async function targetOf(db: Db, action: TlAction, body: Record<string, un
     if (ids.client && ids.client !== clientId) throw new HttpError(404, NOT_FOUND);
   }
 
-  const { data: client, error } = await db.from("clients").select("id, thought_leadership_enabled").eq("id", clientId).maybeSingle();
+  const { data: client, error } = await db.from("clients").select("id, thought_leadership_enabled, demo_job_id").eq("id", clientId).maybeSingle();
   if (error) throw new Error(`Could not read the client: ${error.message}`);
   if (!client) throw new HttpError(404, NOT_FOUND);
 
@@ -139,6 +140,7 @@ export async function targetOf(db: Db, action: TlAction, body: Record<string, un
   const target: Target = { clientId, linkedUserId, switchOn: (client as { thought_leadership_enabled: boolean }).thought_leadership_enabled === true };
   if (personId) target.personId = personId;
   if (anchor?.kind === "piece") target.pieceId = anchor.row.id;
+  if ((client as { demo_job_id?: string | null }).demo_job_id) target.demo = true;
   return target;
 }
 
@@ -149,7 +151,7 @@ export function sessionToken(req: Request): string {
   return jwt;
 }
 
-async function sessionUser(jwt: string): Promise<string> {
+export async function sessionUser(jwt: string): Promise<string> {
   if (oauthClientOf(jwt)) throw new AuthzError(403, OAUTH_READ_ONLY);
   const asCaller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false },
@@ -159,9 +161,9 @@ async function sessionUser(jwt: string): Promise<string> {
   return data.user.id;
 }
 
-export async function callerFor(req: Request, clientId: string | null, db: Db): Promise<TlCaller> {
+export async function callerFor(req: Request, clientId: string | null, db: Db, verified?: string): Promise<TlCaller> {
   const jwt = sessionToken(req);
-  const userId = clientId ? await requireMember(req, clientId) : await sessionUser(jwt);
+  const userId = clientId ? await requireMember(req, clientId) : verified ?? await sessionUser(jwt);
   const { data, error } = await db.from("user_roles").select("role").eq("user_id", userId);
   if (error) throw new AuthzError(500, `Role check failed: ${error.message}`);
   const roles = new Set(((data ?? []) as Array<{ role: string }>).map((r) => r.role));
@@ -176,6 +178,7 @@ export function standing(caller: TlCaller): { member: boolean; canWrite: boolean
 export function allowed(action: TlAction, caller: TlCaller, t: Target & { member: boolean; canWrite: boolean }): boolean {
   const staff = caller.staff && t.canWrite;
   const linked = t.linkedUserId !== null && caller.userId === t.linkedUserId;
+  if (t.demo && !caller.admin) return false; // a demo client is for admins only
   switch (action) {
     case "client.switch":
     case "spend.switch":

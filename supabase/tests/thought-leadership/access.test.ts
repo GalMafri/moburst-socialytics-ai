@@ -393,6 +393,31 @@ describe("the door", () => {
       expect((await door.handle(req({ action: "piece.edit", piece_id: PC_A }), d)).status).toBe(401);
     });
 
+    it("answers a bad or missing session 401 before reading any row, so a stranger never learns which ids exist", async () => {
+      const handler = vi.fn(async () => ({ ok: true }));
+      const w = world();
+      const db = vi.fn(() => w.db);
+      const d = { db, secret: "op-secret", now: () => NOW, actions: { "piece.edit": handler }, jobs: {} };
+      for (const piece_id of [PC_A, MISSING]) {
+        expect((await door.handle(req({ action: "piece.edit", piece_id }, bearer("tok-nobody")), d)).status).toBe(401);
+        expect((await door.handle(req({ action: "piece.edit", piece_id }), d)).status).toBe(401);
+      }
+      expect(db).not.toHaveBeenCalled();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("refuses everyone but an admin on a demo client, as the demo rows' row access does", async () => {
+      const handler = vi.fn(async () => ({ ok: true }));
+      const { w, d } = deps({ actions: { "piece.edit": handler, "client.sweep": handler } });
+      (w.rows("clients").find((c) => c.id === A) as Record<string, unknown>).demo_job_id = u(77);
+      expect((await door.handle(req({ action: "piece.edit", piece_id: PC_A }, bearer("tok-staff")), d)).status).toBe(403);
+      expect((await door.handle(req({ action: "piece.edit", piece_id: PC_A }, bearer("tok-a")), d)).status).toBe(403);
+      expect((await door.handle(req({ action: "client.sweep", client_id: A }, bearer("tok-a")), d)).status).toBe(403);
+      expect(handler).not.toHaveBeenCalled();
+      expect((await door.handle(req({ action: "piece.edit", piece_id: PC_A }, bearer("tok-admin")), d)).status).toBe(200);
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
     it("answers 400 for an unknown action", async () => {
       const { d } = deps();
       expect(await read(await door.handle(req({ action: "piece.explode", piece_id: PC_A }, bearer("tok-admin")), d))).toMatchObject({ status: 400, cors: "*" });

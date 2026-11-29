@@ -10,6 +10,8 @@ import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
 import { engagement, performanceOf } from "../../functions/thought-leadership/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership/learn/learnJob.ts";
+import { DECIDE, decideAt } from "../../functions/thought-leadership/learn/prompts.ts";
+import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const DAY = 86_400_000;
@@ -422,6 +424,42 @@ describe("runTlLearn", () => {
     expect(p.topics).toEqual([{ name: "Zero trust", state: "learned" }]);
   });
 
+  it("finishes the learning without a new look when the look call fails on its last attempt, keeping the stored look", async () => {
+    const stored = { synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
+    const m = seed({ files: [`${CANDIDATES}/1.jpg`, "c1/people/p1/look-a-2.jpg"], person: { look: stored } });
+    const { ask } = fakeAsk({ "tl.look": "not json" });
+    const state = { stage: "look", voice: null, topics: ["Zero trust"] };
+    const retry = await runTlLearn(m.db, job({ state }, { attempts: 1, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(retry).toMatchObject({ status: "queued", payload: { state: { stage: "look" } } });
+    const last = await runTlLearn(m.db, job({ state }, { attempts: 3, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(last).toMatchObject({ status: "queued", resetAttempts: true, payload: { state: { stage: "finish", topics: ["Zero trust"] } } });
+    expect(last.payload!.state).not.toHaveProperty("look");
+    const done = await runTlLearn(m.db, job({ state: last.payload!.state }), deps(ask, m.db.storage));
+    expect(done.status).toBe("done");
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", look: stored });
+    expect(m.files(BUCKET)).toContain("c1/people/p1/look-a-2.jpg");
+  });
+
+  it("also finishes when the look stage throws on its last attempt", async () => {
+    const m = seed({ files: [`${CANDIDATES}/1.jpg`] });
+    const ask = async (cost: { feature: string }) => {
+      if (cost.feature === "tl.look") throw new Error("Anthropic API error 400: image too large");
+      return { text: "", stopReason: "end_turn", raw: null };
+    };
+    const last = await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: [] } }, { attempts: 3, max_attempts: 3 }), deps(ask as never, m.db.storage));
+    expect(last).toMatchObject({ status: "queued", payload: { state: { stage: "finish" } } });
+  });
+
+  it("leaves an image over 3.5 MB out of the look call, so its base64 stays under the model's 5 MB", async () => {
+    const m = seed();
+    await m.db.storage.from(BUCKET).upload(`${CANDIDATES}/1.jpg`, new Uint8Array(3.4 * 1024 * 1024).fill(0xff));
+    await m.db.storage.from(BUCKET).upload(`${CANDIDATES}/2.jpg`, new Uint8Array(3.6 * 1024 * 1024).fill(0xff));
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "photo" }], style: {} }) });
+    await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: [] } }), deps(ask, m.db.storage));
+    const content = (calls[0].body.messages as Array<{ content: Array<{ type: string }> }>)[0].content;
+    expect(content.filter((b) => b.type === "image")).toHaveLength(1);
+  });
+
   it("queues the first plan once, only for a person with no pieces", async () => {
     const m = seed();
     const { ask } = fakeAsk();
@@ -510,5 +548,19 @@ describe("runTlPref", () => {
     const o = await runTlPref(m.db, job({}, { id: "job-pref", kind: "tl_pref", attempts: 3, max_attempts: 3 }), { now: () => NOW, ask });
     expect(o.status).toBe("failed");
     expect(m.rows("tl_signals").filter((s) => !s.merged_at)).toHaveLength(3);
+  });
+});
+
+// ── The preferences prompt frame ────────────────────────────────────────────
+
+describe("prefPrompt and the shared merge prompt", () => {
+  it("finds the shared prompt's decide paragraph, which the frame is cut at", () => {
+    const parts = mergePrompt("Dana", [], { kind: "revise_note", note: "" }).split("\n\n");
+    expect(parts.some((x) => x.startsWith(DECIDE))).toBe(true);
+    expect(decideAt(parts)).toBeGreaterThan(1);
+  });
+
+  it("refuses to build the prompt when the marker is gone, with an error the job records, never a quietly broken prompt", () => {
+    expect(() => decideAt(["Intro", "Rules", "What happened"])).toThrow(/merge prompt/);
   });
 });

@@ -208,11 +208,18 @@ function memorySignal(s: Signal): MemorySignal | string | null {
   return null;
 }
 
-const DECIDE = "Decide what this tells us";
+export const DECIDE = "Decide what this tells us";
+
+// mergePrompt's closing part; the frame is cut there, so a missing marker is an error.
+export function decideAt(parts: string[]): number {
+  const at = parts.findIndex((x) => x.startsWith(DECIDE));
+  if (at < 2) throw new Error(`The shared merge prompt changed: "${DECIDE}" is missing or moved.`);
+  return at;
+}
 
 function happened(prompt: string): string[] {
   const parts = prompt.split("\n\n");
-  const decide = parts.findIndex((x) => x.startsWith(DECIDE));
+  const decide = decideAt(parts);
   return decide > 2 ? parts.slice(2, decide) : [];
 }
 
@@ -233,7 +240,7 @@ export function prefPrompt(name: string | null, current: Preference[], signals: 
   }
   if (!sections.length) return null;
   frame ??= mergePrompt(who, current, { kind: "revise_note", note: "" }).split("\n\n");
-  const decide = frame.findIndex((x) => x.startsWith(DECIDE));
+  const decide = decideAt(frame);
   return [
     ...frame.slice(0, 2),
     `${who} and the team did ${sections.length === 1 ? "this" : `these ${sections.length} things`} on ${who}'s LinkedIn posts, oldest first. Take them together.`,

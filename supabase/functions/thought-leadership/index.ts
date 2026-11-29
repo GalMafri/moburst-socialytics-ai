@@ -17,7 +17,7 @@ import { runTlDraft } from "./draft/draftJob.ts";
 import { runTlImage } from "./imageJob.ts";
 import { callEnvFromDeno, callFunction } from "../_shared/invoke.ts";
 import { discoverPages } from "./proof/discover.ts";
-import { allowed, callerFor, isTlAction, sessionToken, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
+import { allowed, callerFor, isTlAction, sessionToken, sessionUser, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
 import { tlActions } from "./actions/table.ts";
 
@@ -86,11 +86,11 @@ async function runJob(req: Request, body: Record<string, unknown>, deps: DoorDep
 async function runAction(req: Request, body: Record<string, unknown>, deps: DoorDeps): Promise<Response> {
   const action = body.action;
   if (!isTlAction(action)) throw new HttpError(400, "That action is not known.");
-  // A person's session before any row is read; the operational secret is refused.
-  sessionToken(req);
+  // The session is verified before any row is read; the operational secret is refused.
+  const userId = await sessionUser(sessionToken(req));
   const db = deps.db();
   const target = await targetOf(db, action, body);
-  const caller = await callerFor(req, target.clientId, db);
+  const caller = await callerFor(req, target.clientId, db, userId);
   if (!allowed(action, caller, { ...target, ...standing(caller) })) throw new HttpError(403, "You cannot do this here.");
   if (target.clientId) await sweepFirst(deps, db, target.clientId, deps.now());
   const handler = deps.actions[action];

@@ -26,7 +26,7 @@ export const RETRY_MINUTES = 5;
 export const FEATURES = { voice: "tl.voice", angles: "tl.angles", topics: "tl.topics", look: "tl.look", preferences: "tl.preferences" } as const;
 
 const BUCKET = "design-references";
-const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 3.5 * 1024 * 1024; // raw; its base64 stays under the model's 5 MB
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 const FIELD_DAYS = 60;
 const FIELD_POSTS = 12;
@@ -121,8 +121,9 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
       default: return { status: "failed", reason: `Unknown learning stage ${String(state.stage)}.`, payload: { ...base, state: null } };
     }
   } catch (e) {
-    if (!(e instanceof NoAnswer)) throw e;
-    return await learningFailed(db, job, person, base, state, e.message, now);
+    // The look is optional: retried, then skipped (learningFailed).
+    if (!(e instanceof NoAnswer) && state.stage !== "look") throw e;
+    return await learningFailed(db, job, person, base, state, e instanceof Error ? e.message : String(e), now);
   }
 }
 
@@ -133,6 +134,11 @@ function next(person: PersonRow, base: Record<string, unknown>, state: TlLearnSt
 async function learningFailed(db: Db, job: ScheduledJob, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, why: string, now: Date): Promise<JobOutcome> {
   const reason = `Learning stopped at ${state.stage}: ${why}`;
   if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: { ...base, state } };
+  if (state.stage === "look") {
+    console.warn(`[thought-leadership] learning ${person.id} kept the old look: ${reason}`);
+    const { look: _unjudged, ...rest } = state;
+    return next(person, base, { ...rest, stage: "finish" }, now);
+  }
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] learning ${person.id} failed: ${reason}`);
   return { status: "failed", reason, payload: { ...base, state: null } };
@@ -345,7 +351,12 @@ export async function runTlPref(db: Db, job: ScheduledJob, deps: TlPrefDeps): Pr
 
   const prefs = asPreferences(person.preferences);
   const current = Array.isArray(prefs.items) ? prefs.items : [];
-  const prompt = prefPrompt(person.full_name, current, signals);
+  let prompt: string | null;
+  try {
+    prompt = prefPrompt(person.full_name, current, signals);
+  } catch (e) {
+    return { status: "failed", reason: `Preferences not merged: ${e instanceof Error ? e.message : String(e)}`, payload: base };
+  }
   let items = current;
   let ops = 0;
   if (prompt) {

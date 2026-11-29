@@ -4,13 +4,14 @@ import type { Target, TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
 import { queueJob, spendOn } from "../jobs.ts";
 import { IMAGE_BUCKET } from "../imageJob.ts";
+import { articleMarkdown } from "../draft/prompt.ts";
 import { addSignal } from "./preferences.ts";
 import { type ActionDeps, DAY, LIMITS, limitJobs, must, NOT_FOUND, requester, TAG, textField } from "./limits.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 interface Piece {
-  id: string; client_id: string; person_id: string; status: string; title: string | null; hook: string | null; body: string | null; sections: unknown;
+  id: string; client_id: string; person_id: string; kind: string; status: string; title: string | null; hook: string | null; body: string | null; sections: unknown;
   hashtags: string[] | null; image_path: string | null; current_version_id: string | null; approved_version_id: string | null;
 }
 type Content = Pick<Piece, "title" | "hook" | "body" | "sections" | "hashtags">;
@@ -20,7 +21,7 @@ const CHANGED = "This piece changed while you were working on it. Reload it and 
 const BAD_IMAGE = "Upload a PNG or JPEG image of at most 8 MB.";
 
 async function pieceOf(db: Db, id: string): Promise<Piece> {
-  const p = must(await db.from("tl_pieces").select("id, client_id, person_id, status, title, hook, body, sections, hashtags, image_path, current_version_id, approved_version_id").eq("id", id).maybeSingle(), "read the piece") as Piece | null;
+  const p = must(await db.from("tl_pieces").select("id, client_id, person_id, kind, status, title, hook, body, sections, hashtags, image_path, current_version_id, approved_version_id").eq("id", id).maybeSingle(), "read the piece") as Piece | null;
   if (!p) throw new HttpError(404, NOT_FOUND);
   if (p.status === "drafting") throw new HttpError(409, REWRITING);
   if (p.status === "published") throw new HttpError(409, "This piece is already posted.");
@@ -64,6 +65,10 @@ function contentAfter(p: Piece, body: Record<string, unknown>): Content {
   if (h !== undefined) {
     if (h !== null && (!Array.isArray(h) || h.length > 10 || h.some((x) => typeof x !== "string"))) throw new HttpError(400, "Send at most 10 hashtags, each as text.");
     next.hashtags = ((h ?? []) as string[]).map((x) => x.trim().slice(0, 60)).filter(Boolean);
+  }
+  // An article's body follows its opening and sections, as at draft time.
+  if (p.kind === "article" && (s !== undefined || body.hook !== undefined)) {
+    next.body = articleMarkdown({ hook: next.hook ?? "", sections: Array.isArray(next.sections) ? next.sections : [] }) || null;
   }
   return next;
 }

@@ -39,8 +39,8 @@ export function normalise(s: string): string {
     .replace(/[‘’‚‛′´]/g, "'")
     .replace(/[“”„‟″«»]/g, "\"")
     .replace(/[‐-―−﹘﹣－]/g, "-")
-    .replace(/[​-‍⁠﻿­]/g, "")
-    .replace(/[\s  -   　]+/g, " ");
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, "")
+    .replace(/[\s\u00A0\u2000-\u200A\u202F\u205F\u3000]+/g, " ");
   return t.trim().toLowerCase();
 }
 
@@ -52,10 +52,18 @@ export const MIN_QUOTE_WORDS = 3;
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const isWordChar = (c: string | undefined) => c !== undefined && WORD_CHAR.test(c);
+const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
+const isMark = (c: string | undefined) => c === "." || c === ",";
+
+// A point or comma between digits continues a number (45.5, 1,200).
+function cutsNumber(text: string, at: number, end: number): boolean {
+  return (isDigit(text[end - 1]) && isMark(text[end]) && isDigit(text[end + 1])) || (isDigit(text[at]) && isMark(text[at - 1]) && isDigit(text[at - 2]));
+}
 
 function wholeWordsIn(q: string, text: string): boolean {
   for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1)) {
-    if (isWordChar(text[at - 1]) || isWordChar(text[at + q.length])) continue;
+    const end = at + q.length;
+    if (isWordChar(text[at - 1]) || isWordChar(text[end]) || cutsNumber(text, at, end)) continue;
     return true;
   }
   return false;

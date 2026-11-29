@@ -147,7 +147,9 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   }
   if (!items) return await again(db, person, apify, base, { ...state, runs }, now, status);
 
-  const { posts: all, author } = personPosts(items, person.linkedin_slug);
+  const { posts: all, author, others } = personPosts(items, person.linkedin_slug);
+  // Only someone else's posts: the profile was not read.
+  if (!all.length && others) return await failRead(db, person, base, { ...state, runs }, "posts_by_someone_else", now);
   const posts = all.filter((p) => p.publishedAt.slice(0, 10) >= state.since);
   await storePosts(db, person, posts, now);
   const next: TlReadState = { ...state, stage: "images", runs, posts: posts.length, headline: author.headline, images: candidates(posts) };
@@ -165,7 +167,10 @@ async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record
     await saveRuns(db, next);
     return lookAgain(person, base, next, now, true);
   }
-  const reason = `posts_run_${status.toLowerCase().replace(/-/g, "_")}`;
+  return await failRead(db, person, base, state, `posts_run_${status.toLowerCase().replace(/-/g, "_")}`, now);
+}
+
+async function failRead(db: Db, person: PersonRow, base: Record<string, unknown>, state: TlReadState, reason: string, now: Date): Promise<JobOutcome> {
   await finishRead(db, state.read_id, { status: "failed", reason, runs: state.runs }, now);
   must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
   await releaseReading(db, person.id, "read_failed");

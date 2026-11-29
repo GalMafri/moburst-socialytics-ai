@@ -239,6 +239,22 @@ describe("spend.switch", () => {
     expect(r.body).toMatchObject({ queued: { reads: 2 } });
   });
 
+  it("turned on re-queues a person whose learning was skipped for spend after a good read", async () => {
+    const m = world({
+      spend: false,
+      people: [person(P_SKIP, { status: "read_failed", last_good_read_at: ago(DAY), voice: null }), person(P_FAIL, { status: "read_failed", last_good_read_at: ago(DAY), voice: null })],
+      pieces: [], versions: [],
+      jobs: [
+        { id: u(80), kind: "tl_read", client_id: A, status: "done", reason: "Read 4 posts.", payload: { person_id: P_SKIP }, created_at: ago(DAY + HOUR), dedupe_key: "a" },
+        { id: u(81), kind: "tl_learn", client_id: A, status: "skipped", reason: "spend_off", payload: { person_id: P_SKIP }, created_at: ago(DAY), dedupe_key: "b" },
+        { id: u(82), kind: "tl_learn", client_id: A, status: "failed", reason: "Learning stopped at voice", payload: { person_id: P_FAIL }, created_at: ago(DAY), dedupe_key: "c" },
+      ],
+    });
+    const r = await act(m, "spend.switch", ADMIN_C, { action: "spend.switch", on: true });
+    expect(r.body).toMatchObject({ queued: { reads: 1 } });
+    expect(jobs(m, "tl_read").filter((j) => j.status === "queued").map((j) => (j.payload as Row).person_id)).toEqual([P_SKIP]);
+  });
+
   it("turned off queues nothing", async () => {
     const m = world({ people: [person(P_DANA, { status: "new", last_good_read_at: null })], pieces: [], versions: [] });
     const r = await act(m, "spend.switch", ADMIN_C, { action: "spend.switch", client_id: A, on: false });
@@ -336,6 +352,20 @@ describe("versions and approval", () => {
     expect(m.rows("tl_piece_versions")).toHaveLength(2);
   });
 
+  it("rebuilds an article's body from its opening and sections when either is edited, so later checks read the current text", async () => {
+    const m = world();
+    Object.assign(pieceOf(m, PC_OMER), {
+      kind: "article", title: "T", hook: "Old opening.", body: "Old opening.\n\n## Old?\n\nOld body.", sections: [{ heading: "Old?", body: "Old body." }],
+    });
+    expect((await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_OMER, sections: [{ heading: "Why now?", body: "Because." }] })).status).toBe(200);
+    expect(pieceOf(m, PC_OMER).body).toBe("Old opening.\n\n## Why now?\n\nBecause.");
+    expect((await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_OMER, hook: "New opening." })).status).toBe(200);
+    expect(pieceOf(m, PC_OMER).body).toBe("New opening.\n\n## Why now?\n\nBecause.");
+    const last = m.rows("tl_piece_versions").at(-1)!;
+    expect(last.body).toBe("New opening.\n\n## Why now?\n\nBecause.");
+    expect(String((m.rows("tl_signals").at(-1)!.payload as Row).after)).toContain("New opening.");
+  });
+
   it("send: the linked person's send approves; anyone else's waits", async () => {
     const m = world();
     const staff = await act(m, "piece.send", STAFF_C, { action: "piece.send", piece_id: PC_DANA });
@@ -415,6 +445,8 @@ describe("signals", () => {
     expect(r).toMatchObject({ status: 202, body: { queued: true } });
     expect(m.rows("tl_signals")).toEqual([expect.objectContaining({ person_id: P_OMER, client_id: A, kind: "note", payload: { note: "Shorter, and no question at the end", before: "Hook O\n\nBody O" }, at: NOW.toISOString() })]);
     expect(jobs(m, "tl_pref")[0].payload).toEqual({ person_id: P_OMER, requested_by: STAFF, requested_by_staff: true });
+    // The merge waits about 10 minutes, so the signals of one sitting go together.
+    expect(jobs(m, "tl_pref")[0].available_at).toBe(new Date(NOW.getTime() + 10 * 60_000).toISOString());
     expect(jobs(m, "tl_draft")[0].payload).toEqual({ piece_id: PC_OMER, person_id: P_OMER, requested_by: STAFF, requested_by_staff: true });
     expect(paidCalls.length).toBe(before);
   });
@@ -488,6 +520,43 @@ describe("limits", () => {
     const m2 = world();
     personOf(m2, P_OMER)!.last_good_read_at = ago(8 * DAY);
     expect(await act(m2, "person.read", USER_A_C, { action: "person.read", person_id: P_OMER })).toMatchObject({ status: 202, body: { queued: true } });
+  });
+
+  it("lets a client user read again a person whose learning failed after a good read, with no week to wait", async () => {
+    const m = world();
+    Object.assign(personOf(m, P_OMER)!, { status: "read_failed", last_good_read_at: ago(HOUR), voice: null });
+    expect(await act(m, "person.read", USER_A_C, { action: "person.read", person_id: P_OMER })).toMatchObject({ status: 202, body: { queued: true } });
+    expect(personOf(m, P_OMER)!.status).toBe("reading");
+  });
+
+  const readAgain = async (m: World, caller: TlCaller, id: string) => {
+    const r = await act(m, "person.read", caller, { action: "person.read", person_id: id });
+    finishJobs(m);
+    personOf(m, id)!.status = "read_failed";
+    return r;
+  };
+
+  it("a client user reads one person at most 3 times a day; staff any time", async () => {
+    const m = world();
+    Object.assign(personOf(m, P_OMER)!, { status: "read_failed", last_good_read_at: null });
+    for (let i = 0; i < 3; i++) expect((await readAgain(m, USER_A_C, P_OMER)).status).toBe(202);
+    const fourth = await readAgain(m, USER_A_C, P_OMER);
+    expect(fourth.status).toBe(429);
+    expect(String(fourth.body.error)).toMatch(/^[A-Z][^—–]*\.$/);
+    expect((await readAgain(m, STAFF_C, P_OMER)).status).toBe(202);
+  });
+
+  it("a client user starts at most 10 reads a day for a company, adding people included; staff any time", async () => {
+    const people = [0, 1, 2, 3, 4].map((i) => person(u(200 + i), { status: "read_failed", last_good_read_at: null }));
+    const m = world({ people, pieces: [], versions: [] });
+    for (let i = 0; i < 10; i++) expect((await readAgain(m, USER_A_C, u(200 + (i % 5)))).status).toBe(202);
+    const eleventh = await readAgain(m, USER_A_C, u(200));
+    expect(eleventh.status).toBe(429);
+    expect(String(eleventh.body.error)).toMatch(/^[A-Z][^—–]*\.$/);
+    const add = await act(m, "person.add", USER_A_C, { action: "person.add", client_id: A, linkedin_url: "https://www.linkedin.com/in/one-more" });
+    expect(add.status).toBe(429);
+    expect(m.rows("tl_people")).toHaveLength(5);
+    expect((await readAgain(m, STAFF_C, u(200))).status).toBe(202);
   });
 
   it("a client user extends a person's plan once a day; only a ready person's plan", async () => {
@@ -628,8 +697,14 @@ describe("switches and sweep", () => {
     const m = world();
     Object.assign(pieceOf(m, PC_OMER), { status: "drafting", claim_job_id: u(91), status_before_claim: "draft" });
     const r = await act(m, "client.sweep", USER_A_C, { action: "client.sweep", client_id: A });
-    expect(r).toEqual({ status: 200, body: { pieces: 1, people: 0, images: 0 } });
+    expect(r).toEqual({ status: 200, body: { pieces: 1, people: 0, images: 0, spend: true } });
     expect(pieceOf(m, PC_OMER).status).toBe("draft");
+  });
+
+  it("the sweep says whether paid work can run for the client, read with the service role", async () => {
+    expect((await act(world({ spend: false }), "client.sweep", USER_A_C, { action: "client.sweep", client_id: A })).body).toMatchObject({ spend: false });
+    expect((await act(world({ clientSpend: false }), "client.sweep", USER_A_C, { action: "client.sweep", client_id: A })).body).toMatchObject({ spend: false });
+    expect((await act(world(), "client.sweep", USER_A_C, { action: "client.sweep", client_id: A })).body).toMatchObject({ spend: true });
   });
 });
 

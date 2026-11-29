@@ -6,7 +6,7 @@ import { queueJob, spendOn } from "../jobs.ts";
 import { profileUrl, slugOf } from "../reader.ts";
 import { IMAGE_BUCKET } from "../imageJob.ts";
 import { addSignal } from "./preferences.ts";
-import { type ActionDeps, DAY, LIMITS, must, NOT_FOUND, requester, TAG, textField } from "./limits.ts";
+import { type ActionDeps, DAY, LIMITS, limitJobs, must, NOT_FOUND, requester, TAG, textField } from "./limits.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -27,8 +27,15 @@ async function roomForOne(db: Db, clientId: string) {
   if (active.length >= LIMITS.people) throw new HttpError(429, `A company can have at most ${LIMITS.people} active people. Archive someone first.`);
 }
 
+// A client user's reads a day: 10 per company, 3 per person.
+async function readRoom(db: Db, caller: TlCaller, clientId: string, personId: string | null, now: Date) {
+  if (caller.staff) return;
+  await limitJobs(db, "tl_read", clientId, null, TAG.userRead, DAY, LIMITS.readsPerDay, now, `A company's people can be read ${LIMITS.readsPerDay} times a day. Try again tomorrow.`);
+  if (personId) await limitJobs(db, "tl_read", clientId, personId, TAG.userRead, DAY, LIMITS.personReadsPerDay, now, `A person's posts can be read ${LIMITS.personReadsPerDay} times a day. Try again tomorrow.`);
+}
+
 export async function startRead(db: Db, caller: TlCaller, clientId: string, personId: string, now: Date): Promise<boolean> {
-  const r = await queueJob(db, "tl_read", clientId, { person_id: personId, ...requester(caller) }, now, TAG.read);
+  const r = await queueJob(db, "tl_read", clientId, { person_id: personId, ...requester(caller) }, now, caller.staff ? TAG.read : TAG.userRead);
   if (r.queued) must(await db.from("tl_people").update({ status: "reading" }).eq("id", personId).neq("status", "reading"), "mark the person reading");
   return r.queued;
 }
@@ -95,6 +102,9 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       const dup = new HttpError(409, "This person is already in the list.");
       if (old && !old.archived_at) throw dup;
       await roomForOne(db, clientId);
+      const spend = await spendOn(db, clientId);
+      const reads = spend && (!old || old.status === "new" || old.status === "read_failed");
+      if (reads) await readRoom(db, caller, clientId, old?.id ?? null, now);
       let id = old?.id ?? "";
       let first = false;
       if (old) must(await db.from("tl_people").update({ archived_at: null, ...fields }).eq("id", id), "restore the person");
@@ -108,8 +118,8 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
         id = String(data.id);
       }
       let queued = false, proofQueued = false;
-      if (await spendOn(db, clientId)) {
-        if (!old || old.status === "new" || old.status === "read_failed") queued = await startRead(db, caller, clientId, id, now);
+      if (spend) {
+        if (reads) queued = await startRead(db, caller, clientId, id, now);
         if (first && !((must(await db.from("tl_proof").select("id").eq("client_id", clientId).limit(1), "read the proof") ?? []) as unknown[]).length) {
           proofQueued = (await queueJob(db, "tl_proof", clientId, { site: true, ...requester(caller) }, now, TAG.refresh)).queued;
         }
@@ -216,10 +226,13 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       const p = await personOf(db, t.personId!);
       if (p.archived_at) throw new HttpError(409, "This person is archived.");
       const next = p.last_good_read_at ? new Date(Date.parse(p.last_good_read_at) + LIMITS.refreshDays * DAY) : null;
-      if (!caller.staff && next && now < next) {
+      // Weekly for a ready person; a failed one may retry (readRoom).
+      if (!caller.staff && p.status === "ready" && next && now < next) {
         throw new HttpError(429, `A person's posts can be read again once a week. Try again on ${next.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}.`);
       }
-      const queued = (await spendOn(db, t.clientId!)) && (await startRead(db, caller, t.clientId!, p.id, now));
+      const spend = await spendOn(db, t.clientId!);
+      if (spend) await readRoom(db, caller, t.clientId!, p.id, now);
+      const queued = spend && (await startRead(db, caller, t.clientId!, p.id, now));
       return new Reply({ queued }, 202);
     },
 

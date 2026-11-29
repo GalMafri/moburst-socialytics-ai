@@ -5,7 +5,7 @@
 // client; OAuth sessions and demo rows are kept out; only an admin turns the
 // two switches; seven job kinds with one open job each and nothing scheduled;
 // spend starts off. Spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md, section 10.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -179,6 +179,41 @@ describe(FILE, () => {
     }
     expect(sql).toContain("revoke all on function public.user_can_access_client(uuid, uuid) from public, anon, authenticated;");
     expect(sql).toContain("grant execute on function public.user_can_access_client(uuid, uuid) to service_role;");
+  });
+
+  it("keeps user_can_access_client's member rules equal to the latest is_client_member, the role and restricted-session checks included", () => {
+    const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "migrations");
+    const flat = (s: string) => s.replace(/--[^\n]*/g, "").toLowerCase().replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")").trim();
+    // For a given user, without table aliases: auth.uid() is _user, _client_id is _client.
+    const canon = (s: string) => flat(s).replace(/auth\.uid\(\)/g, "_user").replace(/\b_client_id\b/g, "_client").replace(/(public\.\w+) (?:ur|cu|c|p)\b/g, "$1").replace(/\b(?:ur|cu|c|p)\./g, "");
+    const latest = (name: string) => {
+      let body: string | null = null;
+      for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql") && x !== FILE).sort()) {
+        const m = flat(readFileSync(join(dir, f), "utf8")).match(new RegExp(`create or replace function public\\.${name}\\([^)]*\\).*? as \\$\\$(.*?)\\$\\$`));
+        if (m) body = m[1];
+      }
+      expect(body, name).not.toBeNull();
+      return canon(body!);
+    };
+    const clauses = (s: string) => {
+      const out: string[] = [];
+      for (let at = s.indexOf("exists ("); at >= 0; at = s.indexOf("exists (", at + 1)) {
+        let depth = 0, end = at + 7;
+        for (; end < s.length; end++) if (s[end] === "(") depth++; else if (s[end] === ")" && --depth === 0) break;
+        out.push(s.slice(at, end + 1));
+      }
+      return out;
+    };
+    const restricted = latest("is_company_restricted").replace(/^select /, "");
+    const member = latest("is_client_member").replace("public.is_company_restricted()", restricted);
+    const missing = (who: string) => [...clauses(member), `not ${restricted}`].filter((c) => !who.includes(c));
+    const who = canon(fn("user_can_access_client"));
+    expect(clauses(member).length).toBeGreaterThanOrEqual(5);
+    expect(member).toContain("exists (select 1 from public.user_roles where user_id = _user)");
+    expect(missing(who)).toEqual([]);
+    // The check catches drift: without the role check, or with the restricted check dropped, it fails.
+    expect(missing(who.replace("exists (select 1 from public.user_roles where user_id = _user)", "true"))).not.toEqual([]);
+    expect(missing(who.replace(`not ${restricted}`, "true"))).not.toEqual([]);
   });
 
   it("adds seven job kinds, one open job each, and schedules nothing", () => {

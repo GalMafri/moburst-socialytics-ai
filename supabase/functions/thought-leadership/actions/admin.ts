@@ -16,12 +16,13 @@ function onOf(body: Record<string, unknown>): boolean {
 }
 
 async function waitingReads(db: Db, clientId: string): Promise<string[]> {
-  const people = (must(await db.from("tl_people").select("id, status, last_good_read_at").eq("client_id", clientId).is("archived_at", null).in("status", ["new", "read_failed"]), "read the people") ?? []) as
-    Array<{ id: string; status: string; last_good_read_at: string | null }>;
-  const failed = people.filter((p) => p.status === "read_failed" && !p.last_good_read_at);
+  const people = (must(await db.from("tl_people").select("id, status").eq("client_id", clientId).is("archived_at", null).in("status", ["new", "read_failed"]), "read the people") ?? []) as
+    Array<{ id: string; status: string }>;
+  // read_failed people whose last read or learning was skipped for spend.
+  const failed = people.filter((p) => p.status === "read_failed");
   const latest = new Map<string, { status: string; reason: string | null; created_at: string }>();
   if (failed.length) {
-    const jobs = (must(await db.from("scheduled_jobs").select("status, reason, payload, created_at").eq("client_id", clientId).eq("kind", "tl_read"), "read the read jobs") ?? []) as
+    const jobs = (must(await db.from("scheduled_jobs").select("status, reason, payload, created_at").eq("client_id", clientId).in("kind", ["tl_read", "tl_learn"]), "read the read jobs") ?? []) as
       Array<{ status: string; reason: string | null; payload: { person_id?: string } | null; created_at: string }>;
     for (const j of jobs) {
       const id = j.payload?.person_id;
@@ -66,6 +67,7 @@ export function adminActions(deps: ActionDeps): TlActionTable {
       return { on, queued };
     },
 
-    "client.sweep": async (db, _c, t) => await sweepStuck(db, t.clientId!, deps.now()),
+    // spend: whether the screens offer paid work.
+    "client.sweep": async (db, _c, t) => ({ ...(await sweepStuck(db, t.clientId!, deps.now())), spend: await spendOn(db, t.clientId!) }),
   };
 }

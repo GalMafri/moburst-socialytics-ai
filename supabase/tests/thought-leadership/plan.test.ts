@@ -54,6 +54,11 @@ describe("openSlots", () => {
     expect(discarded.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-02"]);
   });
 
+  it("does not count a date-passed article toward the month's articles", () => {
+    const passed = openSlots({ cadence: null }, [{ kind: "article", status: "idea", planned_for: "2026-12-02", date_passed: true }], NOW);
+    expect(passed.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-02"]);
+  });
+
   it("plans each month the window touches, and applies the same fallback to two articles a month", () => {
     // Monday 21 Dec: the window is 22 Dec to 18 Jan. December's Wednesdays inside it: 23 and 30; January's: 6 and 13.
     expect(openSlots({ cadence: null }, [], new Date("2026-12-21T09:00:00.000Z")).filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-23", "2027-01-06"]);

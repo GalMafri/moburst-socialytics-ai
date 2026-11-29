@@ -367,6 +367,20 @@ describe("runTlRead: a read that fails", () => {
     expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(0);
   });
 
+  it("records a read that found only someone else's posts as failed, with its reason, never as a good read with no posts", async () => {
+    const m = setup();
+    const other = { ...author, publicIdentifier: "someone-else", linkedinUrl: "https://www.linkedin.com/in/someone-else" };
+    const { client: apify, started } = fakeApify([{ status: "SUCCEEDED", items: [item("1", "2026-11-20T10:00:00.000Z", { author: other }), item("2", "2026-11-19T10:00:00.000Z", { author: other })] }]);
+    const { fetchImage } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(started).toHaveLength(1);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_by_someone_else" }, payload: { state: null } });
+    expect(m.rows("tl_reads")[0]).toMatchObject({ status: "failed", reason: "posts_by_someone_else" });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "read_failed", last_good_read_at: null });
+    expect(m.rows("tl_person_posts")).toHaveLength(0);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(0);
+  });
+
   it("takes a run that answered only with errors as failed", async () => {
     const m = setup();
     const { client: apify, started } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "SUCCEEDED", items: [{ error: "Profile not available" }] })));

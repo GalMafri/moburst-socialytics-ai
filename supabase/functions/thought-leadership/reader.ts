@@ -84,17 +84,30 @@ const reactionsOf = (e: Any): number | null => {
   return any ? sum : null;
 };
 
-export function personPosts(items: unknown, slug: string): { posts: PersonPost[]; author: { name: string | null; headline: string | null } } {
+const decoded = (v: string): string => {
+  try {
+    return decodeURIComponent(v).toLowerCase();
+  } catch {
+    return v.toLowerCase();
+  }
+};
+
+// others: posts by someone else.
+export function personPosts(items: unknown, slug: string): { posts: PersonPost[]; author: { name: string | null; headline: string | null }; others: number } {
   const posts: PersonPost[] = [];
   const author = { name: null as string | null, headline: null as string | null };
   const wanted = str(slug).toLowerCase();
-  if (!Array.isArray(items)) return { posts, author };
+  let others = 0;
+  if (!Array.isArray(items)) return { posts, author, others };
   for (const r of items as Any[]) {
     if (!r || typeof r !== "object" || r.error || r.type !== "post") continue;
     if (r.repost || r.repostedBy || /reposted this/i.test(str(obj(r.header).text))) continue;
     const a = obj(r.author);
-    const who = str(a.publicIdentifier).toLowerCase() || slugOf(str(a.linkedinUrl)) || "";
-    if (who !== wanted) continue;
+    const ids = [decoded(str(a.publicIdentifier)), slugOf(str(a.linkedinUrl)) ?? ""].filter(Boolean);
+    if (!ids.includes(wanted)) {
+      if (ids.length) others++;
+      continue;
+    }
     const at = iso(obj(r.postedAt).date ?? obj(r.postedAt).timestamp);
     const link = str(r.linkedinUrl);
     const key = str(r.id) || link;
@@ -109,5 +122,5 @@ export function personPosts(items: unknown, slug: string): { posts: PersonPost[]
       imageUrls, reactions: reactionsOf(e), comments: count(e.comments), reposts: count(e.shares),
     });
   }
-  return { posts, author };
+  return { posts, author, others };
 }
