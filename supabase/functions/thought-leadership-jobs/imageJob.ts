@@ -5,6 +5,7 @@ import { REFERENCE_PIPELINE_V1 } from "../_shared/design-prompts/personLook.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { IMAGE_BUCKET } from "./common.ts";
 import { stillRunnable } from "./jobs.ts";
+import { carried, must } from "./util.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -30,19 +31,8 @@ interface VersionRow { title: string | null; hook: string | null; body: string |
 
 const PIECE_COLUMNS = "id, client_id, person_id, kind, status, topic, angle, title, hook, body, sections, hashtags, image_path, image_source, current_version_id, approved_version_id";
 
-const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-  if (r.error) throw new Error(`Could not ${what}: ${r.error.message}`);
-  return r.data;
-};
-
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
-
-function carried(payload: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of CARRIED) if (payload[k] !== undefined) out[k] = payload[k];
-  return out;
-}
 
 async function readPiece(db: Db, id: string): Promise<PieceRow | null> {
   return must(await db.from("tl_pieces").select(PIECE_COLUMNS).eq("id", id).maybeSingle(), "read the piece") as PieceRow | null;
@@ -125,7 +115,7 @@ async function removeImage(db: Db, path: string): Promise<void> {
 
 export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload);
+  const base = carried(payload, CARRIED);
   const now = deps.now?.() ?? new Date();
   const pieceId = str(payload.piece_id);
   if (!pieceId) return { status: "failed", reason: "The job names no piece.", payload: base };

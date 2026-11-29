@@ -6,6 +6,7 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
 import { stillRunnable } from "../jobs.ts";
+import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import {
   type AnglePiece, type OwnPostRow, parsePlan, type PlannedPiece, planPrompt, type PlanTopic, proofChoices, type ProofRow, type ProofUse, type SlotPiece, openSlots, STALE_DAYS,
@@ -41,17 +42,6 @@ interface PieceRow extends SlotPiece, AnglePiece {
   angle: string | null; proof_id: string | null; own_post_id: string | null;
 }
 
-const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-  if (r.error) throw new Error(`Could not ${what}: ${r.error.message}`);
-  return r.data;
-};
-
-function carried(payload: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of CARRIED) if (payload[k] !== undefined) out[k] = payload[k];
-  return out;
-}
-
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 
 class NoAnswer extends Error {}
@@ -76,7 +66,7 @@ function statements(p: PersonRow["performance"]): string[] {
 
 export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload);
+  const base = carried(payload, CARRIED);
   const now = deps.now();
   if (typeof payload.person_id !== "string" || !payload.person_id) return { status: "failed", reason: "The job names no person." };
 

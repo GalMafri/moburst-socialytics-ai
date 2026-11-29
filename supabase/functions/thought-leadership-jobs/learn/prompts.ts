@@ -5,21 +5,10 @@ import {
   type VoicePost,
 } from "../../_shared/voice/voice.ts";
 import type { DesignStyleSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
+import { jsonObject } from "../util.ts";
 
 export const PLATFORM = "LinkedIn";
 export const MAX_TOPICS = 8;
-
-function jsonObject(text: string): Record<string, unknown> | null {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    const v = JSON.parse(text.slice(start, end + 1));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const nameOf = (name: string | null | undefined) => str(name, 120) || "this person";

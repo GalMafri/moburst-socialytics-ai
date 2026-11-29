@@ -1,5 +1,7 @@
 // The post, article and check prompts and their parsers.
 
+import { jsonObject } from "../util.ts";
+
 export const SEO_TITLE_MAX = 60;
 export const SEO_DESCRIPTION_MAX = 160;
 export const MAX_HASHTAGS = 3;
@@ -171,18 +173,6 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
     ].join("\n"),
     'Reply with JSON only: {"new_view":true,"sounds_like":true,"notes":[]}',
   ].join("\n\n");
-}
-
-function jsonObject(text: string): Record<string, unknown> | null {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    const v = JSON.parse(text.slice(start, end + 1));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
 }
 
 const bool = (v: unknown): boolean | null => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);

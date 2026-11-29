@@ -9,6 +9,7 @@ import { parseMergeOps, type PlatformVoice, type Preference, type VoiceExample }
 import { type DesignStyleSynthesis, flattenSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
 import { queueJob, releaseReading, stillRunnable } from "../jobs.ts";
+import { carried, must } from "../util.ts";
 import type { PersonPost } from "../reader.ts";
 import { engagement, performanceOf } from "./performance.ts";
 import {
@@ -67,17 +68,6 @@ interface PersonRow {
   status: string; voice: PersonVoice | null; topics: unknown; look: PersonLook | null;
 }
 
-const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-  if (r.error) throw new Error(`Could not ${what}: ${r.error.message}`);
-  return r.data;
-};
-
-function carried(payload: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of CARRIED) if (payload[k] !== undefined) out[k] = payload[k];
-  return out;
-}
-
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 
 class NoAnswer extends Error {}
@@ -98,7 +88,7 @@ const userMessage = (content: unknown) => ({ messages: [{ role: "user", content 
 
 export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload);
+  const base = carried(payload, CARRIED);
   const now = deps.now();
   if (typeof payload.person_id !== "string" || !payload.person_id) return { status: "failed", reason: "The job names no person." };
   const state: TlLearnState = (payload.state as TlLearnState | null) ?? { stage: "voice" };
@@ -337,7 +327,7 @@ const asPreferences = (v: unknown): Preferences => (v && typeof v === "object" &
 
 export async function runTlPref(db: Db, job: ScheduledJob, deps: TlPrefDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload);
+  const base = carried(payload, CARRIED);
   const now = deps.now();
   if (typeof payload.person_id !== "string" || !payload.person_id) return { status: "failed", reason: "The job names no person." };
   const stop = await stillRunnable(db, job, {});

@@ -7,6 +7,7 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
 import { stillRunnable } from "../jobs.ts";
+import { carried, jsonObject, must } from "../util.ts";
 import { httpUrl, normalise, ownDomain, pageKey, quoteIn } from "./normalise.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -36,17 +37,6 @@ export interface ProofFact { claim: string; quote: string }
 
 interface ProofRow { id: string; url: string; title: string | null; created_at: string | null }
 
-const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-  if (r.error) throw new Error(`Could not ${what}: ${r.error.message}`);
-  return r.data;
-};
-
-function carried(payload: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of CARRIED) if (payload[k] !== undefined) out[k] = payload[k];
-  return out;
-}
-
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
 
@@ -56,7 +46,7 @@ function moveOn(base: Record<string, unknown>, reason: string, now: Date): JobOu
 
 export async function runTlProof(db: Db, job: ScheduledJob, deps: TlProofDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload);
+  const base = carried(payload, CARRIED);
   const now = deps.now();
 
   const stop = await stillRunnable(db, job, {});
@@ -177,18 +167,6 @@ export function factsPrompt(url: string, markdown: string): string {
     `${SOURCE_OPEN} url="${url.replace(/"/g, "%22").replace(/</g, "%3C").replace(/>/g, "%3E")}">\n${source}\n${SOURCE_CLOSE}`,
     'Reply with JSON only: {"title":"...","published_on":"YYYY-MM-DD or null","facts":[{"claim":"...","quote":"..."}]}',
   ].join("\n\n");
-}
-
-function jsonObject(text: string): Record<string, unknown> | null {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    const v = JSON.parse(text.slice(start, end + 1));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
 }
 
 function dateOf(v: unknown): string | null {

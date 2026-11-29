@@ -7,6 +7,7 @@ import { COPY_MODEL, loadClientVoice } from "../../_shared/voice/load.ts";
 import { type ClientVoice, type Preference, type SocialVoice, voicePromptBlock } from "../../_shared/voice/voice.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
 import { claim, queueJob, stillRunnable } from "../jobs.ts";
+import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { PLATFORM } from "../learn/prompts.ts";
 import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
@@ -62,18 +63,7 @@ const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_cla
 // R20: a redraft keeps a generated or uploaded image; the image job is queued only for these.
 const NEEDS_IMAGE = new Set([null, "none", "pending"]);
 
-const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-  if (r.error) throw new Error(`Could not ${what}: ${r.error.message}`);
-  return r.data;
-};
-
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
-
-function carried(payload: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const k of CARRIED) if (payload[k] !== undefined) out[k] = payload[k];
-  return out;
-}
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 
@@ -94,7 +84,7 @@ async function release(db: Db, piece: PieceRow, jobId: string, now: Date): Promi
 
 export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload);
+  const base = carried(payload, CARRIED);
   const now = deps.now();
   const pieceId = str(payload.piece_id);
   if (!pieceId) return { status: "failed", reason: "The job names no piece.", payload: base };
@@ -394,7 +384,7 @@ class Context {
 
     const needsImage = NEEDS_IMAGE.has(this.piece.image_source ?? null);
     const image = needsImage
-      ? await queueJob(this.db, "tl_image", this.job.client_id, { ...carried(payload), piece_id: this.piece.id, person_id: this.piece.person_id }, this.now)
+      ? await queueJob(this.db, "tl_image", this.job.client_id, { ...carried(payload, CARRIED), piece_id: this.piece.id, person_id: this.piece.person_id }, this.now)
       : { queued: false };
     const version = must(await this.db.from("tl_piece_versions").insert({
       piece_id: this.piece.id, client_id: this.piece.client_id, title: text.title, hook: text.hook, body: text.body, sections: text.sections, hashtags: text.hashtags,

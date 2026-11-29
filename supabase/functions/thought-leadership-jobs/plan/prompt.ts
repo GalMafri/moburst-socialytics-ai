@@ -1,6 +1,7 @@
 // Plan slots, used angles, proof options and the plan prompt.
 
 import { DEFAULT_CADENCE, PLAN_WEEKS } from "../common.ts";
+import { jsonObject } from "../util.ts";
 
 export const USED_ANGLES_CAP = 120;
 export const PROOF_PERSON_WEEKS = 8;
@@ -215,18 +216,6 @@ export function planPrompt(i: PlanInput): string {
 }
 
 export interface PlannedPiece { kind: PieceKind; planned_for: string; topic: string; angle: string; why_now: string; proof_ref: string }
-
-function jsonObject(text: string): Record<string, unknown> | null {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    const v = JSON.parse(text.slice(start, end + 1));
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
 
 export function parsePlan(text: string, slots: Slot[], options: ProofOption[], dropped: string[] = []): PlannedPiece[] {
   const data = jsonObject(text);
