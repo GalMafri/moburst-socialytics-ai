@@ -36,6 +36,21 @@ export const readsPublicly = (set: { rivaliq_landscape_id?: string | null; track
   return !(check?.code === "ok" && !!check.found_landscape_id);
 };
 
+/**
+ * Whether a report can be made from the client's public reads: at least one of
+ * the client's own profiles has been read (the client is measured from its
+ * reads, like its competitors), and every active profile has had its first
+ * read, so no company is compared on fewer networks than it has only because a
+ * read has not come yet. Until then the report waits.
+ */
+export async function publicReadsReady(db: Db, clientId: string): Promise<boolean> {
+  const { data, error } = await db.from("social_profiles").select("competitor_id, confirmed, last_read_status").eq("client_id", clientId).eq("active", true);
+  if (error) throw new Error(`Could not read the client's profiles: ${error.message}`);
+  const rows = (data ?? []) as Array<{ competitor_id: string | null; confirmed: boolean | null; last_read_status: string | null }>;
+  const ownRead = rows.some((r) => !r.competitor_id && r.confirmed === true && r.last_read_status === "done");
+  return ownRead && rows.every((r) => r.last_read_status !== null);
+}
+
 /** Whether any of the client's profile reads is still queued or running. */
 export async function readsPending(db: Db, clientId: string): Promise<boolean> {
   const { data, error } = await db.from("scheduled_jobs").select("id").eq("client_id", clientId).eq("kind", "social_read").in("status", ["queued", "running"]).limit(1);
