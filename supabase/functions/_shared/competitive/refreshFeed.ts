@@ -8,6 +8,11 @@
 // Shared by refresh-competitor-feed (the feed page, staff) and the
 // scheduled-jobs worker (the weekly refresh), which runs it in-process.
 // Moved out of refresh-competitor-feed on 2026-10-06; the behaviour is unchanged.
+//
+// A confirmed set no RivalIQ landscape is linked to is read by Socialytics
+// itself (plan of 25 Nov 2026, step 3): its week's posts come from the
+// public profile reads (publicFeed.ts), saved in the same snapshot shape,
+// with the same topic pass and the same design-reference harvest.
 
 import {collectOwnedCompetitive,mergeOwnedCompetitivePosts} from './ownedSource.ts';
 import { checkFeedLandscape, isTrackingProblem, landscapeClient, recordTrackingCheck } from "./landscapeCheck.ts";
@@ -25,6 +30,7 @@ import { anthropicFetch } from "../anthropic.ts";
 import type { Actor } from "../cost/context.ts";
 import { costCtx, hasKey } from "../paid/index.ts";
 import { queueFeedRetry } from "./feedRetry.ts";
+import { clientCompanyKey, PUBLIC_FEED_SOURCE, PUBLIC_LANDSCAPE, publicFeedPosts, readsPending, readsPublicly } from "./publicFeed.ts";
 
 /** A refresh that stopped with an answer for the caller: an HTTP status and, for a known case, a code. */
 export class FeedRefreshError extends Error {
@@ -394,7 +400,47 @@ export type FeedRefreshResult = {
   client_id: string; landscape_id: unknown; window: { start: string; end: string }; posts: number; truncated: boolean; alerts: number;
   design_refs?: { added: number; kept: number; skipped: string[] };
   linkedin_not_collected?: true; topics_not_detected?: true; snapshot_id?: string | null;
+  /** A feed built from the reads waited: some of the client's profile reads were still queued or running, and nothing was saved. */
+  reads_pending?: true;
 };
+
+/** The feed window: the seven (or `days`) days ending yesterday. */
+const feedWindow = (env: FeedRefreshEnv) => {
+  const days = Math.min(30, Math.max(1, Number(env.days) || 7));
+  const end = new Date(Date.now() - DAY);
+  return { start: iso(new Date(end.getTime() - (days - 1) * DAY)), end: iso(end) };
+};
+
+/**
+ * The feed of a set Socialytics reads itself: the window's posts from the
+ * public profile reads, the client's own Sprout posts merged in as the
+ * RivalIQ feed merges them, saved, harvested and searched for shared topics.
+ * The weekly job waits for the client's reads of the week (reads_pending); a
+ * person's refresh builds from what is read already. No paid read is made.
+ */
+async function refreshPublicFeed(admin: any, client: any, env: FeedRefreshEnv): Promise<FeedRefreshResult> {
+  const window = feedWindow(env);
+  if (env.by.actor === "schedule" && await readsPending(admin, client.id)) {
+    return { client_id: client.id, landscape_id: PUBLIC_LANDSCAPE, window, posts: 0, truncated: false, alerts: 0, reads_pending: true };
+  }
+  const companyId = clientCompanyKey(client.id);
+  const [read, owned] = await Promise.all([publicFeedPosts(admin, client, window), collectOwnedCompetitive(admin, client, window)]);
+  const socialPosts = mergeOwnedCompetitivePosts(read.posts, owned, { id: companyId, name: client.name });
+  const { data: saved, error } = await admin.from("rivaliq_snapshots").insert({
+    client_id: client.id, landscape_id: PUBLIC_LANDSCAPE, endpoint: "feed",
+    payload: {
+      window, client_company_id: companyId, socialPosts, source: PUBLIC_FEED_SOURCE, profiles: read.profiles,
+      owned_source: { profiles: owned.profiles, coverage: owned.coverage }, owned_metrics: owned.metrics, fetched_at: new Date().toISOString(), truncated: false,
+    },
+  }).select("id").single();
+  if (error) throw new Error("Could not save the refreshed feed.");
+  const harvest = await harvestOwnCreative(admin, client.id, companyId, socialPosts, client.name);
+  const found = await saveFeedTopics(admin, client.id, client.name, socialPosts, window, env.by, saved?.id ?? null);
+  return {
+    client_id: client.id, landscape_id: PUBLIC_LANDSCAPE, window, posts: socialPosts.length, truncated: false, alerts: found.alerts, design_refs: harvest,
+    ...(found.notDetected ? { topics_not_detected: true as const, snapshot_id: found.snapshotId } : {}),
+  };
+}
 
 export async function refreshCompetitorFeed(admin: any, clientId: string, env: FeedRefreshEnv): Promise<FeedRefreshResult> {
   const { data: client } = await admin.from("clients").select("id, name, website_url, sprout_customer_id").eq("id", clientId).maybeSingle();
@@ -413,9 +459,6 @@ export async function refreshCompetitorFeed(admin: any, clientId: string, env: F
       };
     }
   }
-  const key = env.rivaliqKey;
-  if (!key) throw new FeedRefreshError("RIVALIQ_API_KEY is not configured", 500);
-
   // The landscape comes from the confirmed set when it was imported from
   // RivalIQ; otherwise match the landscape whose focus company is the client.
   // Newest confirmation first with unconfirmed rows last, as run-report and
@@ -429,6 +472,10 @@ export async function refreshCompetitorFeed(admin: any, clientId: string, env: F
     .order("confirmed_at", { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
+  // A confirmed set with no RivalIQ landscape linked is read by Socialytics itself.
+  if (readsPublicly(set)) return refreshPublicFeed(admin, client, env);
+  const key = env.rivaliqKey;
+  if (!key) throw new FeedRefreshError("RIVALIQ_API_KEY is not configured", 500);
   // An explicit ID is a selection, not proof of client identity. Validate
   // before fetching posts, saving snapshots, generating alerts or harvesting.
   // One read, two answers (landscapeCheck.ts checkFeedLandscape): whether the
@@ -452,10 +499,7 @@ export async function refreshCompetitorFeed(admin: any, clientId: string, env: F
   const match = check.summary;
   const landscapeId = match.id;
 
-  const days = Math.min(30, Math.max(1, Number(env.days) || 7));
-  const end = new Date(Date.now() - DAY);
-  const start = new Date(end.getTime() - (days - 1) * DAY);
-  const window = { start: iso(start), end: iso(end) };
+  const window = feedWindow(env);
   // RivalIQ caps socialposts at 100 unless `limit` is sent (verified 2026-09-06: limit=500 returned 357).
   const PAGE_LIMIT = 500;
   const resp = await rivaliq(`/landscapes/${landscapeId}/socialposts?mainPeriodStart=${window.start}&mainPeriodEnd=${window.end}&limit=${PAGE_LIMIT}`, key);

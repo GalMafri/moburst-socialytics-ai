@@ -17,7 +17,8 @@ import { formatDate, formatDateTime, listedRuns } from "@/lib/display";
 // starts on its own.
 
 import { useEffect, useRef, useState } from "react";
-import { describeTracking, pickRunSelection, stateLine, type SetRow } from "@/lib/competitiveFlow";
+import { describeProfiles, describeTracking, pickRunSelection, profileStatus, readsPublicly, stateLine, type SetRow } from "@/lib/competitiveFlow";
+import { useReadProfiles } from "@/hooks/useReadProfiles";
 
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -80,6 +81,11 @@ export default function CompetitiveRun() {
   const { runnable: confirmedSet, newerDraft } = pickRunSelection((sets || []) as SetRow[]);
   const trackingStep = useTrackingStep(id, !!confirmedSet);
   const trackingState = describeTracking(confirmedSet, trackingStep.data);
+  // A set Socialytics reads itself shows its profiles' reads in place of RivalIQ tracking. Its report runs from those
+  // reads in a later step of the plan of 25 Nov 2026; until then the page offers no run for it.
+  const publicSet = readsPublicly(confirmedSet);
+  const readProfiles = useReadProfiles(publicSet && id ? [id] : []);
+  const profiles = describeProfiles(readProfiles.data ?? []);
 
   const { data: selectedCompetitors } = useQuery({
     queryKey: ["confirmed-competitors", confirmedSet?.id],
@@ -137,7 +143,7 @@ export default function CompetitiveRun() {
 
   if (clientLoading || setLoading) {
     return (
-      <AppLayout title="Competitive analysis" description="The confirmed competitors across their tracked social profiles, over any period.">
+      <AppLayout title="Competitive analysis" description="The confirmed competitors across their social profiles, over any period.">
         <Loading label="Loading" />
       </AppLayout>
     );
@@ -145,7 +151,7 @@ export default function CompetitiveRun() {
 
   if (clientFailed || !client) {
     return (
-      <AppLayout title="Competitive analysis" description="The confirmed competitors across their tracked social profiles, over any period.">
+      <AppLayout title="Competitive analysis" description="The confirmed competitors across their social profiles, over any period.">
         {clientFailed
           ? <LoadRetry context="client" error={clientError} label="Loading the client" onRetry={() => refetchClient()} />
           : <EmptyState title="That client is not available" description="It may have been deleted, or your account may not have access to it." />}
@@ -154,14 +160,14 @@ export default function CompetitiveRun() {
   }
 
   if (setsFailed) {
-    return <AppLayout title={`Competitive: ${client.name}`} description="The confirmed competitors across their tracked social profiles, over any period.">
+    return <AppLayout title={`Competitive: ${client.name}`} description="The confirmed competitors across their social profiles, over any period.">
       <LoadRetry context="competitor selection" error={setsError} label="Loading the competitor selection" onRetry={() => refetchSets()} />
     </AppLayout>;
   }
 
   if (!confirmedSet) {
     return (
-      <AppLayout title={`Competitive: ${client.name}`} description="The confirmed competitors across their tracked social profiles, over any period.">
+      <AppLayout title={`Competitive: ${client.name}`} description="The confirmed competitors across their social profiles, over any period.">
         <EmptyState
           icon={Crosshair}
           title="No confirmed competitors yet"
@@ -178,7 +184,7 @@ export default function CompetitiveRun() {
   return (
     <AppLayout
       title={`Competitive: ${client.name}`}
-      description="The confirmed competitors across their tracked social profiles, over any period."
+      description="The confirmed competitors across their social profiles, over any period."
       actions={
         <Button variant="outline" size="sm" onClick={() => navigate(`/clients/${id}/competitive/reports`)}>
           <History /> All runs
@@ -194,8 +200,10 @@ export default function CompetitiveRun() {
           eyebrow="Competitors"
           title="The confirmed top 3"
           description={<>Confirmed {formatDate(confirmedSet.confirmed_at)}.{newerDraft ? " Reports use these while a newer draft is open on the competitors page." : ""}</>}
-          meta={trackingState.headline ? (
-            <p><span className="font-medium text-white">RivalIQ tracking:</span> {stateLine(trackingState)}</p>
+          meta={publicSet ? (profiles.headline ? (
+            <p><span className="font-medium text-white">Profiles:</span> {stateLine(profiles)}</p>
+          ) : undefined) : trackingState.headline ? (
+            <p><span className="font-medium text-white">Tracking:</span> {stateLine(trackingState)}</p>
           ) : undefined}
           action={
             <Button variant="outline" size="sm" onClick={() => navigate(`/clients/${id}/competitive?set=${confirmedSet.id}`)}>
@@ -210,14 +218,26 @@ export default function CompetitiveRun() {
                   <Badge className="shrink-0">#{c.selected_rank}</Badge>
                   <span className="t-h4 truncate" title={c.name}>{displayCompanyName(c.name)}</span>
                 </div>
-                <p className="t-label">
-                  {(c.competitor_handles || []).filter((h: any) => h.is_active).length} profiles
-                </p>
+                {publicSet && readProfiles.data?.some((p) => p.competitor_id === c.id) ? (
+                  <ul className="t-label space-y-0.5">
+                    {readProfiles.data.filter((p) => p.competitor_id === c.id).map((p) => (
+                      <li key={`${p.platform}:${p.handle}`} className="truncate" title={`@${p.handle}`}>
+                        <span className="capitalize">{p.platform === "linkedin" ? "LinkedIn" : p.platform === "tiktok" ? "TikTok" : p.platform}</span>: {profileStatus(p)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="t-label">
+                    {(c.competitor_handles || []).filter((h: any) => h.is_active).length} profiles
+                  </p>
+                )}
               </li>
             ))}
           </ol>
         </Section>
 
+        {/* A set Socialytics reads itself has no run yet (a later step of the plan): no period to pick while nothing runs. */}
+        {(!publicSet || run.view.state !== "idle") && (
         <Section
           layout="split"
           eyebrow="Period"
@@ -251,7 +271,7 @@ export default function CompetitiveRun() {
             </div>
           )}
           <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 space-y-4">
-            {run.view.state === "idle" && !trackingState.ready && (
+            {run.view.state === "idle" && !trackingState.ready && !publicSet && (
               <p className="t-secondary" role="status">
                 {trackingState.state === "not_covered"
                   ? trackingState.detail
@@ -267,7 +287,7 @@ export default function CompetitiveRun() {
                 <p className="t-secondary">
                   {run.notStarted
                     ? "The analysis has not started yet."
-                    : <>Pulls RivalIQ data for {rangeOk ? formatRange(range) : "the selected period"}, breaks content down by platform and finds the gaps. The finished report exports to PDF. {RUN_ESTIMATE}</>}
+                    : <>Pulls every company's posts for {rangeOk ? formatRange(range) : "the selected period"}, breaks content down by platform and finds the gaps. The finished report exports to PDF. {RUN_ESTIMATE}</>}
                 </p>
               </div>
             )}
@@ -289,6 +309,7 @@ export default function CompetitiveRun() {
             )}
           </div>
         </Section>
+        )}
 
         {/* Past runs */}
         {listed.length > 0 && (

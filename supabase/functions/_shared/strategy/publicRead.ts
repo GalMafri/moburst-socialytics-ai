@@ -216,6 +216,9 @@ export const PUBLIC_READERS: Record<string, Reader> = {
 export function feedPosts(snapshots: Array<{ payload: Any }>, clientName: string, since: string): PublicPost[] {
   const out = new Map<string, PublicPost>();
   for (const s of snapshots) {
+    // A feed built from the public profile reads (competitive/publicFeed.ts) holds one week at first: counted as
+    // covering its companies, it would replace this read's 90 days. Those weeks are left to the read below.
+    if (s.payload?.source === "public") continue;
     const clientCompany = clientCompanyId(s.payload, clientName);
     for (const p of (s.payload?.socialPosts ?? []) as Any[]) {
       const id = String(p?.postId || p?.nativeId || p?.postLink || "");
