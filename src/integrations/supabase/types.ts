@@ -1104,7 +1104,9 @@ export type Database = {
           sprout_customer_id: string | null
           strategy_doc_file_path: string | null
           strategy_doc_look: Json | null
+          thought_leadership_enabled: boolean
           timezone: string | null
+          tl_spend_allowed: boolean
           updated_at: string | null
           video_references: Json
           video_style: Json | null
@@ -1149,7 +1151,9 @@ export type Database = {
           sprout_customer_id?: string | null
           strategy_doc_file_path?: string | null
           strategy_doc_look?: Json | null
+          thought_leadership_enabled?: boolean
           timezone?: string | null
+          tl_spend_allowed?: boolean
           updated_at?: string | null
           video_references?: Json
           video_style?: Json | null
@@ -1194,7 +1198,9 @@ export type Database = {
           sprout_customer_id?: string | null
           strategy_doc_file_path?: string | null
           strategy_doc_look?: Json | null
+          thought_leadership_enabled?: boolean
           timezone?: string | null
+          tl_spend_allowed?: boolean
           updated_at?: string | null
           video_references?: Json
           video_style?: Json | null
@@ -4775,6 +4781,600 @@ export type Database = {
           },
         ]
       }
+      tl_people: {
+        Row: {
+          about: string | null
+          angles_built_at: string | null
+          archived_at: string | null
+          auto_draft: boolean
+          cadence: Json | null
+          client_id: string
+          created_at: string
+          created_by: string | null
+          expertise: string | null
+          full_name: string | null
+          headline: string | null
+          id: string
+          last_good_read_at: string | null
+          last_read_at: string | null
+          linkedin_slug: string
+          linkedin_url: string
+          look: Json | null
+          performance: Json | null
+          preferences: Json
+          role: string | null
+          status: string
+          topics: Json
+          user_id: string | null
+          voice: Json | null
+        }
+        Insert: {
+          about?: string | null
+          angles_built_at?: string | null
+          archived_at?: string | null
+          auto_draft?: boolean
+          cadence?: Json | null
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          expertise?: string | null
+          full_name?: string | null
+          headline?: string | null
+          id?: string
+          last_good_read_at?: string | null
+          last_read_at?: string | null
+          linkedin_slug: string
+          linkedin_url: string
+          look?: Json | null
+          performance?: Json | null
+          preferences?: Json
+          role?: string | null
+          status?: string
+          topics?: Json
+          user_id?: string | null
+          voice?: Json | null
+        }
+        Update: {
+          about?: string | null
+          angles_built_at?: string | null
+          archived_at?: string | null
+          auto_draft?: boolean
+          cadence?: Json | null
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          expertise?: string | null
+          full_name?: string | null
+          headline?: string | null
+          id?: string
+          last_good_read_at?: string | null
+          last_read_at?: string | null
+          linkedin_slug?: string
+          linkedin_url?: string
+          look?: Json | null
+          performance?: Json | null
+          preferences?: Json
+          role?: string | null
+          status?: string
+          topics?: Json
+          user_id?: string | null
+          voice?: Json | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_people_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tl_person_links: {
+        Row: {
+          cleared_at: string | null
+          client_id: string
+          id: string
+          person_id: string
+          set_at: string
+          set_by: string | null
+          user_id: string | null
+        }
+        Insert: {
+          cleared_at?: string | null
+          client_id: string
+          id?: string
+          person_id: string
+          set_at?: string
+          set_by?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          cleared_at?: string | null
+          client_id?: string
+          id?: string
+          person_id?: string
+          set_at?: string
+          set_by?: string | null
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_person_links_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_person_links_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_person_posts: {
+        Row: {
+          angle: string | null
+          client_id: string
+          comments: number | null
+          first_read_at: string
+          format: string | null
+          id: string
+          key: string
+          person_id: string
+          published_at: string | null
+          reactions: number | null
+          read_at: string
+          reposts: number | null
+          text: string
+          topic: string | null
+          url: string | null
+        }
+        Insert: {
+          angle?: string | null
+          client_id: string
+          comments?: number | null
+          first_read_at?: string
+          format?: string | null
+          id?: string
+          key: string
+          person_id: string
+          published_at?: string | null
+          reactions?: number | null
+          read_at?: string
+          reposts?: number | null
+          text?: string
+          topic?: string | null
+          url?: string | null
+        }
+        Update: {
+          angle?: string | null
+          client_id?: string
+          comments?: number | null
+          first_read_at?: string
+          format?: string | null
+          id?: string
+          key?: string
+          person_id?: string
+          published_at?: string | null
+          reactions?: number | null
+          read_at?: string
+          reposts?: number | null
+          text?: string
+          topic?: string | null
+          url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_person_posts_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_person_posts_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_piece_versions: {
+        Row: {
+          at: string
+          body: string | null
+          by: string | null
+          client_id: string
+          hashtags: string[]
+          hook: string | null
+          id: string
+          image_path: string | null
+          piece_id: string
+          reason: string | null
+          sections: Json | null
+          title: string | null
+        }
+        Insert: {
+          at?: string
+          body?: string | null
+          by?: string | null
+          client_id: string
+          hashtags?: string[]
+          hook?: string | null
+          id?: string
+          image_path?: string | null
+          piece_id: string
+          reason?: string | null
+          sections?: Json | null
+          title?: string | null
+        }
+        Update: {
+          at?: string
+          body?: string | null
+          by?: string | null
+          client_id?: string
+          hashtags?: string[]
+          hook?: string | null
+          id?: string
+          image_path?: string | null
+          piece_id?: string
+          reason?: string | null
+          sections?: Json | null
+          title?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_piece_versions_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_piece_versions_piece_id_client_id_fkey"
+            columns: ["piece_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_pieces"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_pieces: {
+        Row: {
+          angle: string | null
+          approved_at: string | null
+          approved_by: string | null
+          approved_version_id: string | null
+          body: string | null
+          check: Json | null
+          claim_job_id: string | null
+          claimed_at: string | null
+          client_id: string
+          created_at: string
+          current_version_id: string | null
+          date_passed: boolean
+          drafted_by: string | null
+          edited_by: string | null
+          hashtags: string[]
+          hook: string | null
+          id: string
+          image_path: string | null
+          image_source: string | null
+          kind: string
+          own_post_id: string | null
+          person_id: string
+          planned_for: string | null
+          posted_without_approval: boolean
+          proof_id: string | null
+          proof_kind: string | null
+          proof_snapshot: Json | null
+          published_at: string | null
+          published_url: string | null
+          sections: Json | null
+          seo_description: string | null
+          seo_title: string | null
+          status: string
+          status_before_claim: string | null
+          title: string | null
+          topic: string | null
+          updated_at: string
+          why_now: string | null
+        }
+        Insert: {
+          angle?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_version_id?: string | null
+          body?: string | null
+          check?: Json | null
+          claim_job_id?: string | null
+          claimed_at?: string | null
+          client_id: string
+          created_at?: string
+          current_version_id?: string | null
+          date_passed?: boolean
+          drafted_by?: string | null
+          edited_by?: string | null
+          hashtags?: string[]
+          hook?: string | null
+          id?: string
+          image_path?: string | null
+          image_source?: string | null
+          kind: string
+          own_post_id?: string | null
+          person_id: string
+          planned_for?: string | null
+          posted_without_approval?: boolean
+          proof_id?: string | null
+          proof_kind?: string | null
+          proof_snapshot?: Json | null
+          published_at?: string | null
+          published_url?: string | null
+          sections?: Json | null
+          seo_description?: string | null
+          seo_title?: string | null
+          status?: string
+          status_before_claim?: string | null
+          title?: string | null
+          topic?: string | null
+          updated_at?: string
+          why_now?: string | null
+        }
+        Update: {
+          angle?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          approved_version_id?: string | null
+          body?: string | null
+          check?: Json | null
+          claim_job_id?: string | null
+          claimed_at?: string | null
+          client_id?: string
+          created_at?: string
+          current_version_id?: string | null
+          date_passed?: boolean
+          drafted_by?: string | null
+          edited_by?: string | null
+          hashtags?: string[]
+          hook?: string | null
+          id?: string
+          image_path?: string | null
+          image_source?: string | null
+          kind?: string
+          own_post_id?: string | null
+          person_id?: string
+          planned_for?: string | null
+          posted_without_approval?: boolean
+          proof_id?: string | null
+          proof_kind?: string | null
+          proof_snapshot?: Json | null
+          published_at?: string | null
+          published_url?: string | null
+          sections?: Json | null
+          seo_description?: string | null
+          seo_title?: string | null
+          status?: string
+          status_before_claim?: string | null
+          title?: string | null
+          topic?: string | null
+          updated_at?: string
+          why_now?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_pieces_approved_version_fk"
+            columns: ["approved_version_id"]
+            isOneToOne: false
+            referencedRelation: "tl_piece_versions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_pieces_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_pieces_current_version_fk"
+            columns: ["current_version_id"]
+            isOneToOne: false
+            referencedRelation: "tl_piece_versions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_pieces_own_post_id_client_id_fkey"
+            columns: ["own_post_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_person_posts"
+            referencedColumns: ["id", "client_id"]
+          },
+          {
+            foreignKeyName: "tl_pieces_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+          {
+            foreignKeyName: "tl_pieces_proof_id_client_id_fkey"
+            columns: ["proof_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_proof"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_proof: {
+        Row: {
+          client_id: string
+          created_at: string
+          facts: Json
+          id: string
+          kind: string
+          outside_domain: boolean
+          page_text: string | null
+          person_id: string | null
+          published_on: string | null
+          read_at: string | null
+          removed_at: string | null
+          status: string
+          title: string | null
+          url: string
+        }
+        Insert: {
+          client_id: string
+          created_at?: string
+          facts?: Json
+          id?: string
+          kind: string
+          outside_domain?: boolean
+          page_text?: string | null
+          person_id?: string | null
+          published_on?: string | null
+          read_at?: string | null
+          removed_at?: string | null
+          status?: string
+          title?: string | null
+          url: string
+        }
+        Update: {
+          client_id?: string
+          created_at?: string
+          facts?: Json
+          id?: string
+          kind?: string
+          outside_domain?: boolean
+          page_text?: string | null
+          person_id?: string | null
+          published_on?: string | null
+          read_at?: string | null
+          removed_at?: string | null
+          status?: string
+          title?: string | null
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_proof_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_proof_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_reads: {
+        Row: {
+          client_id: string
+          finished_at: string | null
+          id: string
+          job_id: string | null
+          person_id: string
+          reason: string | null
+          runs: Json
+          started_at: string
+          status: string
+          usd: number | null
+        }
+        Insert: {
+          client_id: string
+          finished_at?: string | null
+          id?: string
+          job_id?: string | null
+          person_id: string
+          reason?: string | null
+          runs?: Json
+          started_at?: string
+          status?: string
+          usd?: number | null
+        }
+        Update: {
+          client_id?: string
+          finished_at?: string | null
+          id?: string
+          job_id?: string | null
+          person_id?: string
+          reason?: string | null
+          runs?: Json
+          started_at?: string
+          status?: string
+          usd?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_reads_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_reads_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_signals: {
+        Row: {
+          at: string
+          client_id: string
+          id: string
+          kind: string
+          merged_at: string | null
+          payload: Json
+          person_id: string
+        }
+        Insert: {
+          at?: string
+          client_id: string
+          id?: string
+          kind: string
+          merged_at?: string | null
+          payload?: Json
+          person_id: string
+        }
+        Update: {
+          at?: string
+          client_id?: string
+          id?: string
+          kind?: string
+          merged_at?: string | null
+          payload?: Json
+          person_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_signals_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_signals_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
       trend_posts: {
         Row: {
           author: string
@@ -5466,6 +6066,8 @@ export type Database = {
         Returns: Json
       }
       enqueue_sprout_onboarding_now: { Args: never; Returns: Json }
+      enqueue_tl_draft_jobs: { Args: never; Returns: number }
+      enqueue_tl_plan_jobs: { Args: never; Returns: number }
       enqueue_trend_refresh_jobs: {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: {
@@ -5904,6 +6506,7 @@ export type Database = {
         }
         Returns: Json
       }
+      tl_visible: { Args: { _client_id: string }; Returns: boolean }
       trend_hashtags_refreshed: {
         Args: { p_at: string; p_client: string }
         Returns: undefined
@@ -5979,6 +6582,10 @@ export type Database = {
         }[]
       }
       use_design: { Args: { p_iteration: string }; Returns: boolean }
+      user_can_access_client: {
+        Args: { _client: string; _user: string }
+        Returns: boolean
+      }
       verify_quarter: {
         Args: { p_quarter: string }
         Returns: {

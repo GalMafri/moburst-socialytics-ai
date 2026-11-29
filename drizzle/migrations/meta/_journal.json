@@ -169,6 +169,13 @@
       "when": 1795945754033,
       "tag": "0023_scheduled_posts_published_post",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795971779257,
+      "tag": "0024_thought_leadership",
+      "breakpoints": true
     }
   ]
 }
