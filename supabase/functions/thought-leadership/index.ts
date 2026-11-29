@@ -31,6 +31,8 @@ import { type Ask, runTlLearn, runTlPref } from "./learn/learnJob.ts";
 import { runTlProof } from "./proof/proofJob.ts";
 import { runTlPlan } from "./plan/planJob.ts";
 import { runTlDraft } from "./draft/draftJob.ts";
+import { runTlImage } from "./imageJob.ts";
+import { callEnvFromDeno, callFunction } from "../_shared/invoke.ts";
 import { discoverPages } from "./proof/discover.ts";
 import { allowed, callerFor, isTlAction, sessionToken, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
@@ -57,6 +59,7 @@ export const JOBS: TlJobTable = {
   tl_pref: (db, job, now) => runTlPref(db, job, { now: () => now, ask }),
   tl_plan: (db, job, now) => runTlPlan(db, job, { now: () => now, ask }),
   tl_draft: (db, job, now) => runTlDraft(db, job, { now: () => now, ask }),
+  tl_image: (db, job, now) => runTlImage(db, job, { now: () => now, call: callFunction, env: callEnvFromDeno() }),
   tl_proof: (db, job, now) => runTlProof(db, job, { now: () => now, ask, scrape: scrapeMarkdown, discover: discoverPages, hasKey: () => hasKey("firecrawl") }),
 };
 
