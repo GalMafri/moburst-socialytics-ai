@@ -1,6 +1,6 @@
 # Thought leadership tab: design
 
-Status: draft for Lital's approval, 29 Nov 2026. Nothing is built and no paid call has been made.
+Status: ready for Lital's approval, 29 Nov 2026. Nothing is built and no paid call has been made. Decided with Lital: client-facing; for client executives first and anyone else; plans on its own from the person's performance and topics, no typed topic; approach A; the person approves each piece; the whole company team sees drafts.
 
 ## 1. Why
 
@@ -62,7 +62,7 @@ What follows from this:
 
 **B. Each person is a mini-client.** A row in `clients` per person, so the calendar, voice, notes and design engine run unchanged. Rejected: people would show in every client list, report, cost line and competitor screen; articles don't fit the calendar; a client user would see their CEO as a separate brand.
 
-**C. People inside the client's calendar.** Pieces appear in the company calendar tagged with a person. Rejected: the calendar is a brand's multi-platform week, articles don't fit, and a person's pieces would mix with the brand's posts, with no room for a per-person rule on who sees them (section 13, 1a).
+**C. People inside the client's calendar.** Pieces appear in the company calendar tagged with a person. Rejected: the calendar is a brand's multi-platform week, articles don't fit, and a person's pieces would mix with the brand's posts.
 
 Lital handed the how to Claude on 29 Nov; A is Claude's pick.
 
@@ -268,7 +268,7 @@ Each release goes out on the normal path (PR, squash-merge, Lovable sync, Lovabl
 ## 13. Decisions for Lital
 
 1. **Approval mode** (section 9). Decided by Lital on 29 Nov: the person approves every piece someone else drafted.
-1a. **Who sees a person's drafts.** As written (section 10), every client user of the company and every staff member with access sees every person's pieces, drafts included, as with the rest of Socialytics. The narrower option: a person's pieces are visible only to staff with access, the linked person, and client users the person or staff add to that person. The narrower option adds a per-person access list to the tables, the RLS and the tests.
+1a. **Who sees a person's drafts.** Decided by Lital on 29 Nov: the whole company team. Every client user of the company and every staff member with access sees every person's pieces, drafts included (section 10), as with the rest of Socialytics.
 2. **Spend on reading.** First read per person: up to 100 posts at USD 1.50 to 2 per 1,000 (about USD 0.15 to 0.20), plus a profile read once its actor is priced, plus the Claude calls for voice, look, topics and plan: [estimate from the dry run]. Nothing runs before her yes on the dry-run figure.
 3. **The LinkedIn developer app** (release 2). It has to belong to a LinkedIn Page Moburst controls. Either a new "Socialytics" app, or the old LinkedAI app with Socialytics' callback addresses added. Someone with access gives the client id and secret.
 4. **Legal read** on LinkedIn API terms 3.1(3) and 3.1(26) before staff schedule posts for executives (release 2).
