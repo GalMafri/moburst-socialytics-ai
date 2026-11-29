@@ -95,6 +95,21 @@ describe("footage stills", () => {
     expect(writingCounts({ legible: "false", far: "true" })).toBe(true);
     expect(writingCounts({})).toBe(true);
   });
+  // Bader Law, 29 Nov 2026: a finished clip of a resistance band on a bench was thrown away for the stamp on a key tag.
+  it("lets through a small maker's mark no viewer can read, and nothing else on the subject", () => {
+    expect(footageTextPrompt()).toContain("mark: true only when it is a small maker's mark on an object");
+    const seen = parseFootageText(JSON.stringify({ writing: [
+      { what: "small stamped marking on the red leather key tag on the bench", legible: true, far: false, mark: true },
+    ] }));
+    expect(seen).toEqual({ writing: false, where: "", left: "small stamped marking on the red leather key tag on the bench" });
+    expect(writingCounts({ legible: true, far: false, mark: false })).toBe(true);
+    expect(writingCounts({ legible: true, far: false, mark: "true" })).toBe(true);
+    const screen = parseFootageText(JSON.stringify({ writing: [
+      { what: "stamp on a key tag", legible: false, far: false, mark: true },
+      { what: "numbers on the laptop screen", legible: true, far: false, mark: false },
+    ] }));
+    expect(screen).toEqual({ writing: true, where: "numbers on the laptop screen", left: "stamp on a key tag" });
+  });
   it("passes a street scene whose only writing is far-off signs, and keeps what it let through", () => {
     const seen = parseFootageText(JSON.stringify({ writing: [
       { what: "road signs where the road curves, mid-distance", legible: false, far: true },
