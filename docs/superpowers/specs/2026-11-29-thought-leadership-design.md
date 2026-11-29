@@ -204,7 +204,7 @@ Every edit, "New copy" with a note, pin or drop feeds the person's preferences, 
 
 ### Approval
 
-A piece drafted or last edited by anyone other than the person needs the person's approval before it can go out. The person approves in Socialytics, signed in as the linked client user. Until a person is linked, nothing can be posted for them; staff copy the text and post it however they agreed with the person. When the person drafts for themselves, approving and posting is one step. (Claude's pick, pending Lital: section 13, question 1.)
+A piece drafted or last edited by anyone other than the person needs the person's approval before it can go out. The person approves in Socialytics, signed in as the linked client user. Until a person is linked, nothing can be posted for them; staff copy the text and post it however they agreed with the person. When the person drafts for themselves, approving and posting is one step. (Lital, 29 Nov: the person approves each piece.)
 
 Waiting pieces show as a count on the person's page and in the sidebar for the person. No email in release 2: the app has no email sender today. (Claude's call.)
 
@@ -267,7 +267,7 @@ Each release goes out on the normal path (PR, squash-merge, Lovable sync, Lovabl
 
 ## 13. Decisions for Lital
 
-1. **Approval mode** (section 9). Claude's pick: the person approves every piece someone else drafted. Alternatives: the person ticks "Moburst may post approved pieces for me" once at connect time, or both, chosen per person.
+1. **Approval mode** (section 9). Decided by Lital on 29 Nov: the person approves every piece someone else drafted.
 1a. **Who sees a person's drafts.** As written (section 10), every client user of the company and every staff member with access sees every person's pieces, drafts included, as with the rest of Socialytics. The narrower option: a person's pieces are visible only to staff with access, the linked person, and client users the person or staff add to that person. The narrower option adds a per-person access list to the tables, the RLS and the tests.
 2. **Spend on reading.** First read per person: up to 100 posts at USD 1.50 to 2 per 1,000 (about USD 0.15 to 0.20), plus a profile read once its actor is priced, plus the Claude calls for voice, look, topics and plan: [estimate from the dry run]. Nothing runs before her yes on the dry-run figure.
 3. **The LinkedIn developer app** (release 2). It has to belong to a LinkedIn Page Moburst controls. Either a new "Socialytics" app, or the old LinkedAI app with Socialytics' callback addresses added. Someone with access gives the client id and secret.
