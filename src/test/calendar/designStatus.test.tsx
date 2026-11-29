@@ -116,7 +116,7 @@ describe('the progress card of a request the person made', () => {
     expect(await screen.findByText('Preparing your video')).toBeInTheDocument();
     expect(screen.queryByText('This video is filmed')).toBeNull();
     expect(screen.getAllByRole('status')).toHaveLength(1);
-    await next([notMade('v2'), filmed('v1')]);
+    await next([notMade('v2'), filmed('v1', { updated_at: ago(4) })]);
     expect(await screen.findByText('Video not made')).toBeInTheDocument();
     expect(screen.getAllByRole('status')).toHaveLength(1);
   });
@@ -169,7 +169,9 @@ describe("the post's Design tab", () => {
   const videoPost = { _calendarPostKey: 'post:v1', _calendarPostId: 'v1', platform: 'YouTube', format: 'Long video', copy: 'Game day with the Harbor Kites', date_label: '2026-11-25' };
 
   it('says the video was not made, above the two ways to make it', async () => {
-    f.requests = [notMade('v2', { video_route: 'posts' }), filmed('v1')];
+    // The filmed answer came first; the request made after it ended a minute ago. Both stamped "a minute ago" left which
+    // one was touched last to whether the clock ticked between them, which failed CI on 29 Nov 2026 (PR #49).
+    f.requests = [notMade('v2', { video_route: 'posts' }), filmed('v1', { updated_at: ago(4) })];
     panel([], videoPost);
     expect(await screen.findByText("The last video asked for this post wasn't made. You can make it again.")).toBeInTheDocument();
     expect(screen.getByText("The last video asked for this post wasn't made. You can make it again.").closest('[role=status]')).not.toBeNull();
