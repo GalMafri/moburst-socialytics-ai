@@ -96,5 +96,5 @@ export function lintPrices(table: readonly PriceRow[], knownQuantities: Readonly
 
 export const QUANTITIES: ReadonlySet<string> = new Set([
   "input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens", "image_input_tokens",
-  "web_searches", "images", "audio_seconds", "credits", "gpu_seconds", "warehouse_seconds", "requests",
+  "web_searches", "images", "audio_seconds", "credits", "gpu_seconds", "warehouse_seconds", "session_seconds", "requests",
 ]);

@@ -50,6 +50,13 @@ export const PRICES: readonly PriceRow[] = [
   claude("claude-sonnet-5", 2, 2.5, 0.2, 10),
   claude("claude-sonnet-4-6", 3, 3.75, 0.3, 15),
   claude("claude-haiku-4-5*", 1, 1.25, 0.1, 5, "Covers dated snapshots such as claude-haiku-4-5-20251001."),
+  // Managed Agents: a session's tokens are priced at its model's row above; its runtime is $0.08 a running hour
+  // (usage.active_seconds; idle, rescheduling and terminated time is free), whatever the model.
+  {
+    provider: "anthropic", resource: "managed-agents-session", effectiveFrom: "2026-01-01",
+    rates: { session_seconds: { usd: 0.08, per: 3600 } },
+    source: `${ANTHROPIC}#claude-managed-agents-pricing`, verified: true, note: "Read on the provider page 2026-11-29.",
+  },
 
   // OpenAI, USD per million tokens unless noted. Prefix rows also price dated snapshots.
   {
