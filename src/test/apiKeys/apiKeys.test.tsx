@@ -100,7 +100,7 @@ function mountPage(path = "/api-access?tab=tokens") {
   );
 }
 const sidebarLabels = () => {
-  render(<MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter>);
+  render(<QueryClientProvider client={qc}><MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter></QueryClientProvider>);
   return screen.getAllByRole("link").map((a) => a.textContent?.trim()).filter(Boolean) as string[];
 };
 
@@ -155,7 +155,7 @@ describe("who reaches it", () => {
   });
 
   it("puts API in the account menu as a plain item", async () => {
-    render(<MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter>);
+    render(<QueryClientProvider client={qc}><MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter></QueryClientProvider>);
     const trigger = screen.getByRole("button", { name: "Account menu" });
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
     fireEvent.keyDown(trigger, { key: "Enter" });

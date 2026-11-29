@@ -1,0 +1,226 @@
+/**
+ * Thought leadership reads and actions (spec 7 to 9, 29 Nov 2026). Rows are
+ * read through the supabase client and row access decides what each person
+ * sees. Every change goes through the thought-leadership function as an
+ * action; long work answers 202 { queued } and the screens follow the row.
+ *
+ * A request that never reached the server is sent again quietly. A refusal is
+ * answered with the function's own plain words in the standard toast (it is
+ * a reply to the person's press, never a standing note); anything else gets
+ * the app's one plain sentence for it.
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
+import { toast } from "@/hooks/use-toast";
+import { describeInvokeError, safeToResend } from "@/lib/invokeError";
+import { sendQuietly } from "@/lib/quietSend";
+import type { TlPerson, TlPiece, TlProof } from "@/lib/thoughtLeadership";
+
+export type TlActionName =
+  | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read"
+  | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
+  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted"
+  | "client.switch" | "client.sweep";
+
+/** The action's answer, or the plain words for why it did not go through (data is null then). */
+type Answer = { ok: boolean; data: Record<string, unknown> | null; message: string | null };
+type InvokeError = { name?: string; message?: string; context?: { status?: number; clone?: () => { json: () => Promise<unknown> }; json?: () => Promise<unknown> } } | null;
+
+const statusOf = (e: unknown) => (e as InvokeError)?.context?.status;
+
+/** Sent again only when the request never reached the work: no answer at all, or a busy gateway. A refusal (429 included) stays a refusal. */
+const neverReached = (e: unknown) => {
+  const status = statusOf(e);
+  return typeof status === "number" ? status === 503 : safeToResend(e);
+};
+
+async function serverWords(e: unknown): Promise<string | null> {
+  const ctx = (e as InvokeError)?.context;
+  try {
+    const res = typeof ctx?.clone === "function" ? ctx.clone() : ctx;
+    const body = typeof res?.json === "function" ? await res.json() as { error?: unknown } : null;
+    return typeof body?.error === "string" && body.error.trim() ? body.error : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One action, sent quietly; a refusal comes back with the function's plain words. */
+export async function callTl(action: TlActionName, fields: Record<string, unknown> = {}): Promise<Answer> {
+  const reply = await sendQuietly(() => supabase.functions.invoke("thought-leadership", { body: { action, ...fields } }), { again: neverReached });
+  if (!reply.error) return { ok: true, data: (reply.data ?? {}) as Record<string, unknown>, message: null };
+  const status = statusOf(reply.error);
+  const words = typeof status === "number" && status >= 400 && status < 500 && status !== 401 ? await serverWords(reply.error) : null;
+  if (words) console.warn("[thought leadership] refused:", action, status);
+  return { ok: false, data: null, message: words ??(await describeInvokeError(reply.error, reply.data as { error?: unknown } | null)) };
+}
+
+/** Run an action from a press: a refusal is said in the toast, and every thought leadership read is looked at again. */
+export function useTlAction() {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (action: TlActionName, fields: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> => {
+    setBusy(action);
+    const answer = await callTl(action, fields);
+    setBusy(null);
+    if (!answer.ok && answer.message) toast({ title: answer.message });
+    void qc.invalidateQueries({ queryKey: ["tl"] });
+    return answer.data;
+  };
+  return { run, busy };
+}
+
+/** The signed-in person's own user id (the session's, which links and approvals use). */
+export function useSessionUserId(): string | null {
+  const q = useQuery({
+    queryKey: ["tl", "session-user"],
+    staleTime: Infinity,
+    queryFn: async () => (await supabase.auth.getSession()).data.session?.user?.id ?? null,
+  });
+  return q.data ?? null;
+}
+
+/** Whether the section is offered, and whether that is still being read. Staff always; a client user when a client they can read has it on. */
+export function useThoughtLeadershipVisibility(): { visible: boolean; loading: boolean; error: unknown; retry: () => void } {
+  const { isMoburstStaff, isClient } = useAuth();
+  const q = useQuery({
+    queryKey: ["tl", "visible"],
+    enabled: !!isClient && !isMoburstStaff,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("clients").select("id").eq("thought_leadership_enabled", true).is("archived_at", null).limit(1);
+      if (error) throw error;
+      return (data ?? []).length > 0;
+    },
+  });
+  if (isMoburstStaff) return { visible: true, loading: false, error: null, retry: () => undefined };
+  if (!isClient) return { visible: false, loading: false, error: null, retry: () => undefined };
+  return { visible: q.data === true, loading: q.isLoading, error: q.isError ? q.error : null, retry: () => void q.refetch() };
+}
+
+export function useThoughtLeadershipVisible(): boolean {
+  return useThoughtLeadershipVisibility().visible;
+}
+
+/** A client's name and whether its tab is on. */
+export function useTlClient(clientId: string | undefined) {
+  return useQuery({
+    queryKey: ["tl", "client", clientId],
+    enabled: !!clientId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("clients").select("id, name, thought_leadership_enabled, archived_at").eq("id", clientId!).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
+/** A client's active people, by name. */
+export function useTlPeople(clientId: string | undefined) {
+  return useQuery({
+    queryKey: ["tl", "people", clientId],
+    enabled: !!clientId,
+    refetchInterval: (q) => ((q.state.data as TlPerson[] | undefined)?.some((p) => p.status === "reading") ? 15_000 : false),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_people").select("*").eq("client_id", clientId!).is("archived_at", null).order("full_name");
+      if (error) throw error;
+      return (data ?? []) as TlPerson[];
+    },
+  });
+}
+
+export function useTlPerson(personId: string | undefined) {
+  return useQuery({
+    queryKey: ["tl", "person", personId],
+    enabled: !!personId,
+    refetchInterval: (q) => ((q.state.data as TlPerson | null | undefined)?.status === "reading" ? 15_000 : false),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_people").select("*").eq("id", personId!).maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as TlPerson | null;
+    },
+  });
+}
+
+const working = (p: TlPiece) => p.status === "drafting" || p.image_source === "pending";
+
+/** A person's pieces by date. Looked at again every 10 seconds while one is being written or its image made, or for two minutes after work was asked for. */
+export function useTlPieces(personId: string | undefined, watchUntil = 0) {
+  return useQuery({
+    queryKey: ["tl", "pieces", personId],
+    enabled: !!personId,
+    refetchInterval: (q) => ((q.state.data as TlPiece[] | undefined)?.some(working) || Date.now() < watchUntil ? 10_000 : false),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_pieces").select("*").eq("person_id", personId!).order("planned_for");
+      if (error) throw error;
+      return (data ?? []) as TlPiece[];
+    },
+  });
+}
+
+/** How many pieces each of a client's people has planned this month. */
+export function useTlMonthCounts(clientId: string | undefined, monthStart: string, monthEnd: string) {
+  return useQuery({
+    queryKey: ["tl", "month", clientId, monthStart],
+    enabled: !!clientId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_pieces").select("person_id, status").eq("client_id", clientId!).gte("planned_for", monthStart).lte("planned_for", monthEnd);
+      if (error) throw error;
+      const counts = new Map<string, number>();
+      for (const r of (data ?? []) as Array<{ person_id: string; status: string }>) if (r.status !== "discarded") counts.set(r.person_id, (counts.get(r.person_id) ?? 0) + 1);
+      return counts;
+    },
+  });
+}
+
+/** The client's proof library, without what was removed. */
+export function useTlProof(clientId: string | undefined) {
+  return useQuery({
+    queryKey: ["tl", "proof", clientId],
+    enabled: !!clientId,
+    refetchInterval: (q) => ((q.state.data as TlProof[] | undefined)?.some((p) => p.status === "pending") ? 15_000 : false),
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_proof").select("*").eq("client_id", clientId!).is("removed_at", null).order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []) as TlProof[];
+    },
+  });
+}
+
+/** Pieces waiting for the signed-in person's approval: those of the people linked to them, or of one of them. */
+export function useTlWaiting(personId?: string): number {
+  const uid = useSessionUserId();
+  const q = useQuery({
+    queryKey: ["tl", "waiting", uid, personId ?? null],
+    enabled: !!uid,
+    queryFn: async () => {
+      let people = supabase.from("tl_people").select("id").eq("user_id", uid!).is("archived_at", null);
+      if (personId) people = people.eq("id", personId);
+      const mine = await people;
+      if (mine.error) throw mine.error;
+      const ids = ((mine.data ?? []) as Array<{ id: string }>).map((p) => p.id);
+      if (!ids.length) return 0;
+      const { data, error } = await supabase.from("tl_pieces").select("id").eq("status", "waiting_approval").in("person_id", ids);
+      if (error) throw error;
+      return (data ?? []).length;
+    },
+  });
+  return q.data ?? 0;
+}
+
+/** Puts a client's stuck work back in line once, when a person's page opens. It never spends. */
+export function useClientSweep(clientId: string | undefined) {
+  const swept = useRef<string | null>(null);
+  useEffect(() => {
+    if (!clientId || swept.current === clientId) return;
+    swept.current = clientId;
+    void callTl("client.sweep", { client_id: clientId }).then((a) => { if (!a.ok) console.warn("[thought leadership] sweep not done:", a.message); });
+  }, [clientId]);
+}
+
+/** The public address of a piece's image in the generated-media bucket. */
+export function tlImageUrl(path: string | null | undefined): string | null {
+  return path ? supabase.storage.from("generated-media").getPublicUrl(path).data.publicUrl : null;
+}

@@ -1,0 +1,123 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
+
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+const who = vi.hoisted(() => ({ auth: {} as any, db: null as unknown as FakeState, toasts: [] as any[] }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => who.auth }));
+vi.mock("@/components/layout/AppLayout", () => ({ AppLayout: ({ children, title, description, actions, meta }: any) => <main><h1>{title}</h1><div>{description}</div><div>{meta}</div><div>{actions}</div>{children}</main> }));
+vi.mock("@/hooks/use-toast", () => ({ toast: (t: any) => who.toasts.push(t), useToast: () => ({ toast: (t: any) => who.toasts.push(t) }) }));
+vi.mock("@/integrations/supabase/client", async () => {
+  const { makeSupabase } = await import("./fakeDb");
+  return { supabase: makeSupabase(new Proxy({} as FakeState, { get: (_t, k) => (who.db as any)[k] })) };
+});
+
+import ThoughtLeadershipPerson from "@/pages/ThoughtLeadershipPerson";
+
+const staff = { isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false, user: { name: "Neria" } };
+const client = { ...staff, isMoburstStaff: false, isClient: true, user: { name: "Dana" } };
+
+function open() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(
+    <QueryClientProvider client={qc}><MemoryRouter initialEntries={["/clients/c1/thought-leadership/p1"]}>
+      <Routes><Route path="/clients/:id/thought-leadership/:personId" element={<ThoughtLeadershipPerson />} /></Routes>
+    </MemoryRouter></QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  who.db = fakeState();
+  who.toasts = [];
+  who.db.tables = {
+    clients: [{ id: "c1", name: "Acme", thought_leadership_enabled: true, archived_at: null }],
+    tl_people: [{
+      id: "p1", client_id: "c1", full_name: "Dana Levi", role: "CEO", headline: "CEO at Acme", user_id: "u-dana", status: "ready", archived_at: null, auto_draft: true,
+      cadence: { posts_per_week: 2, articles_per_month: 1 }, topics: [{ name: "Product-led growth", state: "learned" }, { name: "Pricing", state: "pinned" }],
+      voice: { platforms: { linkedin: { summary: "Direct and warm.", opening: "Opens with a number.", length: "Short posts.", structure: "One idea, three short paragraphs." } }, corrections: ["No emojis."] },
+      performance: { statements: [{ text: "Text-only posts get about twice the usual engagement", posts: 20 }] },
+      look: { synthesis: { imagery_style: "Clean product shots" }, reference_paths: [] },
+    }],
+    tl_pieces: [
+      { id: "pc1", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: "2026-12-08", hook: "Why we stopped A/B testing onboarding", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none", proof_id: "pr1", proof_snapshot: { kind: "proof", id: "pr1", title: "Study", url: "https://news.example.com/x", facts: [] } },
+      { id: "pc2", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: "2026-12-10", hook: "What 40k support tickets taught us", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none" },
+      { id: "pc3", person_id: "p1", client_id: "c1", kind: "article", status: "idea", planned_for: "2026-12-14", title: "The case against vanity retention metrics", angle: "Vanity", hashtags: [], image_source: null },
+      { id: "pc4", person_id: "p1", client_id: "c1", kind: "post", status: "published", planned_for: "2026-11-20", hook: "An older post", published_url: "https://www.linkedin.com/feed/update/1", published_at: "2026-11-20T10:00:00Z", hashtags: [] },
+    ],
+    tl_proof: [{ id: "pr1", client_id: "c1", url: "https://news.example.com/x", title: "Study", outside_domain: true, status: "read", removed_at: null, facts: [] }],
+  };
+  who.db.answer = (body) => body.action === "person.linkable_users"
+    ? { data: { users: [{ user_id: "u-dana", name: "Dana Levi", email: "dana@acme.com", staff: false }] }, error: null }
+    : { data: { ok: true }, error: null };
+});
+
+describe("a person's page", () => {
+  it("sweeps the client's stuck work when it opens, with no spend", async () => {
+    who.auth = staff;
+    open();
+    await screen.findByRole("heading", { name: /Dana Levi/ });
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "client.sweep", client_id: "c1" } }));
+  });
+
+  it("has the four tabs and the week's plan", async () => {
+    who.auth = staff;
+    open();
+    for (const tab of ["Plan", "Drafts", "Published", "Voice and topics"]) expect(await screen.findByRole("tab", { name: tab })).toBeInTheDocument();
+    expect(screen.getAllByText("Why we stopped A/B testing onboarding").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("The case against vanity retention metrics").length).toBeGreaterThan(0);
+  });
+
+  it("shows the linked person how many pieces wait for them", async () => {
+    who.auth = client;
+    who.db.userId = "u-dana";
+    open();
+    expect(await screen.findByText("2 waiting for Dana")).toBeInTheDocument();
+  });
+
+  it("shows no waiting count to someone the person is not linked to", async () => {
+    who.auth = staff;
+    open();
+    await screen.findByRole("heading", { name: /Dana Levi/ });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText(/waiting for Dana$/)).toBeNull();
+  });
+
+  it("offers the link dialog to staff, with the accounts the function lists", async () => {
+    who.auth = staff;
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Link to an account" }));
+    expect(await screen.findByText(/dana@acme\.com/)).toBeInTheDocument();
+    expect(who.db.invoked.some((c) => c.body.action === "person.linkable_users" && c.body.person_id === "p1")).toBe(true);
+  });
+
+  it("never offers the link dialog to a client user", async () => {
+    who.auth = client;
+    who.db.userId = "u-dana";
+    open();
+    await screen.findByRole("heading", { name: /Dana Levi/ });
+    expect(screen.queryByRole("button", { name: "Link to an account" })).toBeNull();
+  });
+
+  it("shows what was learned, the topics with their controls, and the cadence", async () => {
+    who.auth = staff;
+    open();
+    expect(await screen.findByText("Opens with a number.")).toBeInTheDocument();
+    expect(screen.getByText("Text-only posts get about twice the usual engagement")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pin Product-led growth" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Drop Pricing" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Drop Pricing" }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "person.update", person_id: "p1", topic: { name: "Pricing", state: "dropped" } } }));
+  });
+
+  it("reads plainly: no dashes and nothing about the tool's own state", async () => {
+    who.auth = staff;
+    open();
+    await screen.findByText("Opens with a number.");
+    expect(pageText()).not.toMatch(/[—–]/);
+    expect(pageText()).not.toMatch(TOOL_STATE);
+  });
+});

@@ -1,0 +1,106 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
+
+const who = vi.hoisted(() => ({ db: null as unknown as FakeState, toasts: [] as any[] }));
+vi.mock("@/integrations/supabase/client", async () => {
+  const { makeSupabase } = await import("./fakeDb");
+  return { supabase: makeSupabase(new Proxy({} as FakeState, { get: (_t, k) => (who.db as any)[k] })) };
+});
+vi.mock("@/hooks/use-toast", () => ({ toast: (t: any) => who.toasts.push(t), useToast: () => ({ toast: (t: any) => who.toasts.push(t) }) }));
+
+import { ArticleEditor } from "@/components/thought-leadership/ArticleEditor";
+
+const person = { id: "p1", client_id: "c1", full_name: "Dana Levi", role: "CEO", user_id: null } as any;
+const article = {
+  id: "a1", person_id: "p1", client_id: "c1", kind: "article", status: "draft", planned_for: "2026-12-14",
+  title: "The case against vanity retention metrics", seo_title: "Vanity retention metrics", seo_description: "Why the usual retention numbers mislead.",
+  hook: "Most retention dashboards lie <politely>.",
+  sections: [
+    { heading: "What we measured", body: "We tracked three numbers.\n\n- Weekly actives\n- Paid seats\n- Support tickets\n\nSee [our study](https://acme.example.com/study) for the method." },
+    { heading: "What changed", body: "Churn fell." },
+  ],
+  body: null, hashtags: [], image_path: "c1/tl/a1-1.png", image_source: "generated", current_version_id: "v1", approved_version_id: null,
+  proof_snapshot: null, proof_id: null,
+} as any;
+
+let written: any[] = [];
+class FakeClipboardItem {
+  items: Record<string, Blob>;
+  constructor(items: Record<string, Blob>) { this.items = items; }
+  get types() { return Object.keys(this.items); }
+  async getType(t: string) { return this.items[t]; }
+}
+const blobText = (b: Blob) => new Promise<string>((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(b); });
+
+function show(viewer = { id: "u-staff", staff: true }) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(<QueryClientProvider client={qc}><MemoryRouter><ArticleEditor piece={article} person={person} proof={null} viewer={viewer} /></MemoryRouter></QueryClientProvider>);
+}
+
+beforeEach(() => {
+  who.db = fakeState();
+  who.toasts = [];
+  written = [];
+  vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: vi.fn(async (items: any[]) => { written = items; }), writeText: vi.fn(async () => undefined) } });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe("the article editor", () => {
+  it("copies the article as formatted text, with a plain text copy beside it", async () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Copy article" }));
+    await waitFor(() => expect(written).toHaveLength(1));
+    const item = written[0] as FakeClipboardItem;
+    expect(item.types.sort()).toEqual(["text/html", "text/plain"]);
+    const html = await blobText(item.items["text/html"]);
+    expect(html).toContain("<h2>What we measured</h2>");
+    expect(html).toContain("<p>We tracked three numbers.</p>");
+    expect(html).toContain("<ul><li>Weekly actives</li><li>Paid seats</li><li>Support tickets</li></ul>");
+    expect(html).toContain('<a href="https://acme.example.com/study">our study</a>');
+    expect(html).toContain("&lt;politely&gt;");
+    const plain = await blobText(item.items["text/plain"]);
+    expect(plain).toContain("What we measured");
+    expect(plain).toContain("our study (https://acme.example.com/study)");
+    expect(plain).not.toMatch(/<\/?(?:h2|p|ul|li|a)\b/);
+    expect(plain).toContain("• Paid seats");
+  });
+
+  it("falls back to plain text where the browser cannot copy formatted text", async () => {
+    vi.stubGlobal("ClipboardItem", undefined);
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Copy article" }));
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining("What changed")));
+  });
+
+  it("has Download cover and the way to LinkedIn's editor", () => {
+    show();
+    expect(screen.getByRole("button", { name: "Download cover" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open LinkedIn's editor/ })).toHaveAttribute("href", "https://www.linkedin.com/article/new/");
+  });
+
+  it("shows the body as text, never as markup", () => {
+    show();
+    expect(screen.getByText(/Most retention dashboards lie <politely>\./)).toBeInTheDocument();
+    expect(document.querySelector("politely")).toBeNull();
+    expect(screen.getByRole("link", { name: "our study" })).toHaveAttribute("href", "https://acme.example.com/study");
+  });
+
+  it("saves the live link with mark as posted", async () => {
+    show();
+    fireEvent.change(screen.getByLabelText("The article's link once it is live"), { target: { value: "https://www.linkedin.com/pulse/vanity-metrics" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the link" }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.mark_posted", piece_id: "a1", url: "https://www.linkedin.com/pulse/vanity-metrics" } }));
+  });
+
+  it("reads plainly: no dashes and nothing about the tool's own state", () => {
+    show();
+    expect(pageText()).not.toMatch(/[—–]/);
+    expect(pageText()).not.toMatch(TOOL_STATE);
+  });
+});

@@ -1,0 +1,99 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
+
+const who = vi.hoisted(() => ({ db: null as unknown as FakeState, toasts: [] as any[] }));
+vi.mock("@/integrations/supabase/client", async () => {
+  const { makeSupabase } = await import("./fakeDb");
+  return { supabase: makeSupabase(new Proxy({} as FakeState, { get: (_t, k) => (who.db as any)[k] })) };
+});
+vi.mock("@/hooks/use-toast", () => ({ toast: (t: any) => who.toasts.push(t), useToast: () => ({ toast: (t: any) => who.toasts.push(t) }) }));
+
+import { PieceEditor } from "@/components/thought-leadership/PieceEditor";
+
+const person = { id: "p1", client_id: "c1", full_name: "Dana Levi", role: "CEO", headline: "CEO at Acme", user_id: "u-dana" } as any;
+const piece = {
+  id: "pc1", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: "2026-12-08",
+  topic: "Product-led growth", angle: "Retention is a pricing problem", hook: "We stopped A/B testing onboarding.", body: "Here is why.\n\nIt changed everything.",
+  hashtags: ["growth"], image_path: "c1/tl/pc1-1.png", image_source: "generated", current_version_id: "v2", approved_version_id: null,
+  proof_kind: "proof", proof_id: "pr1", proof_snapshot: { kind: "proof", id: "pr1", title: "Acme case study", url: "https://news.example.com/acme", facts: [{ claim: "Churn fell", quote: "Acme cut churn 18% in 2026" }] },
+  sections: null, title: null, seo_title: null, seo_description: null,
+} as any;
+const proof = { id: "pr1", url: "https://news.example.com/acme", title: "Acme case study", outside_domain: true } as any;
+
+function show(props: Partial<{ piece: any; person: any; proof: any; viewer: { id: string | null; staff: boolean } }> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(
+    <QueryClientProvider client={qc}><MemoryRouter>
+      <PieceEditor piece={props.piece ?? piece} person={props.person ?? person} proof={props.proof === undefined ? proof : props.proof} viewer={props.viewer ?? { id: "u-staff", staff: true }} />
+    </MemoryRouter></QueryClientProvider>,
+  );
+}
+
+beforeEach(() => { who.db = fakeState(); who.toasts = []; });
+
+describe("the piece editor", () => {
+  it("offers Approve only to the linked person", () => {
+    show({ viewer: { id: "u-dana", staff: false } });
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Send to/ })).toBeNull();
+  });
+
+  it("offers everyone else Send to the person's first name, and never Approve", () => {
+    show({ piece: { ...piece, status: "draft" }, viewer: { id: "u-staff", staff: true } });
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Send to Dana" })).toBeInTheDocument();
+  });
+
+  it("approves the piece through the function", async () => {
+    show({ viewer: { id: "u-dana", staff: false } });
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.approve", piece_id: "pc1" } }));
+  });
+
+  it("labels proof from outside the company's own site", () => {
+    show();
+    expect(screen.getByText("outside source")).toBeInTheDocument();
+    expect(screen.getByText(/Acme cut churn 18% in 2026/)).toBeInTheDocument();
+  });
+
+  it("has no outside source label for the company's own proof", () => {
+    show({ proof: { ...proof, outside_domain: false } });
+    expect(screen.queryByText("outside source")).toBeNull();
+  });
+
+  it("lets staff mark an unlinked person's piece as posted, and not a linked person's unapproved one", () => {
+    show({ person: { ...person, user_id: null }, piece: { ...piece, status: "draft" } });
+    expect(screen.getByRole("button", { name: "Mark as posted" })).toBeInTheDocument();
+    show({ piece: { ...piece, status: "waiting_approval" } });
+    expect(screen.getAllByRole("button", { name: "Mark as posted" })).toHaveLength(1);
+  });
+
+  it("lets the linked person mark their own approved piece as posted", () => {
+    show({ viewer: { id: "u-dana", staff: false }, piece: { ...piece, status: "approved", approved_version_id: "v2" } });
+    expect(screen.getByRole("button", { name: "Mark as posted" })).toBeInTheDocument();
+  });
+
+  it("shows the server's plain words when an action is refused for a limit", async () => {
+    who.db.answer = () => ({
+      data: null,
+      error: { name: "FunctionsHttpError", message: "Edge Function returned a non-2xx status code", context: { status: 429, clone: () => ({ json: async () => ({ error: "New copy can be asked for 5 times a day for each piece. Try again tomorrow." }) }) } },
+    });
+    show({ piece: { ...piece, status: "draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "New copy" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Write new copy" }));
+    await waitFor(() => expect(who.toasts.map((t) => t.title)).toContain("New copy can be asked for 5 times a day for each piece. Try again tomorrow."));
+    expect(who.toasts.every((t) => t.variant !== "destructive")).toBe(true);
+    expect(who.db.invoked.filter((c) => c.body.action === "piece.new_copy")).toHaveLength(1);
+  });
+
+  it("reads plainly: no dashes and nothing about the tool's own state", () => {
+    show();
+    expect(pageText()).not.toMatch(/[—–]/);
+    expect(pageText()).not.toMatch(TOOL_STATE);
+  });
+});

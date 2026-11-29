@@ -40,6 +40,10 @@ import ApiReferencePage from "./pages/ApiReferencePage";
 import NotFound from "./pages/NotFound";
 import StrategyIndex from "./pages/StrategyIndex";
 import ClientStrategy from "./pages/ClientStrategy";
+import ThoughtLeadershipIndex from "./pages/ThoughtLeadershipIndex";
+import ClientThoughtLeadership from "./pages/ClientThoughtLeadership";
+import ThoughtLeadershipPerson from "./pages/ThoughtLeadershipPerson";
+import { ThoughtLeadershipGate } from "@/components/thought-leadership/ThoughtLeadershipGate";
 
 const queryClient = new QueryClient();
 
@@ -70,6 +74,8 @@ const App = () => (
               <Route path="/competitive" element={<StaffOnlyRoute><CompetitiveIndex /></StaffOnlyRoute>} />
               <Route path="/analytics" element={<AnalyticsIndex />} />
               <Route path="/calendar" element={<CalendarIndex />} />
+              {/* Thought leadership: staff always; a client user only while their client has the tab on (ThoughtLeadershipGate). */}
+              <Route path="/thought-leadership" element={<ThoughtLeadershipGate><ThoughtLeadershipIndex /></ThoughtLeadershipGate>} />
               <Route path="/reports" element={<StaffOnlyRoute><AllReports /></StaffOnlyRoute>} />
               {/* Content strategy: staff only, the team's working draft */}
               <Route path="/strategy" element={<StaffOnlyRoute><StrategyIndex /></StaffOnlyRoute>} />
@@ -100,6 +106,8 @@ const App = () => (
                 <Route path="reports" element={<StrategyOnlyGate title="Reports"><ReportHistory /></StrategyOnlyGate>} />
                 <Route path="analytics" element={<StrategyOnlyGate title="Analytics"><Analytics /></StrategyOnlyGate>} />
                 <Route path="calendar" element={<StrategyOnlyGate title="Calendar"><ClientCalendar /></StrategyOnlyGate>} />
+                <Route path="thought-leadership" element={<ThoughtLeadershipGate><ClientThoughtLeadership /></ThoughtLeadershipGate>} />
+                <Route path="thought-leadership/:personId" element={<ThoughtLeadershipGate><ThoughtLeadershipPerson /></ThoughtLeadershipGate>} />
                 <Route path="*" element={<NotFound />} />
               </Route>
               <Route path="*" element={<NotFound />} />
