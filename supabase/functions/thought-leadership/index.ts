@@ -20,13 +20,16 @@
 import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { apifyClient } from "../_shared/apify/client.ts";
-import { costCtx } from "../_shared/paid/index.ts";
+import { costCtx, hasKey } from "../_shared/paid/index.ts";
+import { scrapeMarkdown } from "../_shared/net/firecrawl.ts";
 import { anthropicMessages } from "../_shared/anthropic.ts";
 import { PERSON_WAIT_MS } from "../_shared/anthropicReply.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { sweepStuck, type TlJobKind } from "./jobs.ts";
 import { fetchLinkedInImage, runTlRead, TL_READ_FEATURE } from "./readJob.ts";
 import { type Ask, runTlLearn, runTlPref } from "./learn/learnJob.ts";
+import { runTlProof } from "./proof/proofJob.ts";
+import { discoverPages } from "./proof/discover.ts";
 import { allowed, callerFor, isTlAction, sessionToken, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
 
@@ -50,6 +53,7 @@ export const JOBS: TlJobTable = {
     }),
   tl_learn: (db, job, now) => runTlLearn(db, job, { now: () => now, ask, storage: db.storage }),
   tl_pref: (db, job, now) => runTlPref(db, job, { now: () => now, ask }),
+  tl_proof: (db, job, now) => runTlProof(db, job, { now: () => now, ask, scrape: scrapeMarkdown, discover: discoverPages, hasKey: () => hasKey("firecrawl") }),
 };
 
 const JOB_KINDS: readonly TlJobKind[] = ["tl_read", "tl_learn", "tl_proof", "tl_plan", "tl_draft", "tl_image", "tl_pref"];
