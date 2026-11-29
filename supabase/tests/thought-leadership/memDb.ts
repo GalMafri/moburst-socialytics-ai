@@ -7,8 +7,8 @@
 //     unique violation ({ code: "23505" }) and writes nothing;
 //   - neq, lt, gt and not(column, "is", null) filters;
 //   - rpc, answered by the handlers a test passes;
-//   - storage.from(bucket).list(folder) and .remove(paths) over a set of
-//     object paths per bucket.
+//   - storage.from(bucket).list(folder), .upload(path, body, { upsert }) and
+//     .remove(paths) over a set of object paths per bucket.
 // A write is read back only with .select(), single() refuses anything but
 // one row, upsert works on the named conflict columns. Every write is kept in
 // `writes`.
@@ -221,6 +221,13 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
           }
           const data = [...seen.values()].slice(0, o.limit ?? 100);
           return { data, error: null };
+        },
+        /** Stores an object; a path already there is refused unless upsert is set, as storage-js does. */
+        async upload(path: string, body: unknown, o: { contentType?: string; upsert?: boolean } = {}) {
+          if (set.has(path) && !o.upsert) return { data: null, error: { message: "The resource already exists" } };
+          set.add(path);
+          writes.push({ table: `storage:${bucket}`, op: "upload", rows: [{ name: path, contentType: o.contentType ?? null, size: (body as { length?: number } | null)?.length ?? null }] });
+          return { data: { path }, error: null };
         },
         async remove(paths: string[]) {
           const removed = paths.filter((p) => set.delete(p));

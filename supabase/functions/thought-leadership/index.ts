@@ -19,8 +19,11 @@
 
 import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
+import { apifyClient } from "../_shared/apify/client.ts";
+import { costCtx } from "../_shared/paid/index.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { sweepStuck, type TlJobKind } from "./jobs.ts";
+import { fetchLinkedInImage, runTlRead, TL_READ_FEATURE } from "./readJob.ts";
 import { allowed, callerFor, isTlAction, sessionToken, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
 
@@ -31,7 +34,15 @@ type Db = any;
 export const ACTIONS: TlActionTable = {};
 
 /** The handler of each job kind. A kind with none ends as failed. */
-export const JOBS: TlJobTable = {};
+export const JOBS: TlJobTable = {
+  tl_read: (db, job, now) =>
+    runTlRead(db, job, {
+      now: () => now,
+      apify: (j) => apifyClient({ cost: costCtx({ clientId: j.client_id, feature: TL_READ_FEATURE, actor: "schedule", executionId: j.id }) }),
+      fetchImage: fetchLinkedInImage,
+      storage: db.storage,
+    }),
+};
 
 const JOB_KINDS: readonly TlJobKind[] = ["tl_read", "tl_learn", "tl_proof", "tl_plan", "tl_draft", "tl_image", "tl_pref"];
 

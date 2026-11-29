@@ -1,0 +1,344 @@
+// @vitest-environment node
+// A person's LinkedIn posts read as one tl_read job (thought-leadership/readJob.ts):
+// the run-time checks before any Apify call, start-then-look with the
+// worker's semantics (queued + deferred, resetAttempts on a stage that moves
+// on), the posts stored on (person_id, key), up to 8 LinkedIn-hosted images
+// copied as candidates, tl_learn queued, and a failed read that is never
+// "no posts". Spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md, 8.1.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { functionsDir } from "../paths.ts";
+import { memDb } from "./memDb.ts";
+import { ApifyTokenMissing, type ApifyClient, type ApifyRun } from "../../functions/_shared/apify/client.ts";
+import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
+import { POSTS_ACTOR, postsInput } from "../../functions/thought-leadership/reader.ts";
+import {
+  FIRST_READ_DAYS, GIVE_UP_MINUTES, LOOK_AGAIN_MINUTES, MAX_LOOK_IMAGES, READ_MAX_POSTS, RUN_RETRIES, runTlRead,
+} from "../../functions/thought-leadership/readJob.ts";
+
+const NOW = new Date("2026-11-30T09:00:00.000Z");
+const BUCKET = "design-references";
+const FOLDER = "c1/people/p1/candidates";
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
+
+type Script = { status: string; items: unknown[]; usd?: number; looks?: number };
+
+function fakeApify(script: Script[]) {
+  const started: Array<{ actor: string; input: unknown; opts: unknown }> = [];
+  const runs = new Map<string, Script & { seen: number }>();
+  const client: ApifyClient = {
+    async startRun(actor, input, opts) {
+      started.push({ actor, input, opts });
+      const next = script.shift() ?? { status: "SUCCEEDED", items: [] };
+      const id = `run-${started.length}`;
+      runs.set(id, { ...next, seen: 0 });
+      return { id, status: "RUNNING", defaultDatasetId: `ds-${id}` } as ApifyRun;
+    },
+    async getRun(id) {
+      const r = runs.get(id)!;
+      r.seen++;
+      const status = r.seen <= (r.looks ?? 0) ? "RUNNING" : r.status;
+      return { id, status, defaultDatasetId: `ds-${id}`, usageTotalUsd: r.usd ?? 0.01 } as ApifyRun;
+    },
+    async datasetPage() {
+      return [];
+    },
+    async datasetItems(ds) {
+      return runs.get(ds.replace(/^ds-/, ""))!.items;
+    },
+  };
+  return { client, started };
+}
+
+function images(fail: string[] = []) {
+  const fetched: string[] = [];
+  const fetchImage = async (url: string) => {
+    fetched.push(url);
+    if (fail.includes(url)) return null;
+    return url.endsWith(".png") ? PNG : JPEG;
+  };
+  return { fetchImage, fetched };
+}
+
+const client = (over: Record<string, unknown> = {}) => ({ id: "c1", name: "Acme", archived_at: null, thought_leadership_enabled: true, tl_spend_allowed: true, ...over });
+const person = (over: Record<string, unknown> = {}) => ({
+  id: "p1", client_id: "c1", linkedin_slug: "jane-doe", linkedin_url: "https://www.linkedin.com/in/jane-doe", status: "reading", archived_at: null, auto_draft: true,
+  headline: null, last_read_at: null, last_good_read_at: null, ...over,
+});
+
+function setup(over: { client?: Record<string, unknown>; person?: Record<string, unknown>; spend?: string; extra?: Record<string, Record<string, unknown>[]>; files?: string[] } = {}) {
+  return memDb({
+    app_settings: [{ key: "tl_spend_approved", value: over.spend ?? "true" }],
+    clients: [client(over.client), client({ id: "c2", name: "Other" })],
+    tl_people: [person(over.person)],
+    ...(over.extra ?? {}),
+  }, { files: { [BUCKET]: over.files ?? [] } });
+}
+
+const BASE = { person_id: "p1", requested_by: "u1", requested_by_staff: true };
+
+function job(payload: Record<string, unknown> = BASE, over: Partial<ScheduledJob> = {}): ScheduledJob {
+  return {
+    id: "j1", kind: "tl_read", client_id: "c1", schedule_id: null, occurrence: null, priority: 40, stagger_seconds: 0, status: "running", phase: null,
+    report_id: null, attempts: 1, max_attempts: 3, available_at: NOW.toISOString(), lease_until: null, reason: null, result: null,
+    payload, created_at: NOW.toISOString(), started_at: NOW.toISOString(), finished_at: null, ...over,
+  };
+}
+
+const at = (i: number) => new Date(NOW.getTime() + i * LOOK_AGAIN_MINUTES * 60_000);
+
+/** Runs the job, feeding each outcome's payload back in as the worker does, until it ends. */
+async function drive(db: unknown, apify: ApifyClient, fetchImage: (url: string) => Promise<Uint8Array | null>, storage: unknown, payload: Record<string, unknown> = BASE) {
+  const outcomes: JobOutcome[] = [];
+  for (let i = 0; i < 20; i++) {
+    const out = await runTlRead(db, job(payload), { now: () => at(i), apify: () => apify, fetchImage, storage });
+    outcomes.push(out);
+    if (out.status !== "queued") break;
+    payload = out.payload as Record<string, unknown>;
+  }
+  return outcomes;
+}
+
+const author = { publicIdentifier: "jane-doe", name: "Jane Doe", info: "Founder at Acme", linkedinUrl: "https://www.linkedin.com/in/jane-doe" };
+const item = (id: string, date: string, over: Record<string, unknown> = {}) => ({
+  type: "post", id, linkedinUrl: `https://www.linkedin.com/posts/jane-doe_${id}`, content: `Post ${id}`, author, postedAt: { date },
+  engagement: { likes: 10, comments: 2, shares: 1 }, ...over,
+});
+const img = (...urls: string[]) => ({ postImages: urls.map((url) => ({ url })) });
+const repost = (id: string, date: string) => item(id, date, { repost: true, author: { ...author, publicIdentifier: "someone-else" } });
+
+describe("runTlRead: checks before any Apify call", () => {
+  const cases: Array<[string, Parameters<typeof setup>[0], Record<string, unknown>?]> = [
+    ["spend_off", { spend: "false" }],
+    ["spend_off", { client: { tl_spend_allowed: false } }],
+    ["switch_off", { client: { thought_leadership_enabled: false } }, { person_id: "p1", requested_by: "u2", requested_by_staff: false }],
+    ["archived", { person: { archived_at: "2026-11-29T00:00:00.000Z" } }],
+    ["client_mismatch", { person: { client_id: "c2" } }],
+  ];
+  it.each(cases)("ends as skipped with %s, nothing started or recorded", async (reason, over, payload) => {
+    const m = setup(over);
+    const { client: apify, started } = fakeApify([]);
+    const { fetchImage, fetched } = images();
+    const out = await runTlRead(m.db, job(payload ?? BASE), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+    expect(out).toMatchObject({ status: "skipped", reason, payload: { person_id: "p1", state: null } });
+    expect(started).toHaveLength(0);
+    expect(fetched).toHaveLength(0);
+    expect(m.rows("tl_reads")).toHaveLength(0);
+  });
+
+  it("skips without an Apify token, with nothing started", async () => {
+    const m = setup();
+    const { fetchImage } = images();
+    const out = await runTlRead(m.db, job(), { now: () => NOW, apify: () => { throw new ApifyTokenMissing(); }, fetchImage, storage: m.db.storage });
+    expect(out).toMatchObject({ status: "skipped", reason: "no_apify_token", payload: { person_id: "p1", state: null } });
+    expect(m.rows("tl_reads")).toHaveLength(0);
+    expect(m.rows("tl_person_posts")).toHaveLength(0);
+  });
+
+  it("fails a job that names no person", async () => {
+    const m = setup();
+    const { client: apify, started } = fakeApify([]);
+    const { fetchImage } = images();
+    const out = await runTlRead(m.db, job({}), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+    expect(out.status).toBe("failed");
+    expect(started).toHaveLength(0);
+  });
+});
+
+describe("runTlRead: start then look", () => {
+  it("starts the posts run for 12 months, at most 100 posts, and looks again in 3 minutes", async () => {
+    const m = setup();
+    const { client: apify, started } = fakeApify([{ status: "SUCCEEDED", items: [] }]);
+    const { fetchImage } = images();
+    const out = await runTlRead(m.db, job(), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+    expect(out).toMatchObject({
+      status: "queued", deferred: true, resetAttempts: true, available_at: new Date(NOW.getTime() + 3 * 60_000).toISOString(),
+      payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true, state: { stage: "posts", run_id: "run-1", tries: 0 } },
+    });
+    expect(LOOK_AGAIN_MINUTES).toBe(3);
+    expect(FIRST_READ_DAYS).toBe(365);
+    expect(READ_MAX_POSTS).toBe(100);
+    const since = new Date(NOW.getTime() - 365 * 86_400_000).toISOString().slice(0, 10);
+    expect(started).toEqual([{ actor: POSTS_ACTOR.id, input: postsInput("jane-doe", since, 100), opts: { timeoutSecs: POSTS_ACTOR.timeoutSecs, memoryMbytes: POSTS_ACTOR.memoryMbytes } }]);
+    expect(m.rows("tl_reads")).toEqual([expect.objectContaining({
+      person_id: "p1", client_id: "c1", job_id: "j1", status: "running", runs: [expect.objectContaining({ run_id: "run-1", actor: POSTS_ACTOR.name })],
+    })]);
+  });
+
+  it("looks again while the run is under way, without moving on", async () => {
+    const m = setup();
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [], looks: 2 }]);
+    const { fetchImage } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(outcomes.map((o) => o.status)).toEqual(["queued", "queued", "queued", "queued", "done"]);
+    // start, two looks still running, the look that moves on to the images, done
+    expect(outcomes.map((o) => o.resetAttempts ?? false)).toEqual([true, false, false, true, false]);
+    for (const o of outcomes.slice(0, 4)) expect(o).toMatchObject({ deferred: true, available_at: expect.any(String) });
+    for (const o of outcomes) expect((o.payload as Record<string, unknown>).person_id).toBe("p1");
+    expect(outcomes.some((o) => (o.status as string) === "waiting")).toBe(false);
+  });
+
+  it("takes a run still going after an hour as failed and starts it again", async () => {
+    const m = setup();
+    const { client: apify, started } = fakeApify([{ status: "SUCCEEDED", items: [], looks: 1000 }, { status: "SUCCEEDED", items: [] }]);
+    const { fetchImage } = images();
+    const first = await runTlRead(m.db, job(), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+    const late = new Date(NOW.getTime() + (GIVE_UP_MINUTES + 1) * 60_000);
+    const out = await runTlRead(m.db, job(first.payload as Record<string, unknown>), { now: () => late, apify: () => apify, fetchImage, storage: m.db.storage });
+    expect(out).toMatchObject({ status: "queued", deferred: true, resetAttempts: true, payload: { person_id: "p1", state: { run_id: "run-2", tries: 1 } } });
+    expect(started).toHaveLength(2);
+    expect((m.rows("tl_reads")[0].runs as Array<{ status: string }>).map((r) => r.status)).toEqual(["TIMED-OUT", "RUNNING"]);
+  });
+});
+
+describe("runTlRead: a read that succeeds", () => {
+  const LICDN = (n: number, ext = "jpg") => `https://media.licdn.com/dms/image/${n}.${ext}`;
+
+  it("stores the posts, copies only LinkedIn-hosted images as candidates, queues tl_learn and leaves the person reading", async () => {
+    const m = setup({ files: [`${FOLDER}/old.jpg`, "c1/people/p1/kept.png"] });
+    const { client: apify } = fakeApify([{
+      status: "SUCCEEDED", usd: 0.18, items: [
+        item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1), "https://evil.example.com/a.jpg")),
+        item("7002", "2026-11-10T10:00:00.000Z", { ...img(LICDN(2, "png")), document: { title: "Deck" } }),
+        item("7003", "2026-11-01T10:00:00.000Z"),
+        item("7004", "2026-10-01T10:00:00.000Z", { postVideo: { url: LICDN(9) } }),
+        item("7005", "2026-09-01T10:00:00.000Z", img("http://media.licdn.com/insecure.jpg", "https://licdn.com.evil.io/x.jpg")),
+        repost("7006", "2026-11-25T10:00:00.000Z"),
+      ],
+    }]);
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(outcomes.map((o) => o.status)).toEqual(["queued", "queued", "done"]);
+    const end = at(2).toISOString();
+
+    expect(m.rows("tl_person_posts").map((p) => p.key).sort()).toEqual(["7001", "7002", "7003", "7004", "7005"]);
+    expect(m.rows("tl_person_posts").find((p) => p.key === "7001")).toMatchObject({
+      person_id: "p1", client_id: "c1", published_at: "2026-11-20T10:00:00.000Z", text: "Post 7001", format: "image", reactions: 10, comments: 2, reposts: 1,
+    });
+    expect(fetched).toEqual([LICDN(1), LICDN(2, "png")]);
+    expect(m.files(BUCKET)).toEqual(["c1/people/p1/candidates/1.jpg", "c1/people/p1/candidates/2.png", "c1/people/p1/kept.png"]);
+
+    const learn = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn");
+    expect(learn).toEqual([expect.objectContaining({ client_id: "c1", status: "queued", payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true } })]);
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "reading", headline: "Founder at Acme", last_read_at: end, last_good_read_at: end });
+    expect(m.rows("tl_reads")).toEqual([expect.objectContaining({ job_id: "j1", status: "done", usd: 0.18, finished_at: end, reason: null })]);
+    expect(outcomes.at(-1)).toMatchObject({ result: { posts: 5, images: 2, learn_queued: true, usd: 0.18 }, payload: { person_id: "p1", state: null } });
+  });
+
+  it("copies at most 8 images, newest posts first, and skips one that cannot be fetched", async () => {
+    const m = setup();
+    const posts = Array.from({ length: 12 }, (_, i) => item(`80${String(i).padStart(2, "0")}`, new Date(Date.parse("2026-11-20T10:00:00.000Z") - i * 86_400_000).toISOString(), img(LICDN(i))));
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: posts }]);
+    const { fetchImage, fetched } = images([LICDN(1)]);
+    await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(MAX_LOOK_IMAGES).toBe(8);
+    expect(fetched).toEqual(Array.from({ length: 8 }, (_, i) => LICDN(i)));
+    // named by the candidate's place, so the one that failed leaves its number unused
+    expect(m.files(BUCKET)).toEqual([1, 3, 4, 5, 6, 7, 8].map((n) => `${FOLDER}/${n}.jpg`));
+    expect(m.rows("tl_reads")[0]).toMatchObject({ status: "done" });
+  });
+
+  it("skips an image whose upload fails, and still finishes the read", async () => {
+    const m = setup();
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1), LICDN(2)))] }]);
+    const { fetchImage } = images();
+    const real = m.db.storage.from(BUCKET);
+    const storage = {
+      from: () => ({
+        list: real.list, remove: real.remove,
+        upload: async (path: string, body: unknown, o: Record<string, unknown>) => (path.endsWith("1.jpg") ? { data: null, error: { message: "boom" } } : real.upload(path, body, o)),
+      }),
+    };
+    const outcomes = await drive(m.db, apify, fetchImage, storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { images: 1 } });
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(1);
+  });
+
+  it("keeps a headline already set, and updates a post read before on (person_id, key)", async () => {
+    const m = setup({
+      person: { headline: "CEO", last_good_read_at: "2026-01-01T00:00:00.000Z" },
+      extra: { tl_person_posts: [{ id: "old", person_id: "p1", client_id: "c1", key: "7001", reactions: 3, angle: "story", topic: "hiring" }] },
+    });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(m.rows("tl_person_posts")).toEqual([expect.objectContaining({ id: "old", key: "7001", reactions: 10, angle: "story", topic: "hiring" })]);
+    expect(m.rows("tl_people")[0]).toMatchObject({ headline: "CEO", last_good_read_at: at(2).toISOString() });
+  });
+
+  it("with only reposts stores no posts and still queues tl_learn", async () => {
+    const m = setup();
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [repost("1", "2026-11-20T10:00:00.000Z"), repost("2", "2026-11-19T10:00:00.000Z")] }]);
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 0, images: 0, learn_queued: true } });
+    expect(m.rows("tl_person_posts")).toHaveLength(0);
+    expect(fetched).toHaveLength(0);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(1);
+    expect(m.rows("tl_reads")[0]).toMatchObject({ status: "done" });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "reading", last_good_read_at: at(2).toISOString() });
+  });
+
+  it("copies the scheduled flag to tl_learn", async () => {
+    const m = setup();
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage, { person_id: "p1", scheduled: true });
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")).toMatchObject({ payload: { person_id: "p1", scheduled: true } });
+  });
+});
+
+describe("runTlRead: a read that fails", () => {
+  it("starts a failed run again, then records the read as failed, never as no posts", async () => {
+    const good = "2026-06-01T00:00:00.000Z";
+    const m = setup({ person: { last_good_read_at: good } });
+    const { client: apify, started } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })));
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(started).toHaveLength(RUN_RETRIES + 1);
+    // every retry moves on to a new run
+    expect(outcomes.slice(0, -1).every((o) => o.status === "queued" && o.resetAttempts === true && o.deferred === true)).toBe(true);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_failed" }, payload: { person_id: "p1", state: null } });
+    expect(m.rows("tl_reads")).toEqual([expect.objectContaining({ status: "failed", reason: "posts_run_failed", job_id: "j1" })]);
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "read_failed", last_read_at: outcomes.length ? at(outcomes.length - 1).toISOString() : null, last_good_read_at: good });
+    expect(m.rows("tl_person_posts")).toHaveLength(0);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(0);
+    expect(fetched).toHaveLength(0);
+    expect(m.files(BUCKET)).toEqual([]);
+  });
+
+  it("takes a run that answered only with errors as failed", async () => {
+    const m = setup();
+    const { client: apify, started } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "SUCCEEDED", items: [{ error: "Profile not available" }] })));
+    const { fetchImage } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(started).toHaveLength(RUN_RETRIES + 1);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_error" } });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "read_failed" });
+  });
+
+  it("stops a read whose spend was turned off mid-way, without starting another run", async () => {
+    const m = setup();
+    const { client: apify, started } = fakeApify([{ status: "FAILED", items: [] }]);
+    const { fetchImage } = images();
+    const first = await runTlRead(m.db, job(), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+    m.rows("app_settings")[0].value = "false";
+    const out = await runTlRead(m.db, job(first.payload as Record<string, unknown>), { now: () => at(1), apify: () => apify, fetchImage, storage: m.db.storage });
+    expect(out).toMatchObject({ status: "skipped", reason: "spend_off", payload: { person_id: "p1", state: null } });
+    expect(started).toHaveLength(1);
+    expect(m.rows("tl_reads")[0]).toMatchObject({ status: "skipped", reason: "spend_off" });
+  });
+});
+
+describe("wiring", () => {
+  it("is the tl_read handler, its Apify calls costed to the job's client as tl.read", () => {
+    const index = readFileSync(join(functionsDir, "thought-leadership", "index.ts"), "utf8");
+    expect(index).toMatch(/tl_read: \(db, job, now\) =>\s*runTlRead\(/);
+    expect(index).toContain('costCtx({ clientId: j.client_id, feature: TL_READ_FEATURE, actor: "schedule", executionId: j.id })');
+    const readJob = readFileSync(join(functionsDir, "thought-leadership", "readJob.ts"), "utf8");
+    expect(readJob).toContain('export const TL_READ_FEATURE = "tl.read";');
+    expect(readJob).not.toMatch(/sweepStuck/);
+  });
+});
