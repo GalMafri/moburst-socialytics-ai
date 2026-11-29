@@ -384,4 +384,16 @@ describe("a video made from the posts", () => {
     expect(p).toContain("the way Moburst's own videos set their text: clean white sans-serif, sentence case, one centered line near the bottom, with no box.");
     expect(p).not.toContain("taken from the type in the posts you chose");
   });
+  // Moburst, 29 Nov 2026: a filmed clip's hook came on the posts' dark frosted panel, a look its videos never use.
+  it("sets a filmed clip's hook on the footage, the way the brand's videos set text", () => {
+    const filmed = videoPlannerPrompt({ ...base, filmed: "the speaker", videoText: "clean white sans-serif, one centered line near the bottom, with no box" });
+    expect(filmed).toContain("The footage is Moburst's own filmed clip");
+    expect(filmed).toContain("the way Moburst's own videos set their text: clean white sans-serif, one centered line near the bottom, with no box.");
+    expect(filmed).toContain("no card, box, band, panel, sticker or paper behind it");
+    expect(videoPlannerPrompt({ ...base, filmed: "the speaker" })).toContain("no card, box, band, panel, sticker or paper behind it");
+  });
+  it("draws only the letters even when the style asks for a panel", () => {
+    expect(hookPrompt("Moburst", ["Tie every AI budget line to a metric."], "white sans-serif on a dark frosted panel"))
+      .toContain("If the style above mentions a card, box, band, panel, pill or sticker behind the words, leave it out");
+  });
 });

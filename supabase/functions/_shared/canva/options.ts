@@ -615,7 +615,10 @@ export function videoPlannerPrompt(args: { brand: string; platform: string; copy
       "For each option give:",
       CHOOSE_POSTS(args.brand),
       `- headline: the hook set on screen, written in ${args.brand}'s voice from the copy, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,
-      "- text: one sentence on how the hook looks on screen, taken from the type in the posts you chose (weight, case, color, glow or shadow), set at the top of the frame or in the lower third so faces and the main subject stay clear.",
+      // A filmed clip sets its hook the way the brand's own videos set text, never on the posts' cards (29 Nov 2026).
+      args.videoText
+        ? `- text: one sentence on how the hook looks on screen, the way ${args.brand}'s own videos set their text: ${args.videoText}. Set at the top of the frame or in the lower third so faces and the main subject stay clear. ${HOOK_ON_FOOTAGE}`
+        : `- text: one sentence on how the hook looks on screen, taken from the type in the posts you chose (weight, case, color, glow or shadow), set at the top of the frame or in the lower third so faces and the main subject stay clear. ${HOOK_ON_FOOTAGE}`,
       "The options differ in wording. Put the strongest first: it is the one that will be made.",
       'Reply with JSON only: {"options":[{"posts":[2],"layout":"...","headline":["line one","optional line two"],"text":"..."}]}',
     ].filter(Boolean).join("\n");

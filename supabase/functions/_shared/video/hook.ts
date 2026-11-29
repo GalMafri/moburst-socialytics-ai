@@ -17,7 +17,8 @@ export function hookPrompt(brand: string, headline: string[], textStyle: string,
   const lines = headline.map((l, i) => `${i === 0 ? "First line" : "Second line"}, spelled exactly: "${l}"`).join(". ");
   return `The on-screen title of a ${frame.word} (${frame.label}) social video by ${brand}, drawn alone on a fully transparent background. ` +
     `${lines}. ${textStyle}. The letters are crisp and in sharp focus, with enough glow or shadow to read over moving footage. ` +
-    "Nothing else in the image: no logo, no other text, no shapes, panels or background.";
+    "Nothing else in the image: no logo, no other text, no shapes, panels or background. " +
+    "If the style above mentions a card, box, band, panel, pill or sticker behind the words, leave it out: only the letters are drawn.";
 }
 
 /** Where the lettering sits on its layer, from the picture service's title-read answer. */
