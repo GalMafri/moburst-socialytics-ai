@@ -40,6 +40,28 @@ describe("openSlots", () => {
     expect(slots.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-02"]);
   });
 
+  it("still plans the month's article when the window misses its first Wednesday, on the month's first Wednesday inside the window", () => {
+    // Thursday 3 Dec: the window is 4 to 31 Dec; 2 Dec and 6 Jan are both outside it.
+    const slots = openSlots({ cadence: null }, [], new Date("2026-12-03T09:00:00.000Z"));
+    expect(slots.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-09"]);
+    expect(slots.filter((s) => s.kind === "post")).toHaveLength(8);
+  });
+
+  it("gives a month that already has an article no second one; a discarded article does not count", () => {
+    const has = openSlots({ cadence: null }, [{ kind: "article", status: "idea", planned_for: "2026-12-16", date_passed: false }], NOW);
+    expect(has.filter((s) => s.kind === "article")).toEqual([]);
+    const discarded = openSlots({ cadence: null }, [{ kind: "article", status: "discarded", planned_for: "2026-12-16", date_passed: false }], NOW);
+    expect(discarded.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-02"]);
+  });
+
+  it("plans each month the window touches, and applies the same fallback to two articles a month", () => {
+    // Monday 21 Dec: the window is 22 Dec to 18 Jan. December's Wednesdays inside it: 23 and 30; January's: 6 and 13.
+    expect(openSlots({ cadence: null }, [], new Date("2026-12-21T09:00:00.000Z")).filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-23", "2027-01-06"]);
+    // Two a month from 3 Dec: the third Wednesday (16 Dec) first, then the first inside the window (9 Dec).
+    const two = openSlots({ cadence: { posts_per_week: 2, articles_per_month: 2 } }, [], new Date("2026-12-03T09:00:00.000Z"));
+    expect(two.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-09", "2026-12-16"]);
+  });
+
   it("follows the person's cadence", () => {
     const slots = openSlots({ cadence: { posts_per_week: 1, articles_per_month: 0 } }, [], NOW);
     expect(slots.filter((s) => s.kind === "post")).toHaveLength(4);
@@ -313,6 +335,14 @@ describe("runTlPlan", () => {
     expect(withPost).toMatchObject({ proof_id: null, own_post_id: "post-1" });
     expect(written.filter((r) => r.proof_kind === "opinion")).toHaveLength(7);
     for (const r of written.filter((x) => x.proof_kind === "opinion")) expect(r).toMatchObject({ proof_id: null, own_post_id: null });
+  });
+
+  it("writes one article for a plan made in a week whose window misses the first Wednesday", async () => {
+    const m = seed();
+    const { ask } = fakeAsk();
+    await runTlPlan(m.db, job(), { now: () => new Date("2026-12-03T09:00:00.000Z"), ask });
+    expect(ideas(m).filter((r) => r.kind === "article").map((r) => r.planned_for)).toEqual(["2026-12-09"]);
+    expect(ideas(m).filter((r) => r.kind === "post")).toHaveLength(8);
   });
 
   it("with an empty proof library still offers the person's own posts, and opinion parses", async () => {

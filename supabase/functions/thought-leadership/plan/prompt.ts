@@ -8,9 +8,13 @@
 //                 person, by kind. Dates are UTC (YYYY-MM-DD); the person's
 //                 timezone is not modelled in this release. Posts go on
 //                 Tuesday and Thursday by default (POST_DAYS for other
-//                 cadences), an article on the first Wednesday of each month
-//                 in the window (the first and third for two a month, and so
-//                 on). The window is the PLAN_WEEKS * 7 days after `from`.
+//                 cadences). Articles are counted per calendar month the
+//                 window touches: a month gets as many as the cadence asks
+//                 for less the non-discarded articles already planned in it,
+//                 on its first Wednesday by default (the first and third for
+//                 two a month, and so on), or, when that Wednesday is outside
+//                 the window, on the first Wednesday of the month inside it.
+//                 The window is the PLAN_WEEKS * 7 days after `from`.
 //   usedAngles    what was already said, newest first, capped: the person's
 //                 post angles, their pieces, their discarded angles marked
 //                 "rejected:", and colleagues' pieces at the company in every
@@ -63,26 +67,49 @@ export function cadenceOf(v: unknown): Cadence {
 export interface SlotPiece { kind: string; status: string; planned_for: string | null; date_passed?: boolean | null }
 
 /**
- * The open slots of the plan, in date order: the cadence's dates in the
- * PLAN_WEEKS * 7 days after `from` (from tomorrow, UTC), less every date
- * already holding a piece of the same kind that is neither discarded nor
- * date-passed.
+ * The open slots of the plan, in date order, in the PLAN_WEEKS * 7 days after
+ * `from` (from tomorrow, UTC):
+ *   - posts on the cadence's weekdays, less every date already holding a
+ *     post that is neither discarded nor date-passed;
+ *   - articles per calendar month the window touches: the cadence's count
+ *     less the month's non-discarded articles (any date in the month, inside
+ *     the window or not). They go on the month's Wednesdays inside the
+ *     window, the cadence's own (ARTICLE_WEEKS: the first by default) first,
+ *     then the month's other Wednesdays inside the window in date order, so
+ *     a window that misses the first Wednesday still plans the month's
+ *     article. A month with no Wednesday inside the window gets none.
  */
 export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], from: Date): Slot[] {
   const cadence = cadenceOf(person.cadence);
   const postDays = new Set(POST_DAYS[cadence.posts_per_week]);
-  const articleWeeks = new Set(ARTICLE_WEEKS[cadence.articles_per_month]);
-  const held = new Set(pieces.filter((p) => p.status !== "discarded" && !p.date_passed && p.planned_for).map((p) => `${p.kind}:${String(p.planned_for).slice(0, 10)}`));
+  const articleWeeks = ARTICLE_WEEKS[cadence.articles_per_month];
+  const live = pieces.filter((p) => p.status !== "discarded" && p.planned_for);
+  const heldPosts = new Set(live.filter((p) => p.kind === "post" && !p.date_passed).map((p) => String(p.planned_for).slice(0, 10)));
+  const articles = live.filter((p) => p.kind === "article").map((p) => String(p.planned_for).slice(0, 10));
   const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
   const slots: Slot[] = [];
+  /** The window's Wednesdays by month (YYYY-MM), in date order. */
+  const wednesdays = new Map<string, Date[]>();
   for (let i = 1; i <= PLAN_WEEKS * 7; i++) {
     const d = new Date(start + i * DAY);
-    const date = isoDate(d);
     const day = d.getUTCDay();
-    if (day === WEDNESDAY && articleWeeks.has(Math.ceil(d.getUTCDate() / 7)) && !held.has(`article:${date}`)) slots.push({ kind: "article", date });
-    if (postDays.has(day) && !held.has(`post:${date}`)) slots.push({ kind: "post", date });
+    if (postDays.has(day) && !heldPosts.has(isoDate(d))) slots.push({ kind: "post", date: isoDate(d) });
+    if (day === WEDNESDAY) {
+      const month = isoDate(d).slice(0, 7);
+      wednesdays.set(month, [...(wednesdays.get(month) ?? []), d]);
+    }
   }
-  return slots;
+  const nth = (d: Date) => Math.ceil(d.getUTCDate() / 7);
+  for (const [month, days] of wednesdays) {
+    const planned = articles.filter((a) => a.startsWith(month));
+    const need = articleWeeks.length - planned.length;
+    if (need <= 0) continue;
+    const free = days.filter((d) => !planned.includes(isoDate(d)));
+    const ordered = [...free.filter((d) => articleWeeks.includes(nth(d))), ...free.filter((d) => !articleWeeks.includes(nth(d)))];
+    for (const d of ordered.slice(0, need)) slots.push({ kind: "article", date: isoDate(d) });
+  }
+  // Date order, an article before a post on the same day.
+  return slots.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === "article" ? -1 : 1));
 }
 
 // ── Used angles ─────────────────────────────────────────────────────────────
