@@ -5,7 +5,10 @@
 //     three tries) and its one-open-job indexes: inserting a second open job
 //     of a kind for the same person, piece or client answers a Postgres-style
 //     unique violation ({ code: "23505" }) and writes nothing;
-//   - neq, lt, gt and not(column, "is", null) filters;
+//   - neq, lt, gt, gte, ilike, contains and not(column, "is", null) filters,
+//     and delete();
+//   - with options.now, a scheduled_jobs row inserted without created_at gets
+//     that time (the column's default), so limits counted on it can be tested;
 //   - rpc, answered by the handlers a test passes;
 //   - storage.from(bucket).list(folder), .upload(path, body, { upsert }),
 //     .download(path) and .remove(paths) over a set of object paths per
@@ -44,6 +47,8 @@ export interface MemDbOptions {
   files?: Record<string, string[]>;
   /** rpc handlers by function name. */
   rpc?: Record<string, (args: Record<string, unknown>) => unknown>;
+  /** The time a scheduled_jobs insert without created_at is given (off unless set). */
+  now?: () => Date;
 }
 
 export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = {}) {
@@ -65,7 +70,7 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
   };
 
   function from(name: string) {
-    let op: "select" | "insert" | "update" | "upsert" = "select";
+    let op: "select" | "insert" | "update" | "upsert" | "delete" = "select";
     let payload: Row[] = [];
     let patch: Row = {};
     let conflict: string[] = [];
@@ -81,6 +86,7 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
       let out: Row[] = [];
       if (op === "insert") {
         out = payload.map((r) => ({ id: newId(), ...(DEFAULTS[name] ?? {}), ...r }));
+        if (name === "scheduled_jobs" && options.now) for (const r of out) r.created_at ??= options.now().toISOString();
         if (name === "scheduled_jobs") {
           const after: Row[] = [...rows];
           for (const r of out) {
@@ -107,6 +113,9 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
       } else if (op === "update") {
         out = rows.filter((r) => filters.every((f) => f(r)));
         for (const r of out) Object.assign(r, patch);
+      } else if (op === "delete") {
+        out = rows.filter((r) => filters.every((f) => f(r)));
+        tables[name] = rows.filter((r) => !out.includes(r));
       } else {
         const joined = /clients!inner\(/.test(columns)
           ? rows.map((r) => ({ ...r, clients: table("clients").find((c) => c.id === r.client_id) })).filter((r) => r.clients)
@@ -146,6 +155,10 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
         patch = p;
         return b;
       },
+      delete() {
+        op = "delete";
+        return b;
+      },
       eq(k: string, v: unknown) {
         filters.push((r) => field(r, k) === v);
         return b;
@@ -160,6 +173,21 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
       },
       gt(k: string, v: string | number) {
         filters.push((r) => field(r, k) != null && (field(r, k) as string | number) > v);
+        return b;
+      },
+      gte(k: string, v: string | number) {
+        filters.push((r) => field(r, k) != null && (field(r, k) as string | number) >= v);
+        return b;
+      },
+      /** Case-insensitive match; % matches any run of characters. */
+      ilike(k: string, pattern: string) {
+        const re = new RegExp(`^${pattern.split("%").map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
+        filters.push((r) => typeof field(r, k) === "string" && re.test(field(r, k) as string));
+        return b;
+      },
+      /** An array column holding every given value. */
+      contains(k: string, vs: unknown[]) {
+        filters.push((r) => Array.isArray(field(r, k)) && vs.every((v) => (field(r, k) as unknown[]).includes(v)));
         return b;
       },
       in(k: string, vs: unknown[]) {

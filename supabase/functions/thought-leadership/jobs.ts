@@ -6,7 +6,10 @@
 //   - queueJob: one open job per person (read, learn, plan, preferences),
 //     piece (draft, image) or client (proof). The dedupe key is always fresh;
 //     the partial unique indexes of migration 20261130090000 do the deduping,
-//     so a second click queues nothing. "Open" means queued or running.
+//     so a second click queues nothing. "Open" means queued or running. A
+//     user action may tag its job (`<kind>:<ref>:<tag>:<uuid>`): the worker
+//     replaces a job's payload but never its dedupe key, so the per-day
+//     limits count the tagged jobs (actions/limits.ts).
 //   - spendOn: no paid call runs unless spend is approved globally
 //     (app_settings tl_spend_approved) and allowed for the client
 //     (clients.tl_spend_allowed).
@@ -56,9 +59,9 @@ function must<T>(r: { data: T; error: DbError }, what: string): T {
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const isTrue = (v: unknown) => v === true || (typeof v === "string" && v.trim().toLowerCase() === "true");
 
-/** `<kind>:<ref>:<fresh uuid>`: never the same twice, so only the open-job index dedupes. */
-export function dedupeKey(kind: TlJobKind, ref: string): string {
-  return `${kind}:${ref}:${crypto.randomUUID()}`;
+/** `<kind>:<ref>:<fresh uuid>` (`<kind>:<ref>:<tag>:<fresh uuid>` when tagged): never the same twice, so only the open-job index dedupes. */
+export function dedupeKey(kind: TlJobKind, ref: string, tag?: string): string {
+  return tag ? `${kind}:${ref}:${tag}:${crypto.randomUUID()}` : `${kind}:${ref}:${crypto.randomUUID()}`;
 }
 
 /** The id a kind's one-open-job index is on. A payload without it would slip past the index, so it is refused. */
@@ -73,12 +76,12 @@ function refOf(kind: TlJobKind, clientId: string, payload: Record<string, unknow
 /**
  * Queues a job at `at`. When one of the kind is already open for the same
  * person, piece or client, the index refuses the insert and nothing is
- * queued ({ queued: false }).
+ * queued ({ queued: false }). `tag` marks what asked for it in the dedupe key.
  */
-export async function queueJob(db: Db, kind: TlJobKind, clientId: string, payload: Record<string, unknown>, at: Date): Promise<{ queued: boolean; jobId?: string }> {
+export async function queueJob(db: Db, kind: TlJobKind, clientId: string, payload: Record<string, unknown>, at: Date, tag?: string): Promise<{ queued: boolean; jobId?: string }> {
   const ref = refOf(kind, clientId, payload);
   const { data, error } = await db.from("scheduled_jobs").insert({
-    kind, client_id: clientId, dedupe_key: dedupeKey(kind, ref), priority: PRIORITY[kind], available_at: at.toISOString(), payload,
+    kind, client_id: clientId, dedupe_key: dedupeKey(kind, ref, tag), priority: PRIORITY[kind], available_at: at.toISOString(), payload,
   }).select("id").single();
   if (error) {
     if ((error as { code?: string }).code === "23505") return { queued: false };
