@@ -2689,6 +2689,36 @@ describe("design_refs (references that refresh themselves)", () => {
   }
   const igWeek = ["2026-11-01", "2026-10-29", "2026-10-26", "2026-10-22", "2026-10-19"];
 
+  // EPIC Studios and Parure, 29 Nov 2026: no Sprout accounts, so the weekly check never ran. It now reads the posts the
+  // social read scraped from the client's own public profiles.
+  it("reads a client with no Sprout accounts from its own public profiles", async () => {
+    const c = refsClient();
+    const stored = (key: string, day: string, format = "image") => ({
+      profile_id: "sp-ig", platform: "instagram", post_key: key, published_at: `${day}T15:00:00Z`, url: `https://www.instagram.com/p/${key}/`,
+      text: key === "k5" ? "Happy Halloween" : "", format, paid: false, media_url: `https://scontent.cdninstagram.com/${key}.jpg`,
+    });
+    const { db, libraryWrites } = world(c, [], {
+      social_profiles: [
+        { id: "sp-ig", client_id: "c1", competitor_id: null, platform: "instagram", active: true, confirmed: true },
+        { id: "sp-rival", client_id: "c1", competitor_id: "r1", platform: "instagram", active: true, confirmed: true },
+        { id: "sp-off", client_id: "c1", competitor_id: null, platform: "facebook", active: true, confirmed: false },
+      ],
+      social_posts: [
+        ...igWeek.map((d, i) => stored(`k${i}`, d)), stored("k5", "2026-10-30"), stored("reel", "2026-10-31", "reel"),
+        { ...stored("ad", "2026-10-28"), paid: true }, { ...stored("rival", "2026-10-31"), profile_id: "sp-rival" },
+      ],
+    });
+    expect(await STEPS.design_refs.inputs(db, c, new Map())).toMatch(/^public:sp-ig\|chosen:.*\|rule:\d+$/);
+    const calls = fakeIO(() => { throw new Error("Sprout is never read for this client"); }, byCaption(() => calls));
+    const out = await STEPS.design_refs.run(db, c, ctx());
+    expect(out).toMatchObject({ status: "done", result: { references: 5, platforms: { Instagram: { posts: 5, own_rules: true } } } });
+    // The reel, the paid post, the rival's post and the unconfirmed profile never reach the reviewer; the Halloween post is reviewed and left out.
+    expect(calls.image).toBe(6);
+    expect(calls.asked).toHaveLength(6);
+    expect(calls.read).toBe(0);
+    expect(libraryWrites).toHaveLength(1);
+  });
+
   it("checks every week, and learns the look on its first check from each platform's newest posts, labeled with platform and date", async () => {
     expect(STEPS.design_refs.policy).toEqual({ refreshDays: 7, recheckDays: 7 });
     const c = refsClient();

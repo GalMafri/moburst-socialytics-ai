@@ -26,8 +26,7 @@
 // enough posts, and whether the newest posts show a new look.
 
 import { libraryEntries, postLabel, referencesFor, shortDay } from "../design-prompts/designRefs.ts";
-import { type Candidate, referenceFingerprint, sproutCandidates } from "./candidates.ts";
-import { defaultSproutCustomerId } from "../sprout/customer.ts";
+import { type Candidate, sproutCandidates } from "./candidates.ts";
 import { aiReady, type CheckIO, liveCheckIO, READ_CAP, READ_STOP_MS, reviewPosts, SLICE_START_BUDGET_MS } from "./discover.ts";
 import {
   carriedCandidates, type Choice, choicesKey, type CorpusInput, occasionPosts, PIPELINE_VERSION, qualifiedPlatforms, relearnReason, type Review, reviewCounts, reviewQueue,
@@ -35,6 +34,7 @@ import {
 } from "./corpus.ts";
 import { base64Bytes, brandBookFitsRequest } from "../brand/brandBookLimits.ts";
 import { StyleError } from "./errors.ts";
+import { readPublicPosts, referenceAccounts, type ReferenceAccounts } from "./accounts.ts";
 import { anthropicFetch } from "../anthropic.ts";
 import type { Actor, CostContext } from "../cost/context.ts";
 import { costCtx } from "../paid/index.ts";
@@ -394,20 +394,24 @@ export async function refreshReferences(db: Db, clientId: string, io: RefsIO, pe
   const { data: client, error: clientErr } = await db.from("clients")
     .select("id, name, sprout_customer_id, design_references, harvested_design_references, design_style_synthesis").eq("id", clientId).maybeSingle();
   if (clientErr || !client) throw new StyleError("provider", "The client could not be read.");
-  const { data: profiles, error: profilesErr } = await db.from("sprout_profiles").select("sprout_profile_id, network_type").eq("client_id", clientId).eq("is_active", true);
-  if (profilesErr) throw new StyleError("provider", "The assigned social accounts could not be read.");
-  const ids = (profiles ?? []).map((p: { sprout_profile_id: unknown }) => String(p.sprout_profile_id));
-  if (!ids.length) return { kind: "no_accounts" };
-  const customer = String(client.sprout_customer_id || defaultSproutCustomerId());
-  const fingerprint = referenceFingerprint(ids, customer);
-  const activeProfiles = (profiles ?? []).map((p: { sprout_profile_id: unknown; network_type: unknown }) => ({ id: String(p.sprout_profile_id), network: String(p.network_type ?? "") }));
+  // Sprout accounts first; a client without them is read from its own public profiles (accounts.ts).
+  let accounts: ReferenceAccounts | null;
+  try {
+    accounts = await referenceAccounts(db, clientId, client.sprout_customer_id);
+  } catch {
+    throw new StyleError("provider", "The assigned social accounts could not be read.");
+  }
+  if (!accounts) return { kind: "no_accounts" };
+  const { ids, customer, fingerprint } = accounts;
+  const activeProfiles = accounts.profiles;
+  if (accounts.kind === "public") io = { ...io, readPosts: (a) => readPublicPosts(db, a.profileIds, a.since, a.until) };
 
   const [stored, choices, chosenAt] = await Promise.all([readReviews(db, clientId), readChoices(db, clientId), readChoiceTimes(db, clientId)]);
   let reviews = [...stored, ...(await seedReviews(db, clientId, client.harvested_design_references, stored, now))];
   const uploads = asPaths(client.design_references);
   const previous = client.design_style_synthesis && typeof client.design_style_synthesis === "object" ? client.design_style_synthesis : null;
   const lookSince: string | null = Number(previous?.reference_pipeline_version) >= 2 && typeof previous.look_change?.since === "string" ? previous.look_change.since : null;
-  const profilePlatforms = (profiles ?? []).map((p: { network_type: unknown }) => String(p.network_type ?? ""));
+  const profilePlatforms = activeProfiles.map((p) => p.network);
   const storedLibrary: Array<{ path?: string; upload?: boolean; source_post_id?: string }> = Array.isArray(client.harvested_design_references) ? client.harvested_design_references : [];
   const keptPaths = new Set(Object.entries(choices).filter(([, c]) => c === "kept").map(([p]) => p));
   const leftOut = new Set(Object.entries(choices).filter(([, c]) => c === "left_out").map(([p]) => p));
@@ -502,10 +506,9 @@ export async function refreshReferences(db: Db, clientId: string, io: RefsIO, pe
 
   // Never commit evidence from accounts that were reassigned mid-run.
   const sameAccounts = async () => {
-    const { data: currentProfiles, error: currentErr } = await db.from("sprout_profiles").select("sprout_profile_id").eq("client_id", clientId).eq("is_active", true);
     const { data: currentClient } = await db.from("clients").select("sprout_customer_id").eq("id", clientId).maybeSingle();
-    const current = referenceFingerprint((currentProfiles ?? []).map((p: { sprout_profile_id: unknown }) => String(p.sprout_profile_id)), String(currentClient?.sprout_customer_id || defaultSproutCustomerId()));
-    if (currentErr || !currentClient || current !== fingerprint) {
+    const current = currentClient ? await referenceAccounts(db, clientId, currentClient.sprout_customer_id).catch(() => null) : null;
+    if (!currentClient || current?.fingerprint !== fingerprint) {
       throw new StyleError("accounts_changed", "The client's social accounts changed while its style was being learned.");
     }
   };
