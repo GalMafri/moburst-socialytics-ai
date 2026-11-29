@@ -162,6 +162,13 @@
       "when": 1795711231127,
       "tag": "0022_strategy_doc_look",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795945754033,
+      "tag": "0023_scheduled_posts_published_post",
+      "breakpoints": true
     }
   ]
 }

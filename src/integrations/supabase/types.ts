@@ -4166,6 +4166,8 @@ export type Database = {
           platform: string | null
           post_content: string | null
           profile_id: string | null
+          published_at: string | null
+          published_post: string | null
           report_id: string | null
           scheduled_time: string | null
           sprout_post_id: string | null
@@ -4183,6 +4185,8 @@ export type Database = {
           platform?: string | null
           post_content?: string | null
           profile_id?: string | null
+          published_at?: string | null
+          published_post?: string | null
           report_id?: string | null
           scheduled_time?: string | null
           sprout_post_id?: string | null
@@ -4200,6 +4204,8 @@ export type Database = {
           platform?: string | null
           post_content?: string | null
           profile_id?: string | null
+          published_at?: string | null
+          published_post?: string | null
           report_id?: string | null
           scheduled_time?: string | null
           sprout_post_id?: string | null
