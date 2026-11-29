@@ -616,7 +616,7 @@ export default function ClientSetup() {
                 layout="split"
                 eyebrow="Accounts"
                 title="Public profiles"
-                description="The client's own public profiles, which its strategy reads where no social account is connected. They are found from competitor tracking and the client's website. Add or change any here, and a profile you remove stays removed."
+                description="The client's own public profiles, read for its strategy and its competitor reports. Add or change any here, and a profile you remove stays removed."
               >
                 <PublicProfiles clientId={clientId} />
               </Section>
