@@ -52,7 +52,7 @@ Deno.serve(async (req) => {
     let clientId: string | undefined = body.client_id || undefined;
     let range: ReportRange = { start: body.date_range_start || "", end: body.date_range_end || "" };
     /** What the run waits for before it can start, when the stored state already says so. */
-    let waitingFor: "tracking" | undefined;
+    let waitingFor: "tracking" | "profile_reads" | undefined;
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
