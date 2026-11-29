@@ -1,8 +1,9 @@
 // QA 22 Nov 2026 (P07-07): a post sent to Sprout read "Sent to Sprout as a
 // draft for Nov 10, 11:45 PM." forever, before and after its time, and a row
 // marked "published" (allowed by the table) was not counted as sent at all.
-// Nothing reads Sprout back yet, so after its time the line says where to see
-// whether it went out; a published row says it was posted.
+// The worker now marks a post published once the profile published it
+// (run-scheduled-jobs/sentPosts.ts, P61-03); until then the line stays the
+// draft's line, with no note about the app (Lital, 26 Nov 2026).
 import { describe, expect, it } from "vitest";
 import { scheduledFor, sendStateLine } from "@/components/reports/SchedulePostModal";
 
@@ -15,9 +16,8 @@ describe("a post's Sprout line over time", () => {
     expect(sendStateLine({ id: "r1", status: "scheduled", scheduled_time: AT, sprout_post_id: "9" }, "UTC", before)).toBe("Sent to Sprout as a draft for Nov 10, 11:45 PM.");
   });
 
-  it("says where to see whether it went out once its time has passed", () => {
-    expect(sendStateLine({ id: "r1", status: "scheduled", scheduled_time: AT, sprout_post_id: "9" }, "UTC", after))
-      .toBe("Sent to Sprout as a draft for Nov 10, 11:45 PM. Its time has passed: whether it was approved and posted shows in Sprout.");
+  it("keeps the draft's line after its time while the post is not found published", () => {
+    expect(sendStateLine({ id: "r1", status: "scheduled", scheduled_time: AT, sprout_post_id: "9" }, "UTC", after)).toBe("Sent to Sprout as a draft for Nov 10, 11:45 PM.");
   });
 
   it("says a published post was posted", () => {
