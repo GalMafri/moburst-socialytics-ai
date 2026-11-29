@@ -84,7 +84,7 @@ describe("the piece editor", () => {
       error: { name: "FunctionsHttpError", message: "Edge Function returned a non-2xx status code", context: { status: 429, clone: () => ({ json: async () => ({ error: "New copy can be asked for 5 times a day for each piece. Try again tomorrow." }) }) } },
     });
     show({ piece: { ...piece, status: "draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "New copy" }));
+    fireEvent.click(await screen.findByRole("button", { name: "New copy" }));
     fireEvent.click(await screen.findByRole("button", { name: "Write new copy" }));
     await waitFor(() => expect(who.toasts.map((t) => t.title)).toContain("New copy can be asked for 5 times a day for each piece. Try again tomorrow."));
     expect(who.toasts.every((t) => t.variant !== "destructive")).toBe(true);
@@ -100,6 +100,44 @@ describe("the piece editor", () => {
     expect(who.db.invoked.some((c) => c.body.action === "piece.discard")).toBe(false);
     fireEvent.click(await screen.findByRole("button", { name: "Discard the piece" }));
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.discard", piece_id: "pc1" } }));
+  });
+
+  it("offers New copy and New image while spend is on", async () => {
+    show({ piece: { ...piece, status: "draft" } });
+    expect(await screen.findByRole("button", { name: "New copy" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New image" })).toBeInTheDocument();
+  });
+
+  it("hides the paid buttons quietly while spend is off, and keeps the rest", async () => {
+    who.db.spend = false;
+    show({ piece: { ...piece, status: "draft" } });
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "New copy" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New image" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Upload image" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send to Dana" })).toBeInTheDocument();
+    expect(pageText()).not.toMatch(TOOL_STATE);
+    cleanup();
+    show({ piece: { ...piece, status: "idea", hook: null, body: null } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Write the draft" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+  });
+
+  it("offers Write the draft on an idea while spend is on", async () => {
+    show({ piece: { ...piece, status: "idea", hook: null, body: null } });
+    expect(await screen.findByRole("button", { name: "Write the draft" })).toBeInTheDocument();
+  });
+
+  it("has no Send to the person when they are not linked to an account", () => {
+    show({ person: { ...person, user_id: null }, piece: { ...piece, status: "draft" } });
+    expect(screen.queryByRole("button", { name: /Send to/ })).toBeNull();
+  });
+
+  it("holds Approve while the new image is being made", () => {
+    show({ viewer: { id: "u-dana", staff: false }, piece: { ...piece, image_source: "pending" } });
+    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
   });
 
   it("has no Discard on a posted piece", () => {

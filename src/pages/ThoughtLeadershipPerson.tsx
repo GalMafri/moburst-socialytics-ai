@@ -2,15 +2,16 @@
  * A person's page (spec 7): the plan by week, the drafts, what was posted,
  * and what was learned about their voice and topics. A piece opens in its
  * editor beside the list. Opening the page puts the client's stuck work back
- * in line (client.sweep, no spend). The linked person sees how many pieces
- * wait for their approval.
+ * in line (client.sweep, no spend), and again once if a piece stays under way
+ * for 5 minutes. Paid buttons show only while spend is on. The linked person
+ * sees how many pieces wait for their approval.
  */
 
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Archive, ArrowLeft, CalendarPlus, ChevronRight, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { useClientSweep, useSessionUserId, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
+import { useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,10 +63,11 @@ export default function ThoughtLeadershipPerson() {
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   const viewerId = useSessionUserId();
-  useClientSweep(id);
+  const { spend } = useClientSweep(id);
   const [watchUntil, setWatchUntil] = useState(0);
   const person = useTlPerson(personId);
   const pieces = useTlPieces(personId, watchUntil);
+  useStuckSweep(id, pieces.data);
   const proof = useTlProof(id);
   const waiting = useTlWaiting(personId);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -93,8 +95,8 @@ export default function ThoughtLeadershipPerson() {
       back={<Button asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
       actions={p && !p.archived_at ? (
         <>
-          <Button size="sm" variant="outline" disabled={!!busy} onClick={async () => { if ((await run("plan.extend", { person_id: p.id }))?.queued) watch(); }}><CalendarPlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />Extend the plan</Button>
-          <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />Read posts again</Button>
+          {spend && <Button size="sm" variant="outline" disabled={!!busy} onClick={async () => { if ((await run("plan.extend", { person_id: p.id }))?.queued) watch(); }}><CalendarPlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />Extend the plan</Button>}
+          {spend && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />Read posts again</Button>}
           {isMoburstStaff && <LinkPersonDialog person={p} />}
           <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setArchiving(true)}><Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden />Archive</Button>
           {isAdmin && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Delete person</Button>}

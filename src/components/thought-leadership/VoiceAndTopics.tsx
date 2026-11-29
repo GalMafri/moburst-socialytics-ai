@@ -113,7 +113,10 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
           </div>
           <div className="flex items-center gap-3">
             <Switch checked={person.auto_draft} disabled={!!busy} onCheckedChange={(v) => void update({ auto_draft: v })} aria-label="Auto-draft on or off" />
-            <span className="t-body">Auto-draft: planned pieces are written ahead of their date</span>
+            <span className="flex flex-col">
+              <span className="t-body">Auto-draft</span>
+              <span className="t-label">Write planned pieces automatically</span>
+            </span>
           </div>
         </div>
       </Section>

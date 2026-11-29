@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -82,6 +82,21 @@ describe("a client's Thought leadership page", () => {
     at("/clients/c1/thought-leadership");
     expect(await screen.findByText("News piece")).toBeInTheDocument();
     expect(screen.getAllByText("outside source")).toHaveLength(1);
+  });
+
+  it("offers Read the site again while spend is on, and hides it quietly while spend is off", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    expect(await screen.findByRole("button", { name: "Read the site again" })).toBeInTheDocument();
+    cleanup();
+    who.db.spend = false;
+    at("/clients/c1/thought-leadership");
+    await screen.findByText("News piece");
+    await waitFor(() => expect(who.db.invoked.filter((c) => c.body.action === "client.sweep").length).toBeGreaterThanOrEqual(2));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Read the site again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+    expect(pageText()).not.toMatch(TOOL_STATE);
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", async () => {

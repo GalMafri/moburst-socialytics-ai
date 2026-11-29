@@ -1,7 +1,8 @@
 /**
  * The company's proof library (spec 8.4): the pages pieces may cite, read
  * from its own site and from links people add. A page from outside the
- * company's own site carries a small "outside source" label.
+ * company's own site carries a small "outside source" label. Reading the
+ * site again shows only while spend is on; adding a link always works.
  */
 
 import { useState } from "react";
@@ -10,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Section } from "@/components/ui/section";
-import { useTlAction } from "@/hooks/useThoughtLeadership";
+import { useClientSweep, useTlAction } from "@/hooks/useThoughtLeadership";
 import type { TlProof } from "@/lib/thoughtLeadership";
 
 const STATE: Record<string, string> = { pending: "Being read", read: "Read", failed: "Not read" };
@@ -22,6 +23,7 @@ export function OutsideSource() {
 export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlProof[] }) {
   const [url, setUrl] = useState("");
   const { run, busy } = useTlAction();
+  const { spend } = useClientSweep(clientId);
   const add = async () => {
     if (await run("proof.add", { client_id: clientId, url: url.trim() })) setUrl("");
   };
@@ -39,9 +41,11 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
             {busy === "proof.add" && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />}
             Add
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void run("proof.refresh", { client_id: clientId })} disabled={!!busy}>
-            <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />Read the site again
-          </Button>
+          {spend && (
+            <Button size="sm" variant="outline" onClick={() => void run("proof.refresh", { client_id: clientId })} disabled={!!busy}>
+              <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />Read the site again
+            </Button>
+          )}
         </div>
         {proof.length > 0 && (
           <ul className="space-y-2" aria-label="Proof pages">

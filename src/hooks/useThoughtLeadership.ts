@@ -210,14 +210,50 @@ export function useTlWaiting(personId?: string): number {
   return q.data ?? 0;
 }
 
-/** Puts a client's stuck work back in line once, when a person's page opens. It never spends. */
-export function useClientSweep(clientId: string | undefined) {
-  const swept = useRef<string | null>(null);
+/**
+ * Puts a client's stuck work back in line once while its pages are open, and
+ * says whether paid work can run there (spend). The sweep itself makes no paid
+ * call; with spend and the tab on it may queue the proof read that waits.
+ * Everything on a page shares the one sweep. Paid buttons are hidden, with no
+ * note, until spend is known to be on.
+ */
+export function useClientSweep(clientId: string | undefined): { spend: boolean } {
+  const q = useQuery({
+    queryKey: ["tl-sweep", clientId],
+    enabled: !!clientId,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const a = await callTl("client.sweep", { client_id: clientId });
+      if (!a.ok) console.warn("[thought leadership] sweep not done:", a.message);
+      return { spend: a.data?.spend === true };
+    },
+  });
+  return { spend: q.data?.spend === true };
+}
+
+export const STUCK_MS = 5 * 60_000;
+
+/** Sweeps once more (no spend) when a piece has been writing or waiting for its image for 5 minutes while the page is open, so a dead job lets go. */
+export function useStuckSweep(clientId: string | undefined, pieces: TlPiece[] | undefined) {
+  const qc = useQueryClient();
+  const since = useRef(new Map<string, number>());
+  const done = useRef(false);
   useEffect(() => {
-    if (!clientId || swept.current === clientId) return;
-    swept.current = clientId;
-    void callTl("client.sweep", { client_id: clientId }).then((a) => { if (!a.ok) console.warn("[thought leadership] sweep not done:", a.message); });
-  }, [clientId]);
+    if (!clientId || done.current) return;
+    const now = Date.now();
+    const busy = new Set((pieces ?? []).filter(working).map((p) => p.id));
+    for (const id of [...since.current.keys()]) if (!busy.has(id)) since.current.delete(id);
+    for (const id of busy) if (!since.current.has(id)) since.current.set(id, now);
+    if (!since.current.size) return;
+    const t = setTimeout(() => {
+      done.current = true;
+      void callTl("client.sweep", { client_id: clientId }).then(() => qc.invalidateQueries({ queryKey: ["tl"] }));
+    }, Math.max(0, Math.min(...since.current.values()) + STUCK_MS - now));
+    return () => clearTimeout(t);
+  }, [clientId, pieces, qc]);
 }
 
 /** The public address of a piece's image in the generated-media bucket. */

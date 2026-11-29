@@ -1,17 +1,19 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- A query double. */
 // A small stand-in for the supabase client the Thought leadership screens use:
 // table reads filtered by eq, neq, in, is, gte and lte, the function call, the
-// session and the public image address.
+// session and the public image address. The sweep answers as the function
+// does, with spend (on unless a test turns it off).
 
 export interface FakeState {
   userId: string | null;
   tables: Record<string, any[]>;
   invoked: Array<{ name: string; body: Record<string, unknown> }>;
   answer: (body: Record<string, unknown>) => { data: unknown; error: unknown };
+  spend: boolean;
 }
 
 export function fakeState(): FakeState {
-  return { userId: "u-staff", tables: {}, invoked: [], answer: () => ({ data: { ok: true }, error: null }) };
+  return { userId: "u-staff", tables: {}, invoked: [], answer: () => ({ data: { ok: true }, error: null }), spend: true };
 }
 
 export function makeSupabase(state: FakeState) {
@@ -48,6 +50,7 @@ export function makeSupabase(state: FakeState) {
     functions: {
       invoke: async (name: string, opts: { body: Record<string, unknown> }) => {
         state.invoked.push({ name, body: opts.body });
+        if (opts.body.action === "client.sweep") return { data: { pieces: 0, people: 0, images: 0, spend: state.spend }, error: null };
         return state.answer(opts.body);
       },
     },

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -17,6 +17,7 @@ vi.mock("@/integrations/supabase/client", async () => {
 });
 
 import ThoughtLeadershipPerson from "@/pages/ThoughtLeadershipPerson";
+import { STUCK_MS, useStuckSweep } from "@/hooks/useThoughtLeadership";
 
 const staff = { isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false, user: { name: "Neria" } };
 const client = { ...staff, isMoburstStaff: false, isClient: true, user: { name: "Dana" } };
@@ -64,6 +65,34 @@ describe("a person's page", () => {
     open();
     await screen.findByRole("heading", { name: /Dana Levi/ });
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "client.sweep", client_id: "c1" } }));
+    expect(who.db.invoked.filter((c) => c.body.action === "client.sweep")).toHaveLength(1);
+  });
+
+  it("offers Extend the plan and Read posts again while spend is on", async () => {
+    who.auth = staff;
+    open();
+    expect(await screen.findByRole("button", { name: "Extend the plan" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Read posts again" })).toBeInTheDocument();
+  });
+
+  it("hides the paid buttons quietly while spend is off, and keeps the rest", async () => {
+    who.auth = staff;
+    who.db.spend = false;
+    open();
+    await screen.findByRole("heading", { name: /Dana Levi/ });
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Extend the plan" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Read posts again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(pageText()).not.toMatch(TOOL_STATE);
+  });
+
+  it("says what Auto-draft does without promising when", async () => {
+    who.auth = staff;
+    open();
+    expect(await screen.findByText("Write planned pieces automatically")).toBeInTheDocument();
+    expect(pageText()).not.toMatch(/ahead of their date/);
   });
 
   it("has the four tabs and the week's plan", async () => {
@@ -147,6 +176,34 @@ describe("a person's page", () => {
     open();
     await screen.findAllByText("Why we stopped A/B testing onboarding");
     expect(screen.queryByText("A piece put aside")).toBeNull();
+  });
+
+  it("sweeps once more, with no spend, when a piece has been writing or waiting for its image for 5 minutes while the page is open", async () => {
+    vi.useFakeTimers();
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+      const sweeps = () => who.db.invoked.filter((c) => c.body.action === "client.sweep");
+      const writing = [{ id: "pc1", status: "drafting", image_source: "none" }] as any;
+      const view = renderHook(({ pieces }) => useStuckSweep("c1", pieces), { wrapper, initialProps: { pieces: writing } });
+      await act(async () => { vi.advanceTimersByTime(STUCK_MS - 1000); });
+      view.rerender({ pieces: [...writing] });
+      await act(async () => { vi.advanceTimersByTime(500); });
+      expect(sweeps()).toHaveLength(0);
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(sweeps()).toEqual([{ name: "thought-leadership", body: { action: "client.sweep", client_id: "c1" } }]);
+      view.rerender({ pieces: [{ id: "pc2", status: "draft", image_source: "pending" }] as any });
+      await act(async () => { vi.advanceTimersByTime(3 * STUCK_MS); });
+      expect(sweeps()).toHaveLength(1);
+      // Nothing under way: no sweep at all.
+      const idle = renderHook(() => useStuckSweep("c1", [{ id: "pc3", status: "draft", image_source: "none" }] as any), { wrapper });
+      await act(async () => { vi.advanceTimersByTime(3 * STUCK_MS); });
+      expect(sweeps()).toHaveLength(1);
+      idle.unmount();
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", async () => {
