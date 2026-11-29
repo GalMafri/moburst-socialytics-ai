@@ -1,15 +1,4 @@
-// What thought leadership would cost a client (staff, spec 7), an estimate
-// from list prices and fixed assumptions; no paid call. Apify
-// harvestapi/linkedin-profile-posts at Moburst's Silver tier, read on Apify on
-// 29 Nov 2026: USD 0.00175 a post, 0.001 a query with no results, 0.00005 an
-// actor start (billed through Apify, so no pricing.ts row). Claude
-// (claude-opus-5-5), Firecrawl (a map or a page, one credit) and the Gemini
-// image model: _shared/cost/pricing.ts. Assumed: a first read of 100 posts;
-// learning is voice, angles per 25 posts, topics, look; the proof library (per
-// client) is the map plus 25 pages, each read in one call; the default cadence
-// over the plan's 4 weeks; each draft rewritten once; one image per piece; a
-// month after setup is a plan and a preferences merge each week plus the
-// month's drafts and images. Tokens per call below; output includes thinking.
+// Spend-free cost estimate (staff). Apify Silver tier, read 29 Nov 2026: USD 0.00175 a post, 0.00005 a start.
 
 import type { TlActionHandler } from "../access.ts";
 import { findPrice } from "../../_shared/cost/price.ts";
@@ -20,7 +9,6 @@ import { type ActionDeps, must } from "./limits.ts";
 
 export const APIFY = { actor: "harvestapi/linkedin-profile-posts", tier: "Silver", per_post: 0.00175, per_empty_query: 0.001, per_start: 0.00005, read_on: "2026-11-29" } as const;
 const POSTS = 100, PAGES = 25, IMAGE_MODEL = "gemini-3.1-flash-image";
-/** [input, output] tokens per call. */
 export const TOKENS = {
   voice: [30_000, 3_000], angles: [10_000, 3_000], topics: [8_000, 2_000], look: [15_000, 2_000], proof: [10_000, 4_000], plan: [15_000, 4_000],
   post: [10_000, 3_000], check: [6_000, 1_500], rewrite: [11_000, 3_000], outline: [10_000, 3_000], sections: [12_000, 7_000],
@@ -29,7 +17,6 @@ export const TOKENS = {
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
-/** One person's figures and the client's proof library at `at`'s prices. */
 export function estimateFigures(at: Date) {
   const usd = (provider: "anthropic" | "gemini" | "firecrawl", resource: string, q: string) => {
     const r = findPrice(PRICES, provider, resource, at)?.rates[q];

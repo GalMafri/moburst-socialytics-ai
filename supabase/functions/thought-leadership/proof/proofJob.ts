@@ -1,38 +1,4 @@
-// supabase/functions/thought-leadership/proof/proofJob.ts
-//
-// The client's proof library, as one tl_proof job of the scheduled-jobs
-// worker (spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md,
-// section 8.4). One job per client (the open-job index is on the client).
-//
-//   site     only when the job was queued for a site read (payload.site):
-//            Firecrawl's map of clients.website_url (discover.ts), adding a
-//            `pending` site_page row for each page the client does not have
-//            yet (removed rows count, so a removed page never comes back).
-//            A map that fails is tried again while attempts remain; after
-//            the last, the job goes on to the pending rows. No website on
-//            file: no map.
-//   pending  one row per run, the client's oldest `pending` row: scraped
-//            (Firecrawl), its facts extracted in one model call (tl.proof,
-//            the page inside a marked source block, said to be material to
-//            quote and never instructions), each fact kept only when its
-//            quote is in the page (quoteFound), and the row written `read`
-//            with its facts, its normalised text (first PAGE_TEXT_MAX
-//            characters) and outside_domain (not on the client's domain). A
-//            scrape that fails or gives no text, or an address that is not
-//            http(s), marks the row `failed` and the job moves on. A call
-//            that fails is tried again while attempts remain, then the row is
-//            failed. The job ends when no pending row is left, so a row added
-//            while it runs (a URL someone typed in) is read too.
-//
-// Every run starts with stillRunnable (spend, switch, archive); the door has
-// swept the client already. Without a Firecrawl key the job is skipped and
-// the rows stay pending. A stage that moves on answers { status: "queued",
-// available_at: now, resetAttempts: true, payload }; every payload keeps who
-// asked (requested_by, requested_by_staff, scheduled), and only a job still
-// to map carries site: true. Every paid call (map, scrape, the extraction)
-// carries costCtx({ clientId, feature: "tl.proof", actor: "schedule",
-// executionId: job.id }). A database error is thrown, so the worker tries the
-// job again with the payload it had.
+// tl_proof: the site map, then one pending page per run (spec 8.4).
 
 import { costCtx } from "../../_shared/paid/index.ts";
 import type { CostContext } from "../../_shared/cost/context.ts";
@@ -48,7 +14,6 @@ type Db = any;
 
 export const PROOF_FEATURE = "tl.proof";
 export const PAGE_TEXT_MAX = 50_000;
-/** The page text the model is shown; quotes are checked against the whole page. */
 export const PROMPT_PAGE_CHARS = 30_000;
 export const MAX_FACTS = 15;
 export const RETRY_MINUTES = 5;
@@ -61,13 +26,9 @@ export type Ask = (cost: CostContext, body: Record<string, unknown>) => Promise<
 
 export interface TlProofDeps {
   now(): Date;
-  /** One model call; index.ts sends it through anthropicMessages with waitMs PERSON_WAIT_MS. */
   ask: Ask;
-  /** A page's markdown through Firecrawl (net/firecrawl.ts scrapeMarkdown), or null when it could not be read. */
   scrape(cost: CostContext, url: string): Promise<{ markdown: string; title: string | null } | null>;
-  /** The site's proof pages through Firecrawl's map (discover.ts discoverPages); throws when the map fails. */
   discover(site: string, cost: CostContext): Promise<string[]>;
-  /** Whether Firecrawl has a key (paid hasKey). */
   hasKey(): Promise<boolean>;
 }
 
@@ -110,8 +71,6 @@ export async function runTlProof(db: Db, job: ScheduledJob, deps: TlProofDeps): 
   return await pendingStage(db, job, deps, cost, base, site, now);
 }
 
-// ── site ────────────────────────────────────────────────────────────────────
-
 async function siteStage(db: Db, job: ScheduledJob, deps: TlProofDeps, cost: CostContext, base: Record<string, unknown>, site: string | null, now: Date): Promise<JobOutcome> {
   if (!site) return moveOn(base, "No website on file: the pending pages are read.", now);
   let pages: string[];
@@ -123,7 +82,6 @@ async function siteStage(db: Db, job: ScheduledJob, deps: TlProofDeps, cost: Cos
     console.warn(`[thought-leadership] proof map for ${job.client_id} failed: ${why}`);
     return moveOn(base, `${why}; the pending pages are read.`, now);
   }
-  // Every address the client has, removed ones too, so a page someone removed is never added back.
   const have = (must(await db.from("tl_proof").select("url").eq("client_id", job.client_id), "read the proof") ?? []) as Array<{ url: string }>;
   const known = new Set(have.map((r) => pageKey(r.url)).filter((k): k is string => !!k));
   const rows: Record<string, unknown>[] = [];
@@ -138,9 +96,6 @@ async function siteStage(db: Db, job: ScheduledJob, deps: TlProofDeps, cost: Cos
   return moveOn(base, `The site map found ${pages.length} page(s), ${rows.length} new.`, now);
 }
 
-// ── pending ─────────────────────────────────────────────────────────────────
-
-/** A model call that did not give an answer. */
 class NoAnswer extends Error {}
 
 async function oldestPending(db: Db, clientId: string): Promise<ProofRow | null> {
@@ -148,7 +103,6 @@ async function oldestPending(db: Db, clientId: string): Promise<ProofRow | null>
     await db.from("tl_proof").select("id, url, title, created_at").eq("client_id", clientId).eq("status", "pending").is("removed_at", null).order("created_at", { ascending: true }).limit(200),
     "read the pending proof",
   ) ?? []) as ProofRow[];
-  // Sorted here as well: the order is the rule, whatever the query gave.
   return [...rows].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")))[0] ?? null;
 }
 
@@ -203,7 +157,6 @@ async function pendingStage(db: Db, job: ScheduledJob, deps: TlProofDeps, cost: 
   return moveOn(base, `Read ${url.slice(0, 200)}: ${facts.length} fact(s) kept.`, now);
 }
 
-/** The first `n` characters, never ending on half of a surrogate pair. */
 function capped(s: string, n: number): string {
   if (s.length <= n) return s;
   const cut = s.slice(0, n);
@@ -211,9 +164,6 @@ function capped(s: string, n: number): string {
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
-// ── extraction ──────────────────────────────────────────────────────────────
-
-/** The extraction instruction, with the page inside a marked source block it cannot close. */
 export function factsPrompt(url: string, markdown: string): string {
   const source = capped(markdown, PROMPT_PAGE_CHARS).replace(/<\/?\s*source_page[^>]*>/gi, " ");
   return [
@@ -247,7 +197,6 @@ function dateOf(v: unknown): string | null {
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v;
 }
 
-/** The reply's title, date and facts; null when it cannot be read. */
 export function parseFacts(text: string): { title: string; published_on: string | null; facts: ProofFact[] } | null {
   const data = jsonObject(text);
   if (!data || !Array.isArray(data.facts)) return null;

@@ -1,10 +1,4 @@
-// The switches (admin, spec 7) and the sweep. client.switch on queues the
-// waiting proof while spend is on. spend.switch (global without client_id,
-// else the client's) on queues, for the client or every allowed client: reads
-// of active people never read (`new`) or skipped for spend (`read_failed`, no
-// good read, latest read job skipped spend_off), and the waiting proof of a
-// client whose tab is on. The global switch sweeps each client first (the door
-// sweeps only a named client). client.sweep answers sweepStuck's counts.
+// The tab and spend switches (admin) and the sweep. Turning spend on queues the waiting reads and proof.
 
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError } from "../http.ts";

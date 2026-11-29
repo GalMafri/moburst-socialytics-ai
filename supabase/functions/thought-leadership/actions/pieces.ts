@@ -1,12 +1,4 @@
-// The plan and pieces (spec 7 and 9). Every content change writes a
-// tl_piece_versions row and makes it current. A change by anyone but the
-// linked person to an approved or waiting piece sends it to waiting; the
-// linked person's own change approves the new version at once. Sending by the
-// linked person approves the current version; anyone else's waits. A piece
-// being rewritten refuses changes (409). Writes compare the status and
-// version read, so a draft job's claim is never overwritten. New copy and New
-// image queue jobs (New image before marking the piece pending); edits and
-// notes are signals; no model call in a request. Spend off: 202 { queued: false }.
+// Pieces: every change is a new version and approval follows the version (spec 9). No model call in a request.
 
 import type { Target, TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
@@ -50,7 +42,6 @@ async function readyPerson(db: Db, id: string) {
 const linked = (c: TlCaller, t: Target) => t.linkedUserId !== null && c.userId === t.linkedUserId;
 const queued = (q: boolean) => new Reply({ queued: q }, 202);
 
-/** The piece's text as one block, for an edit signal. */
 function textOf(c: Content): string {
   const parts: unknown[] = [c.title, c.hook, c.body];
   if (Array.isArray(c.sections)) for (const s of c.sections) parts.push(s?.heading, s?.body);
@@ -79,7 +70,6 @@ function contentAfter(p: Piece, body: Record<string, unknown>): Content {
 
 const key = (c: Content) => JSON.stringify([c.title, c.hook, c.body, c.sections ?? null, c.hashtags ?? []]);
 
-/** Approval after a new version: the linked person's own change approves it; anyone else's sends an approved or waiting piece to waiting. */
 function approval(p: Piece, own: boolean, versionId: string, c: TlCaller, at: string): Record<string, unknown> {
   if (p.status !== "approved" && p.status !== "waiting_approval") return {};
   return own ? { status: "approved", approved_version_id: versionId, approved_by: c.userId, approved_at: at } : { status: "waiting_approval" };
@@ -91,14 +81,12 @@ async function saveVersion(db: Db, p: Piece, c: Content, image: string | null, c
   }).select("id").single(), "save the version") as { id: string }).id;
 }
 
-/** Writes the piece only while it is as read; else 409. */
 async function swap(db: Db, p: Piece, patch: Record<string, unknown>) {
   let q = db.from("tl_pieces").update(patch).eq("id", p.id).eq("status", p.status);
   q = p.current_version_id ? q.eq("current_version_id", p.current_version_id) : q.is("current_version_id", null);
   if (!((must(await q.select("id"), "save the piece") ?? []) as unknown[]).length) throw new HttpError(409, CHANGED);
 }
 
-/** A base64 data URL of a PNG or JPEG of at most 8 MB, checked by its first bytes. */
 function decodeImage(v: unknown): { bytes: Uint8Array; ext: string } {
   const m = typeof v === "string" ? /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v.trim()) : null;
   if (!m || m[1].length > Math.ceil((8 * 1024 * 1024) / 3) * 4) throw new HttpError(400, BAD_IMAGE);
@@ -114,7 +102,6 @@ function decodeImage(v: unknown): { bytes: Uint8Array; ext: string } {
   throw new HttpError(400, BAD_IMAGE);
 }
 
-/** generated-media/<clientId>/tl/<pieceId>-upload-<n>.<ext>, n the next free number. */
 async function storeUpload(db: Db, p: Piece, img: { bytes: Uint8Array; ext: string }): Promise<string> {
   const prefix = `${p.id}-upload-`;
   const listed = await db.storage.from(IMAGE_BUCKET).list(`${p.client_id}/tl`, { limit: 1000, search: prefix });
@@ -129,7 +116,6 @@ async function storeUpload(db: Db, p: Piece, img: { bytes: Uint8Array; ext: stri
   throw new Error("Could not store the image: no free name.");
 }
 
-/** A link on linkedin.com or a subdomain, by host, never by text; null otherwise. */
 export function linkedInUrl(v: unknown): string | null {
   try {
     const u = new URL(String(v).trim());
@@ -141,7 +127,6 @@ export function linkedInUrl(v: unknown): string | null {
 }
 
 export function pieceActions(deps: ActionDeps): TlActionTable {
-  /** Queues a paid job for a piece or person, or nothing with spend off. */
   const paidJob = async (db: Db, caller: TlCaller, kind: "tl_plan" | "tl_draft" | "tl_image", clientId: string, ids: Record<string, string>, tag: string) =>
     (await spendOn(db, clientId)) && (await queueJob(db, kind, clientId, { ...ids, ...requester(caller) }, deps.now(), tag)).queued;
 

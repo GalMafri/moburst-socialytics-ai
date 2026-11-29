@@ -1,21 +1,4 @@
-// supabase/functions/thought-leadership/index.ts
-//
-// The thought leadership function (spec:
-// docs/superpowers/specs/2026-11-29-thought-leadership-design.md). Two doors:
-//
-// POST {"mode":"job","job":{...}}
-//     run-scheduled-jobs hands every tl_* job here with the operational
-//     secret (as social-read). The job's client is swept first, then the
-//     kind's handler runs and its outcome is the answer; a kind with no
-//     handler answers a failed outcome, which the worker records.
-// POST {"action":"<TlAction>", ...}
-//     the screens, as a signed-in person (never the secret). The client comes
-//     from the row acted on (access.ts targetOf), the caller is checked
-//     against the rule table (allowed), the client is swept, then the
-//     action's handler runs.
-//
-// Later tasks add handlers to ACTIONS and JOBS below; the routing does not
-// change. Refusals are plain words; a stack never leaves the server.
+// The function's two doors: jobs (operational secret only) and user actions (a signed-in person only).
 
 import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
@@ -41,13 +24,10 @@ import { tlActions } from "./actions/table.ts";
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
-/** The handler of each action (actions/table.ts). An action with none answers 400 to the caller (501 in the log). */
 export const ACTIONS: TlActionTable = tlActions({ now: () => new Date() });
 
-/** One model call of a job, bounded by the person's wait (a leased job is waiting on it). */
 const ask: Ask = (cost, body) => anthropicMessages({ cost, body, waitMs: PERSON_WAIT_MS });
 
-/** The handler of each job kind. A kind with none ends as failed. */
 export const JOBS: TlJobTable = {
   tl_read: (db, job, now) =>
     runTlRead(db, job, {
@@ -67,9 +47,7 @@ export const JOBS: TlJobTable = {
 const JOB_KINDS: readonly TlJobKind[] = ["tl_read", "tl_learn", "tl_proof", "tl_plan", "tl_draft", "tl_image", "tl_pref"];
 
 export interface DoorDeps {
-  /** The service-role client, made only when a request needs it. */
   db: () => Db;
-  /** The operational secret (SOCIALYTICS_N8N_SECRET). */
   secret: string | undefined;
   now: () => Date;
   actions: TlActionTable;
@@ -77,7 +55,6 @@ export interface DoorDeps {
   sweep?: (db: Db, clientId: string, now: Date) => Promise<unknown>;
 }
 
-/** Puts right what a dead job left for the client. A failure is logged and never blocks the work after it. */
 async function sweepFirst(deps: DoorDeps, db: Db, clientId: string, now: Date): Promise<void> {
   try {
     await (deps.sweep ?? sweepStuck)(db, clientId, now);
@@ -109,7 +86,7 @@ async function runJob(req: Request, body: Record<string, unknown>, deps: DoorDep
 async function runAction(req: Request, body: Record<string, unknown>, deps: DoorDeps): Promise<Response> {
   const action = body.action;
   if (!isTlAction(action)) throw new HttpError(400, "That action is not known.");
-  // A person's session before any row is read; the secret is refused.
+  // A person's session before any row is read; the operational secret is refused.
   sessionToken(req);
   const db = deps.db();
   const target = await targetOf(db, action, body);

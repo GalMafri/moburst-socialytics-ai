@@ -1,7 +1,4 @@
-// A signal for the person's preferences (edit {before, after}, note {note,
-// before?}, pin or drop {topic}), merged later by a tl_pref job, never by a
-// model call in the request. One open job per person: a new signal waits for
-// the next. The signal is kept with spend off; only the job needs spend.
+// A preferences signal; a tl_pref job merges it later (one open per person).
 
 import type { TlCaller } from "../access.ts";
 import { queueJob, spendOn } from "../jobs.ts";

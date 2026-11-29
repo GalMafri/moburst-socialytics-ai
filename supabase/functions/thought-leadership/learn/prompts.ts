@@ -1,10 +1,4 @@
-// supabase/functions/thought-leadership/learn/prompts.ts
-//
-// The instructions the learning and preferences jobs send, and how their
-// replies are read (spec 8.3 and 8.8). Pure: no network, no database. The
-// voice reuses the client voice's prompt and parsers (_shared/voice/voice.ts)
-// with the person's posts as one platform, "LinkedIn"; the preferences reuse
-// its merge prompt and parser, one signal section per waiting signal.
+// The learning and preferences prompts and their parsers.
 
 import {
   COPY_MIN_POSTS, mergePrompt, type MemorySignal, parseOverallVoice, parseVoiceProfile, type PlatformVoice, type Preference, voiceProfilePrompt, voiceSample,
@@ -30,16 +24,12 @@ function jsonObject(text: string): Record<string, unknown> | null {
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
 const nameOf = (name: string | null | undefined) => str(name, 120) || "this person";
 
-// ── Voice ───────────────────────────────────────────────────────────────────
-
 export interface LearnPost { id: string; publishedAt: string; text: string; format: string; url: string | null }
 
-/** The posts the voice is learned from: voiceSample's rule (20 characters or more, the newest 25). */
 export function voicePosts(posts: LearnPost[]): VoicePost[] {
   return voiceSample(posts.map((p) => ({ platform: PLATFORM, text: p.text, publishedAt: p.publishedAt, format: p.format, link: p.url })))[PLATFORM] ?? [];
 }
 
-/** The voice instruction, or null when the person has fewer than COPY_MIN_POSTS usable posts (no call: the draft falls back). */
 export function voicePrompt(name: string | null, sample: VoicePost[]): string | null {
   if (sample.length < COPY_MIN_POSTS) return null;
   const who = nameOf(name);
@@ -49,14 +39,11 @@ export function voicePrompt(name: string | null, sample: VoicePost[]): string | 
   ].join("\n\n");
 }
 
-/** The person's voice from the reply: their LinkedIn voice and the overall one, or null when neither can be read. */
 export function parseVoice(text: string): { linkedin: PlatformVoice | null; overall: PlatformVoice | null } | null {
   const linkedin = parseVoiceProfile(text, [PLATFORM])[PLATFORM] ?? null;
   const overall = parseOverallVoice(text);
   return linkedin || overall ? { linkedin, overall } : null;
 }
-
-// ── Angles of past posts ────────────────────────────────────────────────────
 
 export function anglesPrompt(name: string | null, posts: LearnPost[]): string {
   const who = nameOf(name);
@@ -69,7 +56,6 @@ export function anglesPrompt(name: string | null, posts: LearnPost[]): string {
   ].join("\n\n");
 }
 
-/** Each known post's angle and topic; a post the reply skips or names wrongly is left out. */
 export function parseAngles(text: string, ids: string[]): Map<string, { angle: string; topic: string | null }> {
   const data = jsonObject(text);
   const known = new Set(ids);
@@ -83,8 +69,6 @@ export function parseAngles(text: string, ids: string[]): Map<string, { angle: s
   return out;
 }
 
-// ── Topics ──────────────────────────────────────────────────────────────────
-
 export interface TopicsInput {
   name: string | null;
   headline: string | null;
@@ -95,11 +79,8 @@ export interface TopicsInput {
   pillars: string[];
   angles: Array<{ angle: string; topic: string | null }>;
   performance: string[];
-  /** Topics people pinned or added: kept whatever the reply says. */
   kept: string[];
-  /** Topics people dropped: never suggested again. */
   dropped: string[];
-  /** What people in the field are discussing on LinkedIn, from the posts Trends already stored. */
   field: Array<{ text: string; why: string | null }>;
 }
 
@@ -148,12 +129,6 @@ const asTopics = (v: unknown): Topic[] =>
     return name && (state === "learned" || state === "pinned" || state === "added" || state === "dropped") ? [{ ...(t as Topic), name }] : [];
   });
 
-/**
- * The person's topics after a learning: what people pinned, added or dropped
- * stays as it is; the learned ones are replaced by the new ones, never one
- * that was dropped or is already pinned or added, up to MAX_TOPICS chosen in
- * all.
- */
 export function mergeTopics(current: unknown, learned: Array<{ name: string; why?: string }>): Topic[] {
   const now = asTopics(current);
   const chosen = now.filter((t) => t.state === "pinned" || t.state === "added");
@@ -169,13 +144,10 @@ export function mergeTopics(current: unknown, learned: Array<{ name: string; why
   return [...chosen, ...fresh, ...dropped];
 }
 
-/** The pinned or added topic names, and the dropped ones, of a stored list. */
 export function topicChoices(current: unknown): { kept: string[]; dropped: string[] } {
   const now = asTopics(current);
   return { kept: now.filter((t) => t.state === "pinned" || t.state === "added").map((t) => t.name), dropped: now.filter((t) => t.state === "dropped").map((t) => t.name) };
 }
-
-// ── Graphic style ───────────────────────────────────────────────────────────
 
 const STYLE_FIELDS = ["composition_patterns", "typography_treatment", "imagery_style", "color_usage", "surface_and_texture", "mood_and_voice_visual", "anti_patterns"] as const;
 
@@ -199,7 +171,6 @@ export function lookPrompt(name: string | null, count: number): string {
   ].join("\n\n");
 }
 
-/** Which images (1-based) are graphics, and the graphics' style; null when the reply cannot be read. Anything not marked graphic is a photo. */
 export function parseLook(text: string, count: number): { graphics: number[]; style: DesignStyleSynthesis } | null {
   const data = jsonObject(text);
   if (!data || !Array.isArray(data.images)) return null;
@@ -217,13 +188,10 @@ export function parseLook(text: string, count: number): { graphics: number[]; st
   return { graphics: [...graphics].sort((a, b) => a - b), style };
 }
 
-// ── Preferences ─────────────────────────────────────────────────────────────
-
 export interface Signal { id: string; kind: string; payload: Record<string, unknown> | null; at: string }
 
 const text = (v: unknown, n = 3000) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
-/** A signal as the shared memory reads it; pins and drops are said in words (the memory has no kind for them). */
 function memorySignal(s: Signal): MemorySignal | string | null {
   const p = s.payload ?? {};
   if (s.kind === "edit" && text(p.before) && text(p.after)) return { kind: "copy_edit", before: text(p.before), after: text(p.after), platform: PLATFORM };
@@ -242,19 +210,12 @@ function memorySignal(s: Signal): MemorySignal | string | null {
 
 const DECIDE = "Decide what this tells us";
 
-/** The paragraphs of a merge prompt that say what happened (between the current list and the decision). */
 function happened(prompt: string): string[] {
   const parts = prompt.split("\n\n");
   const decide = parts.findIndex((x) => x.startsWith(DECIDE));
   return decide > 2 ? parts.slice(2, decide) : [];
 }
 
-/**
- * One instruction for every waiting signal, oldest first, built from the
- * shared merge prompt: its frame (the current list, the decision rules and
- * the reply shape) once, and each signal's section in turn. Null when no
- * signal says anything.
- */
 export function prefPrompt(name: string | null, current: Preference[], signals: Signal[]): string | null {
   const who = nameOf(name);
   const sections: string[] = [];
@@ -281,7 +242,6 @@ export function prefPrompt(name: string | null, current: Preference[], signals: 
   ].join("\n\n");
 }
 
-/** Whether a merge reply can be read at all (an answer with no operations is still an answer). */
 export function readableOps(text: string): boolean {
   const data = jsonObject(text);
   return !!data && Array.isArray(data.ops);

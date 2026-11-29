@@ -1,10 +1,4 @@
-// People (spec 7). Spend off: the person is saved, nothing paid is queued, 202
-// { queued: false }. The read job is queued before the person is set reading
-// (jobs.ts header). Linking: staff link only a client user of the company, a
-// staff account only an admin; each change is kept in tl_person_links and sends
-// approved and waiting pieces back to draft. Delete (admin): other people's
-// pieces citing this person's proof or posts are freed (no cascade on those
-// keys), then the person's files and piece images, then the person.
+// People: add, link (staff link client users, only admins staff accounts), read, delete (frees others' refs first).
 
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
@@ -33,7 +27,6 @@ async function roomForOne(db: Db, clientId: string) {
   if (active.length >= LIMITS.people) throw new HttpError(429, `A company can have at most ${LIMITS.people} active people. Archive someone first.`);
 }
 
-/** The read job, then the person set to reading. False when a read is already open. */
 export async function startRead(db: Db, caller: TlCaller, clientId: string, personId: string, now: Date): Promise<boolean> {
   const r = await queueJob(db, "tl_read", clientId, { person_id: personId, ...requester(caller) }, now, TAG.read);
   if (r.queued) must(await db.from("tl_people").update({ status: "reading" }).eq("id", personId).neq("status", "reading"), "mark the person reading");
@@ -51,7 +44,6 @@ function profile(body: Record<string, unknown>) {
 
 const whole = (v: unknown, max: number) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
 
-/** The topics after a pin, add, drop or reset (learned), and the signal it teaches. */
 function withTopic(current: unknown, change: unknown): { topics: Topic[]; signal: "pin" | "drop" | null; name: string } {
   const c = (change ?? {}) as Record<string, unknown>;
   const name = typeof c.name === "string" ? c.name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
@@ -66,7 +58,6 @@ function withTopic(current: unknown, change: unknown): { topics: Topic[]; signal
   return { topics, signal: state === "dropped" ? "drop" : state === "learned" ? null : "pin", name: hit?.name ?? name };
 }
 
-/** Every file under a storage folder, subfolders included. */
 async function filesUnder(db: Db, bucket: string, folder: string): Promise<string[]> {
   const { data, error } = await db.storage.from(bucket).list(folder, { limit: 1000 });
   if (error) throw new Error(error.message);
@@ -183,7 +174,6 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       must(await db.from("tl_person_links").update({ cleared_at: at }).eq("person_id", personId).is("cleared_at", null), "close the link");
       if (userId) must(await db.from("tl_person_links").insert({ person_id: personId, client_id: clientId, user_id: userId, set_by: caller.userId, set_at: at, cleared_at: null }), "save the link");
       must(await db.from("tl_people").update({ user_id: userId }).eq("id", personId), "link the person");
-      // The old account's approvals go: approved and waiting pieces, and one being redrafted from either, are drafts again.
       const off = { approved_version_id: null, approved_by: null, approved_at: null, updated_at: at };
       const was = ["approved", "waiting_approval"];
       const reset = (must(await db.from("tl_pieces").update({ status: "draft", ...off }).eq("person_id", personId).in("status", was).select("id"), "reset the approvals") ?? []) as unknown[];

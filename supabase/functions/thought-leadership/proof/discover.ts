@@ -1,11 +1,4 @@
-// supabase/functions/thought-leadership/proof/discover.ts
-//
-// The pages of the client's site worth reading for proof (spec 8.4):
-// Firecrawl's map of the site, through the paying desk, keeping the pages on
-// the site's own domain (exactly: ownDomain) whose path names a case study,
-// customer, result, story, press, news or blog page, at most MAX_SITE_PAGES,
-// in the order the map gave them. Firecrawl's v1 map answers `links` as
-// strings, its v2 as objects with `url`; both are read.
+// A site's proof pages from Firecrawl's map.
 
 import type { CostContext } from "../../_shared/cost/context.ts";
 import { paid } from "../../_shared/paid/index.ts";
@@ -13,12 +6,9 @@ import { httpUrl, ownDomain, pageKey } from "./normalise.ts";
 
 export const MAX_SITE_PAGES = 25;
 export const PROOF_PATH = /case|customer|result|stor|press|news|blog/i;
-/** Links the map asks for: the filter keeps a few of them. */
 const MAP_LIMIT = 500;
-/** Files that are not pages. */
 const ASSET = /\.(png|jpe?g|gif|svg|webp|ico|css|js|json|xml|zip|mp4|mp3|woff2?)$/i;
 
-/** Thrown when the map gives no answer; the job tries again. */
 export class MapFailed extends Error {}
 
 function linkUrl(l: unknown): string | null {
@@ -27,7 +17,6 @@ function linkUrl(l: unknown): string | null {
   return null;
 }
 
-/** The site's proof pages, at most MAX_SITE_PAGES. Throws MapFailed when Firecrawl does not answer. */
 export async function discoverPages(site: string, cost: CostContext): Promise<string[]> {
   const url = httpUrl(site);
   if (!url) return [];

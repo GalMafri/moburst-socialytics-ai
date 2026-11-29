@@ -1,13 +1,4 @@
-// supabase/functions/thought-leadership/learn/performance.ts
-//
-// What performs in a person's own posts (spec 8.3, step 3), with no model
-// call. Engagement = reactions + 2 x comments + 3 x reposts. Posts under 7
-// days old are left out (their counts are still growing). Each post is
-// compared with the median of the 10 posts nearest to it in time, on a log
-// scale, so follower growth and one viral post do not set the pattern.
-// Nothing is stated under 15 posts; a band (format, length, topic) needs 5
-// posts, and is stated when its median post does at least 30% better or
-// worse than usual. Pure: no network, no database.
+// What performs in a person's posts, by engagement against nearby posts.
 
 import type { PersonPost } from "../reader.ts";
 
@@ -15,7 +6,6 @@ export const MIN_AGE_DAYS = 7;
 export const NEIGHBOURS = 10;
 export const MIN_POSTS = 15;
 export const MIN_BAND = 5;
-/** A band is stated when its median post is at least this many times its usual, or this much below. */
 export const STATE_AT = 1.3;
 const MAX_STATEMENTS = 6;
 const DAY = 86_400_000;
@@ -27,7 +17,6 @@ export interface Performance {
   enough: boolean;
 }
 
-/** reactions + 2 x comments + 3 x reposts; null when none of the three is known. */
 export function engagement(p: Pick<PersonPost, "reactions" | "comments" | "reposts">): number | null {
   if (p.reactions == null && p.comments == null && p.reposts == null) return null;
   return (p.reactions ?? 0) + 2 * (p.comments ?? 0) + 3 * (p.reposts ?? 0);
@@ -50,7 +39,6 @@ function lengthBand(text: string): string {
   return "Long posts (over 1,200 characters)";
 }
 
-/** "about twice", "about 3 times", "about 40% more", "about half", "about 35% less". */
 function howMuch(multiple: number): string {
   if (multiple >= 1.75) {
     const r = Math.round(multiple * 2) / 2;
@@ -69,7 +57,6 @@ export function performanceOf(posts: PerformancePost[], now: Date): Performance 
     .sort((a, b) => a.t - b.t);
   if (usable.length < MIN_POSTS) return { statements: [], enough: false };
 
-  // Each post against the median of the 10 posts nearest to it in time (itself left out), on a log scale.
   const scored = usable.map((x, i) => {
     const others = usable.filter((_, j) => j !== i).sort((a, b) => Math.abs(a.t - x.t) - Math.abs(b.t - x.t)).slice(0, NEIGHBOURS);
     const usual = median(others.map((o) => o.e));

@@ -1,57 +1,4 @@
-// supabase/functions/thought-leadership/draft/draftJob.ts
-//
-// A piece's draft, as one tl_draft job of the scheduled-jobs worker (spec:
-// docs/superpowers/specs/2026-11-29-thought-leadership-design.md, section
-// 8.6). One open job per piece (the open-job index is on payload.piece_id).
-// Queued by the Draft and New copy buttons and by the drafting sweep
-// (payload.scheduled, which needs the person's Auto-draft on).
-//
-// One stage per run, at most one model call per run (claude-opus-5-5 through
-// the injected `ask`, which index.ts wires to anthropicMessages with the
-// person's wait):
-//
-//   claim    no call: the piece is claimed with this job's id (jobs.ts claim)
-//            from idea, draft, waiting_approval or approved, and goes to
-//            drafting. A claim held by another open job is not taken (the
-//            job ends skipped, "claimed"). Scheduled work drafts only ideas.
-//   write    tl.draft for a post (one run); tl.article for an article, in two
-//            runs: the outline (title, SEO fields, claim, headings), then the
-//            sections. The proof facts are copied here (state.snapshot): a
-//            proof page's facts, an own post's text and link as one fact, or
-//            nothing for an opinion.
-//   rules    no call: the highest word 5-gram overlap against each of the
-//            person's posts, each other live piece at the company and the
-//            proof page's text; figures no proof quote states; an article's
-//            SEO limits. Any problem: one rewrite, then the rules again,
-//            which move on whatever they find.
-//   check    tl.check, apart: only the draft, the snapshot and the used
-//            angles. A fail: one rewrite, then the check again, which moves
-//            on whatever it finds.
-//   rewrite  tl.draft or tl.article: the whole piece again, fixing what the
-//            rules or the check named.
-//   save     no call: for a piece with no usable image yet (image_source
-//            null, none or pending) the tl_image job is queued first; then a
-//            new tl_piece_versions row (reason "draft", with the piece's
-//            current image_path), and the piece takes the text, the
-//            snapshot, the check (what still fails is marked: unbacked
-//            figures, overlap, notes, an unfinished rewrite),
-//            current_version_id, status draft and, when the image job was
-//            queued, image_source pending, with its claim released. A
-//            generated or uploaded image stays (New image is its own action).
-//            approved_version_id stays: approval follows the version, so a
-//            piece that was approved or waiting is a draft again.
-//
-// The snapshot and the text are written together at save, so a redraft that
-// dies leaves the piece exactly as it was (the sweep or a final failure puts
-// it back to status_before_claim). Every run starts with stillRunnable; the
-// door has swept the client already. A stage that moves on answers
-// { status: "queued", available_at: now, resetAttempts: true, payload }, and
-// every payload keeps piece_id, person_id and who asked. A call that fails,
-// is cut off or cannot be read is tried again while attempts remain; after
-// the last, the piece goes back and the job fails, except a rewrite: the
-// draft it was fixing goes on as it was (rules, or save after a check), so a
-// paid, complete draft is never lost. A database error is
-// thrown, so the worker tries the job again.
+// tl_draft: claim, write, rules, check, rewrite, save; one model call per run (spec 8.6).
 
 import { costCtx } from "../../_shared/paid/index.ts";
 import type { AnthropicResult } from "../../_shared/anthropic.ts";
@@ -75,36 +22,27 @@ type Db = any;
 export const DRAFT_FEATURES = { post: "tl.draft", article: "tl.article", check: "tl.check" } as const;
 export const RETRY_MINUTES = 5;
 const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
-/** Answer room per call (the thinking room is added by roomFor). */
 const ANSWER = { post: 1500, outline: 1500, sections: 5000, articleRewrite: 6000, check: 800 } as const;
-/** Stops that leave the job's claim to give back; an archived piece or one of another client is never touched. */
 const RELEASE_ON = new Set(["spend_off", "switch_off", "auto_draft_off"]);
 
 type Stage = "claim" | "write" | "rules" | "rewrite" | "check" | "save";
 
-/** What the job carries between runs (scheduled_jobs.payload.state). */
 export interface TlDraftState {
   stage: Stage;
-  /** An article's write: the outline run, then the sections run. */
   part?: "outline" | "sections";
   outline?: ArticleOutline;
   draft?: Draft;
-  /** The proof facts copied at the write stage; null for an opinion. Written onto the piece at save. */
   snapshot?: ProofSnapshot | null;
-  /** What the next rewrite fixes, and which pass asked for it. */
   rewrite?: { for: "rules" | "check"; problems: string[] };
   rules_rewritten?: boolean;
   check_rewritten?: boolean;
-  /** A rewrite that gave no answer after its last attempt: the draft went on as it was. */
   rewrite_unfinished?: { for: "rules" | "check"; reason: string };
   verdict?: CheckVerdict;
 }
 
 export interface TlDraftDeps {
   now(): Date;
-  /** One model call; index.ts sends it through anthropicMessages with waitMs PERSON_WAIT_MS. */
   ask: Ask;
-  /** The company's voice, for a person with no voice of their own (loadClientVoice by default). */
   loadVoice?: (db: Db, clientId: string, now: Date) => Promise<ClientVoice>;
 }
 
@@ -120,7 +58,7 @@ interface PersonRow {
 }
 
 const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, image_source, claim_job_id";
-/** A piece with one of these has no usable image yet, so a draft queues one; a generated or uploaded image is kept (New image is its own action). */
+// R20: a redraft keeps a generated or uploaded image; the image job is queued only for these.
 const NEEDS_IMAGE = new Set([null, "none", "pending"]);
 
 const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
@@ -138,14 +76,12 @@ function carried(payload: Record<string, unknown>): Record<string, unknown> {
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 
-/** A model call that gave no usable answer: said in words for the job's reason. */
 class NoAnswer extends Error {}
 
 async function readPiece(db: Db, id: string): Promise<PieceRow | null> {
   return must(await db.from("tl_pieces").select(PIECE_COLUMNS).eq("id", id).maybeSingle(), "read the piece") as PieceRow | null;
 }
 
-/** Gives the piece back to where it was before this job claimed it; only while this job still holds it. */
 async function release(db: Db, piece: PieceRow, jobId: string, now: Date): Promise<void> {
   const back = piece.status_before_claim && piece.status_before_claim !== "drafting" ? piece.status_before_claim : str(piece.body) ? "draft" : "idea";
   must(
@@ -176,7 +112,6 @@ export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): 
   const next = (s: TlDraftState): JobOutcome => ({ status: "queued", reason: `Drafting: ${s.stage}${s.part ? ` (${s.part})` : ""} next.`, available_at: now.toISOString(), resetAttempts: true, payload: { ...base, ...ids, state: s } });
 
   if (state.stage === "claim") {
-    // The schedule drafts ideas; a piece someone drafted, sent or approved is redrafted only by a person's New copy.
     if (scheduled && piece.status !== "idea" && piece.claim_job_id !== job.id) return end("skipped", "not_an_idea");
     if (!(await claim(db, pieceId, job.id, now))) {
       const after = await readPiece(db, pieceId);
@@ -184,7 +119,6 @@ export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): 
     }
     return next(piece.kind === "article" ? { stage: "write", part: "outline" } : { stage: "write" });
   }
-  // Every later run: the piece is still this job's.
   if (piece.claim_job_id !== job.id) return end("skipped", "claimed");
 
   try {
@@ -201,7 +135,6 @@ export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): 
     if (!(e instanceof NoAnswer)) throw e;
     const reason = `The draft stopped at ${state.stage}: ${e.message}`;
     if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: { ...base, ...ids, state } };
-    // A rewrite that never finished keeps the whole draft it was fixing: the job moves on and save marks what still fails.
     if (state.stage === "rewrite" && state.draft && state.rewrite) return next(rewriteGaveUp(state, reason));
     await release(db, piece, job.id, now);
     console.warn(`[thought-leadership] draft of ${pieceId} failed: ${reason}`);
@@ -209,14 +142,6 @@ export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): 
   }
 }
 
-// ── The stages ──────────────────────────────────────────────────────────────
-
-/**
- * Where a draft goes when its rewrite gave no answer after the last attempt:
- * a rules rewrite back to the rules (which then move on to the check), a
- * check rewrite straight to save with the verdict it has (the draft is
- * unchanged, so checking it again would pay for the same answer).
- */
 function rewriteGaveUp(state: TlDraftState, reason: string): TlDraftState {
   const { rewrite, ...rest } = state;
   const unfinished = { for: rewrite!.for, reason: reason.slice(0, 300) };
@@ -231,13 +156,11 @@ interface Evaluation { problems: string[]; overlap: number; overlapWith: string 
 
 const isList = (v: unknown): v is unknown[] => Array.isArray(v);
 
-/** The person's preferences (tl_people.preferences.items). */
 function preferencesOf(v: unknown): Preference[] {
   const items = v && typeof v === "object" && !Array.isArray(v) ? (v as { items?: unknown }).items : null;
   return (isList(items) ? items : []).filter((p): p is Preference => !!p && typeof (p as Preference).pattern_description === "string" && !!(p as Preference).pattern_description.trim());
 }
 
-/** What people corrected in the person's voice, as lines; the shape is open, so strings and common fields are read. */
 function correctionLines(v: unknown): string[] {
   const one = (x: unknown): string => {
     if (typeof x === "string") return x.trim();
@@ -252,7 +175,6 @@ function correctionLines(v: unknown): string[] {
   return one(v) ? [one(v)] : [];
 }
 
-/** A voice of the person's own: learned from enough posts (a voice with only corrections has no platforms). */
 function ownVoice(v: PersonRow["voice"]): SocialVoice | null {
   if (!v || typeof v !== "object") return null;
   const platforms = v.platforms && typeof v.platforms === "object" ? v.platforms : {};
@@ -296,7 +218,6 @@ class Context {
     return this.piece.kind === "article" ? DRAFT_FEATURES.article : DRAFT_FEATURES.post;
   }
 
-  /** The voice section: the person's own voice, or the company's in the person's first person; their preferences and corrections always. */
   private async voiceBlock(person: PersonRow): Promise<string> {
     const name = person.full_name?.trim() || "the person";
     const preferences = preferencesOf(person.preferences);
@@ -327,7 +248,6 @@ class Context {
     };
   }
 
-  /** The proof facts as they are now: a read, kept proof page; an own post's text and link; null for an opinion. The piece's last snapshot when the item is gone. */
   private async snapshot(): Promise<ProofSnapshot | null> {
     const p = this.piece;
     const at = this.now.toISOString();
@@ -371,7 +291,6 @@ class Context {
     return { stage: "rules", draft, snapshot };
   }
 
-  /** The checks in code on a draft: overlap, figures, an article's SEO limits. */
   private async evaluate(draft: Draft, snapshot: ProofSnapshot | null): Promise<Evaluation> {
     const person = await this.loadPerson();
     const name = person.full_name?.trim() || "the person";
@@ -431,7 +350,6 @@ class Context {
     const person = await this.loadPerson();
     const all = (must(await this.db.from("tl_pieces").select("id, person_id, status, angle, planned_for, created_at").eq("client_id", this.piece.client_id), "read the pieces") ?? []) as
       Array<AnglePiece & { id: string; person_id: string }>;
-    // This piece's own angle is what it argues, never something already used.
     const others = all.filter((p) => p.id !== this.piece.id);
     const ownPosts = (must(await this.db.from("tl_person_posts").select("angle, published_at").eq("person_id", person.id), "read the posts") ?? []) as Array<{ angle: string | null; published_at: string | null }>;
     const used = usedAngles({
@@ -473,8 +391,6 @@ class Context {
       rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
     };
 
-    // The order rule (jobs.ts): the image job first, then the row that says an image is under way.
-    // Only a piece with no usable image gets one; an image someone kept stays with the new copy.
     const needsImage = NEEDS_IMAGE.has(this.piece.image_source ?? null);
     const image = needsImage
       ? await queueJob(this.db, "tl_image", this.job.client_id, { ...carried(payload), piece_id: this.piece.id, person_id: this.piece.person_id }, this.now)
@@ -487,7 +403,6 @@ class Context {
       ...text, proof_snapshot: snapshot, check, current_version_id: version.id, status: "draft", ...(needsImage ? { image_source: "pending" } : {}), drafted_by: by,
       status_before_claim: null, claim_job_id: null, claimed_at: null, updated_at: at,
     }).eq("id", this.piece.id).eq("claim_job_id", this.job.id).select("id"), "save the draft") as unknown[] | null;
-    // Taken over between this run's first read and this write: the version stays as history, never current.
     if (!(rows ?? []).length) return end("skipped", "claimed");
     return end("done", `Drafted the ${this.piece.kind}.`, {
       result: { version_id: version.id, image_queued: image.queued, unbacked_figures: ev.unbacked.length, overlap: check.overlap, check_passed: !!(state.verdict?.new_view && state.verdict?.sounds_like) },

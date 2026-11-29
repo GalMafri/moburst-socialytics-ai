@@ -1,45 +1,4 @@
-// supabase/functions/thought-leadership/readJob.ts
-//
-// A person's LinkedIn posts read, as one tl_read job of the scheduled-jobs
-// worker (spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md,
-// section 8.1). Start-then-look, as social-read/readJob.ts: the job never
-// holds the worker.
-//
-//   start   the run-time checks (stillRunnable: spend, switch, archive,
-//           client), then the posts run (harvestapi/linkedin-profile-posts,
-//           the last 12 months, at most 100 posts, original posts only); the
-//           job looks again 3 minutes later.
-//   posts   looks at the run. Under way: looks again. Failed, timed out or
-//           answered only with errors: started again, at most RUN_RETRIES
-//           times, then the read is failed (never "no posts"): a person
-//           with a good read and a learning before goes back to `ready` and
-//           keeps working (jobs.ts releaseReading), anyone else becomes
-//           `read_failed`. Succeeded: the person's own posts are stored on
-//           (person_id, key), and up to MAX_LOOK_IMAGES of their image links
-//           (LinkedIn's media hosts only, newest posts first) are kept for
-//           the next stage.
-//   images  copies those images into
-//           design-references/<clientId>/people/<personId>/candidates/
-//           (LinkedIn's image links expire), queues tl_learn, records the read
-//           and leaves the person `reading` (the learning job sets `ready`).
-//           An image that cannot be fetched or stored is skipped.
-//
-// Every run starts with stillRunnable, so a read whose spend, switch or person
-// went away meanwhile ends as skipped before another Apify call. The door
-// (index.ts) has swept the client already. A job that looks again answers
-// { status: "queued", available_at, deferred: true }; a stage that moves on
-// adds resetAttempts: true; every payload keeps person_id and who asked
-// (stillRunnable reads requested_by_staff). Without an Apify token, or with
-// one Apify refuses, the read is skipped with that reason. A skip sends a
-// person with a good read and a learning before back from `reading` to
-// `ready`; anyone else left `reading` is the sweep's (read_failed). A read
-// that was good but whose learning failed is not enough. A database error
-// is thrown, so the worker tries the job again with the payload it had.
-//
-// Every Apify call goes through the paying desk (apify/client.ts uses
-// paid.fetch) with the job's client, feature tl.read, the schedule as the
-// actor and the job as the execution; the read keeps the dollars Apify
-// reported for staff (tl_reads.usd).
+// tl_read: a person's LinkedIn posts, start then look, never holding the worker (spec 8.1).
 
 import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatus } from "../_shared/apify/client.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
@@ -55,7 +14,6 @@ export const TL_READ_FEATURE = "tl.read";
 export const FIRST_READ_DAYS = 365;
 export const READ_MAX_POSTS = 100;
 export const LOOK_AGAIN_MINUTES = 3;
-/** A run still going after this long is taken as failed. */
 export const GIVE_UP_MINUTES = 60;
 export const RUN_RETRIES = 2;
 export const MAX_LOOK_IMAGES = 8;
@@ -63,10 +21,8 @@ export const MAX_LOOK_IMAGES = 8;
 const BUCKET = "design-references";
 const DAY = 86_400_000;
 const TEXT_CHARS = 5000;
-/** Items read from the run's dataset; more is an error, never a silent cut. */
 const MAX_ITEMS = 2000;
 const CHUNK = 200;
-/** What a job carries from the payload it was given into every payload it returns. */
 const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
 
 export interface RunRecord {
@@ -76,7 +32,6 @@ export interface RunRecord {
   usd: number | null;
 }
 
-/** What the job carries between runs (scheduled_jobs.payload.state). */
 export interface TlReadState {
   read_id: string;
   stage: "posts" | "images";
@@ -92,11 +47,8 @@ export interface TlReadState {
 
 export interface TlReadDeps {
   now(): Date;
-  /** The Apify client for this job (its cost context set), or a thrown ApifyTokenMissing. */
   apify(job: ScheduledJob): ApifyClient;
-  /** An image's bytes, or null when it cannot be fetched. */
   fetchImage(url: string): Promise<Uint8Array | null>;
-  /** The storage API (db.storage). */
   storage: Storage;
 }
 
@@ -110,7 +62,6 @@ const must = <T>(r: { data: T; error: { message: string } | null }, what: string
   return r.data;
 };
 
-/** The payload a run returns: what the job was given (person and who asked), with the state replaced. */
 function carried(payload: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of CARRIED) if (payload[k] !== undefined) out[k] = payload[k];
@@ -127,7 +78,6 @@ export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Pr
   const stop = await stillRunnable(db, job, {});
   if (stop) {
     if (state) await finishRead(db, state.read_id, { status: "skipped", reason: stop, runs: state.runs }, now);
-    // An archived person or one filed under another client is never touched.
     if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
@@ -177,7 +127,6 @@ async function start(db: Db, job: ScheduledJob, person: PersonRow, apify: ApifyC
   return lookAgain(person, base, state, now, true);
 }
 
-/** Called again in a few minutes. A stage that moved on (a new run, or on to the images) starts its tries again. */
 function lookAgain(person: PersonRow, base: Record<string, unknown>, state: TlReadState, now: Date, movedOn: boolean, minutes = LOOK_AGAIN_MINUTES): JobOutcome {
   return {
     status: "queued", reason: `Reading ${person.linkedin_slug}: ${state.stage === "posts" ? "posts run under way" : "copying images"}.`,
@@ -192,7 +141,6 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   let status = isFinalRunStatus(run.status) ? String(run.status) : "TIMED-OUT";
   const runs = state.runs.map((r) => (r.run_id === state.run_id ? { ...r, status, usd: num(run.usageTotalUsd) } : r));
   let items: unknown[] | null = status === "SUCCEEDED" ? await apify.datasetItems(run.defaultDatasetId, { maxItems: MAX_ITEMS }) : null;
-  // A run that answered only with errors (the profile blocked or not there) is a read that did not happen.
   if (items && items.length && items.every((i) => !!i && typeof i === "object" && (i as { error?: unknown }).error)) {
     items = null;
     status = "ERROR";
@@ -207,7 +155,6 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   return lookAgain(person, base, next, now, true, 0);
 }
 
-/** A run that did not give its answer: started again while tries remain, else the read failed. */
 async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record<string, unknown>, state: TlReadState, now: Date, status: string): Promise<JobOutcome> {
   if (state.tries < RUN_RETRIES) {
     const run = await startRun(apify, person, state.since);
@@ -220,15 +167,12 @@ async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record
   }
   const reason = `posts_run_${status.toLowerCase().replace(/-/g, "_")}`;
   await finishRead(db, state.read_id, { status: "failed", reason, runs: state.runs }, now);
-  // When the read was last, never last_good_read_at. A person with a good read and a learning before keeps working
-  // (back to ready); anyone else becomes read_failed.
   must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] ${person.linkedin_slug} read failed: ${reason}`);
   return { status: "done", reason: `Read failed: ${reason}.`, result: { read_id: state.read_id, failed: reason }, payload: { ...base, state: null } };
 }
 
-/** Up to MAX_LOOK_IMAGES image links from image and carousel posts, newest first, each post's first image before any second one. */
 export function candidates(posts: PersonPost[]): string[] {
   const visual = posts.filter((p) => p.format === "image" || p.format === "carousel").sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   const lists = visual.map((p) => p.imageUrls.filter(isLinkedInMediaUrl));
@@ -249,7 +193,6 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
   const copied = await Promise.all(urls.map((url, i) => copyImage(deps, url, `${folder}/${i + 1}`)));
   const imagesCopied = copied.filter(Boolean).length;
 
-  // The learning job is queued while this read is still open, so the person is never `reading` without an open job.
   const learnPayload: Record<string, unknown> = { person_id: person.id };
   for (const k of ["requested_by", "requested_by_staff", "scheduled"] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
   const learn = await queueJob(db, "tl_learn", job.client_id, learnPayload, now);
@@ -266,7 +209,6 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
   };
 }
 
-/** The image types a candidate may be, told by their first bytes. */
 function imageType(b: Uint8Array): { ext: string; contentType: string } | null {
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ext: "jpg", contentType: "image/jpeg" };
   if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { ext: "png", contentType: "image/png" };
@@ -275,7 +217,6 @@ function imageType(b: Uint8Array): { ext: string; contentType: string } | null {
   return null;
 }
 
-/** One candidate copied, or false: a failed fetch or upload is skipped and never fails the read. */
 async function copyImage(deps: TlReadDeps, url: string, path: string): Promise<boolean> {
   try {
     const bytes = await deps.fetchImage(url);
@@ -290,7 +231,6 @@ async function copyImage(deps: TlReadDeps, url: string, path: string): Promise<b
   }
 }
 
-/** Empties the candidates folder, so the learning job sees this read's images only. A storage error leaves it as it is. */
 async function clearFolder(storage: Storage, folder: string): Promise<void> {
   try {
     const { data, error } = await storage.from(BUCKET).list(folder, { limit: 100 });
@@ -307,7 +247,6 @@ async function clearFolder(storage: Storage, folder: string): Promise<void> {
 const IMAGE_BYTES = 10 * 1024 * 1024;
 const IMAGE_WAIT_MS = 15_000;
 
-/** An image from LinkedIn's media hosts (never elsewhere, redirects included), at most 10 MB, or null. */
 export async function fetchLinkedInImage(url: string): Promise<Uint8Array | null> {
   if (!isLinkedInMediaUrl(url)) return null;
   try {
@@ -337,7 +276,6 @@ async function finishRead(db: Db, readId: string, o: { status: string; reason?: 
   }).eq("id", readId), "finish the read");
 }
 
-/** The person's posts, upserted on (person_id, key): a post read before keeps its row, its angle and topic, and gains new counts. */
 async function storePosts(db: Db, person: PersonRow, posts: PersonPost[], now: Date) {
   const at = now.toISOString();
   const unique = [...new Map(posts.map((p) => [p.key, p])).values()];

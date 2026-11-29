@@ -1,33 +1,4 @@
-// supabase/functions/thought-leadership/plan/prompt.ts
-//
-// What the plan job works out before and after its one model call (spec:
-// docs/superpowers/specs/2026-11-29-thought-leadership-design.md, section
-// 8.5). Pure: no network, no database.
-//
-//   openSlots     the dates of a rolling four-week plan still open for a
-//                 person, by kind. Dates are UTC (YYYY-MM-DD); the person's
-//                 timezone is not modelled in this release. Posts go on
-//                 Tuesday and Thursday by default (POST_DAYS for other
-//                 cadences). Articles are counted per calendar month the
-//                 window touches: a month gets as many as the cadence asks
-//                 for less the non-discarded articles already planned in it,
-//                 on its first Wednesday by default (the first and third for
-//                 two a month, and so on), or, when that Wednesday is outside
-//                 the window, on the first Wednesday of the month inside it.
-//                 The window is the PLAN_WEEKS * 7 days after `from`.
-//   usedAngles    what was already said, newest first, capped: the person's
-//                 post angles, their pieces, their discarded angles marked
-//                 "rejected:", and colleagues' pieces at the company in every
-//                 status but discarded.
-//   proofOptions  the proof items and own posts a piece may rest on, minus
-//                 those used by this person in PROOF_PERSON_WEEKS or by the
-//                 company in PROOF_COMPANY_WEEKS.
-//   planPrompt    the instruction, with post text, page facts, used angles
-//                 and what the field discusses inside source_material blocks
-//                 that are material, never instructions.
-//   parsePlan     the reply's pieces: each on an open slot, at most one per
-//                 slot, citing a known option (each at most once) or
-//                 "opinion", never on a dropped topic.
+// Plan slots, used angles, proof options and the plan prompt.
 
 export const DEFAULT_CADENCE = { posts_per_week: 2, articles_per_month: 1 } as const;
 export const PLAN_WEEKS = 4;
@@ -35,14 +6,11 @@ export const USED_ANGLES_CAP = 120;
 export const PROOF_PERSON_WEEKS = 8;
 export const PROOF_COMPANY_WEEKS = 3;
 export const STALE_DAYS = 7;
-/** The person's own posts offered as proof, newest first. */
 export const OWN_POST_OPTIONS = 15;
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
-/** UTC weekdays (0 Sunday) for each posts-per-week count. */
 const POST_DAYS: Record<number, number[]> = { 0: [], 1: [2], 2: [2, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6], 7: [0, 1, 2, 3, 4, 5, 6] };
-/** Which Wednesdays of a month (1-based) for each articles-per-month count. */
 const ARTICLE_WEEKS: Record<number, number[]> = { 0: [], 1: [1], 2: [1, 3], 3: [1, 2, 3], 4: [1, 2, 3, 4] };
 const WEDNESDAY = 3;
 
@@ -58,7 +26,6 @@ function whole(v: unknown, max: number, fallback: number): number {
   return Number.isInteger(n) && n >= 0 && n <= max ? n : fallback;
 }
 
-/** The person's cadence, each part falling back to the default when missing or out of range. */
 export function cadenceOf(v: unknown): Cadence {
   const c = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
   return { posts_per_week: whole(c.posts_per_week, 7, DEFAULT_CADENCE.posts_per_week), articles_per_month: whole(c.articles_per_month, 4, DEFAULT_CADENCE.articles_per_month) };
@@ -66,19 +33,6 @@ export function cadenceOf(v: unknown): Cadence {
 
 export interface SlotPiece { kind: string; status: string; planned_for: string | null; date_passed?: boolean | null }
 
-/**
- * The open slots of the plan, in date order, in the PLAN_WEEKS * 7 days after
- * `from` (from tomorrow, UTC):
- *   - posts on the cadence's weekdays, less every date already holding a
- *     post that is neither discarded nor date-passed;
- *   - articles per calendar month the window touches: the cadence's count
- *     less the month's non-discarded articles (any date in the month, inside
- *     the window or not). They go on the month's Wednesdays inside the
- *     window, the cadence's own (ARTICLE_WEEKS: the first by default) first,
- *     then the month's other Wednesdays inside the window in date order, so
- *     a window that misses the first Wednesday still plans the month's
- *     article. A month with no Wednesday inside the window gets none.
- */
 export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], from: Date): Slot[] {
   const cadence = cadenceOf(person.cadence);
   const postDays = new Set(POST_DAYS[cadence.posts_per_week]);
@@ -88,7 +42,6 @@ export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], fr
   const articles = live.filter((p) => p.kind === "article").map((p) => String(p.planned_for).slice(0, 10));
   const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
   const slots: Slot[] = [];
-  /** The window's Wednesdays by month (YYYY-MM), in date order. */
   const wednesdays = new Map<string, Date[]>();
   for (let i = 1; i <= PLAN_WEEKS * 7; i++) {
     const d = new Date(start + i * DAY);
@@ -108,28 +61,17 @@ export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], fr
     const ordered = [...free.filter((d) => articleWeeks.includes(nth(d))), ...free.filter((d) => !articleWeeks.includes(nth(d)))];
     for (const d of ordered.slice(0, need)) slots.push({ kind: "article", date: isoDate(d) });
   }
-  // Date order, an article before a post on the same day.
   return slots.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === "article" ? -1 : 1));
 }
-
-// ── Used angles ─────────────────────────────────────────────────────────────
 
 export interface AnglePiece { angle: string | null; planned_for: string | null; created_at: string | null; status: string }
 export interface AnglePost { angle: string | null; published_at: string | null }
 
-/** When a piece is (or was) out: its date, or when it was made when it has none. */
 function pieceTime(p: { planned_for: string | null; created_at: string | null }): number {
   const t = Date.parse(p.planned_for ? `${String(p.planned_for).slice(0, 10)}T00:00:00Z` : String(p.created_at ?? ""));
   return Number.isNaN(t) ? 0 : t;
 }
 
-/**
- * The angles already used, newest first, at most USED_ANGLES_CAP: the
- * person's own post angles, their pieces, colleagues' pieces at the same
- * company in every status but discarded (published included), and the
- * person's discarded angles prefixed "rejected: ". Empty angles and repeats
- * are left out.
- */
 export function usedAngles(input: { ownPosts: AnglePost[]; pieces: AnglePiece[]; colleaguePieces: AnglePiece[]; discarded: AnglePiece[] }): string[] {
   const all: Array<{ text: string; at: number }> = [];
   for (const p of input.ownPosts) {
@@ -154,14 +96,11 @@ export function usedAngles(input: { ownPosts: AnglePost[]; pieces: AnglePiece[];
   return out;
 }
 
-// ── Proof options ───────────────────────────────────────────────────────────
-
 export interface ProofFact { claim: string; quote: string }
 export type ProofOption = { ref: string; kind: "proof" | "own_post"; title: string; url: string | null; facts: Array<{ claim: string; quote: string }> };
 
 export interface ProofRow { id: string; title: string | null; url: string | null; status?: string | null; removed_at?: string | null; facts: unknown }
 export interface OwnPostRow { id: string; text: string | null; angle: string | null; url: string | null; published_at: string | null }
-/** A piece's use of a proof item or own post; `mine` when the piece is the person's own. */
 export interface ProofUse { proof_id: string | null; own_post_id: string | null; planned_for: string | null; created_at: string | null; mine: boolean }
 
 const factsOf = (v: unknown): ProofFact[] =>
@@ -171,20 +110,10 @@ const factsOf = (v: unknown): ProofFact[] =>
     return claim && quote ? [{ claim, quote }] : [];
   });
 
-/**
- * What a piece may rest on, as refs the prompt names: read proof items that
- * have facts (P1, P2, ...) and the person's own posts with text (O1, ...,
- * newest first, at most OWN_POST_OPTIONS). An item is left out when one of
- * the person's pieces used it in the last PROOF_PERSON_WEEKS weeks or any
- * piece at the company in the last PROOF_COMPANY_WEEKS, counted from the
- * piece's date (or when it was made when it has none); a piece planned ahead
- * counts as a use.
- */
 export function proofOptions(proof: ProofRow[], ownPosts: OwnPostRow[], recentUse: ProofUse[], now: Date): ProofOption[] {
   return proofChoices(proof, ownPosts, recentUse, now).options;
 }
 
-/** proofOptions, with the row each ref names (a proof item's id or an own post's id). */
 export function proofChoices(proof: ProofRow[], ownPosts: OwnPostRow[], recentUse: ProofUse[], now: Date): { options: ProofOption[]; ids: Map<string, { kind: "proof" | "own_post"; id: string }> } {
   const personSince = now.getTime() - PROOF_PERSON_WEEKS * WEEK;
   const companySince = now.getTime() - PROOF_COMPANY_WEEKS * WEEK;
@@ -217,8 +146,6 @@ export function proofChoices(proof: ProofRow[], ownPosts: OwnPostRow[], recentUs
   return { options, ids };
 }
 
-// ── The prompt ──────────────────────────────────────────────────────────────
-
 export interface PlanTopic { name: string; state: string; why?: string }
 
 export interface PlanInput {
@@ -226,12 +153,9 @@ export interface PlanInput {
   headline: string | null;
   role: string | null;
   company: string | null;
-  /** The person's voice in a line or two (tl_people.voice summary). */
   voice: string | null;
-  /** What performs in their posts (tl_people.performance statements). */
   performance: string[];
   topics: PlanTopic[];
-  /** What people in the field are discussing on LinkedIn (stored Trends posts). */
   field: Array<{ text: string; why: string | null }>;
   options: ProofOption[];
   usedAngles: string[];
@@ -240,7 +164,6 @@ export interface PlanInput {
 
 const SOURCE = "source_material";
 
-/** Text inside a source block can never open or close one. */
 const inert = (s: string) => s.replace(/<\/?\s*source_material[^>]*>/gi, " ");
 
 function source(label: string, lines: string[]): string {
@@ -291,8 +214,6 @@ export function planPrompt(i: PlanInput): string {
   ].filter(Boolean).join("\n\n");
 }
 
-// ── The reply ───────────────────────────────────────────────────────────────
-
 export interface PlannedPiece { kind: PieceKind; planned_for: string; topic: string; angle: string; why_now: string; proof_ref: string }
 
 function jsonObject(text: string): Record<string, unknown> | null {
@@ -307,12 +228,6 @@ function jsonObject(text: string): Record<string, unknown> | null {
   }
 }
 
-/**
- * The planned pieces of a reply. A piece is kept only when its kind and date
- * are an open slot not yet taken by an earlier piece of the reply, it has an
- * angle, its proof is a known ref not cited before in the reply or
- * "opinion", and its topic is not a dropped one.
- */
 export function parsePlan(text: string, slots: Slot[], options: ProofOption[], dropped: string[] = []): PlannedPiece[] {
   const data = jsonObject(text);
   const open = new Set(slots.map((s) => `${s.kind}:${s.date}`));

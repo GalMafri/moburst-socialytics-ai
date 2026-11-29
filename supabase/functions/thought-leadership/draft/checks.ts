@@ -1,22 +1,4 @@
-// supabase/functions/thought-leadership/draft/checks.ts
-//
-// The checks a draft passes in code before it is shown (spec:
-// docs/superpowers/specs/2026-11-29-thought-leadership-design.md, section
-// 8.6). Pure: no network, no database.
-//
-//   overlap         the share of a text's word 5-grams found in another text,
-//                   both normalised as proof pages are (proof/normalise.ts).
-//                   1 for the same text, 0 for unrelated text or a text of
-//                   fewer than five words.
-//   maxOverlap      the highest overlap of a draft against each document.
-//   OVERLAP_LIMIT   above it, a draft is rewritten once.
-//   figuresOf       every percentage, amount, multiple ("3x") and number of
-//                   10 or more in a text, normalised ("40 percent" is "40%",
-//                   "$1.2 million" is "$1.2m", "1,200" is "1200"), in order,
-//                   each once. Years (1900 to 2100) and counts under 10 are
-//                   not figures; ordinals ("10th"), numbers inside words
-//                   ("B2B", "#AI2026") and link addresses are left out.
-//   unbackedFigures the draft's figures that no quote states.
+// Word 5-gram overlap and unbacked figures in a draft; no model call.
 
 import { normalise } from "../proof/normalise.ts";
 
@@ -32,7 +14,6 @@ function grams(s: string, n: number): Set<string> {
   return out;
 }
 
-/** The share of `a`'s word n-grams that are also in `b`. */
 export function overlap(a: string, b: string, n = GRAM): number {
   const ga = grams(a, n);
   if (!ga.size) return 0;
@@ -42,12 +23,10 @@ export function overlap(a: string, b: string, n = GRAM): number {
   return hit / ga.size;
 }
 
-/** The highest overlap of the draft against each document; 0 with none. */
 export function maxOverlap(draft: string, docs: string[]): number {
   return maxOverlapOf(draft, docs).score;
 }
 
-/** maxOverlap, with the index of the document it was found against (-1 with none). */
 export function maxOverlapOf(draft: string, docs: string[]): { score: number; index: number } {
   const ga = grams(draft, GRAM);
   let best = { score: 0, index: -1 };
@@ -61,8 +40,6 @@ export function maxOverlapOf(draft: string, docs: string[]): { score: number; in
   });
   return best;
 }
-
-// ── Figures ─────────────────────────────────────────────────────────────────
 
 const CURRENCY: Record<string, string> = { "$": "$", usd: "$", dollar: "$", dollars: "$", "€": "€", eur: "€", euro: "€", euros: "€", "£": "£", gbp: "£", "¥": "¥", "₪": "₪", ils: "₪", nis: "₪" };
 const MULTIPLIER: Record<string, string> = { k: "k", thousand: "k", m: "m", mm: "m", million: "m", b: "b", bn: "b", billion: "b", t: "t", trillion: "t", x: "x" };
@@ -79,7 +56,6 @@ const FIGURE = new RegExp(
   "giu",
 );
 
-/** Link addresses (Markdown and bare) and hashtags, which hold numbers that are not figures. */
 function withoutAddresses(text: string): string {
   return String(text ?? "")
     .replace(/\]\([^)]*\)/g, "] ")
@@ -94,7 +70,6 @@ export function figuresOf(text: string): string[] {
   for (const m of s.matchAll(FIGURE)) {
     const g = m.groups ?? {};
     const end = (m.index ?? 0) + m[0].length;
-    // A number running into letters or digits ("10th", "5G") is not a figure.
     if (/[\p{L}\p{N}]/u.test(s[end] ?? "")) continue;
     const curKey = (g.cur ?? g.cur2 ?? "").trim().toLowerCase();
     const cur = curKey ? CURRENCY[curKey] ?? "" : "";
@@ -118,7 +93,6 @@ export function figuresOf(text: string): string[] {
   return out;
 }
 
-/** The draft's figures that none of the quotes states. */
 export function unbackedFigures(draft: string, quotes: string[]): string[] {
   const backed = new Set(figuresOf(quotes.join("\n")));
   return figuresOf(draft).filter((f) => !backed.has(f));

@@ -1,10 +1,4 @@
-// supabase/functions/thought-leadership/reader.ts
-//
-// A person's public LinkedIn posts with harvestapi/linkedin-profile-posts
-// (output fields as the actor's store page documents them, read 29 Nov 2026).
-// A pure mapping file: which actor, its input and how its answer is read. No
-// network, no database, nothing imported. Only the person's own posts count:
-// reposts and other authors' posts are dropped.
+// The harvestapi/linkedin-profile-posts input and output mapping; no network.
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -38,7 +32,6 @@ const iso = (v: unknown): string | null => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
-/** The profile slug in a person's address, lowercased and decoded, or null when the value is not one. */
 export function slugOf(url: string): string | null {
   let u: URL;
   try {
@@ -60,14 +53,12 @@ export function slugOf(url: string): string | null {
   return slug && !/[\s/?#]/.test(slug) ? slug : null;
 }
 
-/** The address of a person's profile, with a non-Latin slug percent-encoded. */
 export const profileUrl = (slug: string): string => `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
 
 export const postsInput = (slug: string, since: string, max: number) => ({
   targetUrls: [profileUrl(slug)], maxPosts: max, postedLimitDate: since, includeReposts: false, scrapeReactions: false, scrapeComments: false,
 });
 
-/** LinkedIn's media hosts (licdn.com and its subdomains), https only. */
 export function isLinkedInMediaUrl(url: string): boolean {
   try {
     const u = new URL(str(url));

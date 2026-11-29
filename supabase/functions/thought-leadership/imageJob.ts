@@ -1,40 +1,4 @@
-// supabase/functions/thought-leadership/imageJob.ts
-//
-// A piece's image, as one tl_image job of the scheduled-jobs worker (spec:
-// docs/superpowers/specs/2026-11-29-thought-leadership-design.md, 8.7, and
-// the version rule of section 9). One open job per piece (the open-job index
-// is on payload.piece_id). Queued by the draft's save (draft/draftJob.ts)
-// before it sets image_source 'pending'.
-//
-// One run, no paid call of its own: the image is paid inside
-// generate-post-image (feature post.image, under the person's client).
-//
-//   wait     a piece being drafted is looked at again in DEFER_MINUTES
-//            (deferred, so the attempt is not counted); a piece no longer
-//            waiting for an image (image_source not 'pending') is left alone.
-//   who      the call acts for the user who asked (payload.requested_by),
-//            or else the user who added the person, whichever still reaches
-//            the client (user_can_access_client). Nobody: no image, Upload
-//            image is offered (image_source 'none').
-//   call     generate-post-image with person_id, through callFunction, its
-//            request cut after IMAGE_TIMEOUT_MS, leaving room to store the
-//            image before the gateway's own cut. The refusal of a
-//            first-pipeline client (code reference_pipeline_v1) is no image,
-//            logged. Any other failure is retried while attempts remain; after
-//            the last one the piece offers Upload image.
-//   store    the data: URL decoded to
-//            generated-media/<clientId>/tl/<pieceId>-<n>.png (n the next free
-//            number), then a new tl_piece_versions row with the current
-//            version's text and the new image (reason new_image), and the
-//            piece takes it (current_version_id, image_path, image_source
-//            'generated'). Approval follows the version: an approved piece or
-//            one waiting for approval is waiting for approval after it, unless
-//            the linked person asked, whose own change approves the new
-//            version at once (approved_version_id, approved_by, approved_at).
-//
-// A stop from stillRunnable leaves the piece as it is: with spend off it
-// stays pending, so turning spend on and asking again can redo it, and the
-// sweep marks it 'none' once no image job is open.
+// tl_image: a piece's image from generate-post-image, saved as a new version (spec 8.7).
 
 import { type CallEnv, callFunction } from "../_shared/invoke.ts";
 import { REFERENCE_PIPELINE_V1 } from "../_shared/design-prompts/personLook.ts";
@@ -51,12 +15,9 @@ export const RETRY_MINUTES = 5;
 const CARRIED = ["piece_id", "person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
 
 export interface TlImageDeps {
-  /** callFunction, or a stand-in in tests. */
   call: typeof callFunction;
-  /** The project's url, service key and operational secret; the acted-for user is chosen per run. */
   env: CallEnv;
   now?: () => Date;
-  /** The request's limit; IMAGE_TIMEOUT_MS unless a test shortens it. */
   timeoutMs?: number;
 }
 
@@ -87,12 +48,10 @@ async function readPiece(db: Db, id: string): Promise<PieceRow | null> {
   return must(await db.from("tl_pieces").select(PIECE_COLUMNS).eq("id", id).maybeSingle(), "read the piece") as PieceRow | null;
 }
 
-/** No image for the piece: Upload image is offered. Only a piece still waiting for one is changed. */
 async function noImage(db: Db, pieceId: string, now: Date): Promise<void> {
   must(await db.from("tl_pieces").update({ image_source: "none", updated_at: now.toISOString() }).eq("id", pieceId).eq("image_source", "pending"), "mark the piece as having no image");
 }
 
-/** A fetch that gives up after `ms`, so the job keeps time to store the image. */
 function timedFetch(base: CallEnv["fetchImpl"], ms: number): (url: string, init: RequestInit) => Promise<Response> {
   const doFetch = base ?? ((u: string, i: RequestInit) => fetch(u, i));
   return async (url, init) => {
@@ -106,7 +65,6 @@ function timedFetch(base: CallEnv["fetchImpl"], ms: number): (url: string, init:
   };
 }
 
-/** The user the call acts for: the requester, else the person's adder, whichever still reaches the client. */
 async function actingUser(db: Db, clientId: string, candidates: Array<string | null>): Promise<string | null> {
   for (const user of [...new Set(candidates.filter((u): u is string => !!u))]) {
     const { data, error } = await db.rpc("user_can_access_client", { _user: user, _client: clientId });
@@ -116,7 +74,6 @@ async function actingUser(db: Db, clientId: string, candidates: Array<string | n
   return null;
 }
 
-/** What the image is about, for generate-post-image's brief. */
 function briefOf(piece: PieceRow): { prompt: string; copy: string } {
   const what = piece.kind === "article" ? "the cover image of a LinkedIn article" : "the image of a LinkedIn post";
   const lines = [`Design ${what} for a thought leadership piece.`];
@@ -129,7 +86,6 @@ function briefOf(piece: PieceRow): { prompt: string; copy: string } {
   return { prompt: lines.join(" "), copy: copy || piece.topic || piece.angle || "A thought leadership piece" };
 }
 
-/** The bytes of a base64 data: URL, with its mime type; null for anything else. */
 function decodeDataUrl(url: unknown): { bytes: Uint8Array; mime: string } | null {
   const m = typeof url === "string" ? /^data:([^;,]+);base64,(.+)$/s.exec(url) : null;
   if (!m) return null;
@@ -143,7 +99,6 @@ function decodeDataUrl(url: unknown): { bytes: Uint8Array; mime: string } | null
   }
 }
 
-/** Stores the image at the piece's next free number and gives its path. */
 async function storeImage(db: Db, clientId: string, pieceId: string, image: { bytes: Uint8Array; mime: string }): Promise<string> {
   const folder = `${clientId}/tl`;
   const listed = await db.storage.from(IMAGE_BUCKET).list(folder, { limit: 1000, search: `${pieceId}-` });
@@ -217,7 +172,6 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
     return end("failed", reason);
   }
 
-  // The piece as it is now: someone may have uploaded an image or started New copy during the call.
   const fresh = await readPiece(db, pieceId);
   if (!fresh || fresh.status === "drafting" || fresh.image_source !== "pending") return end("skipped", "changed");
 
@@ -232,8 +186,7 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
     image_path: path, by: requestedBy, at, reason: "new_image",
   }).select("id").single(), "save the version") as { id: string };
 
-  // Approval follows the version (spec 9).
-  // The linked person's own request approves the new version at once; anyone else's sends it back to waiting.
+  // R22 (spec 9): the linked person's own request approves the new version; anyone else's sends it back to waiting.
   const byPerson = !!requestedBy && requestedBy === person.user_id;
   const approval: Record<string, unknown> = fresh.status === "approved" || fresh.status === "waiting_approval"
     ? (byPerson ? { status: "approved", approved_version_id: version.id, approved_by: requestedBy, approved_at: at } : { status: "waiting_approval" })
@@ -243,7 +196,6 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   q = fresh.current_version_id ? q.eq("current_version_id", fresh.current_version_id) : q.is("current_version_id", null);
   const rows = must(await q.select("id"), "save the image") as unknown[] | null;
   if (!(rows ?? []).length) {
-    // Changed between the read and this write: the version stays as history, never current, and its file goes.
     await removeImage(db, path);
     return end("skipped", "changed");
   }

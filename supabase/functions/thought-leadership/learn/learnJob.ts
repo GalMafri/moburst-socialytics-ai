@@ -1,48 +1,4 @@
-// supabase/functions/thought-leadership/learn/learnJob.ts
-//
-// What a person's posts teach, as one tl_learn job of the scheduled-jobs
-// worker (spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md,
-// section 8.3), and the tl_pref job that merges people's edits and notes into
-// the person's preferences (section 8.8).
-//
-// tl_learn runs one stage per job run, with at most one model call
-// (claude-opus-5-5, through the injected `ask`, which index.ts wires to
-// anthropicMessages with the person's wait):
-//
-//   voice   tl.voice: the person's posts as one platform, LinkedIn, through
-//           the client voice's prompt and parsers. Fewer than COPY_MIN_POSTS
-//           usable posts: no call, and no voice (the draft falls back).
-//   angles  tl.angles: an angle and a topic for each post that has none,
-//           ANGLE_BATCH posts per run, written on the post rows.
-//   topics  tl.topics: 4 to 8 topics from the typed profile, the angles,
-//           what performs, the company's pillars and what Trends already
-//           stored from LinkedIn searches (no extra run).
-//   look    tl.look: the candidate images the read copied, in one call,
-//           each marked graphic or photo, and the graphics' style. Only the
-//           graphics move to people/<personId>/; the candidates are deleted.
-//           No image to judge: no call, and the stored look stays. Only
-//           photos: no look.
-//   finish  no call: performance, then voice, topics, look, angles_built_at
-//           and last_good_read_at written together, the person `ready`
-//           (while still `reading`), and the first tl_plan queued when the
-//           person has no pieces.
-//
-// What a stage learns is carried in payload.state and written at finish, so
-// a learning that fails half way never leaves half a person: a person is
-// never `ready` without a voice, or with no voice only when their posts are
-// too few. What people corrected is never overwritten: pinned, added and
-// dropped topics (re-read at finish), voice corrections (voice.corrections,
-// kept) and preferences (never written here).
-//
-// Every run starts with stillRunnable (spend, switch, archive, client); the
-// door has swept the client already. A stage that moves on answers
-// { status: "queued", available_at: now, resetAttempts: true, payload }, and
-// every payload keeps person_id and who asked. A model call that fails, is
-// cut off or cannot be read is tried again (queued, the attempt counted)
-// while attempts remain; after the last, a person who has a voice or topics
-// from an earlier learning goes back to `ready` with what they had, anyone
-// else becomes `read_failed`. A database error is thrown, so the worker
-// tries the job again with the payload it had.
+// tl_learn (voice, angles, topics, look, finish) and tl_pref; one model call per run.
 
 import { costCtx } from "../../_shared/paid/index.ts";
 import type { CostContext } from "../../_shared/cost/context.ts";
@@ -70,7 +26,6 @@ export const RETRY_MINUTES = 5;
 export const FEATURES = { voice: "tl.voice", angles: "tl.angles", topics: "tl.topics", look: "tl.look", preferences: "tl.preferences" } as const;
 
 const BUCKET = "design-references";
-/** Images over this size are not sent; the request stays well under the API's limit. */
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 const FIELD_DAYS = 60;
@@ -83,13 +38,10 @@ export type Ask = (cost: CostContext, body: Record<string, unknown>) => Promise<
 
 export interface TlLearnDeps {
   now(): Date;
-  /** One model call; index.ts sends it through anthropicMessages with waitMs PERSON_WAIT_MS. */
   ask: Ask;
-  /** The storage API (db.storage). */
   storage: Storage;
 }
 
-/** The person's voice as stored (tl_people.voice): the client voice's shape, with the corrections people made. */
 export interface PersonVoice {
   built_at: string;
   post_count: number;
@@ -103,14 +55,10 @@ export interface PersonLook { synthesis: DesignStyleSynthesis; reference_paths: 
 
 type Stage = "voice" | "angles" | "topics" | "look" | "finish";
 
-/** What the job carries between runs (scheduled_jobs.payload.state). */
 export interface TlLearnState {
   stage: Stage;
-  /** The learned voice; null when the posts were too few. Set from the angles stage on. */
   voice?: PersonVoice | null;
-  /** The learned topic names, with why. Set from the look stage on. */
   topics?: Array<{ name: string; why?: string }> | string[];
-  /** The kept graphics' style; null when the model judged images and kept no graphic. Absent when no image was judged: finish keeps the stored look. */
   look?: PersonLook | null;
 }
 
@@ -132,7 +80,6 @@ function carried(payload: Record<string, unknown>): Record<string, unknown> {
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 
-/** A model call that did not give an answer: said in words for the job's reason. */
 class NoAnswer extends Error {}
 
 async function call(deps: { ask: Ask }, job: ScheduledJob, clientId: string, feature: string, body: Record<string, unknown>): Promise<string> {
@@ -149,8 +96,6 @@ async function call(deps: { ask: Ask }, job: ScheduledJob, clientId: string, fea
 
 const userMessage = (content: unknown) => ({ messages: [{ role: "user", content }] });
 
-// ── tl_learn ────────────────────────────────────────────────────────────────
-
 export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
   const base = carried(payload);
@@ -160,7 +105,6 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
 
   const stop = await stillRunnable(db, job, {});
   if (stop) {
-    // An archived person or one filed under another client is never touched; anyone who learned before keeps working.
     if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
@@ -186,11 +130,9 @@ function next(person: PersonRow, base: Record<string, unknown>, state: TlLearnSt
   return { status: "queued", reason: `Learning from ${person.full_name ?? "the person"}: ${state.stage} next.`, available_at: now.toISOString(), resetAttempts: true, payload: { ...base, state } };
 }
 
-/** A stage's call gave no answer: tried again while attempts remain, else the learning failed (R16). */
 async function learningFailed(db: Db, job: ScheduledJob, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, why: string, now: Date): Promise<JobOutcome> {
   const reason = `Learning stopped at ${state.stage}: ${why}`;
   if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: { ...base, state } };
-  // Nothing of this learning was written (it writes at finish), so what the person has is from an earlier one.
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] learning ${person.id} failed: ${reason}`);
   return { status: "failed", reason, payload: { ...base, state: null } };
@@ -211,7 +153,6 @@ async function voiceStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: 
   const rows = (await personPosts(db, person.id)).filter((r) => r.published_at);
   const sample = voicePosts(rows.map(learnPost));
   const prompt = voicePrompt(person.full_name, sample);
-  // Too few posts: no call, no voice; the draft writes from the typed profile and the company's voice.
   if (!prompt) return next(person, base, { stage: "angles", voice: null }, now);
   const parsed = parseVoice(await call(deps, job, person.client_id, FEATURES.voice, { max_tokens: roomFor(6000), ...userMessage(prompt) }));
   if (!parsed) throw new NoAnswer("the voice could not be read");
@@ -231,7 +172,6 @@ const engagementOf = (r: PostRow) => engagement(r) ?? 0;
 async function anglesStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
   const waiting = (await personPosts(db, person.id)).filter((r) => r.angle == null).sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? "")));
   if (!waiting.length) return next(person, base, { ...state, stage: "topics" }, now);
-  // A post with no text has no angle to find: marked done ("") without a call, so it is never asked about again.
   const empty = waiting.filter((r) => !(r.text ?? "").trim());
   for (const r of empty) must(await db.from("tl_person_posts").update({ angle: "", topic: null }).eq("id", r.id), "mark a post with no text");
   const batch = waiting.filter((r) => (r.text ?? "").trim()).slice(0, ANGLE_BATCH);
@@ -240,7 +180,6 @@ async function anglesStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person:
   const angles = parseAngles(reply, batch.map((r) => r.id));
   if (!angles.size) throw new NoAnswer("no angle could be read");
   for (const r of batch) {
-    // A post the reply skipped is marked done (""), so the batches always move on.
     const a = angles.get(r.id) ?? { angle: "", topic: null };
     must(await db.from("tl_person_posts").update({ angle: a.angle, topic: a.topic }).eq("id", r.id), "store a post's angle");
   }
@@ -255,7 +194,6 @@ const pillarNames = (v: unknown): string[] =>
 async function topicsStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
   const rows = await personPosts(db, person.id);
   const client = must(await db.from("clients").select("name, content_pillars").eq("id", person.client_id).maybeSingle(), "read the client") as ClientRow | null;
-  // What people in the field discuss: the LinkedIn posts Trends already stored and kept for this client. No run here.
   const field = (must(await db.from("trend_posts").select("text, why, engagement, created_at").eq("client_id", person.client_id).eq("platform", "linkedin").eq("kept", true)
     .gt("created_at", new Date(now.getTime() - FIELD_DAYS * 86_400_000).toISOString()).order("engagement", { ascending: false }).limit(FIELD_POSTS), "read the field's LinkedIn posts") ?? []) as
     Array<{ text: string | null; why: string | null }>;
@@ -291,7 +229,6 @@ async function listFiles(storage: Storage, folder: string): Promise<string[]> {
   return ((data ?? []) as Array<{ name: string; id: string | null }>).filter((f) => f.id !== null && f.name).map((f) => `${folder}/${f.name}`).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
 
-/** Removes files; a storage error is logged and leaves them for the sweep. */
 async function removeFiles(storage: Storage, paths: string[], what: string): Promise<void> {
   if (!paths.length) return;
   try {
@@ -320,7 +257,6 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     }
   }
   if (!images.length) {
-    // No image was judged (none copied, none readable, or a re-run after the candidates went): the stored look stays.
     await removeFiles(deps.storage, candidates, "candidates");
     const { look: _unjudged, ...rest } = state;
     return next(person, base, { ...rest, stage: "finish" }, now);
@@ -335,7 +271,6 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
   const graphics = parsed.graphics.map((n) => images[n - 1]);
   if (graphics.length && !flattenSynthesis(parsed.style)) throw new NoAnswer("the graphics' style was not described");
 
-  // Only the graphics move to the person's folder, under this learning's stamp, so the look in use is never overwritten.
   const stamp = now.getTime().toString(36);
   const kept: string[] = [];
   for (const g of graphics) {
@@ -355,7 +290,6 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   const rows = await personPosts(db, person.id);
   const perf = performanceOf(performancePosts(rows), now);
   const at = now.toISOString();
-  // What people corrected stays: the voice's corrections, and the pinned, added and dropped topics as they are now.
   const corrections = person.voice?.corrections;
   const hasCorrections = corrections != null && !(Array.isArray(corrections) && !corrections.length);
   const voice: PersonVoice | null = state.voice
@@ -363,7 +297,6 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
     : hasCorrections ? { built_at: at, post_count: 0, platforms: {}, examples: {}, corrections } : null;
   const learned = (state.topics ?? []).map((t) => (typeof t === "string" ? { name: t } : t));
   const topics = mergeTopics(person.topics, learned);
-  // A look is replaced only when the model judged images (null: it kept no graphic); otherwise the stored one stays.
   const judged = "look" in state;
   const look = judged ? state.look ?? null : person.look;
 
@@ -372,7 +305,6 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   }).eq("id", person.id), "store what was learned");
   must(await db.from("tl_people").update({ status: "ready" }).eq("id", person.id).eq("status", "reading"), "mark the person ready");
 
-  // The earlier look's graphics go once the new look replaces them.
   const old = judged ? (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p)) : [];
   await removeFiles(deps.storage, old, "the earlier look");
 
@@ -388,8 +320,6 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   };
 }
 
-// ── tl_pref ─────────────────────────────────────────────────────────────────
-
 export interface TlPrefDeps {
   now(): Date;
   ask: Ask;
@@ -399,12 +329,6 @@ interface Preferences { items?: Preference[]; [k: string]: unknown }
 
 const asPreferences = (v: unknown): Preferences => (v && typeof v === "object" && !Array.isArray(v) ? v as Preferences : {});
 
-/**
- * Merges every waiting signal (tl_signals with no merged_at) into the
- * person's preferences in one call, with the shared merge prompt and parser,
- * and marks them merged. Writes tl_people.preferences only, never the
- * client's brand_voice_learnings.
- */
 export async function runTlPref(db: Db, job: ScheduledJob, deps: TlPrefDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
   const base = carried(payload);

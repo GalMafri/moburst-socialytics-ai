@@ -1,32 +1,4 @@
-// supabase/functions/thought-leadership/plan/planJob.ts
-//
-// A person's rolling four-week plan, as one tl_plan job of the scheduled-jobs
-// worker (spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md,
-// section 8.5). One open job per person (the open-job index is on
-// payload.person_id). Queued by the learning job for a person with no pieces,
-// and later by the Plan button and the weekly enqueuer.
-//
-// One run, at most one model call (tl.plan, claude-opus-5-5 through the
-// injected `ask`, which index.ts wires to anthropicMessages with the person's
-// wait):
-//
-//   1. stillRunnable (spend, switch, archive, client); the door has swept
-//      the client already.
-//   2. Ideas and drafts more than STALE_DAYS past their date, never sent for
-//      approval or approved, get date_passed = true: they stay in the table
-//      and the screens show them under Drafts, out of the plan.
-//   3. The open slots (prompt.ts openSlots). None: done, no call.
-//   4. The call, with the voice, what performs, the topics (pinned first,
-//      dropped ones never planned), what the field discusses (stored Trends
-//      posts, no run), the proof options (reuse capped) and the used angles.
-//   5. Each planned piece the reply gives for an open slot is written as an
-//      idea with its proof_kind and proof_id or own_post_id; a piece citing
-//      an unknown ref is dropped.
-//
-// A call that fails, or a reply with no usable piece, is tried again (queued,
-// the attempt counted) while attempts remain, then the job fails with nothing
-// written. Every payload keeps person_id and who asked. A database error is
-// thrown, so the worker tries the job again.
+// tl_plan: a person's rolling four-week plan in one model call (spec 8.5).
 
 import { costCtx } from "../../_shared/paid/index.ts";
 import type { AnthropicResult } from "../../_shared/anthropic.ts";
@@ -45,18 +17,15 @@ type Db = any;
 
 export const PLAN_FEATURE = "tl.plan";
 export const RETRY_MINUTES = 5;
-/** Answer room per planned piece. */
 const TOKENS_PER_PIECE = 250;
 const FIELD_DAYS = 60;
 const FIELD_POSTS = 12;
 const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
-/** Statuses of a piece never sent for approval or approved: the ones that go stale. */
 const STALE_STATUSES = ["idea", "draft"];
 const DAY = 86_400_000;
 
 export interface TlPlanDeps {
   now(): Date;
-  /** One model call; index.ts sends it through anthropicMessages with waitMs PERSON_WAIT_MS. */
   ask: Ask;
 }
 
@@ -85,7 +54,6 @@ function carried(payload: Record<string, unknown>): Record<string, unknown> {
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 
-/** A model call that gave no usable plan. */
 class NoAnswer extends Error {}
 
 const topicsOf = (v: unknown): PlanTopic[] =>
@@ -121,7 +89,6 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   const all = (must(await db.from("tl_pieces").select("id, person_id, kind, status, planned_for, date_passed, created_at, angle, proof_id, own_post_id").eq("client_id", job.client_id), "read the pieces") ??
     []) as PieceRow[];
 
-  // Ideas and drafts left more than STALE_DAYS past their date move to Drafts, marked date passed.
   const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - STALE_DAYS * DAY).toISOString().slice(0, 10);
   let passed = 0;
   for (const p of all) {
@@ -139,7 +106,6 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   if (!slots.length) return { status: "done", reason: "No open dates in the next four weeks.", result: { slots: 0, written: 0, date_passed: passed }, payload: base };
 
   const ownPosts = (must(await db.from("tl_person_posts").select("id, text, angle, url, published_at").eq("person_id", person.id), "read the posts") ?? []) as OwnPostRow[];
-  // The company's proof and the person's own sources; a colleague's own source is theirs.
   const proof = ((must(await db.from("tl_proof").select("id, person_id, title, url, status, removed_at, facts").eq("client_id", job.client_id).eq("status", "read").is("removed_at", null), "read the proof") ?? []) as
     Array<ProofRow & { person_id: string | null }>).filter((p) => p.person_id == null || p.person_id === person.id);
   const client = must(await db.from("clients").select("name").eq("id", job.client_id).maybeSingle(), "read the client") as { name: string | null } | null;

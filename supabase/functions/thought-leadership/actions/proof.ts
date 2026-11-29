@@ -1,7 +1,4 @@
-// The proof library (spec 8.4): a URL someone adds (a pending manual_url row,
-// at most 20 a day per client), a soft remove (a removed page never comes back
-// from the site map), a refresh (the site map again; a client user once a
-// week). Spend off: the row is saved, 202 { queued: false }.
+// The proof library: add (20 a day), soft remove, refresh.
 
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
@@ -12,7 +9,6 @@ import { ago, type ActionDeps, DAY, LIMITS, limitJobs, must, requester, TAG } fr
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
-/** The waiting proof's job: the site map for a client with no read proof, else the pending rows. False when nothing waits or a job is open. */
 export async function queueWaitingProof(db: Db, caller: TlCaller, clientId: string, now: Date): Promise<boolean> {
   const rows = (must(await db.from("tl_proof").select("status").eq("client_id", clientId).is("removed_at", null), "read the proof") ?? []) as Array<{ status: string }>;
   const site = !rows.some((r) => r.status === "read");
@@ -35,7 +31,6 @@ export function proofActions(deps: ActionDeps): TlActionTable {
       if (same.some((r) => !r.removed_at)) throw new HttpError(409, "This page is already in the proof library.");
       let id: string, pending = true;
       if (same.length) {
-        // Added again after a remove: it comes back as it was, and one that was not read is read again.
         id = same[0].id;
         pending = same[0].status !== "read";
         must(await db.from("tl_proof").update({ removed_at: null, ...(pending ? { status: "pending" } : {}) }).eq("id", id), "restore the proof");

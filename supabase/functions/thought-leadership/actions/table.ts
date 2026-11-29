@@ -1,8 +1,4 @@
-// supabase/functions/thought-leadership/actions/table.ts
-//
-// Every user action's handler, in one table for the door (index.ts ACTIONS).
-// The door has resolved the target, checked the caller against the rule
-// table and swept the client before a handler runs (access.ts).
+// Every user action's handler, for index.ts.
 
 import type { TlActionTable } from "../access.ts";
 import { adminActions } from "./admin.ts";
