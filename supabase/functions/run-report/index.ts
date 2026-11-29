@@ -27,7 +27,7 @@ import { competitiveRangeError, dayInZone, socialRangeError } from "../_shared/r
 // A report id (an older screen's "Run now" on a run that did not finish)
 // asks for that report's kind and period again, the same way.
 
-import { readsPublicly } from "../_shared/competitive/publicFeed.ts";
+import { publicReadsReady, readsPublicly } from "../_shared/competitive/publicFeed.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { type ReportRange, STUCK_AFTER_MINUTES } from "../_shared/reports/payloads.ts";
@@ -103,8 +103,7 @@ Deno.serve(async (req) => {
       // A set no RivalIQ landscape is linked to is reported from Socialytics' own profile reads: it waits only until
       // one of them is read. A linked set waits for its tracking, as before.
       if (readsPublicly(set)) {
-        const { data: read } = await admin.from("social_profiles").select("id").eq("client_id", clientId).eq("active", true).eq("confirmed", true).eq("last_read_status", "done").limit(1);
-        if (!(read ?? []).length) waitingFor = "profile_reads";
+        if (!(await publicReadsReady(admin, clientId))) waitingFor = "profile_reads";
       } else if (!trackedOnRecord(set)) waitingFor = "tracking";
     }
 

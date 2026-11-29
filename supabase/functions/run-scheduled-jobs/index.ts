@@ -135,6 +135,7 @@ import { compareSocialRun, startSocialReplay, startSocialShadow } from "../_shar
 import { compareResults, formatComparison } from "../_shared/pipelines/compare.ts";
 import { appRunView, expirePayloads, loadShadowPair, makePayloadStore, makeRunStore, makeStepLog, makeStepServices } from "../_shared/pipelines/store.ts";
 import { directKey, runClaudeDirect } from "../_shared/pipelines/claudeDirect.ts";
+import { publicReadsReady } from "../_shared/competitive/publicFeed.ts";
 import { makeDispatchStore, makeJobStore } from "./store.ts";
 import { sentSweepDue, settleSentPosts } from "./sentPosts.ts";
 import { listRecentPosts } from "../_shared/sprout/posts.ts";
@@ -232,12 +233,8 @@ Deno.serve(async (req) => {
       alert: (text) => postIssue(Deno.env.get(ISSUES_WEBHOOK_ENV), text),
       // A strategy-only client gets no report: its dispatch ends before anything is made (dispatch.ts).
       strategyOnly: (clientId) => isStrategyOnly(db, clientId),
-      // A set with no RivalIQ landscape is reported from the public profile reads once one of them is read.
-      profilesRead: async (clientId) => {
-        const { data, error } = await db.from("social_profiles").select("id").eq("client_id", clientId).eq("active", true).eq("confirmed", true).eq("last_read_status", "done").limit(1);
-        if (error) throw new Error(`Could not read the client's profile reads: ${error.message}`);
-        return (data ?? []).length > 0;
-      },
+      // A set with no RivalIQ landscape is reported from the public profile reads (publicReadsReady).
+      profilesRead: (clientId) => publicReadsReady(db, clientId),
     });
     const pipelineDeps: RunnerDeps = {
       now: () => new Date(),

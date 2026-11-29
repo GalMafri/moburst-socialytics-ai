@@ -111,3 +111,16 @@ describe("the feed of a set Socialytics reads itself", () => {
     expect(feedPosts(snaps, "Olo", "2026-09-01")).toEqual([]);
   });
 });
+
+describe("publicReadsReady", () => {
+  const ready = async (rows: Array<Record<string, unknown>>) => {
+    const { publicReadsReady } = await import("../../../functions/_shared/competitive/publicFeed");
+    return publicReadsReady(fakeDb({ social_profiles: rows.map((r, i) => ({ id: `p${i}`, client_id: "c", active: true, ...r })) }), "c");
+  };
+  it("waits until one of the client's own profiles is read and every active profile has had its first read", async () => {
+    expect(await ready([{ competitor_id: "k", confirmed: true, last_read_status: "done" }])).toBe(false);
+    expect(await ready([{ competitor_id: null, confirmed: true, last_read_status: "done" }, { competitor_id: "k", confirmed: null, last_read_status: null }])).toBe(false);
+    expect(await ready([{ competitor_id: null, confirmed: true, last_read_status: "done" }, { competitor_id: "k", confirmed: false, last_read_status: "not_confirmed" }, { competitor_id: "k", confirmed: true, last_read_status: "failed" }])).toBe(true);
+    expect(await ready([{ competitor_id: null, confirmed: true, last_read_status: "done", active: false }, { competitor_id: null, confirmed: true, last_read_status: "done" }])).toBe(true);
+  });
+});
