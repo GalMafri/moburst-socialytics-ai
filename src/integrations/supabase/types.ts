@@ -5447,6 +5447,10 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: Json
       }
+      enqueue_public_feed_jobs: {
+        Args: { p_dry_run?: boolean; p_now?: string }
+        Returns: Json
+      }
       enqueue_scheduled_report_jobs: {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: Json
