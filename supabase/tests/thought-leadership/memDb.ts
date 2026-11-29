@@ -7,8 +7,10 @@
 //     unique violation ({ code: "23505" }) and writes nothing;
 //   - neq, lt, gt and not(column, "is", null) filters;
 //   - rpc, answered by the handlers a test passes;
-//   - storage.from(bucket).list(folder), .upload(path, body, { upsert }) and
-//     .remove(paths) over a set of object paths per bucket.
+//   - storage.from(bucket).list(folder), .upload(path, body, { upsert }),
+//     .download(path) and .remove(paths) over a set of object paths per
+//     bucket (a seeded path downloads as a few JPEG bytes, an uploaded one as
+//     what was uploaded).
 // A write is read back only with .select(), single() refuses anything but
 // one row, upsert works on the named conflict columns. Every write is kept in
 // `writes`.
@@ -52,6 +54,8 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
   const files: Record<string, Set<string>> = {};
   for (const [bucket, paths] of Object.entries(options.files ?? {})) files[bucket] = new Set(paths);
   const bucketFiles = (b: string) => (files[b] ??= new Set());
+  const bodies = new Map<string, Uint8Array>();
+  const SEEDED = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3]);
 
   /** The one-open-job indexes on scheduled_jobs: the row an insert would collide with. */
   const collides = (rows: Row[], r: Row): boolean => {
@@ -226,8 +230,14 @@ export function memDb(seed: Record<string, Row[]> = {}, options: MemDbOptions = 
         async upload(path: string, body: unknown, o: { contentType?: string; upsert?: boolean } = {}) {
           if (set.has(path) && !o.upsert) return { data: null, error: { message: "The resource already exists" } };
           set.add(path);
+          if (body instanceof Uint8Array) bodies.set(`${bucket}/${path}`, body);
           writes.push({ table: `storage:${bucket}`, op: "upload", rows: [{ name: path, contentType: o.contentType ?? null, size: (body as { length?: number } | null)?.length ?? null }] });
           return { data: { path }, error: null };
+        },
+        /** An object's bytes as a Blob, as storage-js answers; a missing path is an error. */
+        async download(path: string) {
+          if (!set.has(path)) return { data: null, error: { message: "Object not found" } };
+          return { data: new Blob([bodies.get(`${bucket}/${path}`) ?? SEEDED]), error: null };
         },
         async remove(paths: string[]) {
           const removed = paths.filter((p) => set.delete(p));

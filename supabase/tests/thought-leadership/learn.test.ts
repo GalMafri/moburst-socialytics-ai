@@ -1,0 +1,487 @@
+// @vitest-environment node
+// What a person's posts teach (thought-leadership/learn): what performs (no
+// model call), then the tl_learn job's stages, one model call per run at
+// most (voice, angles in batches of 25, topics, graphic style, finish), and
+// the tl_pref job that merges signals into the person's preferences.
+// Spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md, 8.3 and 8.8.
+import { describe, expect, it } from "vitest";
+import { memDb } from "./memDb.ts";
+import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
+import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
+import { engagement, performanceOf } from "../../functions/thought-leadership/learn/performance.ts";
+import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership/learn/learnJob.ts";
+
+const NOW = new Date("2026-11-30T09:00:00.000Z");
+const DAY = 86_400_000;
+const BUCKET = "design-references";
+const CANDIDATES = "c1/people/p1/candidates";
+
+// ── Performance ─────────────────────────────────────────────────────────────
+
+function post(i: number, daysAgo: number, eng: number, format: PersonPost["format"] = "text", topic?: string): PersonPost & { topic?: string } {
+  return {
+    key: `k${i}`, publishedAt: new Date(NOW.getTime() - daysAgo * DAY).toISOString(), url: null, text: "A post about the work we do every day.".padEnd(150, "."),
+    format, imageUrls: [], reactions: eng, comments: 0, reposts: 0, ...(topic ? { topic } : {}),
+  };
+}
+
+describe("engagement", () => {
+  it("is reactions + 2 x comments + 3 x reposts, and null with no counts at all", () => {
+    expect(engagement({ ...post(1, 10, 10), comments: 2, reposts: 1 })).toBe(17);
+    expect(engagement({ ...post(1, 10, 0), reactions: null, comments: 4, reposts: null })).toBe(8);
+    expect(engagement({ ...post(1, 10, 0), reactions: null, comments: null, reposts: null })).toBeNull();
+  });
+});
+
+describe("performanceOf", () => {
+  it("states nothing under 15 posts (14 is not enough)", () => {
+    const posts = Array.from({ length: 14 }, (_, i) => post(i, 10 + i * 5, i % 2 ? 300 : 100, i % 2 ? "carousel" : "text"));
+    expect(performanceOf(posts, NOW)).toEqual({ statements: [], enough: false });
+  });
+
+  it("leaves out posts under 7 days old", () => {
+    const old = Array.from({ length: 14 }, (_, i) => post(i, 10 + i * 5, 100));
+    const recent = Array.from({ length: 5 }, (_, i) => post(100 + i, 1 + i, 1000, "carousel"));
+    // 19 posts, but only 14 are a week old or more.
+    expect(performanceOf([...old, ...recent], NOW).enough).toBe(false);
+    const more = [...old, post(50, 90, 100), ...recent];
+    const out = performanceOf(more, NOW);
+    expect(out.enough).toBe(true);
+    expect(out.statements.some((s) => /carousel/i.test(s.text))).toBe(false);
+  });
+
+  it("states a band of 5 posts and never a band of 4", () => {
+    const text = Array.from({ length: 20 }, (_, i) => post(i, 10 + i * 6, 100));
+    const four = Array.from({ length: 4 }, (_, i) => post(100 + i, 13 + i * 30, 300, "carousel"));
+    expect(performanceOf([...text, ...four], NOW).statements.some((s) => /carousel/i.test(s.text))).toBe(false);
+    const five = Array.from({ length: 5 }, (_, i) => post(100 + i, 13 + i * 24, 300, "carousel"));
+    const out = performanceOf([...text, ...five], NOW);
+    const s = out.statements.find((x) => /carousel/i.test(x.text));
+    expect(s).toBeDefined();
+    expect(s!.posts).toBe(5);
+    expect(s!.text).toMatch(/3 times|three times/i);
+  });
+
+  it("does not let one viral post set the pattern", () => {
+    const posts = Array.from({ length: 24 }, (_, i) => post(i, 10 + i * 5, 100 + (i % 3), i % 2 ? "image" : "text"));
+    posts[6] = { ...posts[6], reactions: 100_000 };
+    const out = performanceOf(posts, NOW);
+    expect(out.enough).toBe(true);
+    expect(out.statements).toEqual([]);
+  });
+
+  it("compares each post with the median of the posts around it in time, so follower growth is not a pattern", () => {
+    // Engagement grows threefold over the year; the newest 6 posts are carousels at their time's usual level.
+    const posts = Array.from({ length: 30 }, (_, i) => post(i, 10 + (29 - i) * 11, Math.round(100 * 3 ** (i / 29)), i >= 24 ? "carousel" : "text"));
+    const out = performanceOf(posts, NOW);
+    expect(out.enough).toBe(true);
+    expect(out.statements.some((s) => /carousel/i.test(s.text))).toBe(false);
+  });
+
+  it("states a topic band from the posts' topics", () => {
+    const posts = Array.from({ length: 20 }, (_, i) => post(i, 10 + i * 6, 100, "text", "Hiring"));
+    for (const i of [1, 5, 9, 13, 17]) posts[i] = post(i, 10 + i * 6, 250, "text", "Security");
+    const s = performanceOf(posts, NOW).statements.find((x) => /Security/.test(x.text));
+    expect(s?.posts).toBe(5);
+  });
+});
+
+// ── The learning job ────────────────────────────────────────────────────────
+
+type Call = { feature: string; clientId: string | null; executionId: string | null | undefined; body: Record<string, unknown> };
+
+const VOICE = {
+  summary: "Plain and direct, first person.", opening: "A question", length: "3 short paragraphs", structure: "Line breaks", emoji: "None",
+  hashtags: "Two at the end", cta: "Asks for views", person: "I", formality: "Casual", phrases: ["Here is what I learned"],
+};
+
+function promptOf(body: Record<string, unknown>): string {
+  const content = (body.messages as Array<{ content: unknown }>)[0].content;
+  if (typeof content === "string") return content;
+  return (content as Array<{ type: string; text?: string }>).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+}
+
+function fakeAsk(replies: Partial<Record<string, string | ((body: Record<string, unknown>) => string)>> = {}) {
+  const calls: Call[] = [];
+  const ask = async (cost: { feature: string; clientId: string | null; executionId?: string | null }, body: Record<string, unknown>) => {
+    calls.push({ feature: cost.feature, clientId: cost.clientId, executionId: cost.executionId, body });
+    const r = replies[cost.feature] ?? DEFAULT_REPLIES[cost.feature];
+    const text = typeof r === "function" ? r(body) : r ?? "";
+    return { text, stopReason: "end_turn", raw: null };
+  };
+  return { ask, calls };
+}
+
+const anglesReply = (body: Record<string, unknown>) => {
+  const ids = [...promptOf(body).matchAll(/^\[([^\]]+)\]/gm)].map((m) => m[1]);
+  return JSON.stringify({ posts: ids.map((id) => ({ id, angle: `Angle of ${id}`, topic: "Security" })) });
+};
+
+const DEFAULT_REPLIES: Record<string, string | ((body: Record<string, unknown>) => string)> = {
+  "tl.voice": JSON.stringify({ platforms: { LinkedIn: VOICE }, overall: VOICE }),
+  "tl.angles": anglesReply,
+  "tl.topics": JSON.stringify({ topics: [{ name: "Zero trust", why: "Writes about it most" }, { name: "Security hiring", why: "Performs" }, { name: "AI risk", why: "In the field" }, { name: "Board reporting", why: "Expertise" }] }),
+  "tl.look": JSON.stringify({ images: [], style: {} }),
+  "tl.preferences": JSON.stringify({ ops: [] }),
+};
+
+function posts(n: number, opts: { angle?: boolean } = {}) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `post-${i + 1}`, person_id: "p1", client_id: "c1", key: `urn:${i + 1}`, published_at: new Date(NOW.getTime() - (10 + i * 7) * DAY).toISOString(),
+    url: null, text: `Post number ${i + 1}: what I learned running security for a growing team.`, format: i % 4 === 0 ? "image" : "text",
+    reactions: 100 + i, comments: 3, reposts: 1, angle: opts.angle ? `Old angle ${i + 1}` : null, topic: opts.angle ? "Security" : null,
+  }));
+}
+
+function seed(o: { posts?: unknown[]; person?: Record<string, unknown>; files?: string[]; pieces?: unknown[]; extra?: Record<string, unknown[]> } = {}) {
+  return memDb({
+    app_settings: [{ key: "tl_spend_approved", value: "true" }],
+    clients: [{ id: "c1", name: "Acme", archived_at: null, thought_leadership_enabled: true, tl_spend_allowed: true, content_pillars: [{ name: "Cloud security" }, "Culture"] }],
+    tl_people: [{
+      id: "p1", client_id: "c1", full_name: "Dana Levi", headline: "CISO at Acme", about: "Runs security.", role: "CISO", expertise: "Security", status: "reading",
+      archived_at: null, auto_draft: true, voice: null, topics: [], look: null, preferences: {}, last_good_read_at: "2026-11-30T08:00:00.000Z", angles_built_at: null, performance: null,
+      ...(o.person ?? {}),
+    }],
+    tl_person_posts: (o.posts ?? posts(6)) as Record<string, unknown>[],
+    tl_pieces: (o.pieces ?? []) as Record<string, unknown>[],
+    ...(o.extra as Record<string, Record<string, unknown>[]> ?? {}),
+  }, { files: { [BUCKET]: o.files ?? [] } });
+}
+
+function job(payload: Record<string, unknown> = {}, extra: Partial<ScheduledJob> = {}): ScheduledJob {
+  return {
+    id: "job-1", kind: "tl_learn", client_id: "c1", schedule_id: null, occurrence: null, priority: 40, stagger_seconds: 0, status: "running", phase: null,
+    report_id: null, attempts: 1, max_attempts: 3, available_at: NOW.toISOString(), lease_until: null, reason: null, result: null,
+    payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true, ...payload }, created_at: NOW.toISOString(), started_at: null, finished_at: null,
+    ...extra,
+  };
+}
+
+/** Runs the job as the worker would, stage after stage, until it ends; every outcome is kept. */
+async function runAll(db: unknown, j: ScheduledJob, deps: Parameters<typeof runTlLearn>[2], max = 20): Promise<JobOutcome[]> {
+  const out: JobOutcome[] = [];
+  let cur = j;
+  for (let i = 0; i < max; i++) {
+    const o = await runTlLearn(db, cur, deps);
+    out.push(o);
+    if (o.status !== "queued") return out;
+    cur = { ...cur, payload: o.payload ?? cur.payload, attempts: o.resetAttempts ? 1 : cur.attempts + 1 };
+  }
+  throw new Error("the job never ended");
+}
+
+const deps = (ask: ReturnType<typeof fakeAsk>["ask"], storage: unknown) => ({ now: () => NOW, ask, storage });
+
+describe("runTlLearn", () => {
+  it("checks spend, the switch and the person before anything, and makes no call when spend is off", async () => {
+    const m = seed();
+    m.rows("app_settings")[0].value = "false";
+    const { ask, calls } = fakeAsk();
+    const o = await runTlLearn(m.db, job(), deps(ask, m.db.storage));
+    expect(o.status).toBe("skipped");
+    expect(o.reason).toBe("spend_off");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("runs one stage per run with at most one call, keeps the person and who asked in every payload, and moves on with resetAttempts", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk();
+    const outcomes = await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(outcomes.at(-1)!.status).toBe("done");
+    for (const o of outcomes) {
+      expect(o.payload?.person_id).toBe("p1");
+      expect(o.payload?.requested_by_staff).toBe(true);
+      expect(o.payload?.requested_by).toBe("u1");
+    }
+    for (const o of outcomes.slice(0, -1)) {
+      expect(o).toMatchObject({ status: "queued", available_at: NOW.toISOString(), resetAttempts: true });
+      expect(o.status).not.toBe("waiting");
+    }
+    expect(calls.length).toBeLessThanOrEqual(outcomes.length);
+    expect(calls.map((c) => c.feature)).toEqual(["tl.voice", "tl.angles", "tl.topics"]);
+    for (const c of calls) {
+      expect(c.clientId).toBe("c1");
+      expect(c.executionId).toBe("job-1");
+      expect(c.body.model).toBe("claude-opus-5-5");
+      expect(typeof c.body.max_tokens).toBe("number");
+      expect(c.body.max_tokens as number).toBeLessThanOrEqual(40_000);
+    }
+    const p = m.rows("tl_people")[0];
+    expect(p.status).toBe("ready");
+    expect((p.voice as { platforms: Record<string, unknown> }).platforms.LinkedIn).toMatchObject({ summary: VOICE.summary });
+    expect(p.angles_built_at).toBe(NOW.toISOString());
+    expect(p.performance).toMatchObject({ enough: false, statements: [] });
+  });
+
+  it("makes no voice call for a person with 3 usable posts and stores voice null (the draft falls back)", async () => {
+    const m = seed({ posts: posts(3) });
+    const { ask, calls } = fakeAsk();
+    const outcomes = await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(outcomes.at(-1)!.status).toBe("done");
+    expect(calls.map((c) => c.feature)).not.toContain("tl.voice");
+    const p = m.rows("tl_people")[0];
+    expect(p.voice).toBeNull();
+    expect(p.status).toBe("ready");
+    expect((p.topics as unknown[]).length).toBeGreaterThan(0);
+  });
+
+  it("keeps the voice corrections people made when the voice is learned again", async () => {
+    const m = seed({ person: { voice: { built_at: "2026-10-01T00:00:00.000Z", post_count: 9, platforms: { LinkedIn: { ...VOICE, summary: "Old" } }, examples: {}, corrections: ["Never use the word synergy."] } } });
+    const { ask } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const v = m.rows("tl_people")[0].voice as { platforms: Record<string, { summary: string }>; corrections: string[] };
+    expect(v.platforms.LinkedIn.summary).toBe(VOICE.summary);
+    expect(v.corrections).toEqual(["Never use the word synergy."]);
+  });
+
+  it("writes an angle and a topic for each post, 25 posts per run", async () => {
+    const m = seed({ posts: posts(30) });
+    const { ask, calls } = fakeAsk();
+    const first = await runTlLearn(m.db, job({ state: { stage: "angles", voice: null } }), deps(ask, m.db.storage));
+    expect(ANGLE_BATCH).toBe(25);
+    expect(first).toMatchObject({ status: "queued", resetAttempts: true });
+    expect(m.rows("tl_person_posts").filter((p) => p.angle).length).toBe(25);
+    const second = await runTlLearn(m.db, job({ state: first.payload!.state }), deps(ask, m.db.storage));
+    expect(m.rows("tl_person_posts").filter((p) => p.angle).length).toBe(30);
+    // Every post has its angle: this run moves on to the topics without a call.
+    const third = await runTlLearn(m.db, job({ state: second.payload!.state }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toEqual(["tl.angles", "tl.angles"]);
+    expect(third).toMatchObject({ status: "queued", resetAttempts: true });
+    expect(third.payload!.state).toMatchObject({ stage: "topics" });
+    for (const p of m.rows("tl_person_posts")) {
+      expect(p.angle).toBe(`Angle of ${p.id}`);
+      expect(p.topic).toBe("Security");
+    }
+  });
+
+  it("keeps the angles posts already have from an earlier learning", async () => {
+    const m = seed({ posts: [...posts(4, { angle: true }), ...posts(6).slice(4)] });
+    const { ask, calls } = fakeAsk();
+    await runTlLearn(m.db, job({ state: { stage: "angles", voice: null } }), deps(ask, m.db.storage));
+    expect(calls).toHaveLength(1);
+    expect(promptOf(calls[0].body)).not.toContain("[post-1]");
+    expect(m.rows("tl_person_posts")[0].angle).toBe("Old angle 1");
+  });
+
+  it("keeps a pinned topic and never brings a dropped one back", async () => {
+    const m = seed({
+      person: { topics: [{ name: "AI in security", state: "pinned" }, { name: "Crypto", state: "dropped" }, { name: "Old learned", state: "learned" }] },
+    });
+    const { ask } = fakeAsk({
+      "tl.topics": JSON.stringify({ topics: [{ name: "crypto", why: "x" }, { name: "Zero trust", why: "y" }, { name: "AI in Security", why: "z" }, { name: "Board reporting", why: "w" }] }),
+    });
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const topics = m.rows("tl_people")[0].topics as Array<{ name: string; state: string }>;
+    expect(topics.filter((t) => t.state !== "dropped").map((t) => t.name.toLowerCase())).not.toContain("crypto");
+    expect(topics.find((t) => t.name === "Crypto")).toMatchObject({ state: "dropped" });
+    expect(topics.find((t) => t.name === "AI in security")).toMatchObject({ state: "pinned" });
+    expect(topics.filter((t) => t.name.toLowerCase() === "ai in security")).toHaveLength(1);
+    expect(topics.map((t) => t.name)).toContain("Zero trust");
+    expect(topics.map((t) => t.name)).not.toContain("Old learned");
+  });
+
+  it("gives the topics call the profile, angles, pillars and the LinkedIn posts Trends already stored, with no other run", async () => {
+    const m = seed({
+      posts: posts(6, { angle: true }),
+      extra: {
+        trend_posts: [
+          { id: "t1", client_id: "c1", platform: "linkedin", kept: true, text: "Boards now ask CISOs for risk in dollars", why: "Matches the field", engagement: 900, created_at: "2026-11-25T00:00:00.000Z" },
+          { id: "t2", client_id: "c1", platform: "instagram", kept: true, text: "An Instagram trend", why: "", engagement: 900, created_at: "2026-11-25T00:00:00.000Z" },
+          { id: "t3", client_id: "c1", platform: "linkedin", kept: false, text: "A dropped LinkedIn post", why: "", engagement: 900, created_at: "2026-11-25T00:00:00.000Z" },
+        ],
+      },
+    });
+    const { ask, calls } = fakeAsk();
+    await runTlLearn(m.db, job({ state: { stage: "topics", voice: null } }), deps(ask, m.db.storage));
+    const prompt = promptOf(calls[0].body);
+    expect(calls[0].feature).toBe("tl.topics");
+    expect(prompt).toContain("CISO");
+    expect(prompt).toContain("Old angle 1");
+    expect(prompt).toContain("Cloud security");
+    expect(prompt).toContain("Boards now ask CISOs for risk in dollars");
+    expect(prompt).not.toContain("An Instagram trend");
+    expect(prompt).not.toContain("A dropped LinkedIn post");
+  });
+
+  it("keeps two graphics as the person's style, drops three photos, and empties the candidates", async () => {
+    const files = [1, 2, 3, 4, 5].map((n) => `${CANDIDATES}/${n}.jpg`);
+    const m = seed({ files: [...files, "c1/people/p1/old-look.jpg"], person: { look: { synthesis: { color_usage: "Old" }, reference_paths: ["c1/people/p1/old-look.jpg"] } } });
+    const { ask, calls } = fakeAsk({
+      "tl.look": JSON.stringify({
+        images: [{ n: 1, kind: "photo" }, { n: 2, kind: "graphic" }, { n: 3, kind: "photo" }, { n: 4, kind: "graphic" }, { n: 5, kind: "photo" }],
+        style: { color_usage: "Navy and white with one orange accent", typography_treatment: "Bold sans headlines", composition_patterns: "Big number left, text right" },
+      }),
+    });
+    const look = await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: ["Zero trust"] } }), deps(ask, m.db.storage));
+    expect(calls).toHaveLength(1);
+    const content = (calls[0].body.messages as Array<{ content: Array<{ type: string }> }>)[0].content;
+    expect(content.filter((b) => b.type === "image")).toHaveLength(5);
+    expect(look.payload!.state).toMatchObject({ stage: "finish" });
+    expect(m.files(BUCKET).filter((f) => f.startsWith(CANDIDATES))).toEqual([]);
+    const done = await runTlLearn(m.db, job({ state: look.payload!.state }), deps(ask, m.db.storage));
+    expect(done.status).toBe("done");
+    const stored = m.rows("tl_people")[0].look as { synthesis: Record<string, unknown>; reference_paths: string[] };
+    expect(stored.reference_paths).toHaveLength(2);
+    for (const p of stored.reference_paths) {
+      expect(p.startsWith("c1/people/p1/")).toBe(true);
+      expect(p.includes("/candidates/")).toBe(false);
+      expect(m.files(BUCKET)).toContain(p);
+    }
+    expect(stored.reference_paths.some((p) => /2\.jpg$/.test(p))).toBe(true);
+    expect(stored.reference_paths.some((p) => /4\.jpg$/.test(p))).toBe(true);
+    expect(stored.synthesis).toMatchObject({ color_usage: "Navy and white with one orange accent", source_count: 2 });
+    // The earlier look's file goes once the new look replaces it.
+    expect(m.files(BUCKET)).not.toContain("c1/people/p1/old-look.jpg");
+    expect(m.files(BUCKET).filter((f) => f.startsWith("c1/people/p1/"))).toHaveLength(2);
+  });
+
+  it("gives a feed of only photos no person style", async () => {
+    const files = [1, 2, 3].map((n) => `${CANDIDATES}/${n}.jpg`);
+    const m = seed({ files });
+    const { ask } = fakeAsk({
+      "tl.look": JSON.stringify({ images: [{ n: 1, kind: "photo" }, { n: 2, kind: "photo" }, { n: 3, kind: "photo" }], style: { color_usage: "Warm stage lighting" } }),
+    });
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(m.rows("tl_people")[0].look).toBeNull();
+    expect(m.files(BUCKET)).toEqual([]);
+  });
+
+  it("makes no look call when there are no candidates", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).not.toContain("tl.look");
+    expect(m.rows("tl_people")[0].look).toBeNull();
+  });
+
+  it("tries a failed call again while attempts remain, keeping the stage", async () => {
+    const m = seed();
+    const { ask } = fakeAsk({ "tl.voice": "not json" });
+    const o = await runTlLearn(m.db, job({}, { attempts: 1, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(o.status).toBe("queued");
+    expect(o.resetAttempts).toBeFalsy();
+    expect(o.deferred).toBeFalsy();
+    expect(o.payload).toMatchObject({ person_id: "p1", requested_by_staff: true });
+    expect(m.rows("tl_people")[0].status).toBe("reading");
+  });
+
+  it("marks a person never learned before read_failed when the model fails on the last attempt, never ready", async () => {
+    const m = seed();
+    const { ask } = fakeAsk({ "tl.voice": "not json" });
+    const o = await runTlLearn(m.db, job({}, { attempts: 3, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(o.status).toBe("failed");
+    expect(o.payload?.person_id).toBe("p1");
+    expect(m.rows("tl_people")[0].status).toBe("read_failed");
+    expect(m.rows("tl_people")[0].voice).toBeNull();
+  });
+
+  it("treats a call that throws like a failed call", async () => {
+    const m = seed();
+    const ask = async () => { throw new Error("Anthropic API error 529: overloaded"); };
+    const o = await runTlLearn(m.db, job({}, { attempts: 3, max_attempts: 3 }), deps(ask as never, m.db.storage));
+    expect(o.status).toBe("failed");
+    expect(m.rows("tl_people")[0].status).toBe("read_failed");
+  });
+
+  it("sends a person with a voice from an earlier learning back to ready, keeping what they had, when learning fails", async () => {
+    const old = { built_at: "2026-10-01T00:00:00.000Z", post_count: 9, platforms: { LinkedIn: VOICE }, examples: {} };
+    const m = seed({ person: { voice: old, topics: [{ name: "Zero trust", state: "learned" }] } });
+    const { ask } = fakeAsk({ "tl.topics": "nothing useful" });
+    const o = await runTlLearn(m.db, job({ state: { stage: "topics", voice: null } }, { attempts: 3, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(o.status).toBe("failed");
+    const p = m.rows("tl_people")[0];
+    expect(p.status).toBe("ready");
+    expect(p.voice).toEqual(old);
+    expect(p.topics).toEqual([{ name: "Zero trust", state: "learned" }]);
+  });
+
+  it("queues the first plan once, only for a person with no pieces", async () => {
+    const m = seed();
+    const { ask } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const plans = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_plan");
+    expect(plans).toHaveLength(1);
+    expect(plans[0].payload).toMatchObject({ person_id: "p1", requested_by_staff: true, requested_by: "u1" });
+    // The finish run again (a retry): still one plan.
+    await runTlLearn(m.db, job({ state: { stage: "finish", voice: null, topics: ["Zero trust"], look: null } }), deps(ask, m.db.storage));
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_plan")).toHaveLength(1);
+
+    const withPieces = seed({ pieces: [{ id: "piece-1", person_id: "p1", client_id: "c1", status: "draft" }] });
+    await runAll(withPieces.db, job(), deps(fakeAsk().ask, withPieces.db.storage));
+    expect(withPieces.rows("scheduled_jobs").filter((j) => j.kind === "tl_plan")).toHaveLength(0);
+    expect(withPieces.rows("tl_people")[0].status).toBe("ready");
+  });
+
+  it("never touches the person's preferences", async () => {
+    const prefs = { items: [{ id: "pr1", pattern_type: "tone", pattern_description: "Short sentences.", times_confirmed: 2, source: "tl_signal", last_confirmed_at: "2026-11-01T00:00:00.000Z" }] };
+    const m = seed({ person: { preferences: prefs } });
+    await runAll(m.db, job(), deps(fakeAsk().ask, m.db.storage));
+    expect(m.rows("tl_people")[0].preferences).toEqual(prefs);
+    expect(m.writes.some((w) => w.table === "brand_voice_learnings")).toBe(false);
+  });
+});
+
+// ── Preferences ─────────────────────────────────────────────────────────────
+
+describe("runTlPref", () => {
+  const signals = [
+    { id: "s1", person_id: "p1", client_id: "c1", kind: "edit", payload: { before: "We are thrilled to announce our new tool.", after: "We built a new tool." }, at: "2026-11-29T10:00:00.000Z", merged_at: null },
+    { id: "s2", person_id: "p1", client_id: "c1", kind: "note", payload: { note: "Never open with a question, ever." }, at: "2026-11-29T11:00:00.000Z", merged_at: null },
+    { id: "s3", person_id: "p1", client_id: "c1", kind: "drop", payload: { topic: "Crypto" }, at: "2026-11-29T12:00:00.000Z", merged_at: null },
+    { id: "s0", person_id: "p1", client_id: "c1", kind: "pin", payload: { topic: "Old" }, at: "2026-11-01T12:00:00.000Z", merged_at: "2026-11-01T13:00:00.000Z" },
+  ];
+  const prefJob = () => job({}, { id: "job-pref", kind: "tl_pref" });
+
+  it("merges three waiting signals into the person's preferences in one call and marks them merged", async () => {
+    const existing = { id: "pr1", pattern_type: "tone", pattern_description: "Plain words.", times_confirmed: 1, source: "tl_signal", last_confirmed_at: "2026-11-01T00:00:00.000Z", platform: null };
+    const m = seed({ person: { preferences: { items: [existing] } }, extra: { tl_signals: signals, brand_voice_learnings: [] } });
+    const { ask, calls } = fakeAsk({
+      "tl.preferences": JSON.stringify({ ops: [{ op: "confirm", id: "pr1" }, { op: "add", pattern_type: "structure", description: "Never open with a question.", platform: null }] }),
+    });
+    const o = await runTlPref(m.db, prefJob(), { now: () => NOW, ask });
+    expect(o.status).toBe("done");
+    expect(o.payload?.person_id).toBe("p1");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ feature: "tl.preferences", clientId: "c1", executionId: "job-pref" });
+    expect(calls[0].body.model).toBe("claude-opus-5-5");
+    const prompt = promptOf(calls[0].body);
+    expect(prompt).toContain("We built a new tool.");
+    expect(prompt).toContain("Never open with a question, ever.");
+    expect(prompt).toContain("Crypto");
+    expect(prompt).not.toContain("\"Old\"");
+    const items = (m.rows("tl_people")[0].preferences as { items: Array<Record<string, unknown>> }).items;
+    expect(items.find((i) => i.id === "pr1")).toMatchObject({ times_confirmed: 2, last_confirmed_at: NOW.toISOString() });
+    expect(items.find((i) => i.pattern_description === "Never open with a question.")).toMatchObject({ pattern_type: "structure", times_confirmed: 1 });
+    const merged = m.rows("tl_signals");
+    for (const id of ["s1", "s2", "s3"]) expect(merged.find((s) => s.id === id)!.merged_at).toBe(NOW.toISOString());
+    expect(merged.find((s) => s.id === "s0")!.merged_at).toBe("2026-11-01T13:00:00.000Z");
+    expect(m.writes.some((w) => w.table === "brand_voice_learnings")).toBe(false);
+    expect(m.rows("brand_voice_learnings")).toEqual([]);
+  });
+
+  it("makes no call with nothing waiting", async () => {
+    const m = seed({ extra: { tl_signals: [signals[3]] } });
+    const { ask, calls } = fakeAsk();
+    const o = await runTlPref(m.db, prefJob(), { now: () => NOW, ask });
+    expect(o.status).toBe("done");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("checks spend first and leaves the signals waiting", async () => {
+    const m = seed({ extra: { tl_signals: signals } });
+    m.rows("clients")[0].tl_spend_allowed = false;
+    const { ask, calls } = fakeAsk();
+    const o = await runTlPref(m.db, prefJob(), { now: () => NOW, ask });
+    expect(o).toMatchObject({ status: "skipped", reason: "spend_off" });
+    expect(calls).toHaveLength(0);
+    expect(m.rows("tl_signals").filter((s) => !s.merged_at)).toHaveLength(3);
+  });
+
+  it("leaves the signals waiting when the reply cannot be read", async () => {
+    const m = seed({ extra: { tl_signals: signals } });
+    const { ask } = fakeAsk({ "tl.preferences": "sorry" });
+    const o = await runTlPref(m.db, job({}, { id: "job-pref", kind: "tl_pref", attempts: 3, max_attempts: 3 }), { now: () => NOW, ask });
+    expect(o.status).toBe("failed");
+    expect(m.rows("tl_signals").filter((s) => !s.merged_at)).toHaveLength(3);
+  });
+});
