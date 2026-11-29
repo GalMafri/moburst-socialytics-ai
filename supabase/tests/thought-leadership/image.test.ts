@@ -119,19 +119,24 @@ describe("runTlImage", () => {
       expect(piece(m).current_version_id).not.toBe("v1");
     });
 
-    it("keeps an approved piece approved, at the new version, when the linked person asked", async () => {
-      const m = seed({ piece: { status: "approved", approved_version_id: "v1" } });
+    it.each(["approved", "waiting_approval"])("approves a %s piece at the new version when the linked person asked", async (status) => {
+      const m = seed({ piece: { status, approved_version_id: status === "approved" ? "v1" : null, approved_by: null, approved_at: null } });
       await runTlImage(m.db, job({ requested_by: "u-person", requested_by_staff: false }), deps(fakeCall().call));
       const p = piece(m);
-      expect(p.status).toBe("approved");
-      expect(p.approved_version_id).toBe(p.current_version_id);
       expect(p.current_version_id).not.toBe("v1");
+      expect(p).toMatchObject({ status: "approved", approved_version_id: p.current_version_id, approved_by: "u-person", approved_at: NOW.toISOString(), image_source: "generated" });
     });
 
-    it("leaves a piece waiting for approval waiting", async () => {
-      const m = seed({ piece: { status: "waiting_approval" } });
+    it("leaves a piece waiting for approval waiting when staff asked", async () => {
+      const m = seed({ piece: { status: "waiting_approval", approved_version_id: null } });
       await runTlImage(m.db, job(), deps(fakeCall().call));
-      expect(piece(m)).toMatchObject({ status: "waiting_approval", image_source: "generated" });
+      expect(piece(m)).toMatchObject({ status: "waiting_approval", approved_version_id: null, image_source: "generated" });
+    });
+
+    it("leaves a draft a draft, whoever asked", async () => {
+      const m = seed();
+      await runTlImage(m.db, job({ requested_by: "u-person", requested_by_staff: false }), deps(fakeCall().call));
+      expect(piece(m)).toMatchObject({ status: "draft", approved_version_id: null });
     });
   });
 

@@ -28,9 +28,9 @@
 //            version's text and the new image (reason new_image), and the
 //            piece takes it (current_version_id, image_path, image_source
 //            'generated'). Approval follows the version: an approved piece or
-//            one waiting for approval is waiting for approval after it, except
-//            that an approved piece stays approved, at the new version, when
-//            the linked person asked.
+//            one waiting for approval is waiting for approval after it, unless
+//            the linked person asked, whose own change approves the new
+//            version at once (approved_version_id, approved_by, approved_at).
 //
 // A stop from stillRunnable leaves the piece as it is: with spend off it
 // stays pending, so turning spend on and asking again can redo it, and the
@@ -233,9 +233,10 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   }).select("id").single(), "save the version") as { id: string };
 
   // Approval follows the version (spec 9).
+  // The linked person's own request approves the new version at once; anyone else's sends it back to waiting.
   const byPerson = !!requestedBy && requestedBy === person.user_id;
-  const approval = fresh.status === "approved"
-    ? (byPerson ? { approved_version_id: version.id } : { status: "waiting_approval" })
+  const approval: Record<string, unknown> = fresh.status === "approved" || fresh.status === "waiting_approval"
+    ? (byPerson ? { status: "approved", approved_version_id: version.id, approved_by: requestedBy, approved_at: at } : { status: "waiting_approval" })
     : {};
   let q = db.from("tl_pieces").update({ current_version_id: version.id, image_path: path, image_source: "generated", ...approval, updated_at: at })
     .eq("id", pieceId).eq("image_source", "pending").eq("status", fresh.status);
@@ -246,5 +247,5 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
     await removeImage(db, path);
     return end("skipped", "changed");
   }
-  return end("done", `Made the ${piece.kind}'s image.`, { result: { image_path: path, version_id: version.id, status: (approval as { status?: string }).status ?? fresh.status } });
+  return end("done", `Made the ${piece.kind}'s image.`, { result: { image_path: path, version_id: version.id, status: (approval.status as string | undefined) ?? fresh.status } });
 }
