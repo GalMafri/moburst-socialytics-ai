@@ -80,8 +80,8 @@
 // Free of Deno and network imports: the picture service runs it, and the
 // tests and the proof script read it.
 
-import type { FirstPictureFacts, FirstPictureMeasure, Rect } from "../picture/contract.ts";
-import type { Raster } from "./logoTone.ts";
+import type { FirstPictureFacts, FirstPictureMeasure, Rect } from "../../../supabase/functions/_shared/picture/contract.ts";
+import type { Raster } from "../../../supabase/functions/_shared/design/logoTone.ts";
 
 /** The numbers of the rule. */
 export type FirstPictureRule = {

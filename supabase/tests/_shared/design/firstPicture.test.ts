@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Rect, Rgb } from "../../../functions/_shared/picture/contract";
 import type { Raster } from "../../../functions/_shared/design/logoTone";
-import { FIRST_PICTURE_RULE, composeFirst, patchReach } from "../../../functions/_shared/design/firstPicture";
+import { FIRST_PICTURE_RULE, composeFirst, patchReach } from "../../../../server/src/picture/firstPicture";
 import { composeFirst as composeBefore } from "./firstPictureBefore";
 import { box, copyOf, flat } from "./draw";
 

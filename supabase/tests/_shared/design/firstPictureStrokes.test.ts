@@ -5,8 +5,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { Rect, Rgb } from "../../../functions/_shared/picture/contract";
 import type { Raster } from "../../../functions/_shared/design/logoTone";
-import { composeFirst } from "../../../functions/_shared/design/firstPicture";
-import { STROKES_RULE, composeFirstOrStrokes, composeStrokes, outsideOf, outsideQuick, type Strokes } from "../../../functions/_shared/design/firstPictureStrokes";
+import { composeFirst } from "../../../../server/src/picture/firstPicture";
+import { STROKES_RULE, composeFirstOrStrokes, composeStrokes, outsideOf, outsideQuick, type Strokes } from "../../../../server/src/picture/firstPictureStrokes";
 import { blank, box, copyOf, flat } from "./draw";
 
 // These tests are sums with nothing to wait for. Between them, and between the generated pairs of the last one, the test's

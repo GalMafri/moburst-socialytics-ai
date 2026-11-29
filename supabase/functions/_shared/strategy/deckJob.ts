@@ -186,14 +186,15 @@ export async function runStrategyDeck(db: Db, job: ScheduledJob, deps: DeckJobDe
       logo = await deps.png(db, svg, LOGO_PNG_WIDTH).then((bytes) => ({ bytes, type: "image/png" }), () => null);
     }
     if (logo) await keep(`logo.${logo.type.split("/")[1]}`, logo.bytes, logo.type);
+    const measure = await deps.measure(db);
     const plan = planDeck({
       client: String(client.name), logo: logo ? "logo" : null, written_at: String(s.written_at), sections: s.sections ?? {}, edits: edits ?? [],
       platforms: Array.isArray(s.platforms) ? s.platforms : [], pillars: Array.isArray(s.pillars) ? s.pillars : [],
-    }, await deps.measure(db));
+    }, measure);
     for (const [name, chart] of Object.entries(plan.charts)) await keep(`${name}.png`, await deps.png(db, chart.svg, chart.width), "image/png");
 
     copy = await copyFile(api, template, { name: deckName(String(client.name), String(s.written_at)), folderId: folder });
-    const { requests, required } = deckRequests(plan, findArchetypes(await getPresentation(api, copy)), images);
+    const { requests, required } = deckRequests(plan, findArchetypes(await getPresentation(api, copy)), images, measure);
     const missing = unfilled(required, await batchUpdate(api, copy, requests));
     if (missing.length) {
       console.warn("[strategy deck] the copy did not fill, so it went to the trash:", missing.slice(0, 10).join("; "));

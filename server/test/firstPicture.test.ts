@@ -11,8 +11,8 @@
 
 import { describe, expect, it } from "vitest";
 import { PICTURE_CALL_HEADER, type Rect, type Rgb, type SlotFileResult } from "../../supabase/functions/_shared/picture/contract.ts";
-import { composeFirst } from "../../supabase/functions/_shared/design/firstPicture.ts";
-import { composeFirstOrStrokes } from "../../supabase/functions/_shared/design/firstPictureStrokes.ts";
+import { composeFirst } from "../src/picture/firstPicture.ts";
+import { composeFirstOrStrokes } from "../src/picture/firstPictureStrokes.ts";
 import { box, copyOf, drawLogo, flat, inked, mark } from "../../supabase/tests/_shared/design/draw.ts";
 import { createApp } from "../src/app.ts";
 import { composeForSlot } from "../src/picture/compose.ts";

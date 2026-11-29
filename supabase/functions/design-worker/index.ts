@@ -7,7 +7,7 @@
 // cleaned out, and the client's logo file that shows on the ground under the
 // slot is placed there (_shared/design/logoSlot.ts). The delivered picture is
 // the model's first picture with the cleaned picture's slot where the
-// logo was found and removed (_shared/design/firstPicture.ts). A carousel's slides agree on one file once each has passed
+// logo was found and removed (server/src/picture/firstPicture.ts). A carousel's slides agree on one file once each has passed
 // its own checks, when one shows on every slide's ground (_shared/design/carouselLogo.ts). Each design is a row in canva_finish_jobs (the table
 // keeps its old name); a video's footage and join stay with video-worker.
 //

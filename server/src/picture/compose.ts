@@ -8,7 +8,7 @@
 // rasters a call was given.
 
 import type { FirstPictureFacts, Rect } from "../../../supabase/functions/_shared/picture/contract.ts";
-import { composeFirstOrStrokes } from "../../../supabase/functions/_shared/design/firstPictureStrokes.ts";
+import { composeFirstOrStrokes } from "./firstPictureStrokes.ts";
 import type { Raster } from "./raster.ts";
 
 /**
