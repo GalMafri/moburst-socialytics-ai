@@ -26,14 +26,17 @@ export function proofActions(deps: ActionDeps): TlActionTable {
       const now = deps.now();
       const today = (must(await db.from("tl_proof").select("id").eq("client_id", clientId).eq("kind", "manual_url").gte("created_at", ago(now, DAY)), "count the proof") ?? []) as unknown[];
       if (today.length >= LIMITS.proofPerDay) throw new HttpError(429, `At most ${LIMITS.proofPerDay} proof links can be added a day. Try again tomorrow.`);
-      const rows = (must(await db.from("tl_proof").select("id, url, status, removed_at").eq("client_id", clientId), "read the proof") ?? []) as Array<{ id: string; url: string; status: string; removed_at: string | null }>;
+      const rows = (must(await db.from("tl_proof").select("id, url, status, removed_at, created_at").eq("client_id", clientId), "read the proof") ?? []) as
+        Array<{ id: string; url: string; status: string; removed_at: string | null; created_at: string | null }>;
       const same = rows.filter((r) => pageKey(r.url) === key);
       if (same.some((r) => !r.removed_at)) throw new HttpError(409, "This page is already in the proof library.");
       let id: string, pending = true;
       if (same.length) {
-        id = same[0].id;
-        pending = same[0].status !== "read";
-        must(await db.from("tl_proof").update({ removed_at: null, ...(pending ? { status: "pending" } : {}) }).eq("id", id), "restore the proof");
+        // A re-add counts as an add (manual_url, created_at now); a row that failed since an add in the last day stays failed.
+        const r = same[0];
+        id = r.id;
+        pending = r.status === "pending" || (r.status === "failed" && String(r.created_at ?? "") < ago(now, DAY));
+        must(await db.from("tl_proof").update({ removed_at: null, kind: "manual_url", created_at: now.toISOString(), ...(pending ? { status: "pending" } : {}) }).eq("id", id), "restore the proof");
       } else {
         const c = must(await db.from("clients").select("website_url").eq("id", clientId).maybeSingle(), "read the client") as { website_url: string | null } | null;
         id = (must(await db.from("tl_proof").insert({

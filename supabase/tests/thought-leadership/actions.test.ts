@@ -545,6 +545,32 @@ describe("proof", () => {
     expect((await act(m, "proof.add", STAFF_C, { action: "proof.add", client_id: A, url: "https://acme.com/p21" })).status).toBe(429);
   });
 
+  it("counts a re-add toward the day's limit, and a page that failed today stays failed when added again", async () => {
+    const proof: Row[] = Array.from({ length: 18 }, (_, i) => ({ id: u(600 + i), client_id: A, person_id: null, kind: "manual_url", status: "read", url: `https://acme.com/p${i}`, removed_at: null, created_at: ago(2 * HOUR) }));
+    const OLD = u(660);
+    proof.push({ id: OLD, client_id: A, person_id: null, kind: "site_page", status: "failed", url: "https://acme.com/old", removed_at: ago(3 * DAY), created_at: ago(5 * DAY) });
+    const m = world({ proof });
+    const row = () => m.rows("tl_proof").find((r) => r.id === OLD)!;
+    const add = (url: string) => act(m, "proof.add", USER_A_C, { action: "proof.add", client_id: A, url });
+    const remove = () => act(m, "proof.remove", USER_A_C, { action: "proof.remove", proof_id: OLD });
+
+    // A page that failed long ago is read again, and its re-add counts (19 today).
+    expect(await add("https://acme.com/old")).toMatchObject({ status: 202, body: { proof_id: OLD, queued: true } });
+    expect(row()).toMatchObject({ status: "pending", kind: "manual_url", removed_at: null, created_at: NOW.toISOString() });
+    finishJobs(m);
+    // It fails again; removed and added again the same day, it stays failed and nothing paid is queued.
+    row().status = "failed";
+    await remove();
+    expect(await add("https://acme.com/old")).toMatchObject({ status: 202, body: { queued: false } });
+    expect(row().status).toBe("failed");
+    expect(jobs(m, "tl_proof")).toHaveLength(1);
+    // The cycle never adds paid reads past the limit: one more new page reaches 20, then every add is refused.
+    expect((await add("https://acme.com/new")).status).toBe(202);
+    await remove();
+    expect((await add("https://acme.com/old")).status).toBe(429);
+    expect((await add("https://acme.com/another")).status).toBe(429);
+  });
+
   it("a client user refreshes the library once in 7 days", async () => {
     const m = world();
     expect(await act(m, "proof.refresh", USER_A_C, { action: "proof.refresh", client_id: A })).toMatchObject({ status: 202, body: { queued: true } });

@@ -383,7 +383,7 @@ describe("runTlDraft", () => {
     expect(piece(m)).toMatchObject({ status: "draft", claim_job_id: null });
   });
 
-  it("New copy on an approved piece claims it and saves a draft at a new version, the approved version kept", async () => {
+  it("New copy by staff on an approved piece saves a new version that waits for approval, the approved version kept (R25)", async () => {
     const m = seed({
       piece: { status: "approved", body: "Old body", hook: "Old hook", current_version_id: "v-old", approved_version_id: "v-old" },
       versions: [{ id: "v-old", piece_id: "piece-1", client_id: "c1", hook: "Old hook", body: "Old body", reason: "draft" }],
@@ -391,11 +391,49 @@ describe("runTlDraft", () => {
     const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
     const outs = await drive(m, job(), deps(ask), calls);
     expect(outs[0]).toMatchObject({ status: "queued" });
-    expect(piece(m).status === "draft").toBe(true);
     const p = piece(m);
-    expect(p).toMatchObject({ status: "draft", approved_version_id: "v-old", claim_job_id: null, status_before_claim: null });
+    expect(p).toMatchObject({ status: "waiting_approval", approved_version_id: "v-old", claim_job_id: null, status_before_claim: null });
     expect(p.current_version_id).not.toBe("v-old");
     expect(m.rows("tl_piece_versions").find((v) => v.id === p.current_version_id)).toMatchObject({ reason: "draft", hook: "I stopped trusting alert counts." });
+  });
+
+  it("New copy on a waiting piece waits again", async () => {
+    const m = seed({ piece: { status: "waiting_approval", body: "Old body", current_version_id: "v-old" }, versions: [{ id: "v-old", piece_id: "piece-1", client_id: "c1" }] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(piece(m)).toMatchObject({ status: "waiting_approval", approved_version_id: null });
+  });
+
+  it("New copy asked for by the linked person approves the new version at once", async () => {
+    const m = seed({
+      person: { user_id: "u-dana" },
+      piece: { status: "approved", body: "Old body", current_version_id: "v-old", approved_version_id: "v-old" },
+      versions: [{ id: "v-old", piece_id: "piece-1", client_id: "c1" }],
+    });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job({ requested_by: "u-dana", requested_by_staff: false }), deps(ask), calls);
+    const p = piece(m);
+    expect(p).toMatchObject({ status: "approved", approved_by: "u-dana", approved_at: NOW.toISOString() });
+    expect(p.approved_version_id).toBe(p.current_version_id);
+    expect(p.current_version_id).not.toBe("v-old");
+  });
+
+  it("a link change during a redraft leaves the new version a draft", async () => {
+    const m = seed({
+      person: { user_id: "u-dana" },
+      piece: { status: "approved", body: "Old body", current_version_id: "v-old", approved_version_id: "v-old" },
+      versions: [{ id: "v-old", piece_id: "piece-1", client_id: "c1" }],
+    });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    const j = job({ requested_by: "u-dana", requested_by_staff: false });
+    const first = await runTlDraft(m.db, j, deps(ask));
+    expect(piece(m)).toMatchObject({ status: "drafting", status_before_claim: "approved" });
+    // What person.link does to a piece being redrafted from approved.
+    Object.assign(piece(m), { status_before_claim: "draft", approved_version_id: null, approved_by: null, approved_at: null });
+    m.rows("tl_people")[0].user_id = "u-new";
+    j.payload = first.payload ?? {};
+    await drive(m, j, deps(ask), calls);
+    expect(piece(m)).toMatchObject({ status: "draft", approved_version_id: null });
   });
 
   it("drafts on the schedule only with Auto-draft on; a button-started draft does not need it", async () => {
@@ -500,7 +538,7 @@ describe("runTlDraft", () => {
     const b = fakeAsk([GOOD_POST, PASS]);
     await drive(generated, job(), deps(b.ask), b.calls);
     expect(generated.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
-    expect(piece(generated)).toMatchObject({ status: "draft", image_source: "generated", image_path: "c1/tl/piece-1-2.png" });
+    expect(piece(generated)).toMatchObject({ status: "waiting_approval", image_source: "generated", image_path: "c1/tl/piece-1-2.png" });
   });
 
   it("skips with the spend off and leaves the piece as it was", async () => {

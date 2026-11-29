@@ -399,8 +399,14 @@ class Context {
       piece_id: this.piece.id, client_id: this.piece.client_id, title: text.title, hook: text.hook, body: text.body, sections: text.sections, hashtags: text.hashtags,
       image_path: this.piece.image_path, by, at, reason: "draft",
     }).select("id").single(), "save the version") as { id: string };
+    // R25 (spec 9): a redraft of an approved or waiting piece waits again; the linked person's own approves the new version.
+    let approval: Record<string, unknown> = { status: "draft" };
+    if (this.piece.status_before_claim === "approved" || this.piece.status_before_claim === "waiting_approval") {
+      const owner = (must(await this.db.from("tl_people").select("user_id").eq("id", this.piece.person_id).maybeSingle(), "read the person") as { user_id: string | null } | null)?.user_id;
+      approval = by && by === owner ? { status: "approved", approved_version_id: version.id, approved_by: by, approved_at: at } : { status: "waiting_approval" };
+    }
     const rows = must(await this.db.from("tl_pieces").update({
-      ...text, proof_snapshot: snapshot, check, current_version_id: version.id, status: "draft", ...(needsImage ? { image_source: "pending" } : {}), drafted_by: by,
+      ...text, proof_snapshot: snapshot, check, current_version_id: version.id, ...approval, ...(needsImage ? { image_source: "pending" } : {}), drafted_by: by,
       status_before_claim: null, claim_job_id: null, claimed_at: null, updated_at: at,
     }).eq("id", this.piece.id).eq("claim_job_id", this.job.id).select("id"), "save the draft") as unknown[] | null;
     if (!(rows ?? []).length) return end("skipped", "claimed");
