@@ -63,7 +63,7 @@ export const REVIEW_BATCH = 24;
 /** An image that could not be read is looked at again on a later weekly check. */
 export const UNREADABLE_RETRY_DAYS = 7;
 /** The library rule's version, the last part of the design_refs step's key: every client's library is rebuilt once when it changes. 3: picks expire (PICKS_FRESH_DAYS). */
-export const LIBRARY_RULE = 3;
+export const LIBRARY_RULE = 4;
 /** The review question's version, stored on each review row: a designed post answered under an older one is asked once more. */
 export const REVIEW_RULE = 2;
 /** The rulebook's version (design_style_synthesis.reference_pipeline_version). */
@@ -151,7 +151,7 @@ export interface CorpusInput {
   reviews: Review[];
   /** A person's choices, by storage path. */
   choices: Record<string, Choice>;
-  /** When each choice was made, by storage path (design_reference_choices.chosen_at). */
+  /** When each choice was made, by storage path (design_reference_choices.chosen_at); a converted choice has none. */
   chosenAt?: Record<string, string>;
   /** The client's uploaded references (clients.design_references): kept unless left out. */
   uploads: string[];
@@ -506,12 +506,15 @@ export function selectLibrary(i: CorpusInput): Selection {
   }
   keptPosts.sort(newestFirst);
   const chosen = [...uploads, ...keptPosts];
-  // How old each pick is: when the team chose it, else an upload's own time; a pick with neither is current. A kept
-  // post's own date never counts: keeping an older post is a fresh choice.
+  // How old each pick is: when the team chose it (a kept post's own date never counts then: keeping an older post is a
+  // fresh choice). With no choice time the pick was carried over from before choices were timed (the 2 Nov 2026
+  // conversion), so an upload counts from its upload and a kept post from its post date. A pick with neither is current.
   const pickedAt = (e: StoredEntry): number | null => {
     const chose = Date.parse(i.chosenAt?.[e.path] ?? "");
     if (Number.isFinite(chose)) return chose;
-    return e.upload ? uploadTime(e.path) : null;
+    if (e.upload) return uploadTime(e.path);
+    const posted = Date.parse(e.posted_at ?? "");
+    return Number.isFinite(posted) ? posted : null;
   };
   const current = (e: StoredEntry) => { const t = pickedAt(e); return t === null || i.now.getTime() - t < PICKS_FRESH_DAYS * DAY; };
 

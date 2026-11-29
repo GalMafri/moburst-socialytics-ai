@@ -85,7 +85,7 @@ describe("the library", () => {
   it("puts kept posts first, keeps them past 90 days, and puts the client's uploads first of all", () => {
     const rows = days(7).map((d, i) => row(`ig:${i}`, d));
     const reviews = [...days(7).map((d, i) => designed(`ig:${i}`, d)), designed("ig:summer", "2026-06-20")];
-    const sel = selectLibrary(input(rows, reviews, { choices: { [pathOf("ig:summer")]: "kept" }, uploads: ["c1/uploads/flyer.png"] }));
+    const sel = selectLibrary(input(rows, reviews, { choices: { [pathOf("ig:summer")]: "kept" }, chosenAt: { [pathOf("ig:summer")]: "2026-10-25T09:00:00Z" }, uploads: ["c1/uploads/flyer.png"] }));
     expect(sel.library.map((e) => e.path)).toEqual(["c1/uploads/flyer.png", pathOf("ig:summer"), ...[0, 1, 2, 3, 4].map((i) => pathOf(`ig:${i}`))]);
     expect(sel.library[0]).toMatchObject({ upload: true, kept: true });
     expect(sel.library[1]).toMatchObject({ kept: true, platform: "Instagram", posted_at: "2026-06-20T15:00:00Z" });
@@ -185,7 +185,7 @@ describe("whose library it is (the library's rules, 17 Nov 2026)", () => {
   });
 
   it("with 2 chosen references, pins them inside the automatic library", () => {
-    const sel = selectLibrary(input(rows, reviews, { uploads: ["c1/uploads/flyer.png"], choices: { [pathOf("ig:summer")]: "kept" } }));
+    const sel = selectLibrary(input(rows, reviews, { uploads: ["c1/uploads/flyer.png"], choices: { [pathOf("ig:summer")]: "kept" }, chosenAt: { [pathOf("ig:summer")]: "2026-10-25T09:00:00Z" } }));
     expect(sel.owner).toBe("app");
     expect(sel.library.map((e) => e.path)).toEqual(["c1/uploads/flyer.png", pathOf("ig:summer"), ...[0, 1, 2, 3, 4].map((i) => pathOf(`ig:${i}`))]);
     expect(sel.suggestions).toEqual([]);
@@ -210,6 +210,21 @@ describe("whose library it is (the library's rules, 17 Nov 2026)", () => {
     // A kept post counts by when it was kept, never by when it was posted.
     const kept = selectLibrary(input(rows, reviews, { uploads, choices: { [pathOf("ig:summer")]: "kept" }, chosenAt: { [pathOf("ig:summer")]: "2026-10-30T09:00:00Z" } }));
     expect(kept.owner).toBe("person");
+  });
+
+  // Moburst, 29 Nov 2026: the converted uploads carry no choice time (the 2 Nov conversion's own time is not read as
+  // one), and a converted kept post counts from its post date.
+  it("ages a pick with no choice time by its upload or its post date", () => {
+    const april = (tag: string) => `Moburst/c1-${Date.parse("2026-04-29T09:00:00Z")}-${tag}.jpg`;
+    const uploads = [april("a"), april("b")];
+    const oldPost = row("ig:old", "2026-05-01");
+    const all = [...rows, oldPost], allReviews = [...reviews, designed("ig:old", "2026-05-01")];
+    const sel = selectLibrary(input(all, allReviews, { uploads, choices: { [pathOf("ig:old")]: "kept" } }));
+    expect(sel.owner).toBe("app");
+    expect(sel.library.map((e) => e.path)).not.toContain(pathOf("ig:old"));
+    // The same post kept last week is the team's again.
+    const fresh = selectLibrary(input(all, allReviews, { uploads, choices: { [pathOf("ig:old")]: "kept" }, chosenAt: { [pathOf("ig:old")]: "2026-11-20T09:00:00Z" } }));
+    expect(fresh.owner).toBe("person");
   });
 
   it("keeps old picks when the live posts are too few to learn from, and fills a thin library with them first", () => {
@@ -250,7 +265,7 @@ describe("everyday posts only (the library's rules, 17 Nov 2026)", () => {
     expect(selectLibrary(i).library.map((e) => e.source_post_id)).toEqual(["ig:plain", "ig:also"]);
     // The one answered under the old question is asked once more; the one with no answer waits its week.
     expect(reviewQueue(i).map((c) => c.source_post_id)).toEqual(["ig:old"]);
-    expect([REVIEW_RULE, LIBRARY_RULE, PIPELINE_VERSION]).toEqual([2, 3, 3]);
+    expect([REVIEW_RULE, LIBRARY_RULE, PIPELINE_VERSION]).toEqual([2, 4, 3]);
     // An answer stored under the old question does not count, whatever it says.
     const stale = [designed("ig:plain", days(5)[0]), designed("ig:old", days(5)[3], { rule: 1, kind: "everyday" })];
     expect(selectLibrary(input(rows, stale)).library.map((e) => e.source_post_id)).toEqual(["ig:plain"]);
