@@ -103,6 +103,14 @@ export function memDb(seed: Record<string, Row[]> = {}) {
         filters.push((r) => (field(r, k) ?? null) === v);
         return b;
       },
+      not(k: string, op: string, v: unknown) {
+        if (op === "is") filters.push((r) => (field(r, k) ?? null) !== v);
+        if (op === "in") {
+          const vs = String(v).replace(/^\(|\)$/g, "").split(",").map((x) => x.trim());
+          filters.push((r) => !vs.includes(String(field(r, k))));
+        }
+        return b;
+      },
       order() {
         return b;
       },

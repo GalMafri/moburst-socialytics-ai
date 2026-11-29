@@ -29,6 +29,7 @@
 import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatus } from "../_shared/apify/client.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { type Confirmation, confirmProfile } from "./confirm.ts";
+import { type FindBrandProfiles, searchMissingOwnProfile } from "./ownSearch.ts";
 import { ON_SITE_CONFIDENCE } from "./profiles.ts";
 import { isReadPlatform, type ProfileRecord, READERS, type ReadPost, type SocialReader } from "./readers/index.ts";
 
@@ -77,6 +78,8 @@ export interface ReadDeps {
   now(): Date;
   /** The Apify client for this job (its cost context set), or a thrown ApifyTokenMissing. */
   apify(job: ScheduledJob): ApifyClient;
+  /** The brand profile search, charged to this job's client (ownSearch.ts); without it a missing own profile is only recorded. */
+  findBrandProfiles?(job: ScheduledJob): FindBrandProfiles;
 }
 
 interface ProfileRow {
@@ -133,7 +136,7 @@ export async function runSocialRead(db: Db, job: ScheduledJob, deps: ReadDeps): 
 
   try {
     if (!state) return await start(db, job, profile, reader, apify, now);
-    return await look(db, job, profile, reader, apify, state, now);
+    return await look(db, job, profile, reader, apify, state, now, deps);
   } catch (e) {
     if (e instanceof ApifyTokenMissing || e instanceof ApifyTokenRefused) return await noApify(db, profile, state, e, now);
     throw e;
@@ -169,7 +172,7 @@ function waitAgain(profile: ProfileRow, state: ReadState, now: Date): JobOutcome
   };
 }
 
-async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: SocialReader, apify: ApifyClient, state: ReadState, now: Date): Promise<JobOutcome> {
+async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: SocialReader, apify: ApifyClient, state: ReadState, now: Date, deps: ReadDeps): Promise<JobOutcome> {
   const run = await apify.getRun(state.run_id);
   const late = now.getTime() - Date.parse(state.run_started_at) > GIVE_UP_MINUTES * 60_000;
   if (!isFinalRunStatus(run.status) && !late) return waitAgain(profile, state, now);
@@ -190,7 +193,19 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
     if (!confirmation.confirmed) {
       await finishRead(db, state.read_id, { status: "not_confirmed", reason: confirmation.reason, runs, followers: record?.followers ?? null }, now);
       must(await db.from("social_profiles").update({ last_read_status: "not_confirmed", updated_at: now.toISOString() }).eq("id", profile.id), "record the check on the profile");
-      return { status: "done", reason: `Not read: ${confirmation.reason}.`, result: { read_id: state.read_id, confirmed: false, reason: confirmation.reason }, payload: { profile_id: profile.id, state: null } };
+      // The client's own profile is not there: its right handle is looked for now (ownSearch.ts). A search that fails never fails the read.
+      let searched: string | null | undefined;
+      if (confirmation.reason === "profile_not_found" && !profile.competitor_id && deps.findBrandProfiles) {
+        try {
+          searched = (await searchMissingOwnProfile(db, profile, deps.findBrandProfiles(job), now)).found;
+        } catch (e) {
+          console.warn(`[social-read] the search for ${profile.platform} of client ${profile.client_id} failed:`, e instanceof Error ? e.message : String(e));
+        }
+      }
+      return {
+        status: "done", reason: `Not read: ${confirmation.reason}.${searched ? ` Found ${searched} instead; it is read next.` : ""}`,
+        result: { read_id: state.read_id, confirmed: false, reason: confirmation.reason, ...(searched ? { searched: searched } : {}) }, payload: { profile_id: profile.id, state: null },
+      };
     }
     const postsRun = await apify.startRun(reader.postsActor.id, reader.postsInput({ handle: profile.handle, url: profile.url }, state.window.start, state.window.max), { timeoutSecs: reader.postsActor.timeoutSecs, memoryMbytes: reader.postsActor.memoryMbytes });
     const next: ReadState = {

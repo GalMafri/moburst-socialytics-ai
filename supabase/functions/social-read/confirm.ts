@@ -6,7 +6,8 @@
 //
 //   * A profile a person entered is confirmed (competitor_handles source
 //     manual, client_public_profiles source person), and so is one RivalIQ
-//     tracks (source rivaliq): a person set that tracking up.
+//     tracks (source rivaliq): a person set that tracking up. So is the
+//     client's own account connected in Sprout (source sprout).
 //   * Otherwise the profile's own record (one cheap profile read) decides:
 //     it is confirmed when it links the brand's website, or when its name
 //     matches the brand and the brand's website links to it.
@@ -21,7 +22,7 @@
 import type { ProfileRecord } from "./readers/types.ts";
 
 export type ConfirmReason =
-  | "entered_by_person" | "tracked_in_rivaliq" | "links_brand_site" | "name_and_site_link"
+  | "entered_by_person" | "tracked_in_rivaliq" | "connected_in_sprout" | "links_brand_site" | "name_and_site_link"
   | "profile_not_found" | "private" | "not_a_page" | "name_differs" | "no_link_to_brand";
 
 export interface Confirmation {
@@ -47,6 +48,8 @@ export interface ConfirmInput {
 export function confirmedWithoutRead(source: string): Confirmation | null {
   if (BY_PERSON.has(source)) return { confirmed: true, reason: "entered_by_person" };
   if (source === "rivaliq") return { confirmed: true, reason: "tracked_in_rivaliq" };
+  // The client's own account connected in Sprout (social-read/profiles.ts): it is the client's.
+  if (source === "sprout") return { confirmed: true, reason: "connected_in_sprout" };
   return null;
 }
 
