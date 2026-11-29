@@ -1,0 +1,19 @@
+// Every user action's handler, for index.ts.
+
+import type { TlActionTable } from "../access.ts";
+import { adminActions } from "./admin.ts";
+import { estimateAction } from "./estimate.ts";
+import type { ActionDeps } from "./limits.ts";
+import { peopleActions } from "./people.ts";
+import { pieceActions } from "./pieces.ts";
+import { proofActions } from "./proof.ts";
+
+export function tlActions(deps: ActionDeps): TlActionTable {
+  return {
+    ...peopleActions(deps),
+    ...pieceActions(deps),
+    ...proofActions(deps),
+    ...adminActions(deps),
+    estimate: estimateAction(deps),
+  };
+}

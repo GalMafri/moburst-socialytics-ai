@@ -8,7 +8,8 @@ import { loadDesignLearnings } from "../_shared/design-prompts/learnings.ts";
 import { imageAspectRatio, platformDesignSpec} from '../_shared/design-prompts/aspect.ts';
 import { brandFootingAdvice, footingOf, resolveBrandContext } from "../_shared/design-prompts/resolveBrand.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
-import { mediaBackendFor } from "../_shared/higgsfield/backend.ts";
+import { type MediaBackend, mediaBackendFor } from "../_shared/higgsfield/backend.ts";
+import { loadPersonLook, type PersonLookInput, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
 import { renderImageWithHiggsfield } from "../_shared/higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
@@ -21,6 +22,9 @@ const corsHeaders = {
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
+
+/** The refusal of a client whose synthesis is from the first reference pipeline (answered with REFERENCE_PIPELINE_V1 as its code). */
+const V1_MESSAGE = "Prepare a new creative direction from the client’s social references before rendering.";
 
 /** Map platform + format → Gemini native aspect ratio */
 
@@ -162,11 +166,16 @@ Deno.serve(async (req) => {
       reference_path,
       creative_plan_id, creative_frame_index = 0, creative_correction,
       render_text,                    // false → imagery only; the app types the words on top
+      person_id,                      // opt-in: a thought leadership person's look (personLook.ts)
     } = await req.json();
 
     if (!prompt && !post?.copy) {
       return jsonResp({ error: "Post copy or a prompt is required" }, 400);
     }
+    if (person_id !== undefined && person_id !== null && (typeof person_id !== "string" || !person_id)) {
+      return jsonResp({ error: "person_id must be a person's id" }, 400);
+    }
+    const personId: string | null = typeof person_id === "string" && person_id ? person_id : null;
 
     // Being staff is not the same as being allowed to spend on THIS client.
     // The sibling functions (run-report, identify-competitors, media-job-status)
@@ -185,6 +194,14 @@ Deno.serve(async (req) => {
     // that arrives without context used to generate a perfectly generic image
     // and say nothing about it.
     const brandDb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    // A person's image: the person is loaded here, by id, and must belong to the client checked above.
+    // A person with no look of their own leaves personLook null and gets the company's look.
+    let personLook: PersonLookInput | null = null;
+    if (personId) {
+      const found = await loadPersonLook(brandDb, personId, resolvedClientId ?? null);
+      if ("error" in found) return jsonResp({ error: found.error }, 400);
+      personLook = found.look;
+    }
     const brand = await resolveBrandContext({
       supabase: brandDb,
       clientId: resolvedClientId,
@@ -195,6 +212,7 @@ Deno.serve(async (req) => {
         designReferences: design_references,
         brandBookPath: brand_book_file_path,
       },
+      person: personLook,
     });
     const footing = footingOf(brand);
 
@@ -227,12 +245,15 @@ Deno.serve(async (req) => {
 
     // Every new composition sees real, post-relevant reference images. A
     // published post is evidence of the brand, never a canvas to repaint.
-    const creative = creative_plan_id ? await loadCreativePlan(brandDb, creative_plan_id, resolvedClientId) : null;
+    // A person's image takes no creative plan (those stay with the calendar).
+    const creative = creative_plan_id && !personId ? await loadCreativePlan(brandDb, creative_plan_id, resolvedClientId) : null;
     if (creative?.mode === 'video' || (creative && (!Number.isInteger(creative_frame_index) || !creative.plan.frames[creative_frame_index]))) throw new Error('Invalid image scene.');
-    if (resolvedSynthesis?.reference_pipeline_version === 1 && !creative) throw new Error('Prepare a new creative direction from the client’s social references before rendering.');
+    // The same status and message as before, with a stable code beside the message (callers never match on text).
+    if (resolvedSynthesis?.reference_pipeline_version === 1 && !creative) return jsonResp({ error: V1_MESSAGE, code: REFERENCE_PIPELINE_V1 }, 500);
     if (creative) resolvedRefs = frameReferenceIndices(creative.plan.frames[creative_frame_index]).map((i:number) => creative.reference_paths[i]);
 
-    const backend = await mediaBackendFor(brandDb, client_id || client_context?.client_id);
+    // A person's image is always Gemini: inline and fast, inside the thought leadership job's wait.
+    const backend: MediaBackend = personId ? "gemini" : await mediaBackendFor(brandDb, client_id || client_context?.client_id);
     console.log("[generate-post-image] backend:", backend);
     if(creative && backend==='higgsfield') {
       const attempt=creative_correction?1:0;
@@ -287,6 +308,7 @@ Deno.serve(async (req) => {
       slideContext: slide_context,
       variantAngle: variant_angle || null,
     });
+    if (personId) designPrompt = withNoPeopleRule(designPrompt);
 
     console.log("[generate-post-image] prompt (first 2000 chars):", designPrompt.slice(0, 2000));
     console.log("[generate-post-image] prompt total length:", designPrompt.length);

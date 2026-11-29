@@ -55,6 +55,7 @@ import { ClientOrigin } from "@/components/clients/ClientOrigin";
 import { ClientNotes } from "@/components/onboarding/ClientNotes";
 import { ClaudeProject } from "@/components/onboarding/ClaudeProject";
 import { PublicProfiles } from "@/components/clients/PublicProfiles";
+import { ThoughtLeadershipSwitch } from "@/components/thought-leadership/ThoughtLeadershipSwitch";
 
 const PLATFORMS = ["Instagram", "TikTok", "Facebook", "LinkedIn", "Twitter/X", "YouTube"];
 
@@ -146,7 +147,7 @@ export default function ClientSetup() {
   const [searchParams] = useSearchParams();
   const setupTab = searchParams.get("tab") || "info";
   const navigate = useNavigate();
-  const { canManageClients } = useAuth();
+  const { canManageClients, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const isNew = id === "new";
   const clientId = !isNew ? id : undefined;
@@ -844,6 +845,9 @@ export default function ClientSetup() {
 
             {/* The client's Claude project instruction and one-time prompt, staff only. */}
             {clientId && <ClaudeProject clientId={clientId} clientName={form.name} />}
+
+            {/* The client's Thought leadership tab, admins only (changed through the function, never a table write). */}
+            {clientId && isAdmin && client && <ThoughtLeadershipSwitch clientId={clientId} on={!!(client as { thought_leadership_enabled?: boolean }).thought_leadership_enabled} />}
           </TabsContent>
 
           {clientId && (

@@ -39,3 +39,6 @@ dist-ssr
 # The picture service build: one esbuild bundle, made on every deploy and
 # imported by the committed function entry api/picture.mjs.
 server/dist/
+
+# Superpowers plan workspaces (ledgers, briefs, review packages)
+.superpowers/

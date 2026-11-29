@@ -1,0 +1,124 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
+
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+const who = vi.hoisted(() => ({ auth: {} as any, db: null as unknown as FakeState, toasts: [] as any[] }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => who.auth }));
+vi.mock("@/components/layout/AppLayout", () => ({ AppLayout: ({ children, title, description, actions }: any) => <main><h1>{title}</h1><div>{description}</div><div>{actions}</div>{children}</main> }));
+vi.mock("@/hooks/use-toast", () => ({ toast: (t: any) => who.toasts.push(t), useToast: () => ({ toast: (t: any) => who.toasts.push(t) }) }));
+vi.mock("@/integrations/supabase/client", async () => {
+  const { makeSupabase } = await import("./fakeDb");
+  return { supabase: makeSupabase(new Proxy({} as FakeState, { get: (_t, k) => (who.db as any)[k] })) };
+});
+
+import ClientThoughtLeadership from "@/pages/ClientThoughtLeadership";
+import ThoughtLeadershipIndex from "@/pages/ThoughtLeadershipIndex";
+
+const staff = { isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false, user: { name: "Neria" }, isGosSession: false };
+const client = { ...staff, isMoburstStaff: false, isClient: true, user: { name: "Dana", company: null }, isGosSession: true };
+
+function Where() { return <output data-testid="where">{useLocation().pathname}</output>; }
+function at(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return render(
+    <QueryClientProvider client={qc}><MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/thought-leadership" element={<ThoughtLeadershipIndex />} />
+        <Route path="/clients/:id/thought-leadership" element={<ClientThoughtLeadership />} />
+        <Route path="/clients/:id/thought-leadership/:personId" element={<p>Person page</p>} />
+      </Routes>
+      <Where />
+    </MemoryRouter></QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  who.db = fakeState();
+  who.toasts = [];
+  who.db.tables = {
+    clients: [
+      { id: "c1", name: "Acme", thought_leadership_enabled: true, archived_at: null, hub_company_name: null },
+      { id: "c2", name: "Bader Law", thought_leadership_enabled: false, archived_at: null, hub_company_name: null },
+    ],
+    tl_people: [
+      { id: "p1", client_id: "c1", full_name: "Dana Levi", role: "CEO", status: "ready", archived_at: null, user_id: null },
+      { id: "p2", client_id: "c1", full_name: "Omer Katz", role: "CTO", status: "reading", archived_at: null, user_id: null },
+    ],
+    tl_pieces: [],
+    tl_proof: [
+      { id: "pr1", client_id: "c1", url: "https://acme.example.com/case", title: "Acme case", outside_domain: false, status: "read", removed_at: null, facts: [{}] },
+      { id: "pr2", client_id: "c1", url: "https://news.example.com/acme", title: "News piece", outside_domain: true, status: "read", removed_at: null, facts: [] },
+    ],
+  };
+});
+
+describe("a client's Thought leadership page", () => {
+  it("lists the people with where each stands, and opens a person", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    expect(await screen.findByText("Dana Levi")).toBeInTheDocument();
+    expect(screen.getByText("Ready")).toBeInTheDocument();
+    expect(screen.getByText("Reading posts")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: /Dana Levi/ }));
+    expect(await screen.findByText("Person page")).toBeInTheDocument();
+  });
+
+  it("adds a person by their LinkedIn profile address", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
+    fireEvent.change(screen.getByLabelText("LinkedIn profile address"), { target: { value: "https://www.linkedin.com/in/dana-levi" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "person.add")?.body).toMatchObject({ client_id: "c1", linkedin_url: "https://www.linkedin.com/in/dana-levi" }));
+  });
+
+  it("labels outside sources in the proof library", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    expect(await screen.findByText("News piece")).toBeInTheDocument();
+    expect(screen.getAllByText("outside source")).toHaveLength(1);
+  });
+
+  it("offers Read the site again while spend is on, and hides it quietly while spend is off", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    expect(await screen.findByRole("button", { name: "Read the site again" })).toBeInTheDocument();
+    cleanup();
+    who.db.spend = false;
+    at("/clients/c1/thought-leadership");
+    await screen.findByText("News piece");
+    await waitFor(() => expect(who.db.invoked.filter((c) => c.body.action === "client.sweep").length).toBeGreaterThanOrEqual(2));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Read the site again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+    expect(pageText()).not.toMatch(TOOL_STATE);
+  });
+
+  it("reads plainly: no dashes and nothing about the tool's own state", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    await screen.findByText("Dana Levi");
+    expect(pageText()).not.toMatch(/[—–]/);
+    expect(pageText()).not.toMatch(TOOL_STATE);
+  });
+});
+
+describe("the section's first page", () => {
+  it("offers staff every active client", async () => {
+    who.auth = staff;
+    at("/thought-leadership");
+    expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Bader Law/ })).toBeInTheDocument();
+  });
+
+  it("takes a client user with one client that has it on straight there", async () => {
+    who.auth = client;
+    at("/thought-leadership");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/clients/c1/thought-leadership"));
+  });
+});

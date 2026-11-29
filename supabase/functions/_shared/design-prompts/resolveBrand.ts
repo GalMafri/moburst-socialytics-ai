@@ -2,6 +2,7 @@
 
 import type { DesignStyleSynthesis } from "./flattenSynthesis.ts";
 import { referencesFor } from "./designRefs.ts";
+import type { PersonLookInput } from "./personLook.ts";
 
 export interface ResolvedBrand {
   brandIdentity: any | null;
@@ -72,7 +73,28 @@ export function footingOf(r: ResolvedBrand): BrandFooting {
  * resolves from the caller first, falls back to the client row, and reports
  * which happened so the log tells the truth.
  */
-export async function resolveBrandContext(args: {
+export async function resolveBrandContext(args: BrandArgs & {
+  /**
+   * A thought leadership person's look (generate-post-image with person_id,
+   * personLook.ts): its synthesis and only its reference paths replace the
+   * client's, and the brand book's colour and type rules are dropped. Brand
+   * identity and everything else still come from the client. Absent or null:
+   * exactly the client's brand, as before.
+   */
+  person?: PersonLookInput | null;
+}): Promise<ResolvedBrand> {
+  const brand = await resolveClientBrand(args);
+  if (!args.person) return brand;
+  return {
+    ...brand,
+    synthesis: args.person.synthesis,
+    designReferences: [...args.person.referencePaths],
+    brandBookPath: null,
+    source: brand.source === "none" ? "database" : brand.source,
+  };
+}
+
+interface BrandArgs {
   supabase: any;
   clientId?: string | null;
   clientContext?: any;
@@ -84,7 +106,10 @@ export async function resolveBrandContext(args: {
     designReferences?: string[];
     brandBookPath?: string | null;
   };
-}): Promise<ResolvedBrand> {
+}
+
+/** The client's brand, from the caller and the client row: resolveBrandContext without a person, unchanged. */
+async function resolveClientBrand(args: BrandArgs): Promise<ResolvedBrand> {
   const ctx = args.clientContext || {};
   const legacy = args.legacy || {};
 

@@ -1,0 +1,72 @@
+[
+  {
+    "type": "post",
+    "id": "7001",
+    "linkedinUrl": "https://www.linkedin.com/posts/jane-doe_text-activity-7001",
+    "content": "Plain text post about leadership #leadership",
+    "author": { "publicIdentifier": "jane-doe", "name": "Jane Doe", "info": "CMO at Example Co", "linkedinUrl": "https://www.linkedin.com/in/jane-doe" },
+    "postedAt": { "date": "2026-11-20T10:00:00.000Z", "timestamp": 1795255200000 },
+    "engagement": { "likes": 120, "comments": 14, "shares": 3, "reactions": [{ "type": "LIKE", "count": 100 }, { "type": "PRAISE", "count": 20 }] }
+  },
+  {
+    "type": "post",
+    "id": "7002",
+    "linkedinUrl": "https://www.linkedin.com/posts/jane-doe_image-activity-7002",
+    "content": "One image",
+    "author": { "publicIdentifier": "jane-doe", "name": "Jane Doe", "info": "CMO at Example Co", "linkedinUrl": "https://www.linkedin.com/in/jane-doe" },
+    "postedAt": { "date": "2026-11-18T10:00:00.000Z" },
+    "postImages": [{ "url": "https://media.licdn.com/dms/image/abc" }],
+    "engagement": { "comments": 2, "shares": 0, "reactions": [{ "type": "LIKE", "count": 30 }, { "type": "EMPATHY", "count": 5 }] }
+  },
+  {
+    "type": "post",
+    "id": "7003",
+    "linkedinUrl": "https://www.linkedin.com/posts/jane-doe_carousel-activity-7003",
+    "content": "A carousel",
+    "author": { "publicIdentifier": "jane-doe", "name": "Jane Doe", "info": "CMO at Example Co", "linkedinUrl": "https://www.linkedin.com/in/jane-doe" },
+    "postedAt": { "date": "2026-11-15T10:00:00.000Z" },
+    "document": { "title": "Deck", "url": "https://media.licdn.com/dms/document/x" },
+    "postImages": [{ "url": "https://media.licdn.com/dms/image/cover" }],
+    "engagement": { "likes": 10, "comments": 1, "shares": 1 }
+  },
+  {
+    "type": "post",
+    "id": "7004",
+    "linkedinUrl": "https://www.linkedin.com/posts/jane-doe_article-activity-7004",
+    "content": "Read my article",
+    "author": { "publicIdentifier": "jane-doe", "name": "Jane Doe", "info": "CMO at Example Co", "linkedinUrl": "https://www.linkedin.com/in/jane-doe" },
+    "postedAt": { "date": "2026-11-12T10:00:00.000Z" },
+    "article": { "title": "Why", "link": "https://example.com/why" },
+    "engagement": { "likes": 7, "comments": 0, "shares": 0 }
+  },
+  {
+    "type": "post",
+    "id": "7005",
+    "linkedinUrl": "https://www.linkedin.com/posts/jane-doe_video-activity-7005",
+    "content": "A video",
+    "author": { "publicIdentifier": "jane-doe", "name": "Jane Doe", "info": "CMO at Example Co", "linkedinUrl": "https://www.linkedin.com/in/jane-doe" },
+    "postedAt": { "date": "2026-11-10T10:00:00.000Z" },
+    "postVideo": { "videoUrl": "https://dms.licdn.com/v.mp4", "thumbnailUrl": "https://media.licdn.com/dms/image/thumb" },
+    "engagement": { "likes": 50, "comments": 5, "shares": 2 }
+  },
+  {
+    "type": "post",
+    "id": "7006",
+    "linkedinUrl": "https://www.linkedin.com/posts/other_repost-activity-7006",
+    "content": "Reposted content",
+    "author": { "publicIdentifier": "other-person", "name": "Other Person", "info": "Founder", "linkedinUrl": "https://www.linkedin.com/in/other-person" },
+    "postedAt": { "date": "2026-11-09T10:00:00.000Z" },
+    "repostedBy": { "publicIdentifier": "jane-doe", "name": "Jane Doe" },
+    "header": { "text": "Jane Doe reposted this" },
+    "engagement": { "likes": 900, "comments": 40, "shares": 10 }
+  },
+  {
+    "type": "post",
+    "id": "7007",
+    "linkedinUrl": "https://www.linkedin.com/posts/other_post-activity-7007",
+    "content": "Someone else's post",
+    "author": { "publicIdentifier": "other-person", "name": "Other Person", "info": "Founder", "linkedinUrl": "https://www.linkedin.com/in/other-person" },
+    "postedAt": { "date": "2026-11-08T10:00:00.000Z" },
+    "engagement": { "likes": 5 }
+  }
+]

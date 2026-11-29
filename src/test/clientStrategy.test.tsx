@@ -339,7 +339,11 @@ describe('the exports', () => {
 
 describe('staff only', () => {
   it('has no sidebar item for client users, and one after Reports for staff', () => {
-    const sidebar = () => render(<MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter>);
+    const sidebar = () => {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      clients.push(qc);
+      return render(<QueryClientProvider client={qc}><MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter></QueryClientProvider>);
+    };
     f.role = 'client';
     sidebar();
     expect(screen.queryByRole('link', { name: /Strategy/ })).toBeNull();

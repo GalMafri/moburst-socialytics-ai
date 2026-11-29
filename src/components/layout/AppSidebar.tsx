@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { activeNavigationSection } from "@/lib/navigationSection";
 import { useAuth } from "@/hooks/useAuth";
+import { useThoughtLeadershipVisible, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import {
   Sidebar,
   SidebarContent,
@@ -13,7 +14,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { Home, FileText, Settings, TrendingUp, LogOut, ExternalLink, Gauge, Crosshair, CalendarDays, Compass, KeyRound } from "lucide-react";
+import { Home, FileText, Settings, TrendingUp, LogOut, ExternalLink, Gauge, Crosshair, CalendarDays, Compass, KeyRound, Feather } from "lucide-react";
 import { portalUrl } from "@/utils/gosAuth";
 import { PreviewAsClient } from "@/components/preview/PreviewAsClient";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -25,8 +26,12 @@ const NAV_IDLE = "text-[#b1b7c1] opacity-80 hover:opacity-100 hover:text-white h
 export function AppSidebar() {
   const location = useLocation();
   const { isAdmin, isMoburstStaff, isClient, user, isGosSession } = useAuth();
+  // Thought leadership: staff always; a client user when one of their clients has it on. The count is
+  // the pieces waiting for the signed-in person's own approval.
+  const thoughtLeadership = useThoughtLeadershipVisible();
+  const waiting = useTlWaiting();
 
-  const navItems = [
+  const navItems: Array<{ icon: typeof Home; label: string; href: string; count?: number }> = [
     { icon: Home, label: "Dashboard", href: "/" },
     // Cross-client "All Reports" view is Moburst-staff only. Clients use the
     // per-client report history linked from ClientDashboard.
@@ -34,6 +39,7 @@ export function AppSidebar() {
     // Each client's content strategy: the team's working draft, staff only.
     ...(isMoburstStaff ? [{ icon: Compass, label: "Strategy", href: "/strategy" }] : []),
     { icon: CalendarDays, label: "Calendar", href: "/calendar" },
+    ...(thoughtLeadership ? [{ icon: Feather, label: "Thought leadership", href: "/thought-leadership", count: waiting }] : []),
     { icon: TrendingUp, label: "Analytics", href: "/analytics" },
     // Competitive analysis: staff review competitor sets and run the RivalIQ
     // deep analysis here; clients reach finished reports from their dashboard.
@@ -95,6 +101,11 @@ export function AppSidebar() {
                       <Link to={item.href} aria-current={isActive ? "page" : undefined}>
                         <item.icon className="h-[24px] w-[24px]" />
                         <span>{item.label}</span>
+                        {item.count ? (
+                          <span aria-label={`${item.count} waiting for your approval`} className="ml-auto t-badge rounded-full bg-[#b9e045] px-2 text-black group-data-[collapsible=icon]:hidden">
+                            {item.count}
+                          </span>
+                        ) : null}
                       </Link>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
