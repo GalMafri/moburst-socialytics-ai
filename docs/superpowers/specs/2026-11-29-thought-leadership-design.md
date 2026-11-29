@@ -74,12 +74,20 @@ Lital handed the how to Claude on 29 Nov; A is Claude's pick.
 | Role | Can |
 |---|---|
 | admin | Turn the tab on or off per client. Link a person to an account. Hard-delete a person. Everything staff can do |
-| moburst_user | For clients they can write to (`can_write_client`; staff restricted to some companies only reach those): add and archive people, link a person to an account, start reads, edit topics and cadence, manage proof, draft, edit, New copy, New image, send for approval, mark posted for an unlinked person |
-| client user | For their own company (`is_client_member`), when the switch is on: add and archive people, refresh a person's read (at most once in 7 days, counted from the last successful read), edit topics and cadence, add and remove proof URLs, draft, edit, New copy, New image, send for approval. When the user is the linked person: also approve and, in release 2, connect their LinkedIn and post |
+| moburst_user | For every client (`can_write_client`; every staff member reaches every client since `20261111110000`): add and archive people, link a person to a client account, start reads, edit topics and cadence, manage proof, draft, edit, New copy, New image, send for approval, mark posted for an unlinked person |
+| client user | For their own company (`is_client_member`), when the switch is on: add and archive people, refresh a person's read (at most once in 7 days, counted from the last successful read), edit topics and cadence, add and remove proof URLs, refresh the proof library (once in 7 days), extend the plan (once a day per person), draft, edit, New copy, New image, send for approval. When the user is the linked person: also approve, mark their own approved pieces posted and, in release 2, connect their LinkedIn and post |
 
-**Linking a person to an account** sets who can approve as that person, so only staff with write access or an admin may set or change it, after confirming who the person is. Client users cannot set or change a link, even to themselves. Every link change is kept in a history, and it sends the person's approved and waiting pieces back to draft. In release 2, connecting LinkedIn as that profile becomes the stronger proof (section 9). (Claude's call, from the security review: approval is the impersonation control, so the link cannot be self-service in release 1.)
+**Linking a person to an account** sets who can approve as that person, so it is never self-service:
 
-**Spend.** A client paying for Socialytics uses the tab as a product, so a client user adding a person starts that person's read like any other paid action in the app. But no thought leadership paid call runs at all until Lital's yes is recorded on the server (`app_settings` key `tl_spend_approved`, default off, admin-only), and every paid path checks it at run time. On top of that, per-client limits: at most 10 active people, 20 proof URLs added a day, and per piece at most 5 New copy and 5 New image a day. Drafting starts only from an explicit button or the schedule, never from opening a piece. (Claude's calls on the numbers.)
+- Staff may link a person only to a client user of that same company (a user for whom `is_client_member` holds for the client).
+- Linking a person to a staff account (Moburst's own people, under Moburst's own client) is admin only.
+- Client users cannot set or change a link, even to themselves.
+- Every link change is kept in a history visible to staff, and it sends the person's approved and waiting pieces back to draft.
+- In release 2, connecting LinkedIn as that profile becomes the stronger proof (section 9).
+
+(Claude's call, from the security reviews: approval is the impersonation control.)
+
+**Spend.** A client paying for Socialytics uses the tab as a product, so a client user adding a person starts that person's read like any other paid action in the app. But no thought leadership paid call runs until Lital's yes is recorded on the server, at two levels, both admin-only: a global switch (`app_settings` key `tl_spend_approved`, default off) and a per-client one (`clients.tl_spend_allowed`, default off), so spend can be opened for one client first. Every paid path checks both at run time. While spend is off for a client, adding people and turning the tab on queue nothing paid; turning spend on queues the reads and the proof library that are waiting. On top of that, per-client limits: at most 10 active people, 20 proof URLs added a day, a proof refresh once in 7 days and a plan extension once a day per person for client users, and per piece at most 5 New copy and 5 New image a day. Drafting starts only from an explicit button or the schedule, never from opening a piece. (Claude's calls on the numbers.)
 
 **Internal cost figures stay with staff.** The read log (`tl_reads`, with its dollars) and the spend estimate are staff-only, as `social_reads` is today.
 
@@ -140,13 +148,16 @@ Every long step is a scheduled job of the existing worker, handed to the new fun
 
 ```
 person added ──> tl_read ──> tl_learn ──> tl_plan ──> tl_draft (per piece) ──> tl_image (per piece)
-switch on / first person ──> tl_proof
+switch on / first person / spend turned on ──> tl_proof
+edits and notes ──> tl_pref
 weekly (after Lital's yes on ongoing spend) ──> tl_plan, tl_draft sweep
 ```
 
-Each job re-checks at run time that the spend switch is on, the client's switch is on (or a staff member started it), the person is not archived, the person's client is the job's client, and, for scheduled drafting, Auto-draft is on. A job that finds any of these false ends as skipped with the reason logged.
+Each job re-checks at run time that spend is on (global and for the client), the client's switch is on (or a staff member started it), the person is not archived, the person's client is the job's client, and, for scheduled drafting, Auto-draft is on. A job that finds any of these false ends as skipped with the reason logged.
 
-Every job kind has a dedupe key, and one open job per person (read, learn) or per piece (draft, image) or per client (proof) is enforced by partial unique indexes on `scheduled_jobs`, as `scheduled_jobs_one_open_notes_read` does, so a double click never starts two paid runs.
+**One open job each.** Every job kind gets a unique dedupe key (kind, reference and a fresh id), and partial unique indexes on `scheduled_jobs` allow one open job per person (read, learn, plan, preferences), per piece (draft, image) or per client (proof), as `scheduled_jobs_one_open_notes_read` does, so a double click never starts two paid runs. The worker reuses the job's row between stages and replaces its payload with what each stage returns, so every stage keeps `person_id` or `piece_id` in the payload it returns.
+
+**Nothing stays stuck.** When a job fails outright (a timeout at the gateway, or its last attempt), the worker marks it failed without calling back into this feature. So every thought leadership job run and every user action first runs a cheap sweep: a piece in `drafting` whose claiming job is no longer open goes back to its previous status; a person in `reading` with no open read or learn job becomes `read_failed`; a piece waiting for an image with no open image job gets `image_source = 'none'` and offers Upload image. Claims are keyed on the job that holds them, not only on time, so a queued job waiting behind other work never loses its claim.
 
 ### 8.1 Adding a person
 
@@ -156,7 +167,7 @@ Linking an account (section 7): the picker lists users who have signed in and ca
 
 ### 8.2 Reading (Apify, paid)
 
-- Posts: `harvestapi/linkedin-profile-posts` (its Apify id pinned in `APIFY_ACTORS.owned`, after checking `cost_unclaimed_runs` that no other Moburst tool runs it), the last 12 months, at most 100 posts, original posts only. Stored per post: date, link, text, format, reactions, comments, reposts. The post images the look will use are copied during the read job, from LinkedIn's media hosts only, into `design-references/<clientId>/people/<personId>/`, because LinkedIn's image links expire.
+- Posts: `harvestapi/linkedin-profile-posts` (its Apify id pinned in `APIFY_ACTORS.owned`, after checking `cost_unclaimed_runs` that no other Moburst tool runs it), the last 12 months, at most 100 posts, original posts only. Stored per post: date, link, text, format, reactions, comments, reposts. Up to 8 post images are copied during the read job as candidates, from LinkedIn's media hosts only, into `design-references/<clientId>/people/<personId>/candidates/`, because LinkedIn's image links expire. None of them is used as a reference until the learning job has kept it as a graphic (8.3).
 - Profile: the person's name and headline come with the posts' author block; role, expertise and about are typed in when adding them. A profile actor can be added later, priced and listed first.
 - Every run goes through `paid.fetch` with `costCtx({ clientId, feature: "tl.read", actor, executionId: job.id })`, so the cost webhook records it.
 - A failed read is retried and recorded as failed, never as "no posts". The person stays `reading` until learning finishes, then becomes `ready`; a read or learning that fails sets `read_failed` and staff can retry.
@@ -170,7 +181,7 @@ Run after a read, one model call per job run (model `claude-opus-5-5`, as `COPY_
 2. **Angles of past posts** (`tl.angles`): one call writes a one-line angle and a topic for each stored post. These are what "already said" means for the originality rules, and they let performance be read by topic.
 3. **Performance** (no model call): engagement = reactions + 2 × comments + 3 × reposts. Posts under 7 days old are left out. Each post is compared with the median of the posts around it in time (a rolling median), on a log scale, so follower growth and one viral post do not set the pattern. Nothing is stated with fewer than 15 posts; a band (format, length, topic) needs at least 5 posts. The result is short plain statements ("Dana's carousels do about twice her usual"), each with its post count. (Claude's call on the weights and minimums.)
 4. **Topics** (`tl.topics`): 4 to 8 thought leadership topics from the typed profile, the post angles and topics, what performs, and the company's content pillars (`clients.content_pillars`). People can pin, drop or add topics; a dropped topic never comes back. What people in the field are discussing comes from the LinkedIn searches Trends already stores, with no extra run.
-5. **Graphic style** (`tl.look`): from up to 8 of the person's copied images, one call describes graphic style only (graphic or photo, colours, type, layout, composition), in the structured shape the image pipeline reads (`DesignStyleSynthesis`, `_shared/design-prompts/flattenSynthesis.ts`). It never describes the people or events shown. A feed that is only photos of people gets no person style, and images fall back to the company's look.
+5. **Graphic style** (`tl.look`): one call looks at the candidate images, marks each as a graphic (designed, text, charts, illustration) or a photo of people or an event, and describes the graphics' style only (colours, type, layout, composition), in the structured shape the image pipeline reads (`DesignStyleSynthesis`, `_shared/design-prompts/flattenSynthesis.ts`). Only the images it kept as graphics are moved to `people/<personId>/` and listed in the look's `reference_paths`; the candidates are then deleted. A feed that is only photos of people gets no person style, and images fall back to the company's look.
 
 A re-read refreshes posts, angles and performance; it never overwrites what people corrected (pinned and dropped topics, voice corrections, preferences).
 
@@ -182,7 +193,7 @@ Proof is material a reader can open: public pages with a URL. Each proof item ha
 - Any public URL a person adds by hand (a press article, a talk, a report), on the person (for a freelancer or a Moburst person, their own talks and site) or on the company. Only `http(s)` addresses. These are marked "outside source" when not on the client's domain.
 - The person's own posts: a piece may rest on the person's own stated experience in one of their posts.
 
-The proof job runs when the switch is turned on, when the first person is added, and when someone asks for a refresh.
+The proof job runs when the switch is turned on, when the first person is added, when spend is turned on for the client, and when someone asks for a refresh. A URL added by hand is stored at once as a pending proof item; the open proof job (or a new one) reads every pending item, so a URL added while a site read is running is never lost. Each read item keeps the page's normalised text (up to 50,000 characters) for the originality check.
 
 **Quote check:** a fact is kept only when its quote is found in the page after both are normalised (markdown stripped, smart quotes and dashes unified, whitespace collapsed, case ignored). Tested on real pages.
 
@@ -194,7 +205,7 @@ Page text and post text are untrusted: they enter prompts marked as source mater
 
 A rolling plan four weeks ahead. Default cadence: 2 posts a week and 1 article a month, set per person. (Claude's call.)
 
-The plan call (`tl.plan`) gets: the voice, what performs, the topics (pinned first), trends in the field, the proof options, and the angles already used, newest first and capped: the person's own post angles, their earlier pieces (published, approved, waiting and drafts), discarded angles marked as rejected, and the angles of their colleagues' planned and drafted pieces at the same company. Each planned piece has: kind, date, topic, angle (one sentence), why now, and either one proof option or "opinion" (a piece that states no figures or results).
+The plan call (`tl.plan`) gets: the voice, what performs, the topics (pinned first), trends in the field, the proof options, and the angles already used, newest first and capped: the person's own post angles, their earlier pieces (published, approved, waiting and drafts), discarded angles marked as rejected, and the angles of their colleagues' pieces at the same company (planned, drafted and published). Each planned piece has: kind, date, topic, angle (one sentence), why now, and either one proof option or "opinion" (a piece that states no figures or results).
 
 Proof reuse is capped: one proof item at most once per person in 8 weeks and once per company in 3 weeks. Ideas and drafts whose date has passed without being sent or approved are moved out of the plan to Drafts after 7 days, marked "date passed", so the plan never fills with stale items.
 
@@ -205,17 +216,19 @@ The weekly extension and the drafting sweep (pieces 10 days out) run on their ow
 A piece is drafted by the schedule (10 days out) or by the Draft button, never by opening it. The draft call (`tl.draft` for posts, `tl.article` for articles) carries the voice block (`voicePromptBlock`), the person's best posts as examples, the angle and the proof item.
 
 - A post: hook, body, 0 to 3 hashtags in the person's habit.
-- An article: title, SEO title (at most 60 characters), SEO description (at most 160), the main claim stated in the first two sentences, question-style section headings, body with inline links to its proof URLs, and a closing line. Image format `article` (already in `platformPlaybook.ts`).
+- An article: title, SEO title (at most 60 characters), SEO description (at most 160), the main claim stated in the first two sentences, question-style section headings, body with inline links to its proof URLs, and a closing line. Image format `article` (already in `platformPlaybook.ts`). An article is written in two job runs (outline with title, SEO fields and headings; then the sections), so no single call runs long.
+
+Every model call sets a wait limit under the request window (`anthropicMessages` `waitMs`, about 110 seconds as `PERSON_WAIT_MS`) and a bounded answer length; a call that runs out is retried by the job, and after its last attempt the sweep puts the piece back.
 
 The proof facts used are copied onto the piece at draft time, so removing or refreshing a proof item later never changes a written piece silently.
 
 **Originality and accuracy, before a draft is shown:**
 
 1. Overlap (in code): the highest word 5-gram overlap against each of the person's posts, each earlier piece at the company, and the proof page's own text (an article that copies the client's case study is duplicate web content). Above the limit, the draft is rewritten once.
-2. Figures (in code): every number, percentage and amount in the draft must appear in the piece's proof quotes. Otherwise the draft is rewritten once, and if it still fails it is shown with the figure marked.
+2. Figures (in code): every percentage, amount, and number of 10 or more in the draft must appear in the piece's proof quotes; years and small counts ("3 lessons") are not figures. Otherwise the draft is rewritten once, and if it still fails it is shown with the figure marked. An opinion piece may use years and small counts only.
 3. Check (`tl.check`, a separate job run): the checker sees only the draft, the proof and the used angles, never the plan's reasoning, and answers whether it adds a view the person has not posted and reads like them. A draft that fails is rewritten once, then shown with the failed point marked.
 
-**Claims:** a piece being drafted carries a claim time; a claim older than 10 minutes belongs to a run that died and is taken over (the `claimed_at` / `CLAIM_MS` pattern of `_shared/calendar/runWeek.ts`). New copy on an existing draft takes a fresh claim the same way.
+**Claims:** a piece being drafted carries the id of the job drafting it and the claim time (the `claimed_at` pattern of `_shared/calendar/runWeek.ts`). Another job may take it over only when that job is no longer open. New copy may claim a piece that is an idea, a draft, waiting for approval or approved; the result is a draft again, and approval follows the version rule of section 9. While a piece is being drafted, edits are refused with "This piece is being rewritten", so a person's edit is never overwritten.
 
 ### 8.7 Images (`tl_image`)
 
@@ -224,15 +237,16 @@ Every piece gets one image, an article a cover image, in the person's graphic st
 Socialytics' existing pipeline makes it: `generate-post-image`, the pipeline that takes design references without a logo or calendar post (`design-request` needs both). It gets one small opt-in change, and the calendar's calls are untouched:
 
 - **Today** (checked in code): with `client_id` set, `resolveBrandContext` uses the client's own references and synthesis and ignores what the caller sends; it requires staff, and a call with the operational secret must name a user to act for; it stores nothing and returns the image inline as a data URL (the only 202 is a creative plan on Higgsfield); it refuses a client whose synthesis is from the first reference pipeline unless a creative plan is sent.
-- **The change:** an optional `person_id`. The function itself loads that person, checks the person belongs to `client_id`, and uses the person's stored graphic style and reference paths (under `design-references/<clientId>/people/<personId>/`) in place of the client's synthesis and references. Brand identity and design learnings still apply; the brand book's colour and type rules apply only when the person has no style of their own. A caller can never pass reference paths directly. A call without `person_id` behaves exactly as before, pinned by a test.
+- **The change:** an optional `person_id`. The function itself loads that person, checks the person belongs to `client_id`, and uses the person's stored graphic style and the reference paths listed in it (only images the learning kept as graphics) in place of the client's synthesis and references. Its refusal of a first-pipeline client also gains a stable code (`code: "reference_pipeline_v1"`) next to the message, an additive change to its answer, so callers never match on text. Brand identity and design learnings still apply; the brand book's colour and type rules apply only when the person has no style of their own. A caller can never pass reference paths directly. A call without `person_id` behaves exactly as before, pinned by a test.
 - **Fallback:** a person with no style uses the company's look. For a client whose synthesis is from the first reference pipeline, which the function refuses without a creative plan, the piece gets no generated image and offers Upload image instead (logged, no note).
-- **Who it acts for:** the job runs as the project with the user who asked for it; for scheduled work, the user who added the person, after checking that user still has access to the client.
+- **Who it acts for:** the job runs as the project with the user who asked for it; for scheduled work, the user who added the person, after checking that user still has access to the client (a new service-only SQL function `user_can_access_client(_user, _client)`, since `can_access_client` answers only for the signed-in caller).
+- **Time:** `generate-post-image` already budgets its own work to answer before the gateway cut; the image job waits up to 145 seconds, a timeout is retried by the job, and after the last attempt the sweep marks the piece `image_source = 'none'` with Upload image offered.
 - The returned image is stored at `generated-media/<clientId>/tl/<pieceId>-<n>.png`. Cost is recorded inside `generate-post-image` as `post.image`, under the person's client.
 - "Upload image" stores the person's own image for a piece in the same folder.
 
 ### 8.8 Learning from edits
 
-Every edit, "New copy" with a note, pin or drop feeds the person's preferences, stored on the person, using the pure `mergePrompt` and `parseMergeOps` from `_shared/voice/voice.ts` with a person-keyed store in the new function. The client's `brand_voice_learnings` are never written by this tab.
+Every edit, "New copy" with a note, pin or drop is recorded as a signal on the person (`tl_signals`, no model call). A `tl_pref` job (one open per person, feature `tl.preferences`, spend checked) merges the waiting signals into the person's preferences in one call, using the pure `mergePrompt` and `parseMergeOps` from `_shared/voice/voice.ts`. It is queued by the first signal and runs at most once an hour per person. The client's `brand_voice_learnings` are never written by this tab.
 
 ## 9. Approval and posting
 
@@ -242,7 +256,7 @@ A piece drafted or last changed by anyone other than the person needs the person
 
 - Approval is tied to the exact content approved: the piece stores the version id it was approved at, covering the text and the image. Any change after approval (an edit, New copy, New image, Upload image) by anyone other than the person sends it back to waiting for approval.
 - The person approves in Socialytics, signed in as the linked account, in their own session (never through a server call).
-- When the person drafts or edits for themselves, sending is approving.
+- When the person drafts or edits for themselves, sending is approving, and the person's own edit to a piece that was waiting or approved approves the new version at once.
 - Until a person is linked, nobody can approve as them; staff copy the text and post it as agreed with the person.
 - Waiting pieces show as a count on the person's page and next to the section in the linked person's sidebar. No email in release 1 or 2: the app has no email sender today.
 
@@ -270,22 +284,24 @@ A piece drafted or last changed by anyone other than the person needs the person
 
 Release 1, one migration:
 
-- `clients.thought_leadership_enabled boolean not null default false`, changeable only by an admin (a trigger refuses the change from anyone else; the existing clients update policy lets any staff member update the row).
+- `clients.thought_leadership_enabled` and `clients.tl_spend_allowed`, both `boolean not null default false`, changeable only by an admin: a `before insert or update` trigger refuses a non-default value or a change from anyone else, and lets through sessions with no signed-in user (the service role, the Lovable agent's SQL, cron, migrations). The existing clients policies let any staff member insert and update the row.
 - `app_settings` key `tl_spend_approved` (admin-only, like the other settings).
+- `public.user_can_access_client(_user uuid, _client uuid) returns boolean`, the same rule as `can_access_client` for a given user, executable only by the service role.
 - `tl_people`: id, client_id, full_name, linkedin_url, linkedin_slug, headline, about, role, expertise, user_id (the linked account, nullable), status (`new`, `reading`, `ready`, `read_failed`), archived_at, auto_draft (default true), voice, angles_built_at, performance, topics, look, preferences, cadence, last_read_at, last_good_read_at, created_by, created_at. Unique (client_id, linkedin_slug), unique (id, client_id) for the composite keys below.
 - `tl_person_links`: person_id, client_id, user_id, set_by, set_at, cleared_at (the link history).
-- `tl_person_posts`: person_id, client_id, key (the post URN), published_at, url, text, format, image_paths, reactions, comments, reposts, angle, topic, first_read_at, read_at. Unique (person_id, key).
-- `tl_reads` (staff-only): person_id, client_id, job_id, status, reason, runs jsonb, usd, started_at, finished_at.
-- `tl_proof`: client_id, person_id (nullable: a person's own source), kind (`site_page`, `manual_url`), title, url, outside_domain, published_on, facts jsonb (each fact with its quote), read_at, removed_at.
-- `tl_pieces`: id, person_id, client_id, kind (`post`, `article`), status (`idea`, `drafting`, `draft`, `waiting_approval`, `approved`, `published`, `discarded`; release 2 adds `scheduled`, `publishing`, `check_on_linkedin`, `failed`), planned_for, date_passed, topic, angle, why_now, proof_kind (`proof`, `own_post`, `opinion`), proof_id, own_post_id, proof_snapshot jsonb, title, seo_title, seo_description, hook, body, sections jsonb, hashtags, image_path, image_source (`generated`, `uploaded`, `none`), current_version_id, approved_version_id, approved_by, approved_at, claimed_at, claim_kind, check jsonb, drafted_by, edited_by, published_at, published_url, posted_without_approval, created_at, updated_at. Index on (status, planned_for).
+- `tl_person_posts`: id, person_id, client_id, key (the post URN), published_at, url, text, format, reactions, comments, reposts, angle, topic, first_read_at, read_at. Unique (person_id, key), unique (id, client_id).
+- `tl_reads` (staff-only): id, person_id, client_id, job_id, status, reason, runs jsonb, usd, started_at, finished_at.
+- `tl_proof`: id, client_id, person_id (nullable: a person's own source), kind (`site_page`, `manual_url`), status (`pending`, `read`, `failed`), title, url, outside_domain, published_on, facts jsonb (each fact with its quote), page_text (normalised, up to 50,000 characters), read_at, removed_at. Unique (id, client_id).
+- `tl_pieces`: id, person_id, client_id, kind (`post`, `article`), status (`idea`, `drafting`, `draft`, `waiting_approval`, `approved`, `published`, `discarded`; release 2 adds `scheduled`, `publishing`, `check_on_linkedin`, `failed`), status_before_claim, planned_for, date_passed, topic, angle, why_now, proof_kind (`proof`, `own_post`, `opinion`), proof_id, own_post_id, proof_snapshot jsonb, title, seo_title, seo_description, hook, body, sections jsonb, hashtags, image_path, image_source (`pending`, `generated`, `uploaded`, `none`), current_version_id, approved_version_id, approved_by, approved_at, claim_job_id, claimed_at, check jsonb, drafted_by, edited_by, published_at, published_url, posted_without_approval, created_at, updated_at. Unique (id, client_id); index on (status, planned_for).
 - `tl_piece_versions`: id, piece_id, client_id, title, hook, body, sections, hashtags, image_path, by, at, reason.
-- Job kinds `tl_read`, `tl_learn`, `tl_proof`, `tl_plan`, `tl_draft`, `tl_image` in the scheduled-jobs constraint and `types.ts`, each with a dedupe key, and partial unique indexes for one open job per person, piece or client. SQL enqueuers for the weekly plan and the drafting sweep, executable only by the service role; nothing schedules them in this release.
+- `tl_signals`: id, person_id, client_id, kind (`edit`, `note`, `pin`, `drop`), payload jsonb, at, merged_at.
+- Job kinds `tl_read`, `tl_learn`, `tl_proof`, `tl_plan`, `tl_draft`, `tl_image`, `tl_pref` in the scheduled-jobs constraint and `types.ts`, each with a unique dedupe key, and partial unique indexes for one open job per person (read, learn, plan, pref), piece (draft, image) or client (proof). SQL enqueuers for the weekly plan and the drafting sweep, executable only by the service role; nothing schedules them in this release.
 
 Release 2: `tl_connections` (person_id, client_id, linkedin_member_id, linkedin_name, scopes, vault secret id, connected_at, expires_at, status), `tl_publish_log` (piece_id, client_id, attempt, state, started_at, outcome, http status, reason; unique per piece for in-flight or succeeded), job kinds `tl_publish`, `tl_connection_check`. These stay apart from the 3 Nov design's `social_connections`: a person's connection is a member token from a "Share on LinkedIn" app, a Company Page connection is an organization token from a Community Management API app. LinkedIn's Community Management API is believed to require an app with no other products (to be checked against LinkedIn's docs when release 3 applies for it); if so, release 3's impressions need their own app and a second connect by each person.
 
 Security:
 
-- Every child table's `(person_id, client_id)` references `tl_people(id, client_id)`, so a row can never sit under another client than its person. Every client reference cascades on delete, since `delete-client` deletes only the client row.
+- Composite keys keep every row under its own client: `(person_id, client_id)` → `tl_people(id, client_id)` on posts, reads, proof (when a person is set), pieces, links and signals; `(piece_id, client_id)` → `tl_pieces(id, client_id)` on versions; `(proof_id, client_id)` → `tl_proof(id, client_id)` and `(own_post_id, client_id)` → `tl_person_posts(id, client_id)` on pieces. Every client reference cascades on delete, since `delete-client` deletes only the client row.
 - RLS on every table. Select: `tl_visible(client_id)` = `can_access_client(client_id)` and (`is_moburst_staff()` or the client's switch is on); `tl_reads` is staff-only. All writes go through the function, which resolves the client from the row being acted on (never from the request body) and checks that every id in the request belongs to that client.
 - The function refuses server calls with the operational secret for user actions; only the worker's job mode uses the secret.
 - The restrictive "OAuth sessions cannot" policies and the demo-row policies, as on the other client-keyed tables. The enqueuer functions are revoked from public, anon and authenticated.
@@ -296,7 +312,7 @@ Security:
 
 - New function `supabase/functions/thought-leadership/`: actions, job modes, readers, prompts, as small files with tests. Release 2 adds the LinkedIn sign-in and callback.
 - `_shared` gets only the job kinds; `generate-post-image` gets the opt-in `person_id`. `_shared` is 3,714,870 bytes and the upload limit is 4,000,000 bytes per function, counted on all of `_shared` (`packaging.test.ts`), so the new function has about 285 KB for its own code; `run-scheduled-jobs` has about 99 KB left and gains only labels and cases.
-- New Apify actor in `APIFY_ACTORS`; Firecrawl map priced in `_shared/cost/pricing.ts` if it has no price row yet.
+- New Apify actor in `APIFY_ACTORS`. Firecrawl's map is already priced by the existing Firecrawl row (`resource: "*"`), so no price change; `pricing.ts` is shared core in any case.
 - Frontend: `src/pages/ThoughtLeadership*.tsx`, components under `src/components/thought-leadership/`, hooks, the sidebar entry and routes in `AppSidebar.tsx`, `App.tsx`, `navigationSection.ts`, and a route gate for client users on a switched-off client.
 - New secrets in release 2: `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`, in `NOT_PAID_SECRETS` with the reason.
 - `thought-leadership` goes in `INTERNAL_ONLY` with the reason "new feature; public actions come later". No route or schema change, so no `npm run api:gen`.
@@ -306,7 +322,7 @@ Security:
 
 Each release goes out on the normal path (PR, squash-merge, Lovable sync, Lovable agent applies migrations and deploys the named functions by commit, publish the site, check the live bundle on all three addresses) with a short report to Lital.
 
-1. **Drafting.** The switches, people, linking, reading, learning, the proof library, planning, drafting with the originality and figure checks, images, editing, approval in the app, copy out, mark as posted, the spend estimate. Ships with spend off; after Lital's yes on the dry-run figure, spend is turned on for one client first. Nothing posts to LinkedIn and no cron runs.
+1. **Drafting.** The switches, people, linking, reading, learning, the proof library, planning, drafting with the originality and figure checks, images, editing, approval in the app, copy out, mark as posted, the spend estimate. Ships with spend off; after Lital's yes on the dry-run figure, spend is turned on globally and for one client first (`clients.tl_spend_allowed`). Nothing posts to LinkedIn and no cron runs.
 2. **Connecting and posting.** The LinkedIn developer app (Lital, section 13), connect, post now, schedule, never twice, the daily connection check, the articles' feed share.
 3. **Learning from results.** The weekly plan and drafting schedule (after Lital's yes on ongoing spend), a weekly re-read of each active person's latest posts, matching published pieces by link, recording their reactions, comments and reposts at 7 days, and feeding what worked into the next plan. Optionally the Community Management API for impressions. Public API read routes and a Claude connector tool can come here.
 
@@ -327,10 +343,11 @@ Unit tests (Vitest), written before the code:
 - Prompt building: voice block, capped used angles including colleagues' and rejected ones, proof facts present, page text marked as source material.
 - Originality: max 5-gram overlap per document including the proof page, the figure check, the rewrite path, the check's verdict parsing.
 - Quote matching after normalisation, on real Firecrawl pages.
-- Access: each action for admin, staff with write, staff restricted from the client, client member, linked person, other client's member, OAuth token, server secret on a user action, switch off; the client resolved from the row; ids from another client refused; link setting by staff only and link changes resetting approvals.
-- Approval: any change after approval resets it; mark as posted needs approval for a linked person.
-- Jobs: dedupe keys, one open job per person or piece, claims taken over after 10 minutes, every job skipping when the spend switch, client switch, archive or auto-draft says so.
-- Spend: nothing paid runs while `tl_spend_approved` is off; the per-client limits; the estimate makes no paid call.
+- Access: each action for admin, staff, client member, linked person, other client's member, OAuth token, server secret on a user action, switch off; the client resolved from the row; ids from another client refused; staff linking only to that company's client users, admin only to staff accounts; link changes resetting approvals.
+- Approval: a change by someone else after approval resets it; the person's own edit approves the new version; mark as posted needs approval for a linked person.
+- Jobs: unique dedupe keys, one open job per person, piece or client (plan and preferences included), claims held by an open job never taken, the sweep releasing pieces and people whose job died, payloads keeping their ids across stages, every job skipping when spend, the client switch, archive or auto-draft says so.
+- Spend: nothing paid runs while either spend switch is off; turning spend on queues the waiting reads and proof; the per-client limits including proof refresh and plan extension; the estimate makes no paid call.
+- Manual proof URLs added while a proof job runs are read.
 - `generate-post-image`: a call without `person_id` behaves exactly as before; with it, the person's style and paths are used and a person of another client is refused.
 - The cost guardrails, the migration (RLS, composite keys, cascades, OAuth and demo policies, function grants, the admin-only switch trigger), `packaging.test.ts`, `configEntries.test.ts`, `actions-coverage.test.ts`.
 
