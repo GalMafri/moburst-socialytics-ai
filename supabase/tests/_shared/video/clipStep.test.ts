@@ -176,7 +176,12 @@ describe("runClip", () => {
     });
   }
 
-  for (const unknown of [new Error("Higgsfield timed out"), new McpError("MCP tools/call failed (502): bad gateway", 502), new HiggsfieldError("Higgsfield generate_video_batch accepted the request but returned no job.")]) {
+  // Q1 (QA 22 Nov 2026): an internal or server error (-32603, -32000 to -32099) or a timeout (408) can come after
+  // Higgsfield started the paid clip, so it is never read as a refusal that charged nothing: ordering again would pay twice.
+  for (const unknown of [
+    new Error("Higgsfield timed out"), new McpError("MCP tools/call failed (502): bad gateway", 502), new HiggsfieldError("Higgsfield generate_video_batch accepted the request but returned no job."),
+    new McpError("MCP tools/call: Internal error", -32603), new McpError("MCP tools/call: Server error", -32000), new McpError("MCP tools/call failed (408): request timeout", 408),
+  ]) {
     it(`keeps the order after a submit whose outcome is unknown (${unknown.message.slice(0, 30)})`, async () => {
       const r = row();
       const first = fakes(r, { submit: async () => { throw unknown; } });

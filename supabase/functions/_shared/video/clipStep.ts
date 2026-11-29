@@ -85,11 +85,19 @@ async function recordOrdered(deps: ClipDeps, job: VideoJob, jobId: string, credi
 }
 
 /**
+ * JSON-RPC errors that mean the call never ran: unreadable, not a request, no such method, bad parameters. An internal
+ * or server error (-32603, -32000 to -32099) may come after Higgsfield started the paid clip, so it is never a
+ * refusal (Q1, QA 22 Nov 2026): the order stays, and the lost-order grace ends the video instead of paying twice.
+ */
+const NOT_RUN_RPC = new Set([-32700, -32600, -32601, -32602]);
+
+/**
  * True when Higgsfield plainly refused the submit, so nothing was made or
  * charged: the tool answered with an error (HiggsfieldError, except an
  * accepted request that named no job), or the call was turned away before it
- * ran (McpError with a 4xx status, a 401 among them, or a JSON-RPC error).
- * A timeout, a network error or a 5xx may have come after the clip was made,
+ * ran (McpError with a 4xx status other than 408, a 401 among them, or a JSON-RPC
+ * error in NOT_RUN_RPC). A timeout, a network error, a 5xx or a JSON-RPC internal
+ * or server error may have come after the clip was made,
  * and is never taken as a refusal. Told apart by name, so this file needs no
  * network import.
  */
@@ -98,7 +106,7 @@ export function submitRefused(e: unknown): boolean {
   if (e.name === "HiggsfieldError") return !/accepted the request but returned no job/.test(e.message);
   if (e.name === "McpError") {
     const code = (e as Error & { code?: unknown }).code;
-    return typeof code === "number" && (code < 0 || (code >= 400 && code < 500));
+    return typeof code === "number" && (NOT_RUN_RPC.has(code) || (code >= 400 && code < 500 && code !== 408));
   }
   return false;
 }
