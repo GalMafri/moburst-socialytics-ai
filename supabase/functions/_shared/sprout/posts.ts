@@ -100,14 +100,20 @@ async function readPostPages(profileIds: string[], o: ReadOptions, ask: Record<s
 }
 
 /** The posts the profiles published between since and until (whole days, UTC), newest-first by Sprout's own sort. */
+// deno-lint-ignore no-explicit-any
+const toPost = (p: any): SproutPost => {
+  const profile = p.customer_profile_id ?? p.dimensions?.customer_profile_id;
+  return { text: String(p.text ?? ""), created_time: p.created_time ? String(p.created_time) : null, perma_link: p.perma_link ? String(p.perma_link) : null, profile_id: profile != null ? String(profile) : null };
+};
+const POST_FIELDS = ["created_time", "perma_link", "text", "customer_profile_id", "network"];
+
 export async function listBrandPosts(profileIds: string[], o: ReadOptions): Promise<SproutPost[]> {
-  const rows = await readPostPages(profileIds, o, {
-    fields: ["created_time", "perma_link", "text", "customer_profile_id", "network"], metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"],
-  });
-  return rows.map((p) => {
-    const profile = p.customer_profile_id ?? p.dimensions?.customer_profile_id;
-    return { text: String(p.text ?? ""), created_time: p.created_time ? String(p.created_time) : null, perma_link: p.perma_link ? String(p.perma_link) : null, profile_id: profile != null ? String(profile) : null };
-  });
+  return (await readPostPages(profileIds, o, { fields: POST_FIELDS, metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"] })).map(toPost);
+}
+
+/** The posts in the window oldest first: a post just published, with no impressions yet, is never the one a page limit leaves out. */
+export async function listRecentPosts(profileIds: string[], o: ReadOptions): Promise<SproutPost[]> {
+  return (await readPostPages(profileIds, o, { fields: POST_FIELDS, metrics: ["lifetime.impressions"], sort: ["created_time:asc"] })).map(toPost);
 }
 
 /** The profiles' posts as Sprout sends them, with the owned source's fields and metrics and the profile picture, newest first. */

@@ -40,7 +40,7 @@ export interface WorkerDeps {
   /** Trend weeks short of a source whose next try has come: a job queued for each (trends.ts queueSourceRecollects). */
   recollectTrends?(): Promise<unknown>;
   /** Posts sent to Sprout that the profile has since published: marked published (sentPosts.ts). */
-  settleSentPosts?(): Promise<unknown>;
+  settleSentPosts?(tickStart: Date): Promise<unknown>;
   /** The report pipeline lane; without it the tick runs the main loop alone. */
   pipelines?: PipelineLane;
 }
@@ -74,7 +74,7 @@ export async function workerTick(d: WorkerDeps): Promise<TickResult> {
   }
   if (d.settleSentPosts) {
     try {
-      await d.settleSentPosts();
+      await d.settleSentPosts(new Date(t0));
     } catch (e) {
       console.warn("[scheduled-jobs] sent posts sweep failed:", e instanceof Error ? e.message : String(e));
     }

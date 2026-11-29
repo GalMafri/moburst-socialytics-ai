@@ -137,7 +137,7 @@ import { appRunView, expirePayloads, loadShadowPair, makePayloadStore, makeRunSt
 import { directKey, runClaudeDirect } from "../_shared/pipelines/claudeDirect.ts";
 import { makeDispatchStore, makeJobStore } from "./store.ts";
 import { sentSweepDue, settleSentPosts } from "./sentPosts.ts";
-import { listBrandPosts } from "../_shared/sprout/posts.ts";
+import { listRecentPosts } from "../_shared/sprout/posts.ts";
 import { filterCheckRequest, queueSourceRecollects, recollectEmptyWeeks, recollectSweepDue, runTrendJob, startTrendReplay, startTrendWeek } from "./trends.ts";
 import { liveOnboardingDeps, runSproutOnboardingJob, sproutOnboarding } from "./sproutOnboarding.ts";
 import { onboardingFieldsCheck } from "./fieldsCheck.ts";
@@ -306,7 +306,7 @@ Deno.serve(async (req) => {
       // Trend weeks short of a source: a job for each whose next try has come.
       recollectTrends: () => (recollectSweepDue(new Date()) ? queueSourceRecollects(db, new Date()) : Promise.resolve([])),
       // Posts sent to Sprout, marked published once the profile published them (P61-03).
-      settleSentPosts: () => (sentSweepDue(new Date()) ? settleSentPosts(db, { now: () => new Date(), listPosts: (ids, o) => listBrandPosts(ids, o) }) : Promise.resolve(null)),
+      settleSentPosts: (tickStart) => (sentSweepDue(tickStart) ? settleSentPosts(db, { now: () => new Date(), listPosts: (ids, o) => listRecentPosts(ids, o) }) : Promise.resolve(null)),
       pipelines: {
         lease: () => jobs.leasePipelines(LEASE_SECONDS, PIPELINE_CONCURRENCY),
         run: (job) => runPipelineJob(job, pipelineDeps),

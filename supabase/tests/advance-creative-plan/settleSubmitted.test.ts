@@ -48,4 +48,13 @@ describe("a frame's submitted image job", () => {
     expect(await settleSubmitted(job, d)).toMatchObject({ status: "submitted" });
     expect(updates).toEqual([]);
   });
+
+  // QA hunt 29 Nov 2026 (AC-1): the download used to sit inside the same catch as the look-up.
+  it("is asked again when the finished image cannot be downloaded, and given up after two hours", async () => {
+    const fail = { check: async () => ({ status: "completed", url: "https://hf/img.png" }), store: async () => { throw new Error("The rendered image could not be fetched [403]."); } };
+    const young = deps(fail.check, MADE + 10 * 60_000);
+    expect(await settleSubmitted(job, { ...young.d, store: fail.store })).toMatchObject({ status: "submitted" });
+    const old = deps(fail.check, MADE + STALE_SUBMITTED_MS + 1);
+    expect(await settleSubmitted(job, { ...old.d, store: fail.store })).toMatchObject({ status: "failed", error: "The image service could not say where this image stands." });
+  });
 });
