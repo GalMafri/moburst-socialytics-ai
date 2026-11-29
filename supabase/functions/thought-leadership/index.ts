@@ -29,6 +29,7 @@ import { sweepStuck, type TlJobKind } from "./jobs.ts";
 import { fetchLinkedInImage, runTlRead, TL_READ_FEATURE } from "./readJob.ts";
 import { type Ask, runTlLearn, runTlPref } from "./learn/learnJob.ts";
 import { runTlProof } from "./proof/proofJob.ts";
+import { runTlPlan } from "./plan/planJob.ts";
 import { discoverPages } from "./proof/discover.ts";
 import { allowed, callerFor, isTlAction, sessionToken, standing, type TlActionTable, type TlJobTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
@@ -53,6 +54,7 @@ export const JOBS: TlJobTable = {
     }),
   tl_learn: (db, job, now) => runTlLearn(db, job, { now: () => now, ask, storage: db.storage }),
   tl_pref: (db, job, now) => runTlPref(db, job, { now: () => now, ask }),
+  tl_plan: (db, job, now) => runTlPlan(db, job, { now: () => now, ask }),
   tl_proof: (db, job, now) => runTlProof(db, job, { now: () => now, ask, scrape: scrapeMarkdown, discover: discoverPages, hasKey: () => hasKey("firecrawl") }),
 };
 
