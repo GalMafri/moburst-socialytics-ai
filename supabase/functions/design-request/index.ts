@@ -350,7 +350,10 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   // A still whose platform is uploaded in another shape than 4:5 is planned for that shape (the request's own size).
   const shape = video ? null : plannerShape(request.upload_size, isStoryPost(request));
   // A video is planned in the shape its platform is uploaded in (the request's own size; vertical when it has none).
-  const instruction = video ? videoPlannerPrompt({ ...common, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size) }) : carousel ? carouselPlannerPrompt({ ...common, shape, slides: CAROUSEL_SLIDES }) : plannerPrompt({ ...common, shape, story: isStoryPost(request) });
+  // A video made from the posts still sets its hook the way the brand's own videos set text (29 Nov 2026).
+  const learned = client?.video_style?.profile;
+  const videoText = video && !videoStyle && learned && learned.on_screen_text !== "none" ? String(learned.text_style || "").trim() || null : null;
+  const instruction = video ? videoPlannerPrompt({ ...common, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) : carousel ? carouselPlannerPrompt({ ...common, shape, slides: CAROUSEL_SLIDES }) : plannerPrompt({ ...common, shape, story: isStoryPost(request) });
   let briefs = [] as ReturnType<typeof parseBriefs>;
   for (let attempt = 0; attempt < 2 && briefs.length < OPTIONS_WANTED; attempt++) {
     const result = await anthropicMessages({

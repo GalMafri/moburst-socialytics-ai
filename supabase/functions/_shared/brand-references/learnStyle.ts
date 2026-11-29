@@ -291,6 +291,13 @@ async function readReviews(db: Db, clientId: string): Promise<Review[]> {
   return (data ?? []) as Review[];
 }
 
+/** When each choice was made, by path: how old the team's picks are (corpus.ts, PICKS_FRESH_DAYS). */
+export async function readChoiceTimes(db: Db, clientId: string): Promise<Record<string, string>> {
+  const { data, error } = await db.from("design_reference_choices").select("path, chosen_at").eq("client_id", clientId);
+  if (error) throw new StyleError("provider", "The team's choices could not be read. It will be tried again.");
+  return Object.fromEntries((data ?? []).filter((r: { chosen_at?: string | null }) => r.chosen_at).map((r: { path: string; chosen_at: string }) => [r.path, r.chosen_at]));
+}
+
 export async function readChoices(db: Db, clientId: string): Promise<Record<string, Choice>> {
   const { data, error } = await db.from("design_reference_choices").select("path, choice").eq("client_id", clientId);
   if (error) throw new StyleError("provider", "The team's choices could not be read. It will be tried again.");
@@ -394,7 +401,7 @@ export async function refreshReferences(db: Db, clientId: string, io: RefsIO, pe
   const fingerprint = referenceFingerprint(ids, customer);
   const activeProfiles = (profiles ?? []).map((p: { sprout_profile_id: unknown; network_type: unknown }) => ({ id: String(p.sprout_profile_id), network: String(p.network_type ?? "") }));
 
-  const [stored, choices] = await Promise.all([readReviews(db, clientId), readChoices(db, clientId)]);
+  const [stored, choices, chosenAt] = await Promise.all([readReviews(db, clientId), readChoices(db, clientId), readChoiceTimes(db, clientId)]);
   let reviews = [...stored, ...(await seedReviews(db, clientId, client.harvested_design_references, stored, now))];
   const uploads = asPaths(client.design_references);
   const previous = client.design_style_synthesis && typeof client.design_style_synthesis === "object" ? client.design_style_synthesis : null;
@@ -410,7 +417,7 @@ export async function refreshReferences(db: Db, clientId: string, io: RefsIO, pe
   let candidates: Candidate[] = [];
   let postsRead = 0, removed = 0, reviewed = 0, modelCalls = 0, windowDays = WINDOW_DAYS;
   const inputNow = (): CorpusInput => ({
-    candidates, reviews, choices, uploads, previous: before, lookSince, profilePlatforms, now,
+    candidates, reviews, choices, chosenAt, uploads, previous: before, lookSince, profilePlatforms, now,
     // The social read's scores and the strategy's "not now" platforms (onboarding from social profiles, section 5).
     multiples: perf.multiples, notNow: perf.notNow,
   });

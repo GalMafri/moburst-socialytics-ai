@@ -2774,7 +2774,7 @@ describe("design_refs (references that refresh themselves)", () => {
     const key = await STEPS.design_refs.inputs(db, c, new Map());
     expect(key).toMatch(/^1676448:7,8\|chosen:/);
     // The key ends in the library rule's version: a change of the rule rebuilds every client's library once.
-    expect(key).toMatch(/\|rule:2$/);
+    expect(key).toMatch(/\|rule:3$/);
     db.tables.design_reference_choices.push({ client_id: "c1", path: "c1/social-a.jpg", choice: "kept" });
     const kept = await STEPS.design_refs.inputs(db, c, new Map());
     expect(kept).not.toBe(key);
