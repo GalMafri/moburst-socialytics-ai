@@ -85,6 +85,8 @@ export const APIFY_ACTORS: ApifyActors = {
     { name: "apify/puppeteer-scraper", note: "generic" },
     // Competitor reads: Facebook posts. Another tool on the account ran it on 29 Oct 2026 (cost_unclaimed_runs).
     { name: "apify/facebook-posts-scraper", id: "KoJrdxJCTtpon81KY", note: "competitor reads: Facebook posts" },
+    // Thought leadership: a person's LinkedIn posts. Another tool on the account ran it 24 Oct to 13 Nov 2026 (cost_unclaimed_runs).
+    { name: "harvestapi/linkedin-profile-posts", id: "A3cAPGpwBEG8RJwse", note: "thought leadership: a person's posts; another tool on the account ran it 24 Oct to 13 Nov 2026 (cost_unclaimed_runs)" },
   ],
   // AdVisor's own actors (its paid/config.ts): its runs on the shared account, counted apart and not flagged here.
   others: [
