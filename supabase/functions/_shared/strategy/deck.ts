@@ -262,13 +262,64 @@ function textOf(el: Any): string {
   return (el?.shape?.text?.textElements ?? []).map((t: Any) => t?.textRun?.content ?? "").join("");
 }
 
-/** The template's archetype slides by name, each with its elements' ids. */
-export function findArchetypes(presentation: { slides?: Any[] }): Record<string, { slideId: string; elementIds: string[] }> {
-  const out: Record<string, { slideId: string; elementIds: string[] }> = {};
+/** A template text box holding one {{token}}, drawn one line tall. */
+export interface TokenBox { j: number; token: string; width: number; lineHeight: number; size: number; weight: Weight; transform: Any }
+
+const EMU_PER_PT = 12700;
+/** Regular measures as Medium, so a line is never under-counted. */
+function weightOf(family: unknown): Weight {
+  const f = String(family ?? "");
+  return /Bold|SemiBold/.test(f) ? "Bold" : /Light/.test(f) ? "Light" : "Medium";
+}
+
+function tokenBox(el: Any, j: number): TokenBox | null {
+  const token = /^\{\{([a-z0-9_]+)\}\}\s*$/.exec(textOf(el))?.[1];
+  const size = el?.size, t = el?.transform ?? {};
+  if (!token || !size?.width?.magnitude || !size?.height?.magnitude) return null;
+  const run = ((el?.shape?.text?.textElements ?? []) as Any[]).find((x) => x?.textRun)?.textRun?.style ?? {};
+  const toPt = (v: number, unit: unknown) => (unit === "PT" ? v : v / EMU_PER_PT);
+  return {
+    j, token,
+    width: toPt(size.width.magnitude, size.width.unit) * (t.scaleX ?? 1),
+    lineHeight: toPt(size.height.magnitude, size.height.unit) * (t.scaleY ?? 1),
+    size: Number(run?.fontSize?.magnitude) || 10,
+    weight: weightOf(run?.weightedFontFamily?.fontFamily ?? run?.fontFamily),
+    transform: t,
+  };
+}
+
+/** The template's archetype slides by name, each with its elements' ids and its token text boxes. */
+export function findArchetypes(presentation: { slides?: Any[] }): Record<string, { slideId: string; elementIds: string[]; boxes?: TokenBox[] }> {
+  const out: Record<string, { slideId: string; elementIds: string[]; boxes?: TokenBox[] }> = {};
   for (const slide of presentation.slides ?? []) {
     const elements = (slide.pageElements ?? []) as Any[];
     const marker = elements.map(textOf).map((t) => MARKER.exec(t)?.[1]).find(Boolean);
-    if (marker && !out[marker]) out[marker] = { slideId: String(slide.objectId), elementIds: elements.map((e) => String(e.objectId)) };
+    if (marker && !out[marker]) {
+      const boxes = elements.map(tokenBox).filter((b): b is TokenBox => !!b);
+      out[marker] = { slideId: String(slide.objectId), elementIds: elements.map((e) => String(e.objectId)), ...(boxes.length ? { boxes } : {}) };
+    }
+  }
+  return out;
+}
+
+/**
+ * Each filled box grown down to its text's lines (Neria, 26 Nov 2026: every line looked like its own text box,
+ * since Google keeps the template's one-line height and the text ran out of its box).
+ */
+export function fitRequests(slideId: string, text: Record<string, string>, boxes: TokenBox[], measure: Measure): Any[] {
+  const out: Any[] = [];
+  for (const b of boxes) {
+    const value = text[b.token];
+    if (typeof value !== "string" || !value) continue;
+    const lines = linesOf(measure, value, b.size, b.weight, b.width);
+    if (lines <= 1) continue;
+    const t = b.transform ?? {};
+    out.push({
+      updatePageElementTransform: {
+        objectId: `${slideId}_e${b.j}`, applyMode: "ABSOLUTE",
+        transform: { scaleX: t.scaleX ?? 1, scaleY: (t.scaleY ?? 1) * lines, shearX: t.shearX ?? 0, shearY: t.shearY ?? 0, translateX: t.translateX ?? 0, translateY: t.translateY ?? 0, unit: t.unit ?? "EMU" },
+      },
+    });
   }
   return out;
 }
@@ -284,7 +335,7 @@ export interface DeckRequests {
  * planned slide's archetype (ids set by code), fill it with replaces scoped to
  * that slide, put the slides in order, and delete the archetypes.
  */
-export function deckRequests(plan: DeckPlan, archetypes: ReturnType<typeof findArchetypes>, images: Record<string, string>): DeckRequests {
+export function deckRequests(plan: DeckPlan, archetypes: ReturnType<typeof findArchetypes>, images: Record<string, string>, measure?: Measure): DeckRequests {
   const requests: Any[] = [];
   const required: DeckRequests["required"] = [];
   const ids: string[] = [];
@@ -312,6 +363,8 @@ export function deckRequests(plan: DeckPlan, archetypes: ReturnType<typeof findA
         replace(token, "");
       }
     }
+    const boxes = archetypes[s.archetype]?.boxes;
+    if (measure && boxes?.length) requests.push(...fitRequests(ids[i], s.text, boxes, measure));
   });
   // Google puts each copy right after the slide it copies, so a template
   // slide used twice has its second copy before its first, and one move of

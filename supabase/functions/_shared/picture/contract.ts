@@ -182,7 +182,7 @@ export type SlotFileResult = {
   composed?: FirstPictureFacts;
 };
 /**
- * The first picture as the base (17 Nov 2026, _shared/design/firstPicture.ts).
+ * The first picture as the base (17 Nov 2026, server/src/picture/firstPicture.ts).
  * A cleaned-slot request may carry `first`, the design as the model first
  * drew it (a GET link), and `out`, where the composed picture goes (an
  * upload link): both or neither. The service then composes the first
@@ -218,7 +218,7 @@ export type FirstPictureAsk = { first?: string; out?: string };
  *
  * `by` is "strokes" for a picture composed by the step that is tried when
  * no rectangle could be laid (18 Nov 2026, night,
- * _shared/design/firstPictureStrokes.ts): the patch is then shaped like the
+ * server/src/picture/firstPictureStrokes.ts): the patch is then shaped like the
  * strokes the cleaning took out, wherever they were. It is a composed
  * picture like any other: `box` is the patch's bounds and `share` its part
  * of the picture. `join`, `removed` and the rest of `measured` are still
@@ -230,7 +230,7 @@ export type FirstPictureAsk = { first?: string; out?: string };
 export type FirstPictureFacts = { made: boolean; by?: "strokes"; why?: "first" | "size" | "slot" | "removal" | "join" | "store"; share: number; join: number; removed?: number; measured?: FirstPictureMeasure; box?: Rect };
 /**
  * What a cleaned-slot call read against the pair of pictures itself
- * (_shared/design/firstPicture.ts). `floor`: the largest share of cells far
+ * (server/src/picture/firstPicture.ts). `floor`: the largest share of cells far
  * apart that any place of the slot's size holds elsewhere on the picture,
  * read for a slot at the canvas rectangle with under one fifth of its cells
  * far apart; the logo was removed there when `removed` is above it. `ring`
@@ -268,7 +268,7 @@ export type FirstPictureMeasure = {
 };
 /**
  * What the strokes step read on the pair of pictures when it composed
- * (_shared/design/firstPictureStrokes.ts, where each number's line is).
+ * (server/src/picture/firstPictureStrokes.ts, where each number's line is).
  * `instead`: what the rectangle rule had answered. `agree`: the share of
  * coarse cells on which the two pictures are far apart (a pair holds at
  * most one tenth). `cluster`: the rectangle around the pixels the cleaning

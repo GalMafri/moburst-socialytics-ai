@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { deckName, deckRequests, findArchetypes, linesOf, planDeck, rows, unfilled, weightRequests, type DeckInput, type Measure } from "../../../functions/_shared/strategy/deck";
+import { deckName, deckRequests, findArchetypes, fitRequests, linesOf, planDeck, rows, unfilled, weightRequests, type DeckInput, type Measure } from "../../../functions/_shared/strategy/deck";
 import { DECK_LAYOUT, cardTextWidth } from "../../../functions/_shared/strategy/deckLayout";
 
 /** Geist at about half an em a character, as mbdeck's fallback measures it. */
@@ -115,7 +115,7 @@ describe("the requests", () => {
   it("duplicates each slide's archetype with ids set by code, scopes every replace to its slide, orders the slides and deletes the archetypes", () => {
     const plan = planDeck(input(1, 2), measure);
     const arch = findArchetypes(template);
-    expect(arch["cards-2"]).toEqual({ slideId: "s2", elementIds: ["m2", "t2"] });
+    expect(arch["cards-2"]).toMatchObject({ slideId: "s2", elementIds: ["m2", "t2"] });
     const { requests, required } = deckRequests(plan, arch, { start: "https://signed/start.png", mix: "https://signed/mix.png", logo: "https://signed/logo.png" });
     const dups = requests.filter((r) => r.duplicateObject);
     expect(dups).toHaveLength(plan.slides.length);
@@ -173,6 +173,27 @@ describe("the requests", () => {
     expect(unfilled(required, replies)).toEqual([]);
     replies[required[3].index] = { replaceAllText: {} };
     expect(unfilled(required, replies)).toEqual([`slide ${required[3].slide + 1}: {{${required[3].token}}}`]);
+  });
+
+  // Neria, Social AI sync, 26 Nov 2026: in Google Slides every line looked like its own text box.
+  it("makes each filled text box as tall as its text, keeping its place and width", () => {
+    const box = (id: string, text: string, h: number, family = "Geist Light") => ({
+      objectId: id, size: { width: { magnitude: 200 * 12700, unit: "EMU" }, height: { magnitude: h * 12700, unit: "EMU" } },
+      transform: { scaleX: 1, scaleY: 1, translateX: 5000, translateY: 7000, unit: "EMU" },
+      shape: { text: { textElements: [{ startIndex: 0, endIndex: text.length, textRun: { content: text, style: { fontFamily: family, fontSize: { magnitude: 10, unit: "PT" } } } }] } },
+    });
+    const tpl = { slides: [{ objectId: "s0", pageElements: [el("m0", "{{a:cover-2}}"), box("b1", "{{client_title}}", 54, "Geist Bold"), box("b2", "{{period}}", 14.8)] }] };
+    const arch = findArchetypes(tpl);
+    expect(arch["cover-2"].boxes?.map((b) => [b.j, b.token, b.lineHeight, b.weight])).toEqual([[1, "client_title", 54, "Bold"], [2, "period", 14.8, "Light"]]);
+    // Ten points a character: "Adaptive Sound Technologies" takes two lines of 200pt, the period one.
+    const wide: typeof measure = (t) => t.length * 10;
+    const reqs = fitRequests("deck_01", { client_title: "Adaptive Sound Technologies", period: "Nov 2026" }, arch["cover-2"].boxes!, wide);
+    expect(reqs).toEqual([{ updatePageElementTransform: { objectId: "deck_01_e1", applyMode: "ABSOLUTE", transform: { scaleX: 1, scaleY: 2, shearX: 0, shearY: 0, translateX: 5000, translateY: 7000, unit: "EMU" } } }]);
+    // The plan's requests carry the fit, before the slides move and the archetypes go.
+    const { requests } = deckRequests({ slides: [{ archetype: "cover-2", text: { client_title: "Adaptive Sound Technologies", period: "Nov 2026" }, images: {} }], charts: {}, over: [] }, arch, {}, wide);
+    const at = requests.findIndex((r) => r.updatePageElementTransform);
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(requests.findIndex((r) => r.updateSlidesPosition));
   });
 
   it("stops when the template lacks a slide the plan needs", () => {

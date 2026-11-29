@@ -79,11 +79,7 @@ export function siteDomain(websiteUrl: string): string | null {
   }
 }
 
-/**
- * The search results that name the brand's own site in their title or description. A client's own profile found by
- * a search must link its site (EPIC Studios, 29 Nov 2026: the search took "Epic Studios | Norwich", a music venue's
- * Facebook page, beside E.P.I.C. Studios's TikTok, whose bio links epicstudios.ai).
- */
+/** Results naming the brand's own site (EPIC Studios, 29 Nov 2026: a Norwich venue's page matched by name alone). */
 export function resultsLinkingSite<T extends { title?: string; description?: string }>(results: T[], domain: string): T[] {
   const d = domain.toLowerCase();
   return results.filter((r) => `${r.title ?? ""} ${r.description ?? ""}`.toLowerCase().includes(d));
@@ -128,11 +124,8 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
 }
 
 /**
- * A client's own public profiles when neither its homepage's links nor RivalIQ gave any (EPIC Studios, Faranak:
- * Lital, 26 Nov 2026, "didn't we say we will be able to scrape these?"). With a website, the same reads as a
- * competitor's (rendered homepage, contact and about pages, then the profile search, whose results must name the
- * client's site); with none, the profile search by name alone. A search result counts only when its title names the brand, and a one-word name only on an exact
- * account name (extractIndexedProfiles).
+ * A client's own profiles when its homepage and RivalIQ gave none (Lital, 26 Nov 2026): a competitor's reads, whose
+ * search results must name the client's site; with no website, the search by name alone (extractIndexedProfiles).
  */
 export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
   if (brand.website && validWebsite(brand.website)) {
