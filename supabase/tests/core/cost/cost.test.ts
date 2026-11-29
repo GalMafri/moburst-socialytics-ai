@@ -244,3 +244,60 @@ describe("shared tools are priced per unit, at what Moburst pays", () => {
     expect(usd("gamma", "generation", { credits: 63 })).toBe(0.252);
   });
 });
+
+describe("Managed Agents sessions", () => {
+  // The video sandbox's calls, as found live on 29 Nov 2026: create, look while running, look once finished.
+  const session = (over: Record<string, unknown> = {}) => ({
+    type: "session", id: "sesn_1", status: "idle",
+    agent: { type: "agent", id: "agent_1", model: { id: "claude-haiku-5-5", speed: "standard" } },
+    usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 }, list_cost: { amount: "0", currency: "USD" }, active_seconds: 0 },
+    ...over,
+  });
+  const finished = session({
+    status: "idle",
+    usage: { input_tokens: 5084, output_tokens: 43, cache_read_input_tokens: 12000, cache_creation: { ephemeral_5m_input_tokens: 2000, ephemeral_1h_input_tokens: 0 }, list_cost: { amount: "1", currency: "USD" }, active_seconds: 90 },
+  });
+
+  it("records nothing for the create answer or while the session runs, then its model's tokens and its runtime once finished", async () => {
+    let answer: unknown = session();
+    const h = harness(PRICES, () => json(answer));
+    await h.meter.fetch(ctx(), "anthropic", "/v1/sessions", { method: "POST", body: JSON.stringify({ agent: { type: "agent", id: "agent_1" } }) });
+    answer = session({ status: "running" });
+    await h.meter.fetch(ctx(), "anthropic", "/v1/sessions/sesn_1");
+    answer = { data: [{ type: "agent.message", content: [{ type: "text", text: "ok" }] }], has_more: false };
+    await h.meter.fetch(ctx(), "anthropic", "/v1/sessions/sesn_1/events?limit=200");
+    expect(h.rows).toEqual([]);
+
+    answer = finished;
+    await h.meter.fetch(ctx(), "anthropic", "/v1/sessions/sesn_1");
+    expect(h.rows.map((r) => [r.resource, r.quantities, r.cost_usd, r.cost_source, r.price_ref, r.idempotency_key])).toEqual([
+      ["claude-haiku-5-5", { input_tokens: 5084, cache_write_tokens: 2000, cache_read_tokens: 12000, output_tokens: 43 }, 0.0009, "priced", "anthropic:claude-haiku-5-5@2026-01-01", "anthropic-session:sesn_1"],
+      ["managed-agents-session", { session_seconds: 90 }, 0.002, "priced", "anthropic:managed-agents-session@2026-01-01", "anthropic-session:sesn_1:runtime"],
+    ]);
+    expect(h.rows.every((r) => r.provider_ref === "sesn_1" && r.client_id === "c1" && r.feature === "weekly_report.vision")).toBe(true);
+  });
+
+  it("a session read again after it finished keeps the same keys, so it is recorded once", () => {
+    const read = () => READERS.anthropic({ method: "GET", path: "/v1/sessions/sesn_1", requestResource: null, durationMs: 1 }, { status: 200, headers: new Headers(), body: finished, kind: "json" });
+    expect(read().map((u) => u.idempotencyKey)).toEqual(read().map((u) => u.idempotencyKey));
+  });
+
+  it("records a terminated session, and nothing for a running or rescheduling one", () => {
+    const read = (body: unknown) => READERS.anthropic({ method: "GET", path: "/v1/sessions/sesn_1", requestResource: null, durationMs: 1 }, { status: 200, headers: new Headers(), body, kind: "json" });
+    expect(read({ ...finished, status: "terminated" }).map((u) => u.resource)).toEqual(["claude-haiku-5-5", "managed-agents-session"]);
+    expect(read({ ...finished, status: "running" })).toEqual([]);
+    expect(read({ ...finished, status: "rescheduling" })).toEqual([]);
+  });
+
+  it("reads an agent model given as a bare string", () => {
+    const body = { ...finished, agent: { type: "agent", id: "agent_1", model: "claude-haiku-5-5" } };
+    const [tokens] = READERS.anthropic({ method: "GET", path: "/v1/sessions/sesn_1", requestResource: null, durationMs: 1 }, { status: 200, headers: new Headers(), body, kind: "json" });
+    expect(tokens.resource).toBe("claude-haiku-5-5");
+  });
+
+  it("an answer whose usage is all zeros writes no row", async () => {
+    const h = harness(PRICES, () => json({ id: "msg_0", model: "claude-haiku-5-5", usage: { input_tokens: 0, output_tokens: 0 } }));
+    await h.meter.fetch(ctx(), "anthropic", "/v1/messages", { method: "POST" });
+    expect(h.rows).toEqual([]);
+  });
+});
