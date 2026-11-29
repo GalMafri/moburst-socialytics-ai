@@ -293,9 +293,10 @@ async function readReviews(db: Db, clientId: string): Promise<Review[]> {
 
 /** When each choice was made, by path: how old the team's picks are (corpus.ts, PICKS_FRESH_DAYS). */
 export async function readChoiceTimes(db: Db, clientId: string): Promise<Record<string, string>> {
-  const { data, error } = await db.from("design_reference_choices").select("path, chosen_at").eq("client_id", clientId);
+  const { data, error } = await db.from("design_reference_choices").select("path, chosen_at, source").eq("client_id", clientId);
   if (error) throw new StyleError("provider", "The team's choices could not be read. It will be tried again.");
-  return Object.fromEntries((data ?? []).filter((r: { chosen_at?: string | null }) => r.chosen_at).map((r: { path: string; chosen_at: string }) => [r.path, r.chosen_at]));
+  // A converted row's chosen_at is when the conversion ran, never when anyone chose it.
+  return Object.fromEntries((data ?? []).filter((r: { chosen_at?: string | null; source?: string | null }) => r.chosen_at && r.source !== "conversion").map((r: { path: string; chosen_at: string }) => [r.path, r.chosen_at]));
 }
 
 export async function readChoices(db: Db, clientId: string): Promise<Record<string, Choice>> {
