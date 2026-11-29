@@ -18,6 +18,13 @@
 //   - sweepStuck: the worker closes a dead job without calling back here, so
 //     every job run and user action first puts right what such a job left.
 //
+// Order rule for every action and job (the sweep depends on it): queue the
+// job first, then set the row that says work is under way (a person to
+// `reading`, a piece's image_source to `pending`). The sweep reads those rows
+// first and the open jobs after, so a row it sees as under way always has its
+// job in what it reads next. A claim is set together with its job's id, so
+// drafting needs nothing more.
+//
 // Jobs that look again later answer { status: "queued", available_at,
 // deferred: true }, never "waiting"; a stage that moves on answers
 // resetAttempts: true (run-scheduled-jobs/worker.ts, migration 20261113103000).
@@ -172,6 +179,13 @@ export async function claim(db: Db, pieceId: string, jobId: string, now: Date): 
  */
 export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{ pieces: number; people: number; images: number }> {
   const at = now.toISOString();
+  // The rows that say work is under way first, the open jobs after (the order rule in the header):
+  // a job queued before its row was set is then always in the open jobs read below.
+  const drafting = (must(await db.from("tl_pieces").select("id, claim_job_id, status_before_claim, body").eq("client_id", clientId).eq("status", "drafting"), "read the pieces being drafted") ??
+    []) as Array<{ id: string; claim_job_id: string | null; status_before_claim: string | null; body: string | null }>;
+  const stuckPeople = (must(await db.from("tl_people").select("id").eq("client_id", clientId).eq("status", "reading"), "read the people being read") ?? []) as Array<{ id: string }>;
+  const waiting = (must(await db.from("tl_pieces").select("id").eq("client_id", clientId).eq("image_source", "pending"), "read the pieces waiting for an image") ?? []) as Array<{ id: string }>;
+
   const open = (must(await db.from("scheduled_jobs").select("id, kind, payload").eq("client_id", clientId).in("kind", KINDS).in("status", OPEN), "read the open jobs") ??
     []) as Array<{ id: string; kind: TlJobKind; payload: Record<string, unknown> | null }>;
   const openIds = new Set(open.map((j) => j.id));
@@ -180,8 +194,6 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
   const imaging = openFor(["tl_image"], "piece_id");
 
   // Pieces left drafting. A claim held by a job filed under another client is looked up by id, so it is never taken.
-  const drafting = (must(await db.from("tl_pieces").select("id, claim_job_id, status_before_claim, body").eq("client_id", clientId).eq("status", "drafting"), "read the pieces being drafted") ??
-    []) as Array<{ id: string; claim_job_id: string | null; status_before_claim: string | null; body: string | null }>;
   const unknown = [...new Set(drafting.map((p) => p.claim_job_id).filter((id): id is string => !!id && !openIds.has(id)))];
   if (unknown.length) {
     const more = (must(await db.from("scheduled_jobs").select("id").in("id", unknown).in("status", OPEN), "read the claiming jobs") ?? []) as Array<{ id: string }>;
@@ -197,7 +209,6 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
   }
 
   // People left reading.
-  const stuckPeople = (must(await db.from("tl_people").select("id").eq("client_id", clientId).eq("status", "reading"), "read the people being read") ?? []) as Array<{ id: string }>;
   let people = 0;
   for (const p of stuckPeople) {
     if (reading.has(p.id)) continue;
@@ -206,7 +217,6 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
   }
 
   // Pieces left waiting for an image.
-  const waiting = (must(await db.from("tl_pieces").select("id").eq("client_id", clientId).eq("image_source", "pending"), "read the pieces waiting for an image") ?? []) as Array<{ id: string }>;
   let images = 0;
   for (const p of waiting) {
     if (imaging.has(p.id)) continue;
@@ -224,8 +234,11 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
   }
 
   // Candidate images of people no longer reading (the read copies them, the learning job keeps the graphics and deletes the rest).
+  // The people are read after the releases above, so someone set back to reading meanwhile is left alone, and so is anyone
+  // with an open read or learn job (queued before the person is set to reading).
   const everyone = (must(await db.from("tl_people").select("id, status").eq("client_id", clientId), "read the people") ?? []) as Array<{ id: string; status: string }>;
-  await Promise.all(everyone.filter((p) => p.status !== "reading").map((p) => dropCandidates(db, `${clientId}/people/${p.id}/candidates`)));
+  const done = everyone.filter((p) => p.status !== "reading" && !reading.has(p.id));
+  await Promise.all(done.map((p) => dropCandidates(db, `${clientId}/people/${p.id}/candidates`)));
 
   return { pieces, people, images };
 }

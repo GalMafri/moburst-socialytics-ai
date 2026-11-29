@@ -304,6 +304,51 @@ describe("sweepStuck", () => {
     expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_proof")).toHaveLength(0);
   });
 
+  it("leaves a read and an image started while it runs alone (job queued first, then the row set)", async () => {
+    // "Read again" and "Generate image" land between the sweep's first read and its second one.
+    const m = memDb({
+      app_settings: [spend()], clients: [client()], tl_proof: [], scheduled_jobs: [],
+      tl_people: [person({ id: "p-new", status: "ready" })],
+      tl_pieces: [piece({ id: "pc-new", status: "draft", image_source: null })],
+    }, { files: { [BUCKET]: ["c1/people/p-new/candidates/1.jpg"] } });
+    let fired = false;
+    const act = () => {
+      m.rows("scheduled_jobs").push(jobRow({ id: "j-read", kind: "tl_read", payload: { person_id: "p-new" } }), jobRow({ id: "j-image", kind: "tl_image", payload: { piece_id: "pc-new", person_id: "p-new" } }));
+      m.rows("tl_people")[0].status = "reading";
+      m.rows("tl_pieces")[0].image_source = "pending";
+    };
+    const racing = {
+      storage: m.db.storage,
+      from(t: string) {
+        const b = m.db.from(t);
+        const then = b.then.bind(b);
+        b.then = ((resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => then((v) => {
+          if (!fired) {
+            fired = true;
+            act();
+          }
+          return resolve(v);
+        }, reject)) as typeof b.then;
+        return b;
+      },
+    };
+    expect(await sweepStuck(racing, "c1", NOW)).toEqual({ pieces: 0, people: 0, images: 0 });
+    expect(fired).toBe(true);
+    expect(m.rows("tl_people")[0].status).toBe("reading");
+    expect(m.rows("tl_pieces")[0].image_source).toBe("pending");
+    expect(m.files(BUCKET)).toEqual(["c1/people/p-new/candidates/1.jpg"]);
+  });
+
+  it("keeps the candidates of a person whose read is queued but who is not reading yet", async () => {
+    const m = memDb({
+      app_settings: [spend()], clients: [client()], tl_proof: [], tl_pieces: [],
+      tl_people: [person({ id: "p-queued", status: "read_failed" }), person({ id: "p-old", status: "ready" })],
+      scheduled_jobs: [jobRow({ id: "j-read", kind: "tl_read", payload: { person_id: "p-queued" } })],
+    }, { files: { [BUCKET]: ["c1/people/p-queued/candidates/1.jpg", "c1/people/p-old/candidates/1.jpg"] } });
+    await sweepStuck(m.db, "c1", NOW);
+    expect(m.files(BUCKET)).toEqual(["c1/people/p-queued/candidates/1.jpg"]);
+  });
+
   it("sends a drafting piece with no previous status back to a draft or an idea", async () => {
     const m = memDb({
       app_settings: [spend()], clients: [client()], tl_people: [], tl_proof: [], scheduled_jobs: [],
