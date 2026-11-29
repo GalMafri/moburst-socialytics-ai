@@ -150,6 +150,14 @@ export function topicRows<T extends { topic: string; key?: string }>(topics: T[]
   return out;
 }
 
+/**
+ * Room for the topic pass's answer. 29 Nov 2026: at 2,000 tokens the answers of
+ * three of the first fifteen feeds built from the public reads (eight topics
+ * with their post links) were cut off mid-JSON and read as "no answer", retried
+ * and failed the same way.
+ */
+export const TOPIC_MAX_TOKENS = 4000;
+
 /** Topics that two or more companies posted about in the window, with confidence. */
 async function detectTopics(clientId: string, clientName: string, posts: any[], start: string, end: string, by: FeedRefreshEnv["by"], known: KnownTopic[]): Promise<Topic[]> {
   if (posts.length < 2 || !(await hasKey("anthropic"))) return [];
@@ -172,7 +180,7 @@ async function detectTopics(clientId: string, clientName: string, posts: any[], 
     r = await anthropicFetch(costCtx({ clientId, feature: "competitors.feed_refresh", ...by }), "/v1/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 2000, messages: [{ role: "user", content: prompt }] }),
+      body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: TOPIC_MAX_TOKENS, messages: [{ role: "user", content: prompt }] }),
     });
   } catch (e) {
     console.error("[refresh-competitor-feed] model unreachable", e instanceof Error ? e.message : String(e));
