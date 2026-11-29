@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
-import { figuresOf, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership/draft/checks.ts";
-import { checkPrompt, parseCheck } from "../../functions/thought-leadership/draft/prompt.ts";
-import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership/draft/draftJob.ts";
+import { figuresOf, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
+import { checkPrompt, parseCheck } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const DAY = 86_400_000;

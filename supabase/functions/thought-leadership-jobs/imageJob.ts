@@ -3,12 +3,12 @@
 import { type CallEnv, callFunction } from "../_shared/invoke.ts";
 import { REFERENCE_PIPELINE_V1 } from "../_shared/design-prompts/personLook.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
+import { IMAGE_BUCKET } from "./common.ts";
 import { stillRunnable } from "./jobs.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
-export const IMAGE_BUCKET = "generated-media";
 export const IMAGE_TIMEOUT_MS = 120_000;
 export const DEFER_MINUTES = 2;
 export const RETRY_MINUTES = 5;

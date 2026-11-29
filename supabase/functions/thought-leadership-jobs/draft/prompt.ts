@@ -138,10 +138,6 @@ export function draftText(d: Draft): string {
   return [d.title, d.seo_title, d.seo_description, d.hook, ...d.sections.flatMap((s) => [s.heading, s.body])].filter(Boolean).join("\n");
 }
 
-export function articleMarkdown(d: Pick<ArticleDraft, "hook" | "sections">): string {
-  return [d.hook, ...d.sections.map((s) => `## ${s.heading}\n\n${s.body}`)].filter((x) => x && x.trim()).join("\n\n");
-}
-
 export function fit(s: string, max: number): string {
   const t = s.replace(/\s+/g, " ").trim();
   if (t.length <= max) return t;

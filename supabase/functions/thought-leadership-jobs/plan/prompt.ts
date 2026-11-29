@@ -1,7 +1,7 @@
 // Plan slots, used angles, proof options and the plan prompt.
 
-export const DEFAULT_CADENCE = { posts_per_week: 2, articles_per_month: 1 } as const;
-export const PLAN_WEEKS = 4;
+import { DEFAULT_CADENCE, PLAN_WEEKS } from "../common.ts";
+
 export const USED_ANGLES_CAP = 120;
 export const PROOF_PERSON_WEEKS = 8;
 export const PROOF_COMPANY_WEEKS = 3;

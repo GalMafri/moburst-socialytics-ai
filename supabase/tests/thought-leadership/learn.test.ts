@@ -8,9 +8,9 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
-import { engagement, performanceOf } from "../../functions/thought-leadership/learn/performance.ts";
-import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership/learn/learnJob.ts";
-import { DECIDE, decideAt } from "../../functions/thought-leadership/learn/prompts.ts";
+import { engagement, performanceOf } from "../../functions/thought-leadership-jobs/learn/performance.ts";
+import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
+import { DECIDE, decideAt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
 import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");

@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The thought leadership function's door (thought-leadership/index.ts) and who
+// The thought leadership doors (thought-leadership/index.ts for actions,
+// thought-leadership-jobs/index.ts for jobs) and who
 // may do what (access.ts): the client of an action comes from the row acted
 // on, every other id in the body must belong to that client, the operational
 // secret never stands in for a person, and the rule table of spec section 7
@@ -43,6 +44,7 @@ vi.mock("../../functions/_shared/supabase.ts", () => ({
 const ENV: Record<string, string> = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service", SOCIALYTICS_N8N_SECRET: "op-secret" };
 vi.stubGlobal("Deno", { env: { get: (k: string) => ENV[k] }, serve: () => undefined });
 const door = await import("../../functions/thought-leadership/index.ts");
+const jobsDoor = await import("../../functions/thought-leadership-jobs/index.ts");
 
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const A = u(1), B = u(2), C = u(3);
@@ -318,7 +320,11 @@ describe("the door", () => {
   const NOW = new Date("2026-11-30T09:00:00.000Z");
   function deps(over: Partial<Parameters<typeof door.handle>[1]> = {}) {
     const w = world();
-    return { w, d: { db: () => w.db, secret: "op-secret", now: () => NOW, actions: {}, jobs: {}, ...over } };
+    return { w, d: { db: () => w.db, now: () => NOW, actions: {}, ...over } };
+  }
+  function jobDeps(over: Partial<Parameters<typeof jobsDoor.handle>[1]> = {}) {
+    const w = world();
+    return { w, d: { db: () => w.db, secret: "op-secret", now: () => NOW, jobs: {}, ...over } };
   }
   const read = async (res: Response) => ({ status: res.status, cors: res.headers.get("Access-Control-Allow-Origin"), body: await res.json().catch(() => null) });
   const job = (over: Partial<ScheduledJob> = {}): ScheduledJob => ({
@@ -337,31 +343,39 @@ describe("the door", () => {
 
   it("starts with empty tables that later tasks fill", () => {
     expect(door.ACTIONS).toBeTypeOf("object");
-    expect(door.JOBS).toBeTypeOf("object");
+    expect(jobsDoor.JOBS).toBeTypeOf("object");
+  });
+
+  it("runs no job at the actions door", async () => {
+    const tl_read = vi.fn();
+    const { d } = deps();
+    const res = await door.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), { ...d, jobs: { tl_read } } as typeof d);
+    expect(res.status).toBe(400);
+    expect(tl_read).not.toHaveBeenCalled();
   });
 
   describe("job mode", () => {
     it("requires the operational secret", async () => {
-      const { d } = deps();
-      expect(await read(await door.handle(req({ mode: "job", job: job() }), d))).toMatchObject({ status: 401, cors: "*" });
-      expect((await door.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "wrong" }), d)).status).toBe(401);
-      expect((await door.handle(req({ mode: "job", job: job() }, bearer("tok-admin")), d)).status).toBe(401);
+      const { d } = jobDeps();
+      expect(await read(await jobsDoor.handle(req({ mode: "job", job: job() }), d))).toMatchObject({ status: 401, cors: "*" });
+      expect((await jobsDoor.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "wrong" }), d)).status).toBe(401);
+      expect((await jobsDoor.handle(req({ mode: "job", job: job() }, bearer("tok-admin")), d)).status).toBe(401);
     });
 
     it("refuses every caller when the secret is not configured", async () => {
-      const { d } = deps({ secret: undefined });
-      expect((await door.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), d)).status).toBe(500);
+      const { d } = jobDeps({ secret: undefined });
+      expect((await jobsDoor.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), d)).status).toBe(500);
     });
 
     it("answers a failed outcome for a kind with no handler, so the worker records it", async () => {
-      const { d } = deps();
-      expect(await read(await door.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), d))).toEqual({ status: 200, cors: "*", body: { status: "failed", reason: "no handler for tl_read" } });
+      const { d } = jobDeps();
+      expect(await read(await jobsDoor.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), d))).toEqual({ status: 200, cors: "*", body: { status: "failed", reason: "no handler for tl_read" } });
     });
 
     it("refuses a job that is not a thought leadership one", async () => {
-      const { d } = deps();
-      expect((await door.handle(req({ mode: "job", job: job({ kind: "social_read" }) }, { "x-cron-secret": "op-secret" }), d)).status).toBe(400);
-      expect((await door.handle(req({ mode: "job", job: { kind: "tl_read" } }, { "x-cron-secret": "op-secret" }), d)).status).toBe(400);
+      const { d } = jobDeps();
+      expect((await jobsDoor.handle(req({ mode: "job", job: job({ kind: "social_read" }) }, { "x-cron-secret": "op-secret" }), d)).status).toBe(400);
+      expect((await jobsDoor.handle(req({ mode: "job", job: { kind: "tl_read" } }, { "x-cron-secret": "op-secret" }), d)).status).toBe(400);
     });
 
     it("sweeps the job's client, then runs the handler and answers its outcome", async () => {
@@ -369,9 +383,9 @@ describe("the door", () => {
         const stuck = await db.from("tl_people").select("status").eq("id", P_READING).maybeSingle();
         return { status: "done" as const, result: { stuck: (stuck.data as { status: string }).status, job: j.id } };
       });
-      const { w, d } = deps({ jobs: { tl_read } });
+      const { w, d } = jobDeps({ jobs: { tl_read } });
       w.rows("tl_people").push({ id: P_READING, client_id: A, user_id: null, status: "reading", archived_at: null });
-      const res = await read(await door.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), d));
+      const res = await read(await jobsDoor.handle(req({ mode: "job", job: job() }, { "x-socialytics-secret": "op-secret" }), d));
       expect(res).toEqual({ status: 200, cors: "*", body: { status: "done", result: { stuck: "read_failed", job: u(70) } } });
     });
   });

@@ -3,8 +3,7 @@
 import type { Target, TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
 import { queueJob, spendOn } from "../jobs.ts";
-import { IMAGE_BUCKET } from "../imageJob.ts";
-import { articleMarkdown } from "../draft/prompt.ts";
+import { articleMarkdown, IMAGE_BUCKET } from "../common.ts";
 import { addSignal } from "./preferences.ts";
 import { type ActionDeps, DAY, LIMITS, limitJobs, must, NOT_FOUND, requester, TAG, textField } from "./limits.ts";
 

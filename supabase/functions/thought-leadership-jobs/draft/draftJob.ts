@@ -10,9 +10,10 @@ import { claim, queueJob, stillRunnable } from "../jobs.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { PLATFORM } from "../learn/prompts.ts";
 import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
+import { articleMarkdown } from "../common.ts";
 import { maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
 import {
-  type ArticleOutline, articleMarkdown, type CheckVerdict, checkPrompt, type Draft, draftText, fit, outlinePrompt, parseArticle, parseCheck, parseOutline, parsePost,
+  type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, outlinePrompt, parseArticle, parseCheck, parseOutline, parsePost,
   parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
 } from "./prompt.ts";
 

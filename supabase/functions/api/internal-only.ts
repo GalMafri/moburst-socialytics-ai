@@ -27,4 +27,5 @@ export const INTERNAL_ONLY: Record<string, string> = {
   mcp: "The Claude connector; the API page shows its address. It starts the public actions itself, through its work tools.",
   "research-brand-identity": "Reads a brand from its website on the setup page and saves nothing; the client lifecycle reads the brand on its own.",
   "thought-leadership": "new feature; public actions come later",
+  "thought-leadership-jobs": "new feature's background jobs; only the scheduled-jobs worker calls it",
 };

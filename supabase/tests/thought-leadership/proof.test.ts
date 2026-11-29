@@ -15,8 +15,8 @@ import { useTestMeter } from "../paid/testMeter.ts";
 import { costCtx } from "../../functions/_shared/paid/index.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import { httpUrl, normalise, ownDomain, quoteFound } from "../../functions/thought-leadership/proof/normalise.ts";
-import { discoverPages, MAX_SITE_PAGES } from "../../functions/thought-leadership/proof/discover.ts";
-import { PAGE_TEXT_MAX, PROOF_FEATURE, runTlProof, type TlProofDeps } from "../../functions/thought-leadership/proof/proofJob.ts";
+import { discoverPages, MAX_SITE_PAGES } from "../../functions/thought-leadership-jobs/proof/discover.ts";
+import { PAGE_TEXT_MAX, PROOF_FEATURE, runTlProof, type TlProofDeps } from "../../functions/thought-leadership-jobs/proof/proofJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 

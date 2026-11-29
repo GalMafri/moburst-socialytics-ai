@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import { type CallEnv, callFunction, type CallResult } from "../../functions/_shared/invoke.ts";
-import { DEFER_MINUTES, IMAGE_BUCKET, IMAGE_TIMEOUT_MS, runTlImage } from "../../functions/thought-leadership/imageJob.ts";
+import { DEFER_MINUTES, IMAGE_TIMEOUT_MS, runTlImage } from "../../functions/thought-leadership-jobs/imageJob.ts";
+import { IMAGE_BUCKET } from "../../functions/thought-leadership/common.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);

@@ -4,7 +4,7 @@ import type { TlActionHandler } from "../access.ts";
 import { findPrice } from "../../_shared/cost/price.ts";
 import { PRICES } from "../../_shared/cost/pricing.ts";
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
-import { DEFAULT_CADENCE, PLAN_WEEKS } from "../plan/prompt.ts";
+import { DEFAULT_CADENCE, PLAN_WEEKS } from "../common.ts";
 import { type ActionDeps, must } from "./limits.ts";
 
 export const APIFY = { actor: "harvestapi/linkedin-profile-posts", tier: "Silver", per_post: 0.00175, per_empty_query: 0.001, per_start: 0.00005, read_on: "2026-11-29" } as const;

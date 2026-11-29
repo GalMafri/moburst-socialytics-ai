@@ -7,11 +7,12 @@
 import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
+import { DEFAULT_CADENCE, PLAN_WEEKS } from "../../functions/thought-leadership/common.ts";
 import {
-  DEFAULT_CADENCE, openSlots, parsePlan, planPrompt, PLAN_WEEKS, type ProofOption, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, STALE_DAYS,
+  openSlots, parsePlan, planPrompt, type ProofOption, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, STALE_DAYS,
   USED_ANGLES_CAP, usedAngles,
-} from "../../functions/thought-leadership/plan/prompt.ts";
-import { PLAN_FEATURE, runTlPlan } from "../../functions/thought-leadership/plan/planJob.ts";
+} from "../../functions/thought-leadership-jobs/plan/prompt.ts";
+import { PLAN_FEATURE, runTlPlan } from "../../functions/thought-leadership-jobs/plan/planJob.ts";
 
 // A Monday: the window is Tuesday 1 Dec to Monday 28 Dec 2026, whose first Wednesday of a month is 2 Dec.
 const NOW = new Date("2026-11-30T09:00:00.000Z");

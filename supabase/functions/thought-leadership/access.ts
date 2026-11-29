@@ -3,8 +3,6 @@
 import { AuthzError, bearerToken, OAUTH_READ_ONLY, oauthClientOf, SERVER_SECRET_HEADER } from "../_shared/auth/authz.ts";
 import { requireMember } from "../_shared/auth/requireMember.ts";
 import { createClient } from "../_shared/supabase.ts";
-import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
-import type { TlJobKind } from "./jobs.ts";
 import { HttpError } from "./http.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -42,9 +40,6 @@ export interface Target {
 
 export type TlActionHandler = (db: Db, caller: TlCaller, target: Target, body: Record<string, unknown>) => Promise<unknown>;
 export type TlActionTable = Partial<Record<TlAction, TlActionHandler>>;
-
-export type TlJobHandler = (db: Db, job: ScheduledJob, now: Date) => Promise<JobOutcome>;
-export type TlJobTable = Partial<Record<TlJobKind, TlJobHandler>>;
 
 type RowKind = "person" | "piece" | "proof" | "own_post";
 const ROW: Record<RowKind, { key: string; table: string; columns: string }> = {

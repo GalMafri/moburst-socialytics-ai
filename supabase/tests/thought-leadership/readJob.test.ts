@@ -15,7 +15,7 @@ import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled
 import { POSTS_ACTOR, postsInput } from "../../functions/thought-leadership/reader.ts";
 import {
   FIRST_READ_DAYS, GIVE_UP_MINUTES, LOOK_AGAIN_MINUTES, MAX_LOOK_IMAGES, READ_MAX_POSTS, RUN_RETRIES, runTlRead,
-} from "../../functions/thought-leadership/readJob.ts";
+} from "../../functions/thought-leadership-jobs/readJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const BUCKET = "design-references";
@@ -406,10 +406,10 @@ describe("runTlRead: a read that fails", () => {
 
 describe("wiring", () => {
   it("is the tl_read handler, its Apify calls costed to the job's client as tl.read", () => {
-    const index = readFileSync(join(functionsDir, "thought-leadership", "index.ts"), "utf8");
+    const index = readFileSync(join(functionsDir, "thought-leadership-jobs", "index.ts"), "utf8");
     expect(index).toMatch(/tl_read: \(db, job, now\) =>\s*runTlRead\(/);
     expect(index).toContain('costCtx({ clientId: j.client_id, feature: TL_READ_FEATURE, actor: "schedule", executionId: j.id })');
-    const readJob = readFileSync(join(functionsDir, "thought-leadership", "readJob.ts"), "utf8");
+    const readJob = readFileSync(join(functionsDir, "thought-leadership-jobs", "readJob.ts"), "utf8");
     expect(readJob).toContain('export const TL_READ_FEATURE = "tl.read";');
     expect(readJob).not.toMatch(/sweepStuck/);
   });

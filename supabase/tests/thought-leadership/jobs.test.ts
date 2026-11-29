@@ -41,14 +41,14 @@ describe("wiring", () => {
   const config = readFileSync(join(functionsDir, "..", "config.toml"), "utf8");
   const labels = index.slice(index.indexOf("const JOB_LABELS"), index.indexOf("};", index.indexOf("const JOB_LABELS")));
 
-  it.each(KINDS)("%s is a job kind with a label, handed to the thought-leadership function", (kind) => {
+  it.each(KINDS)("%s is a job kind with a label, handed to the thought-leadership-jobs function", (kind) => {
     expect(types).toContain(`"${kind}"`);
     expect(labels).toMatch(new RegExp(`\\b${kind}: "[a-z][^"]+",`));
-    expect(index).toContain(`case "${kind}": return runElsewhere("thought-leadership", job);`);
+    expect(index).toContain(`case "${kind}": return runElsewhere("thought-leadership-jobs", job);`);
   });
 
-  it("has a config entry that checks its caller itself", () => {
-    expect(config).toMatch(/^\[functions\.thought-leadership\]\nverify_jwt = false$/m);
+  it.each(["thought-leadership", "thought-leadership-jobs"])("%s has a config entry that checks its caller itself", (fn) => {
+    expect(config).toMatch(new RegExp(`^\\[functions\\.${fn}\\]\\nverify_jwt = false$`, "m"));
   });
 });
 
