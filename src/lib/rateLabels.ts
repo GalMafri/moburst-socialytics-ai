@@ -15,3 +15,13 @@ export const COMPARED_RATE_LABEL = "Engagement rate, compared on likes, comments
 /** For a small tile beside the full label. */
 export const COMPARED_RATE_SHORT = "Compared engagement rate";
 export const COMPARED_RATE_NOTE = "likes, comments and shares divided by impressions (views on video), the same for every company";
+
+/**
+ * The comparison rate of a report made from Socialytics' own public profile
+ * reads (metric_basis "followers", 29 Nov 2026): no impressions exist there,
+ * so companies are compared on engagements per post per 1,000 followers
+ * (per 1,000 views on video), the client measured the same way.
+ */
+export const FOLLOWER_RATE_LABEL = "Engagements per post per 1,000 followers";
+export const FOLLOWER_RATE_SHORT = "Per 1,000 followers";
+export const FOLLOWER_RATE_NOTE = "Likes, comments and shares per post, per 1,000 followers of the profile (per 1,000 views on TikTok), the same for every company";

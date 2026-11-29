@@ -29,7 +29,12 @@ const CHANNEL: Record<string, string> = { instagram: "instagram", facebook: "fac
 const CHUNK = 200;
 
 /** Whether the client's competitor set is read by Socialytics itself: a confirmed set with no RivalIQ landscape linked. */
-export const readsPublicly = (set: { rivaliq_landscape_id?: string | null } | null | undefined) => !!set && !String(set.rivaliq_landscape_id ?? "").trim();
+export const readsPublicly = (set: { rivaliq_landscape_id?: string | null; tracking_check?: unknown } | null | undefined) => {
+  if (!set || String(set.rivaliq_landscape_id ?? "").trim()) return false;
+  // A set RivalIQ tracks through a recorded check, with no link (selectionTracking.ts recordedTracking), stays on RivalIQ.
+  const check = set.tracking_check as { code?: unknown; found_landscape_id?: unknown } | null | undefined;
+  return !(check?.code === "ok" && !!check.found_landscape_id);
+};
 
 /** Whether any of the client's profile reads is still queued or running. */
 export async function readsPending(db: Db, clientId: string): Promise<boolean> {

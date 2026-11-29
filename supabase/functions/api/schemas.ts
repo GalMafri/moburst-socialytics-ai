@@ -56,6 +56,7 @@ const Report = obj({
 const CompetitiveReport = obj({
   id: { type: "string" }, client_id: { type: "string" }, set_id: str, status: { type: "string" }, period: obj({ start: str, end: str, days: int }), created_at: { type: "string" }, completed_at: str, duration_minutes: num,
   deck: obj({ url: str }), totals: anyObj, quality_check: {}, provider_status: str, demo_job_id: str, links: Links,
+  metric_basis: { type: "string", enum: ["impressions", "followers"], description: "What engagement rates are divided by: impressions (views on video networks), or followers on a report made from public profile reads (engagements per post per follower; shown per 1,000 followers, per 1,000 views on TikTok)." },
   analysis: anyObj, aggregates: { oneOf: [obj({ client_name: str, metrics_available: { type: ["boolean", "null"] }, companies: arr({ type: "object" }) }), { type: "null" }] },
 });
 const Post = obj({
@@ -119,7 +120,7 @@ const ReportStarted = obj({
   status: { type: "string", enum: ["queued", "running"], description: "queued: the run is waiting for the worker (it starts within a minute); running: a report for the client was already running." },
   resumed: { type: "boolean", description: "True when the answer is a run that was already open or running, not a new one." },
   report_id: { ...str, description: "The report, once it exists; until then, find it in the links.reports list." }, range: { oneOf: [obj({ start: str, end: str }), { type: "null" }] }, requested_at: str,
-  waiting_for: { type: ["string", "null"], description: "tracking: a competitive run waits until the confirmed competitors are tracked, then starts by itself." },
+  waiting_for: { type: ["string", "null"], description: "tracking: a competitive run waits until the confirmed competitors are tracked, then starts by itself. profile_reads: a run for competitors read from their public profiles waits for their first reads, then starts by itself." },
   links: obj({ reports: { type: "string" }, report: str }),
 });
 const DraftPostInput = obj({

@@ -3,6 +3,8 @@
 // movements worth a sentence come out, the client's first, biggest move first.
 // Cadence is per week so periods of different lengths compare fairly.
 
+import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
+import type { MetricBasis } from "../../supabase/functions/_shared/competitive/reportMetrics";
 import { normalizePlatform, platformLabel } from "@/lib/platform";
 import { displayCompanyName } from "@/lib/companyName";
 import { engagementRate, isPublishedReportPost, normalizedCompetitiveMetrics, postReach } from "@/lib/competitiveMetrics";
@@ -14,8 +16,10 @@ export type CompanyStats = {
   post_count: number;
   cadence_per_week: number;
   engagement_avg: number;
-  /** Engagements divided by impressions (views on video networks); null when there is no impressions figure. */
+  /** Engagements divided by impressions (views on video networks), or per post per follower on a report made from the public profile reads (rate_basis); null when there is no such figure. */
   engagement_rate_avg: number | null;
+  /** What engagement_rate_avg is divided by (rateFormat.ts); absent means impressions. */
+  rate_basis?: MetricBasis;
   channel_mix: MixEntry[];
   media_type_mix: MixEntry[];
 };
@@ -145,6 +149,7 @@ export function aggregatePosts(posts: RawPost[], days: number, clientName?: stri
 /** The companies of a competitive report, on the shared stats shape. */
 export function companiesFromReport(rd: any): CompanyStats[] {
   rd = normalizedCompetitiveMetrics(rd || {});
+  const rate_basis = basisOf(rd);
   const list: any[] = Array.isArray(rd?.aggregates?.companies) ? rd.aggregates.companies : [];
   return list.map((c) => ({
     name: String(c.name || c.company_id || "Unknown"),
@@ -155,6 +160,7 @@ export function companiesFromReport(rd: any): CompanyStats[] {
     engagement_rate_avg: typeof c.engagement_rate_avg === "number" && Number.isFinite(c.engagement_rate_avg) ? c.engagement_rate_avg : null,
     channel_mix: Array.isArray(c.channel_mix) ? c.channel_mix : [],
     media_type_mix: Array.isArray(c.media_type_mix) ? c.media_type_mix : [],
+    rate_basis,
   }));
 }
 
@@ -235,9 +241,12 @@ export function diffCompanies(prev: CompanyStats[], curr: CompanyStats[], max = 
       const a = p.engagement_rate_avg ?? 0, b = c.engagement_rate_avg ?? 0;
       const rated = p.engagement_rate_avg != null && c.engagement_rate_avg != null;
       const rel = rated && a > 0 ? (b - a) / a : 0;
-      if (rated && Math.abs(rel) >= 0.3 && Math.abs(b - a) >= 0.003) {
+      // A followers-basis rate is per follower, so its smallest change worth a note is ten times smaller.
+      const followers = c.rate_basis === "followers";
+      if (rated && Math.abs(rel) >= 0.3 && Math.abs(b - a) >= (followers ? 0.0003 : 0.003)) {
         const up = b > a;
-        out.push({ company: who, is_client: mine, kind: "engagement_rate", headline: `${who}'s engagement rate on likes, comments and shares ${up ? "rose" : "fell"} to ${rateText(b)}`, detail: `From ${rateText(a)} in the previous period, across ${c.post_count} posts.`, magnitude: Math.abs(rel), direction: up ? "up" : "down", tone: mine ? (up ? "good" : "bad") : "neutral" });
+        const shown = (v: number) => (followers ? formatRate(v, "followers") : rateText(v));
+        out.push({ company: who, is_client: mine, kind: "engagement_rate", headline: followers ? `${who}'s engagements per post ${up ? "rose" : "fell"} to ${shown(b)}` : `${who}'s engagement rate on likes, comments and shares ${up ? "rose" : "fell"} to ${rateText(b)}`, detail: `From ${shown(a)} in the previous period, across ${c.post_count} posts.`, magnitude: Math.abs(rel), direction: up ? "up" : "down", tone: mine ? (up ? "good" : "bad") : "neutral" });
       } else {
         const ea = p.engagement_avg, eb = c.engagement_avg;
         const erel = ea > 0 ? (eb - ea) / ea : 0;

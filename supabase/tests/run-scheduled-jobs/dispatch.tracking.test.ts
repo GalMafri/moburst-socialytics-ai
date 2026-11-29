@@ -101,6 +101,9 @@ function harness(w: ReturnType<typeof world>, opts: { engine?: "app" | "n8n"; ap
     async buildCompetitivePayload(a) { return { report_id: a.reportId, set_id: a.set.id }; },
     // The real decision, on what the account holds now: the same one the pipeline's landscape step makes.
     // Recorded on the set as the worker records it (recordTrackingCheck): the one record every screen reads.
+    // These scenarios are the RivalIQ path (until the cut-over removes it): an unlinked set here waits for RivalIQ
+    // tracking instead of being reported from the public profile reads (dispatch.engine.test.ts covers that path).
+    readsFromProfiles: () => false,
     async checkLandscape(_client, set) {
       const c = resolveSelectionLandscape(w.tables.landscapes as never, CLIENT, SELECTION, set.rivaliq_landscape_id);
       checks.push(c);

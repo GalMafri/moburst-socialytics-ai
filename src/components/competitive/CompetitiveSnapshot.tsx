@@ -5,7 +5,7 @@
 // their own company; staff see everything. Gaps the team has voted down are
 // hidden here too; endorsed gaps are listed first.
 
-import { COMPARED_RATE_LABEL } from "@/lib/rateLabels";
+import { COMPARED_RATE_LABEL, FOLLOWER_RATE_LABEL } from "@/lib/rateLabels";
 import { useNavigate } from "react-router-dom";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { useQuery } from "@tanstack/react-query";
@@ -28,8 +28,8 @@ import { Crosshair, ArrowRight, Lightbulb, ThumbsUp, Rss } from "lucide-react";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { landscapeLabel } from "@/lib/competitiveStatus";
 import { editedSuggestion } from "../../../supabase/functions/_shared/competitive/suggestionEdits";
+import { basisOf, formatRate } from "../../../supabase/functions/_shared/competitive/rateFormat";
 
-const pct = (n: number | null | undefined) => (n == null ? NO_DATA : `${(n * 100).toFixed(2)}%`);
 const whole = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? NO_DATA : Math.round(n).toLocaleString());
 
 function Tile({ label, value, sub, accent = false }: { label: string; value: string; sub?: string; accent?: boolean }) {
@@ -85,6 +85,9 @@ export function CompetitiveSnapshot({
   const ai = rd.ai_analysis || {};
   const companies: any[] = rd.aggregates?.companies || [];
   const me = companies.find((c) => c.is_client);
+  // A report made from the public profile reads shows its rate per 1,000 followers (rateFormat.ts).
+  const byFollowers = basisOf(rd) === "followers";
+  const rate = (n: number | null | undefined) => (n == null ? NO_DATA : formatRate(n, byFollowers ? "followers" : "impressions"));
   // Two different questions, and they used to share one answer. How many
   // competitors the analysis covers is every tracked company, the figure the
   // full report puts in its header, while an average is only meaningful over
@@ -132,7 +135,7 @@ export function CompetitiveSnapshot({
           <Tile label="Share of voice" value={share == null ? NO_DATA : `${share}%`} sub={`${me.post_count} of ${countOf(totalPosts, "post")}`} />
           <Tile label="Cadence" value={`${me.cadence_per_week}/wk`} sub={`competitor average ${rivals.length ? `${(rivals.reduce((sum, c) => sum + c.cadence_per_week, 0) / rivals.length).toFixed(1)}/wk` : NO_DATA}`} />
           {/* Engagements divided by impressions, the same definition for every company. No impressions figure, no tile. */}
-          {me.engagement_rate_avg != null && <Tile label={COMPARED_RATE_LABEL} value={pct(me.engagement_rate_avg)} sub={avg((c) => c.engagement_rate_avg) == null ? "engagements per impression" : `competitor average ${pct(avg((c) => c.engagement_rate_avg))}`} />}
+          {me.engagement_rate_avg != null && <Tile label={byFollowers ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL} value={rate(me.engagement_rate_avg)} sub={avg((c) => c.engagement_rate_avg) == null ? (byFollowers ? "engagements per post" : "engagements per impression") : `competitor average ${rate(avg((c) => c.engagement_rate_avg))}`} />}
         </StatGrid></div>
       )}
 

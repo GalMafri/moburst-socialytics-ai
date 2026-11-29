@@ -1257,6 +1257,14 @@
             },
             "type": "object"
           },
+          "metric_basis": {
+            "description": "What engagement rates are divided by: impressions (views on video networks), or followers on a report made from public profile reads (engagements per post per follower; shown per 1,000 followers, per 1,000 views on TikTok).",
+            "enum": [
+              "impressions",
+              "followers"
+            ],
+            "type": "string"
+          },
           "period": {
             "properties": {
               "days": {
@@ -3736,7 +3744,7 @@
             "type": "string"
           },
           "waiting_for": {
-            "description": "tracking: a competitive run waits until the confirmed competitors are tracked, then starts by itself.",
+            "description": "tracking: a competitive run waits until the confirmed competitors are tracked, then starts by itself. profile_reads: a run for competitors read from their public profiles waits for their first reads, then starts by itself.",
             "type": [
               "string",
               "null"

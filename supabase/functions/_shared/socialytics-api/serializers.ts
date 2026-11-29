@@ -91,6 +91,8 @@ export interface IndustryTrendsOut { themes: IndustryThemeOut[] }
 export interface CompetitiveReportOut {
   id: string; client_id: string; set_id: string | null; status: string; period: { start: string | null; end: string | null; days: number | null }; created_at: string; completed_at: string | null; duration_minutes: number | null;
   deck: { url: string | null }; totals: Record<string, unknown> | null; quality_check: unknown; provider_status: string | null; demo_job_id: string | null; links: Links;
+  /** What engagement rates are divided by: impressions (views on video), or followers on a report made from the public profile reads (engagements per post per follower). */
+  metric_basis: "impressions" | "followers";
   analysis?: Record<string, unknown> | null; aggregates?: { client_name: string | null; metrics_available: boolean | null; /** The zone the posting hours (by_hour, by_weekday, the advised schedule) are in; null for a report that names none (UTC). */ time_zone: string | null; companies: Array<Record<string, unknown>> } | null;
 }
 export interface PostOut {
@@ -287,6 +289,7 @@ export function competitiveReportOut(row: CompetitiveReportRow, opts: { detail?:
     period: { start: row.date_range_start ?? str(period.start), end: row.date_range_end ?? str(period.end), days: num(period.days) }, created_at: row.created_at, completed_at: str(rd.generated_at), duration_minutes: row.duration_minutes,
     deck: { url: row.gamma_url ?? str(rd.gamma_url) }, totals: rd.totals && typeof rd.totals === "object" ? omitDeep(rd.totals as Record<string, unknown>, INTERNAL_KEYS) : null, quality_check: rd.quality_check ?? null, provider_status: str(rd.provider_status), demo_job_id: row.demo_job_id,
     links: { app: `${APP_URL}/clients/${row.client_id}/competitive/reports/${row.id}`, api: `/v1/competitive-reports/${row.id}` },
+    metric_basis: obj(rd.aggregates).metric_basis === "followers" ? "followers" : "impressions",
   };
   if (opts.detail) {
     out.analysis = rd.ai_analysis && typeof rd.ai_analysis === "object" ? omitDeep(rd.ai_analysis as Record<string, unknown>, INTERNAL_KEYS) : null;

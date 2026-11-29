@@ -7,8 +7,9 @@
 //
 //   * Only Instagram, Facebook, TikTok and LinkedIn are read (readers/).
 //   * A competitor's handle a person rejected or switched off is not read.
-//   * The client's own profile is not read on a platform where its Sprout
-//     profile measures it, nor when a person removed it.
+//   * The client's own profile is read on every platform, Sprout or not: the
+//     competitive report measures the client from its public reads like its
+//     competitors (Lital, 29 Nov 2026). One a person removed is not read.
 //   * A profile no longer wanted stays, inactive, with its posts; one that
 //     comes back is active again.
 //   * A profile a person entered, or one RivalIQ tracks, is confirmed at
@@ -64,7 +65,7 @@ export function wantedProfiles(s: ProfileSources): WantedProfile[] {
   };
   for (const o of s.own) {
     const platform = String(o.platform).toLowerCase();
-    if (!isReadPlatform(platform) || o.source === "removed" || s.sprout.has(platform)) continue;
+    if (!isReadPlatform(platform) || o.source === "removed") continue;
     add({ competitor_id: null, company: s.client.name, website: s.client.website_url, platform, handle: String(o.handle ?? ""), url: o.url, handle_source: o.source, found_on_site: o.source === "website" });
   }
   for (const c of s.competitors) {

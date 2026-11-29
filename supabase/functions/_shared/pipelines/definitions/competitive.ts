@@ -23,6 +23,10 @@
 //   owned          Collect Owned Client Data (the competitive-owned-source
 //                  logic, collectOwnedCompetitive, in-process), Merge Owned
 //                  Posts, Cache Posts Snapshot.
+//   public_sources For a confirmed set with no RivalIQ landscape (request
+//                  source "public", 29 Nov 2026): every input above built from
+//                  Socialytics' own public profile reads (publicSources.ts),
+//                  with the same snapshots; no paid call. Goes to aggregate.
 //   aggregate      Aggregate Competitive Data (aggregate.ts).
 //   analysis       Competitive Analysis Agent, as a Claude message batch.
 //   parse          Competitive Output Parser: parse and check the answer.
@@ -55,6 +59,7 @@ import { aggregateCompetitive } from "../competitive/aggregate.ts";
 import { analysisProblems, analysisRequest, answerWithoutVendors, parseAnswer, repairRequest } from "../competitive/analysis.ts";
 import { assembleReportData, audienceDayOf, buildPostWindows, checkReadiness, mergeOwnedPosts, mergePostPages, previousPeriodOf, resolveLandscape, runConfig, type RunConfig } from "../competitive/nodes.ts";
 import { loadReplaySnapshots, replaySources, type ReplayInput } from "../competitive/replay.ts";
+import { buildPublicSources, loadPublicSources } from "../competitive/publicSources.ts";
 import { RivalIqBusy, rivalIqReader, type RivalIqRead } from "../competitive/rivaliq.ts";
 import { collectOwnedCompetitive } from "../../competitive/ownedSource.ts";
 import { clientFiguresFromStoredPosts } from "../../competitive/storedFigures.ts";
@@ -133,6 +138,8 @@ export function competitivePipeline(deps: CompetitiveDeps = {}): PipelineDefinit
     steps: {
       async start(ctx) {
         if (input(ctx).replay) return { type: "next", step: "replay_sources", detail: { replay: input(ctx).replay!.report_id } };
+        // A set with no RivalIQ landscape is read by Socialytics itself (buildCompetitivePayload sets source).
+        if (requestOf(ctx).source === "public") return { type: "next", step: "public_sources" };
         // The whole stagger, even past the longest single wait a poll may ask for (POLL_MAX_SECONDS).
         const stagger = Number(requestOf(ctx).stagger_seconds) || 0;
         const waited = ctx.poll ? Math.floor((ctx.now().getTime() - Date.parse(ctx.poll.since)) / 1000) : 0;
@@ -258,6 +265,26 @@ export function competitivePipeline(deps: CompetitiveDeps = {}): PipelineDefinit
         await ctx.payloads.put("posts.merged", merged);
         await snapshot(ctx, "socialposts", landscape.landscape_id, merged);
         return { type: "next", step: "aggregate", detail: { coverage: collected.coverage, owned_posts: Array.isArray(owned?.posts) ? owned.posts.length : 0, posts: merged.socialPosts.length } };
+      },
+
+      async public_sources(ctx) {
+        const cfg = cfgOf(ctx);
+        const s = buildPublicSources(await loadPublicSources(ctx.db, cfg));
+        const landscapeId = s.landscape.landscape_id;
+        await ctx.payloads.put("landscape", s.landscape);
+        await ctx.payloads.put("rivaliq.companies", s.companies);
+        for (const part of METRIC_PARTS) await ctx.payloads.put(`rivaliq.metrics.${part}`, s.metrics[part === "previous" ? "previous" : part]);
+        await ctx.payloads.put("rivaliq.socialposts", s.rival);
+        await ctx.payloads.put("linkedin.merged", s.linkedin);
+        await ctx.payloads.put("owned.collected", s.collected);
+        const merged = mergeOwnedPosts(cfg, s.landscape, s.collected, s.linkedin);
+        await ctx.payloads.put("posts.merged", merged);
+        // The snapshots the RivalIQ steps write, so the writer's coverage rule holds and the report can be replayed.
+        await snapshot(ctx, "status", landscapeId, { status: 1, ready: true, source: "public" });
+        await snapshot(ctx, "companies", landscapeId, s.companies);
+        await snapshot(ctx, "metrics", landscapeId, { summary: s.metrics.summary, summary_previous: s.metrics.previous, timeseries: s.metrics.timeseries, audience_snapshot: s.metrics.audience });
+        await snapshot(ctx, "socialposts", landscapeId, merged);
+        return { type: "next", step: "aggregate", state: { ...ctx.state, landscape_id: landscapeId }, detail: { companies: s.companies.companies.length, profiles_read: s.landscape.profiles_read, posts: merged.socialPosts.length } };
       },
 
       async replay_sources(ctx) {

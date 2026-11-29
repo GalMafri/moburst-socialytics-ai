@@ -9,6 +9,7 @@
 // repeatable reels"), so a gap the team endorsed never reached a scheduled
 // run. Every run now goes through here: manual, scheduled, and retried.
 
+import { readsPublicly } from "../competitive/publicFeed.ts";
 import { defaultSproutCustomerId } from "../sprout/customer.ts";
 import { competitiveReportQuality } from "../competitive/reportEvidence.ts";
 import { readShownInsights, shownCompetitive, type ShownInsightsRow } from "./shownFields.ts";
@@ -97,6 +98,9 @@ export function competitiveContext(
     period: rd.period || null,
     // The zone the posting hours below are in; null for a report that names none (UTC).
     time_zone: rd.aggregates?.time_zone ?? null,
+    // What engagement_rate_avg below is divided by: "impressions" (views on video), or "followers" for a report made
+    // from the public profile reads (engagements per post per follower; reportMetrics.ts MetricBasis).
+    engagement_rate_basis: rd.aggregates?.metric_basis === "followers" ? "followers" : "impressions",
     benchmark_score: ai.benchmark_scorecard?.client_score ?? null,
     benchmark_dimensions: (ai.benchmark_scorecard?.dimensions || []).map((d: any) => ({
       dimension: d.dimension,
@@ -289,6 +293,8 @@ export async function buildCompetitivePayload(args: {
     website_url: client.website_url,
     set_id: set.id,
     rivaliq_landscape_id: set.rivaliq_landscape_id || undefined,
+    // A set with no RivalIQ landscape is reported from Socialytics' own public profile reads (pipelines/competitive/publicSources.ts).
+    source: readsPublicly(set) ? "public" : "rivaliq",
     date_range_start: range.start,
     date_range_end: range.end,
     suppressed_insights: (down || []).map((f: any) => f.gap_text || f.insight_key).filter(Boolean),

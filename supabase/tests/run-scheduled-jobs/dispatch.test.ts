@@ -31,7 +31,8 @@ function world(opts: { kinds?: Array<"competitive" | "social">; set?: boolean } 
   const tables = {
     schedules,
     clients: [{ id: "client-1", name: "Fixture", archived_at: null as string | null }],
-    sets: opts.set === false ? [] : [{ id: "set-1", client_id: "client-1", status: "complete" }],
+    // A set linked to a RivalIQ landscape: a set with none is reported from the public profile reads (dispatch.engine.test.ts).
+    sets: opts.set === false ? [] : [{ id: "set-1", client_id: "client-1", status: "complete", rivaliq_landscape_id: "ls-1" }],
     competitive: [{ id: "old-complete", client_id: "client-1", status: "complete", date_range_start: "2026-08-01", date_range_end: "2026-08-31", set_id: "set-1" }] as Row[],
     reports: [] as Row[],
     setStatus: {} as Record<string, string>,

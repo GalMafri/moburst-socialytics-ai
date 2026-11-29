@@ -227,13 +227,15 @@ function sanitize(v: Any): Any {
 /** Assemble Report Data: the stored report_data and the run's length in minutes. */
 export function assembleReportData(a: { landscape: Any; aggregates: Any; pages: number; analysis: Any; startedAt: string; now: Date }) {
   const durationMinutes = Math.max(1, Math.round((a.now.getTime() - new Date(a.startedAt).getTime()) / 60000));
+  // A report made from Socialytics' own public profile reads (publicSources.ts) makes no RivalIQ call.
+  const fromReads = a.landscape?.source === "public";
   const reportData = sanitize(normalizedCompetitiveMetrics({
-    source: "rivaliq",
+    source: fromReads ? "public" : "rivaliq",
     provider_status: 1,
     landscape: { id: a.landscape.landscape_id, name: a.landscape.landscape_name, matched_by: a.landscape.matched_by, focus_company_id: a.landscape.focus_company_id, companies: a.landscape.companies },
     period: a.aggregates.period,
     // rivaliq_calls: landscapes list + status + companies + one socialposts call per weekly window.
-    totals: { posts_analyzed: a.aggregates.total_posts_analyzed, post_windows: a.pages, rivaliq_calls: 3 + a.pages },
+    totals: fromReads ? { posts_analyzed: a.aggregates.total_posts_analyzed, profiles_read: a.landscape.profiles_read ?? null } : { posts_analyzed: a.aggregates.total_posts_analyzed, post_windows: a.pages, rivaliq_calls: 3 + a.pages },
     aggregates: a.aggregates,
     ai_analysis: a.analysis,
     generated_at: a.now.toISOString(),
