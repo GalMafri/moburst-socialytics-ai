@@ -2,7 +2,7 @@
 export function allowedMediaUrl(value: string): URL {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') ||
-      !/\.(fbcdn\.net|cdninstagram\.com|licdn\.com|twimg\.com|sproutsocial\.com|cloudfront\.net|amazonaws\.com)$/.test(url.hostname)) {
+      !/\.(fbcdn\.net|cdninstagram\.com|licdn\.com|twimg\.com|tiktokcdn\.com|tiktokcdn-eu\.com|tiktokcdn-us\.com|sproutsocial\.com|cloudfront\.net|amazonaws\.com)$/.test(url.hostname)) {
     throw new Error('Unsupported social media host');
   }
   return url;

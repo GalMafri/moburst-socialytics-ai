@@ -30,7 +30,7 @@
 // strategy. trend_hashtags and calendar_recheck wait until an account is connected, and first_output plans nothing and
 // starts no report: it only asks for the voice profile the strategy is written in, as the client's first plan would have.
 
-import { referenceFingerprint } from "../brand-references/candidates.ts";
+import { referenceAccounts } from "../brand-references/accounts.ts";
 import { choicesKey, LIBRARY_RULE } from "../brand-references/corpus.ts";
 import { brandPosts } from "../brand-references/posts.ts";
 import { StyleError } from "../brand-references/errors.ts";
@@ -1776,15 +1776,14 @@ export const STEPS: Record<string, StepDef> = {
   design_refs: {
     policy: { refreshDays: 7, recheckDays: 7 },
     async inputs(db, client) {
-      const { data, error } = await db.from("sprout_profiles").select("sprout_profile_id").eq("client_id", client.id).eq("is_active", true);
-      if (error) throw new Error(`Could not read the client's social accounts: ${error.message}`);
-      const ids = (data ?? []).map((p: { sprout_profile_id: string }) => String(p.sprout_profile_id));
+      // Sprout accounts, else the client's own public profiles (brand-references/accounts.ts, 29 Nov 2026).
+      const accounts = await referenceAccounts(db, client.id, client.sprout_customer_id);
       // No social accounts: a brand book is enough to learn the look from (lookFromBook).
-      if (!ids.length) return str(client.brand_book_file_path) ? `book:${bookInputs(client)}` : null;
+      if (!accounts) return str(client.brand_book_file_path) ? `book:${bookInputs(client)}` : null;
       const uploads = Array.isArray(client.design_references) ? client.design_references.filter((p: unknown): p is string => typeof p === "string" && !!p) : [];
       const choices = await readChoices(db, client.id);
       const notNow = await notNowPlatforms(db, client.id);
-      return `${referenceFingerprint(ids, String(client.sprout_customer_id || defaultSproutCustomerId()))}|chosen:${choicesKey(choices, uploads)}${notNow.length ? `|not_now:${notNow.join(",")}` : ""}|rule:${LIBRARY_RULE}`;
+      return `${accounts.fingerprint}|chosen:${choicesKey(choices, uploads)}${notNow.length ? `|not_now:${notNow.join(",")}` : ""}|rule:${LIBRARY_RULE}`;
     },
     async run(db, client, { rows, previous, by }) {
       try {
