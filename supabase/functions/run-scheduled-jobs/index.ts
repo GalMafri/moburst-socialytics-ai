@@ -312,7 +312,11 @@ Deno.serve(async (req) => {
       // Trend weeks short of a source: a job for each whose next try has come.
       recollectTrends: () => (recollectSweepDue(new Date()) ? queueSourceRecollects(db, new Date()) : Promise.resolve([])),
       // Posts sent to Sprout, marked published once the profile published them (P61-03).
-      settleSentPosts: (tickStart) => (sentSweepDue(tickStart) ? settleSentPosts(db, { now: () => new Date(), listPosts: (ids, o) => listRecentPosts(ids, o) }) : Promise.resolve(null)),
+      settleSentPosts: (tickStart) => (sentSweepDue(tickStart)
+        ? settleSentPosts(db, { now: () => new Date(), listPosts: (ids, o) => listRecentPosts(ids, o) })
+          // One line each sweep, so what it found can be read from the logs.
+          .then((r) => console.log(`[sent posts] checked ${r.checked}, published ${r.published.length}${r.published.length ? ` (${r.published.join(", ")})` : ""}, skipped ${r.skipped.length}`))
+        : Promise.resolve(null)),
       pipelines: {
         lease: () => jobs.leasePipelines(LEASE_SECONDS, PIPELINE_CONCURRENCY),
         run: (job) => runPipelineJob(job, pipelineDeps),
