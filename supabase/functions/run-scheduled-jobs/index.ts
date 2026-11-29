@@ -183,6 +183,13 @@ const JOB_LABELS: Partial<Record<ScheduledJob["kind"], string>> = {
   strategy_deck: "strategy deck",
   platform_sizes: "platform upload sizes",
   social_read: "public profile read",
+  tl_read: "thought leadership LinkedIn read",
+  tl_learn: "thought leadership voice and topics",
+  tl_proof: "thought leadership proof library",
+  tl_plan: "thought leadership plan",
+  tl_draft: "thought leadership draft",
+  tl_image: "thought leadership image",
+  tl_pref: "thought leadership preferences",
 };
 
 Deno.serve(async (req) => {
@@ -296,6 +303,14 @@ Deno.serve(async (req) => {
           case "platform_sizes": return runPlatformSizes(db, job, liveSizeDeps(env));
           // One public profile read of the own competitor analysis, run by its own function (social-read/readJob.ts).
           case "social_read": return runElsewhere("social-read", job);
+          // Thought leadership: each kind runs one stage in its own function (thought-leadership/jobs.ts).
+          case "tl_read": return runElsewhere("thought-leadership", job);
+          case "tl_learn": return runElsewhere("thought-leadership", job);
+          case "tl_proof": return runElsewhere("thought-leadership", job);
+          case "tl_plan": return runElsewhere("thought-leadership", job);
+          case "tl_draft": return runElsewhere("thought-leadership", job);
+          case "tl_image": return runElsewhere("thought-leadership", job);
+          case "tl_pref": return runElsewhere("thought-leadership", job);
           default: return Promise.resolve({ status: "failed" as const, reason: `Unknown job kind ${(job as ScheduledJob).kind}` });
         }
       }),

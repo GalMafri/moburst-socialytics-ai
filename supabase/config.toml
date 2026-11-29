@@ -27,6 +27,11 @@ verify_jwt = false
 [functions.social-read]
 verify_jwt = false
 
+# Thought leadership: the worker hands it its jobs with the operational secret,
+# and signed-in people call its actions with their session; it checks both itself.
+[functions.thought-leadership]
+verify_jwt = false
+
 # Long Claude calls for pipeline steps: called by the worker with the operational secret.
 [functions.claude-direct]
 verify_jwt = false
