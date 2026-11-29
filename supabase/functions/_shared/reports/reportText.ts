@@ -34,7 +34,7 @@ type Any = any;
 
 export type ReportKind = "competitive" | "social";
 /** "change": the count by which a figure changed, as a summary line writes it after the percent ("↓ 13817% (+829)"). */
-export type FigureKind = "percent" | "posts" | "cadence" | "audience" | "engagement" | "impressions" | "change";
+export type FigureKind = "percent" | "per_thousand" | "posts" | "cadence" | "audience" | "engagement" | "impressions" | "change";
 export type Figure = { key: string; label: string; kind: FigureKind; value: number };
 
 const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
@@ -57,6 +57,9 @@ class Harvest {
 
 const RATE = 100; // rates are fractions; the text writes them as percentages
 
+/** "5.2 per 1,000 followers" (or views; "engagements per post" may come between): a followers-basis rate. */
+const PER_THOUSAND_AFTER = /^\s?(?:engagements?\s+)?(?:a\s+post\s+|per\s+post\s+)?per\s+1,?000\s+(?:followers|views)\b/i;
+
 /**
  * The figures of a competitive report. "stored" reads the report as it was
  * written, including the provider figures the model was given; "shown" reads
@@ -66,12 +69,16 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
   const h = new Harvest();
   const rd = mode === "shown" ? normalizedCompetitiveMetrics(reportData || {}) : (reportData || {});
   const companies: Any[] = Array.isArray(rd?.aggregates?.companies) ? rd.aggregates.companies : [];
+  // A followers-basis report writes its rate per 1,000 followers (rateFormat.ts), never as a percent.
+  const followers = rd?.aggregates?.metric_basis === "followers";
+  const RK: FigureKind = followers ? "per_thousand" : "percent";
+  const RS = followers ? 1000 : RATE;
   const total = companies.reduce((n, c) => n + (valid(c?.post_count) ? c.post_count : 0), 0);
   const post = (company: string, channel: string, p: Any, i: number) => {
     const id = `${prefix}${company}|${channel}|post:${p?.url || i}`;
     const label = `${prefix ? "Competitive report: " : ""}${company}, a top ${platformName(p?.channel || channel)} post`;
     h.add(`${id}|engagements`, `${label}, engagements`, "engagement", p?.engagement);
-    h.add(`${id}|engagement_rate`, `${label}, compared engagement rate`, "percent", p?.engagement_rate, RATE);
+    h.add(`${id}|engagement_rate`, `${label}, compared engagement rate`, RK, p?.engagement_rate, RS);
     h.add(`${id}|views`, `${label}, views`, "impressions", p?.views);
     h.add(`${id}|impressions`, `${label}, impressions`, "impressions", p?.actual_impressions ?? p?.est_impressions);
   };
@@ -81,7 +88,7 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
     h.add(`${key}|posts|current`, `${label}, posts`, "posts", b?.post_count);
     h.add(`${key}|observed_posts`, `${label}, posts in the sample`, "posts", b?.observed_post_count);
     h.add(`${key}|cadence`, `${label}, posts a week`, "cadence", b?.cadence_per_week);
-    h.add(`${key}|engagement_rate|current`, `${label}, compared engagement rate`, "percent", b?.engagement_rate_avg, RATE);
+    h.add(`${key}|engagement_rate|current`, `${label}, compared engagement rate`, RK, b?.engagement_rate_avg, RS);
     h.add(`${key}|engagements_per_post`, `${label}, engagements per post`, "engagement", b?.engagement_avg);
     h.add(`${key}|impressions_per_post`, `${label}, impressions per post`, "impressions", b?.impressions_avg);
     h.add(`${key}|impressions|current`, `${label}, impressions`, "impressions", b?.impressions_total);
@@ -99,11 +106,11 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
     h.both(`${key}|impressions`, `${label}, impressions`, "impressions", channel === "all" ? (m.impressions ?? m.estimated_impressions) : m.impressions);
     if (channel === "all" && m.impressions && m.estimated_impressions) h.both(`${key}|estimated_impressions`, `${label}, estimated impressions`, "impressions", m.estimated_impressions);
     h.both(`${key}|views`, `${label}, views`, "impressions", m.views);
-    h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, "percent", m.engagement_rate, RATE);
+    h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, RK, m.engagement_rate, RS);
     // Rates stored by older workflows (per follower, averaged per post): the text may quote them.
     if (mode === "stored") {
-      h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, "percent", m.rate, RATE);
-      h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, "percent", m.engagement_rate_per_post, RATE);
+      h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, RK, m.rate, RS);
+      h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, RK, m.engagement_rate_per_post, RS);
     }
     for (const [network, n] of Object.entries(m.by_network || {})) metrics(company, network, n);
   };
@@ -225,8 +232,10 @@ export function quotedFigures(text: string): Claim[] {
     const after = text.slice(n.end, n.end + 40);
     if (/^\s?\+/.test(after)) continue;
     if (TARGET_BEFORE.test(text.slice(Math.max(0, n.start - 40), n.start))) continue;
+    // The "1,000" of "per 1,000 followers" is the rate's unit, not a figure.
+    if (n.value === 1000 && /\bper\s+$/i.test(text.slice(Math.max(0, n.start - 10), n.start))) continue;
     const changeCount = !n.percent && CHANGE_COUNT_BEFORE.test(text.slice(Math.max(0, n.start - 12), n.start)) && /^\s*\)/.test(after);
-    const kind: FigureKind | undefined = n.percent ? "percent" : changeCount ? "change" : UNIT_AFTER.find(([, re]) => re.test(after))?.[0];
+    const kind: FigureKind | undefined = n.percent ? "percent" : PER_THOUSAND_AFTER.test(text.slice(n.end, n.end + 70)) ? "per_thousand" : changeCount ? "change" : UNIT_AFTER.find(([, re]) => re.test(after))?.[0];
     if (!kind) continue;
     claims.push({ text: n.text, value: n.value, tolerance: n.tolerance, kind, start: n.start, end: n.end });
   }
@@ -355,6 +364,7 @@ export function staleReportText(kind: ReportKind, reportData: Any, stored: Figur
 
 const display = (f: Figure) => {
   if (f.kind === "percent") return `${f.value < 10 ? f.value.toFixed(2) : f.value < 100 ? f.value.toFixed(1) : Math.round(f.value)}%`;
+  if (f.kind === "per_thousand") return `${f.value < 10 ? f.value.toFixed(1) : Math.round(f.value)} per 1,000`;
   if (f.kind === "cadence") return `${Math.round(f.value * 10) / 10} a week`;
   return Math.round(f.value).toLocaleString("en-US");
 };

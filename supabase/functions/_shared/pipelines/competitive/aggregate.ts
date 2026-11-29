@@ -81,6 +81,14 @@ export function aggregateCompetitive(i: AggregateInputs): Any {
     youtube: { followers: "youTubeSubscribers", posts: "youTubePosts", engagement: "youTubePostsEngagementTotal", impressions: "youTubeEstimatedImpressions", views: "youTubePostViews" },
     twitter: { posts: "twitterTweets", engagement: "twitterTweetEngagementTotal", impressions: "twitterEstimatedImpressions" },
   };
+  // A report made from Socialytics' own public profile reads (landscape.source "public", public_sources) is
+  // compared on followers: its rows carry each network's posts that show their likes (reportMetrics.ts MetricBasis).
+  const basis = landscape?.source === "public" ? "followers" : null;
+  if (basis) {
+    NETS.instagram.rated_posts = "instagramRatedPosts";
+    NETS.facebook.rated_posts = "facebookRatedPosts";
+    NETS.tiktok.rated_posts = "tikTokRatedPosts";
+  }
   const metricsFor = (id: string) => {
     const cur = mCur[id];
     if (!cur) return null;
@@ -103,6 +111,7 @@ export function aggregateCompetitive(i: AggregateInputs): Any {
       likely_boosted_facebook_posts: both("facebookLikelyBoostedPosts"),
       by_network,
       daily,
+      ...(basis ? { basis } : {}),
     };
   };
   const fromEndpoint: Any[] = companiesResp.companies || companiesResp.data || companiesResp.items || (Array.isArray(companiesResp) ? companiesResp : []);
@@ -201,8 +210,8 @@ export function aggregateCompetitive(i: AggregateInputs): Any {
     return c;
   });
   const allTop = companiesOut.flatMap((c: Any) => c.top_posts.map((p: Any) => ({ company: c.name, ...p })));
-  const note = posts.length === 0 ? "RivalIQ returned zero posts for this landscape and period." : (truncatedPages > 0 ? (truncatedPages + " weekly window" + (truncatedPages === 1 ? "" : "s") + " hit RivalIQ's 500-post page limit, so some posts in the period may be missing.") : "");
+  const note = posts.length === 0 ? (basis ? "The read profiles published no posts in this period." : "RivalIQ returned zero posts for this landscape and period.") : (truncatedPages > 0 ? (truncatedPages + " weekly window" + (truncatedPages === 1 ? "" : "s") + " hit RivalIQ's 500-post page limit, so some posts in the period may be missing.") : "");
   const metricsAvailable = mRows.length > 0;
-  const result = { ...(zone ? { time_zone: zone } : {}), metric_semantics_version: 4, metric_scope: "rivaliq_period_totals_with_separate_post_sample", client_name: cfg.client_name, landscape: { id: landscape.landscape_id, name: landscape.landscape_name, matched_by: landscape.matched_by }, period: { start: cfg.range_start, end: cfg.range_end, days }, total_posts_analyzed: posts.length, metrics_available: metricsAvailable, metrics_note: metricsAvailable ? "" : "RivalIQ period metrics (followers, engagement, impressions) were not returned for this run.", companies: companiesOut, example_post_pool: allTop.map((p: Any) => ({ company: p.company, url: p.url, channel: p.channel, engagement: p.engagement })), suppressed_insights: suppressed, schema_note: note };
+  const result = { ...(zone ? { time_zone: zone } : {}), ...(basis ? { metric_basis: basis, source: "public" } : {}), metric_semantics_version: 4, metric_scope: "rivaliq_period_totals_with_separate_post_sample", client_name: cfg.client_name, landscape: { id: landscape.landscape_id, name: landscape.landscape_name, matched_by: landscape.matched_by }, period: { start: cfg.range_start, end: cfg.range_end, days }, total_posts_analyzed: posts.length, metrics_available: metricsAvailable, metrics_note: metricsAvailable ? "" : basis ? "No profile was read for this period." : "RivalIQ period metrics (followers, engagement, impressions) were not returned for this run.", companies: companiesOut, example_post_pool: allTop.map((p: Any) => ({ company: p.company, url: p.url, channel: p.channel, engagement: p.engagement })), suppressed_insights: suppressed, schema_note: note };
   return normalizedCompetitiveMetrics({ aggregates: result }).aggregates;
 }

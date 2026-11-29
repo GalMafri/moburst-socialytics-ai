@@ -81,6 +81,8 @@ const isOwned = (p: Any) => p?.source === "sprout" || String(p?.postId || "").st
  * the merged post pages, the LinkedIn merge and the owned merge.
  */
 export function replaySources(cfg: RunConfig, body: Any, snaps: ReplaySnapshots, replay: ReplayInput) {
+  // A report made from the public profile reads (publicSources.ts) is made again from the reads, not replayed.
+  if (snaps.status?.source === "public") throw new Error("This report was made from the public profile reads; run it again instead of replaying it.");
   const status = snaps.status?.status;
   checkReadiness(status, 0);
   if (status !== 1) throw new Error("The saved readiness status says RivalIQ was still collecting; that attempt has no report to replay.");

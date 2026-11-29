@@ -1,4 +1,5 @@
-import { COMPARED_RATE_LABEL, SPROUT_RATE_LABEL } from "@/lib/rateLabels";
+import { COMPARED_RATE_LABEL, FOLLOWER_RATE_LABEL, SPROUT_RATE_LABEL } from "@/lib/rateLabels";
+import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
 import { useNavigate, useParams } from "react-router-dom";
 import { NO_DATA, cleanText, compactNumber, countryNames, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames, monthlyReportStatus, platformKey, platformName } from "@/lib/display";
 import { reportsMeasure } from "@/lib/platformMeasures";
@@ -646,7 +647,7 @@ export default function ReportView() {
                 <Card className="glass-accent">
                   <CardContent>
                     <dl className="grid gap-inner [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
-                      {compRate != null && <div><dt className="t-subhead">{COMPARED_RATE_LABEL}</dt><dd className="t-stat tabular-nums">{(compRate * 100).toFixed(2)}%</dd></div>}
+                      {compRate != null && <div><dt className="t-subhead">{basisOf(latestCompetitive?.report_data) === "followers" ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL}</dt><dd className="t-stat tabular-nums">{formatRate(compRate, basisOf(latestCompetitive?.report_data))}</dd></div>}
                       {compTotal ? <div><dt className="t-subhead">Share of voice</dt><dd className="t-stat tabular-nums">{Math.round((compMe.post_count / compTotal) * 100)}%</dd></div> : null}
                       {compMe.cadence_per_week != null && <div><dt className="t-subhead">Posts a week</dt><dd className="t-stat tabular-nums">{compMe.cadence_per_week}</dd></div>}
                     </dl>

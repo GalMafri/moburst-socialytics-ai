@@ -971,6 +971,7 @@ Returns: [Status](#status)
 | `data.links` |  |  |
 | `data.links.api` |  |  |
 | `data.links.app` |  |  |
+| `data.metric_basis` |  | `impressions`, `followers` |
 | `data.period` |  |  |
 | `data.period.days` |  |  |
 | `data.period.end` |  |  |
@@ -999,6 +1000,7 @@ Returns: [Status](#status)
 | `data[].links` |  |  |
 | `data[].links.api` |  |  |
 | `data[].links.app` |  |  |
+| `data[].metric_basis` |  | `impressions`, `followers` |
 | `data[].period` |  |  |
 | `data[].period.days` |  |  |
 | `data[].period.end` |  |  |
@@ -1027,6 +1029,7 @@ Returns: [Status](#status)
 | `links` |  |  |
 | `links.api` |  |  |
 | `links.app` |  |  |
+| `metric_basis` |  | `impressions`, `followers` |
 | `period` |  |  |
 | `period.days` |  |  |
 | `period.end` |  |  |

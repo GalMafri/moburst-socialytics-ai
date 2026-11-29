@@ -31,10 +31,11 @@ const sources = (o: Partial<ProfileSources> = {}): ProfileSources => ({
 });
 
 describe("wantedProfiles", () => {
-  it("reads four platforms; never X or YouTube, a removed or rejected handle, or the client's own where Sprout measures it", () => {
+  it("reads four platforms, the client's own on every one (Sprout or not); never X or YouTube, or a removed or rejected handle", () => {
     const w = wantedProfiles(sources());
     expect(w.map((p) => `${p.competitor_id ?? "client"}:${p.platform}:${p.handle}:${p.found_on_site}`)).toEqual([
       "client:instagram:client:true",
+      "client:linkedin:client:false",
       "k1:instagram:brand_real:false",
       "k1:tiktok:brandtok:false",
     ]);
@@ -48,7 +49,7 @@ describe("profileChanges", () => {
   });
   it("adds new profiles, confirming a person's at once, and leaves the replaced one inactive", () => {
     const c = profileChanges(wantedProfiles(sources()), [stored({})], NOW);
-    expect(c.insert.map((r) => [r.handle, r.confirmed ?? null, r.confirmed_reason ?? null])).toEqual([["client", null, null], ["brand_real", true, "entered_by_person"], ["brandtok", null, null]]);
+    expect(c.insert.map((r) => [r.handle, r.confirmed ?? null, r.confirmed_reason ?? null])).toEqual([["client", null, null], ["client", true, "entered_by_person"], ["brand_real", true, "entered_by_person"], ["brandtok", null, null]]);
     expect(c.update).toEqual([{ id: "s1", patch: { active: false, updated_at: NOW.toISOString() } }]);
   });
   it("checks a profile again when the person who chose it no longer stands behind it", () => {
@@ -77,9 +78,9 @@ describe("planReadRound", () => {
     const m = db();
     const round = await planReadRound(m.db, NOW, { dryRun: true });
     expect(round.clients).toBe(1);
-    expect(round.reads.map((r) => `${r.platform}:${r.handle}:${r.first}`)).toEqual(["instagram:client:true", "instagram:brand_real:true", "tiktok:brandtok:true"]);
-    expect(round.estimate.first_reads).toBe(3);
-    expect(round.estimate.usd).toBeCloseTo(readEstimate("instagram", true).usd * 2 + readEstimate("tiktok", true).usd, 2);
+    expect(round.reads.map((r) => `${r.platform}:${r.handle}:${r.first}`)).toEqual(["instagram:client:true", "linkedin:client:true", "instagram:brand_real:true", "tiktok:brandtok:true"]);
+    expect(round.estimate.first_reads).toBe(4);
+    expect(round.estimate.usd).toBeCloseTo(readEstimate("instagram", true).usd * 2 + readEstimate("linkedin", true).usd + readEstimate("tiktok", true).usd, 2);
     expect(round.queued).toBe(0);
     expect(m.writes).toEqual([]);
   });
@@ -87,11 +88,11 @@ describe("planReadRound", () => {
   it("queues one job per profile a week, and none twice", async () => {
     const m = db();
     const first = await planReadRound(m.db, NOW, { dryRun: false });
-    expect(first.queued).toBe(3);
+    expect(first.queued).toBe(4);
     const jobs = m.rows("scheduled_jobs");
     expect(jobs.every((j) => j.kind === "social_read" && j.client_id === "c1" && String(j.dedupe_key).endsWith(isoWeek(NOW)))).toBe(true);
     expect((await planReadRound(m.db, NOW, { dryRun: false })).queued).toBe(0);
-    expect(m.rows("scheduled_jobs")).toHaveLength(3);
+    expect(m.rows("scheduled_jobs")).toHaveLength(4);
   });
 
   it("leaves a known unconfirmed profile out", async () => {

@@ -112,6 +112,48 @@ export const FORMAT_INSTRUCTIONS = [
 /** The repo's agent text (n8n/competitive-metric-coverage.mjs), before the data. */
 export const ANALYSIS_INTRO = "Analyze this aggregated competitor data for the client and produce the exact JSON the schema requires.\n\ncomparison_metrics hold every company's figures. The client's are measured from its own connected profiles (ads left out) on every platform they cover, and estimated on a platform they do not; competitors' are estimates from period totals and verified public LinkedIn posts. Engagements are reactions or likes, comments and shares (not on Instagram or YouTube) for every company: never clicks, saves or views. The engagement rate is engagements divided by impressions (views on TikTok and YouTube); across networks it leaves out LinkedIn. Audience in the cross-network benchmark excludes LinkedIn. Current audience snapshots carry audience_as_of and must never be described as historical growth. A competitor's impressions are estimates; the client's are measured.";
 
+/**
+ * A report made from Socialytics' own public profile reads (metric_basis
+ * "followers", pipelines/competitive/publicSources.ts) has no impressions and
+ * measures every company, the client included, from its public profiles
+ * (plan of 25 Nov 2026, decision 2; Lital, 29 Nov 2026). Its writer gets this
+ * intro and the system prompt with FOLLOWERS_PROMPT_EDITS applied.
+ */
+export const ANALYSIS_INTRO_FOLLOWERS = "Analyze this aggregated competitor data for the client and produce the exact JSON the schema requires.\n\ncomparison_metrics hold every company's figures, the client's included, counted the same way from its public profiles: posts, likes, comments, shares, views and followers. Engagements are likes or reactions, comments and shares: never clicks, saves or views. The engagement rate is engagements per post per follower, written per 1,000 followers; across networks it includes LinkedIn. On TikTok, view_rate is engagements per view, written per 1,000 views. There are no impressions. Followers carry audience_as_of and must never be described as historical growth.";
+
+/** The system prompt's sentences that differ on a followers basis: [as written, on a followers basis]. Each must apply (a test checks it). */
+export const FOLLOWERS_PROMPT_EDITS: ReadonlyArray<readonly [string, string]> = [
+  ["The client's figures are measured from its own connected profiles, with ads left out, on every platform they cover; a platform they do not cover keeps estimated figures for the client. Competitors' figures are estimates from period totals and the public LinkedIn source, their only sources. Do not read owned_metrics or provider_metrics for the client: comparison_metrics already holds the right figure for each platform.",
+    "Every company's figures, the client's included, are counted the same way from its public profiles: posts, likes, comments, shares, views and followers. comparison_metrics holds the figure for each platform."],
+  ["audience is followers across networks, engagement, impressions and posts are period totals, engagement_rate is engagements divided by impressions (views on TikTok and YouTube) with the same definition for every company, by_network splits followers, posts, engagement, impressions and engagement_rate per network, and likely_boosted_facebook_posts is the paid-promotion signal (posts also carry likely_boosted).",
+    "audience is followers across networks, read on the date in audience_as_of; engagement and posts are period totals; there are no impressions; engagement_rate is engagements per post per follower, the same definition for every company; by_network splits followers, posts, engagement and engagement_rate per network, and on TikTok view_rate is engagements per view."],
+  ["Name the rate as what it is, the engagement rate compared on likes, comments and shares; never call it a rate per post or per follower,",
+    "Name the rate as what it is, engagements per post per 1,000 followers (per 1,000 views on TikTok); never call it a rate per impression,"],
+  ["Use them for audience size and growth, for period-over-period movement, and treat likely boosted posts as the paid signal when a competitor's engagement looks inflated.",
+    "Use them for audience size and for period-over-period movement in posts and engagement. Follower history begins with the first read: never claim follower growth."],
+  ["include an Audience dimension (followers and growth versus the set) alongside cadence, engagement and impressions.",
+    "include an Audience dimension (followers versus the set) alongside cadence and engagement. There is no impressions dimension."],
+  ["engagements divided by impressions, with views as the impressions of TikTok and YouTube. These are decimal fractions: 0.0015 means 0.15%. A null rate means that network has no impressions figure: do not quote a rate for it, and never work one out another way (per follower, per post or from a post average). A post's engagement_rate follows the same definition.",
+    "engagements per post per follower. Write them per 1,000 followers: 0.0052 is 5.2 per 1,000 followers. On TikTok, view_rate is engagements per view, written per 1,000 views: 0.03 is 30 per 1,000 views. A null rate means that network has no follower figure or no posts that show their likes: do not quote a rate for it, and never work one out another way. A post's engagement_rate is its engagements per follower of its profile (per view on TikTok)."],
+  ["Actual competitor reach is unavailable: a competitor's impressions are estimates. The client's impressions are measured.",
+    "Reach and impressions are not available for any company."],
+  ["- A zero likely-boosted count is not proof of organic performance, absence of paid activity or clean signals. It is a provider prediction on Facebook only.",
+    "- Paid promotion is seen only where a post carries the platform's own paid label (paid: true); its absence is not proof of organic performance."],
+  ["The cross-network follower and engagement rate benchmarks exclude LinkedIn for every company, because no competitor source has LinkedIn impressions; the client's LinkedIn keeps its own rate in by_network.",
+    "The cross-network engagement rate includes LinkedIn for every company; the cross-network follower count leaves LinkedIn out."],
+  ["post_count is the provider period total; observed_post_count is the separately retrieved content sample and may differ because the endpoints bucket dates differently.",
+    "post_count is the period total of the read posts; observed_post_count counts the same posts."],
+];
+
+/** The system prompt for a report's basis: as written, or with FOLLOWERS_PROMPT_EDITS. An edit that no longer applies throws. */
+export function systemPromptFor(aggregates: Any): string {
+  if (aggregates?.metric_basis !== "followers") return ANALYSIS_SYSTEM_PROMPT;
+  return FOLLOWERS_PROMPT_EDITS.reduce((text, [from, to]) => {
+    if (!text.includes(from)) throw new Error(`The followers prompt edit no longer applies: ${from.slice(0, 60)}`);
+    return text.replace(from, to);
+  }, ANALYSIS_SYSTEM_PROMPT);
+}
+
 /** The live node's appendix (version 079ef9fd): the team's learned preferences, when the request carries any. */
 export function preferencesAppendix(prefs: unknown): string {
   return Array.isArray(prefs) && prefs.length
@@ -121,7 +163,7 @@ export function preferencesAppendix(prefs: unknown): string {
 
 /** Keys that hold a company's name or a link, where a vendor's name can be a company's own. */
 const NAME_KEYS = new Set(["name", "competitor", "company", "example_post_urls", "platform", "url", "handle"]);
-const NEUTRAL_VALUES: Record<string, string> = { sprout: "measured", rivaliq: "estimated", sprout_and_rivaliq: "measured_and_estimated" };
+const NEUTRAL_VALUES: Record<string, string> = { sprout: "measured", rivaliq: "estimated", sprout_and_rivaliq: "measured_and_estimated", public: "public_profiles" };
 
 /** The names of the companies in an aggregate: a company called "Sprout Social" is a name wherever it appears. */
 export function companyNamesOf(aggregates: Any): string[] {
@@ -158,11 +200,12 @@ export function answerWithoutVendors<T>(answer: T, aggregates: Any): T {
 
 /** The analysis request: the system message, then the data, the preferences and the format. */
 export function analysisRequest(aggregates: Any, teamPreferences: unknown): Record<string, unknown> {
-  const text = `${ANALYSIS_INTRO}\n\n${JSON.stringify(writerAggregates(aggregates))}${preferencesAppendix(teamPreferences)}\n\n${FORMAT_INSTRUCTIONS}`;
+  const intro = aggregates?.metric_basis === "followers" ? ANALYSIS_INTRO_FOLLOWERS : ANALYSIS_INTRO;
+  const text = `${intro}\n\n${JSON.stringify(writerAggregates(aggregates))}${preferencesAppendix(teamPreferences)}\n\n${FORMAT_INSTRUCTIONS}`;
   return {
     model: ANALYSIS_MODEL,
     max_tokens: ANALYSIS_MAX_TOKENS,
-    system: ANALYSIS_SYSTEM_PROMPT,
+    system: systemPromptFor(aggregates),
     messages: [{ role: "user", content: text }],
     // Opus 5.5 thinks adaptively; effort is the depth (its default is medium).
     output_config: { effort: "high" },

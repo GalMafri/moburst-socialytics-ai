@@ -1,4 +1,5 @@
-import { COMPARED_RATE_LABEL, COMPARED_RATE_SHORT } from "@/lib/rateLabels";
+import { COMPARED_RATE_LABEL, COMPARED_RATE_SHORT, FOLLOWER_RATE_LABEL, FOLLOWER_RATE_NOTE, FOLLOWER_RATE_SHORT } from "@/lib/rateLabels";
+import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
 import { competitiveReportQuality } from "../../supabase/functions/_shared/competitive/reportEvidence";
 // Renders one competitive_reports row (project step 11's in-app half).
 //
@@ -122,7 +123,6 @@ function peakOf(counts: Record<string, number> | undefined): { key: string; coun
 /** The dates an audience figure was read on ("2026-10-06 / 2026-10-07"), as words. */
 const asOf = (value: string) => value.split(" / ").map((d) => formatDate(d.trim())).filter(Boolean).join(" and ");
 const fmt = (n: number | null | undefined) => (n == null ? NO_DATA : Math.round(n).toLocaleString());
-const pct = (n: number | null | undefined) => (n == null ? NO_DATA : `${(n * 100).toFixed(2)}%`);
 
 function bucketFor(c: Company, plat: string): Bucket {
   if (plat === "all") return c;
@@ -337,6 +337,13 @@ export default function CompetitiveReportView() {
   const recovery = competitiveRecovery(report?.report_data, isMoburstStaff, report?.created_at, heldRuns, { durationMinutes: report?.duration_minutes, newerRow });
   // A data source is named to staff in a tooltip only. Text on the page prints in the exported PDF the client receives, so it names no source for anyone.
   const vendor = (staffText: string, clientText: string) => (isMoburstStaff ? staffText : clientText);
+  // A report made from the public profile reads compares engagements per post per 1,000 followers (rateFormat.ts);
+  // every other report keeps its percent per impression. It has no impressions at all.
+  const basis = basisOf(rd);
+  const byFollowers = basis === "followers";
+  const rate = (n: number | null | undefined, views = false) => (n == null ? NO_DATA : formatRate(n, basis, { views }));
+  const rateLabel = byFollowers ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL;
+  const rateShort = byFollowers ? FOLLOWER_RATE_SHORT : COMPARED_RATE_SHORT;
   const ai = rd.ai_analysis || {};
   const companies: Company[] = rd.aggregates?.companies || [];
   const previous = useMemo(() => (report ? pickComparableReport(report as any, (priorReports || []) as any[]) : null), [report, priorReports]);
@@ -588,7 +595,7 @@ export default function CompetitiveReportView() {
           const reach = postReach(p);
           return reach ? <Stat label={reach.kind === "views" ? "Views" : reach.kind === "impressions" ? "Impressions" : "Est. impressions"} value={fmt(reach.value)} /> : null;
         })()}
-        {p.engagement_rate != null && <Stat label={COMPARED_RATE_SHORT} value={pct(p.engagement_rate)} />}
+        {p.engagement_rate != null && <Stat label={rateShort} value={rate(p.engagement_rate, byFollowers && /tiktok|youtube/i.test(String(p.channel || "")))} />}
         {(p.followers_at_publication ?? p.reach) != null && <Stat label="Followers at publication" value={fmt((p.followers_at_publication ?? p.reach)!)} />}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 t-secondary mt-auto">
@@ -679,7 +686,7 @@ export default function CompetitiveReportView() {
               {period && <Chip>{period}{rd.period?.days ? ` · ${rd.period.days} days` : ""}</Chip>}
               {/* Sources and the tracking setup's name are for the account team,
                   and stay out of a PDF they export for the client. */}
-              {isMoburstStaff && rd.landscape?.name && <span data-print="hide"><Chip>RivalIQ · {landscapeLabel(rd.landscape.name)}</Chip></span>}
+              {isMoburstStaff && rd.landscape?.name && <span data-print="hide"><Chip>{rd.source === "public" ? "Public profiles" : `RivalIQ · ${landscapeLabel(rd.landscape.name)}`}</Chip></span>}
               {isMoburstStaff && companies.some((c: Company) => c.linkedin_metrics) && <span data-print="hide"><Chip>LinkedIn collected</Chip></span>}
               {effectivePlat !== "all" && <Chip>{platformLabel(effectivePlat)} only</Chip>}
             </div>
@@ -702,7 +709,7 @@ export default function CompetitiveReportView() {
                 ))}
               </div>
             )}
-            <p className="t-label">Analyzed {formatDateTime(report.created_at)}. Client impressions are measured; competitor impressions are estimates.</p>
+            <p className="t-label">Analyzed {formatDateTime(report.created_at)}.{byFollowers ? " Every company is measured from its public profiles." : " Client impressions are measured; competitor impressions are estimates."}</p>
           </div>
           }
           actions={
@@ -757,7 +764,9 @@ export default function CompetitiveReportView() {
             {shareOfVoice != null && <Kpi label="Share of voice" value={`${shareOfVoice.toFixed(0)}%`} sub={`${meB.post_count} of ${totalPosts} tracked posts`} />}
             <Kpi label="Cadence" value={`${meB.cadence_per_week}/wk`} sub={`competitor avg ${avgCadence.toFixed(1)}/wk`} />
             {/* Engagements divided by impressions (views on video), the same for every company. No impressions figure, no tile. */}
-            {meB.post_count > 0 && meB.engagement_rate_avg != null && <Kpi label={COMPARED_RATE_LABEL} value={pct(meB.engagement_rate_avg)} sub={`${effectivePlat === "all" ? "Excluding LinkedIn · " : ""}${avg((b) => b.engagement_rate_avg) == null ? "engagements per impression" : `active peers avg ${pct(avg((b) => b.engagement_rate_avg))}`}`} />}
+            {meB.post_count > 0 && meB.engagement_rate_avg != null && <Kpi label={rateLabel} value={rate(meB.engagement_rate_avg)} sub={byFollowers
+              ? (avg((b) => b.engagement_rate_avg) == null ? "engagements per post" : `active peers avg ${rate(avg((b) => b.engagement_rate_avg))}`)
+              : `${effectivePlat === "all" ? "Excluding LinkedIn · " : ""}${avg((b) => b.engagement_rate_avg) == null ? "engagements per impression" : `active peers avg ${rate(avg((b) => b.engagement_rate_avg))}`}`} />}
             {meB.post_count > 0 && meB.engagement_avg != null && <Kpi label="Avg engagement" value={fmt(meB.engagement_avg)} sub={avg((b) => b.engagement_avg) == null ? undefined : `active peers avg ${fmt(avg((b) => b.engagement_avg))}`} />}
           </StatGrid>
         )}
@@ -843,8 +852,8 @@ export default function CompetitiveReportView() {
                   <RankedBars emphasis legend={{ subject: clientName, others: "Competitors" }} format={(v) => v.toFixed(1)} rows={ordered.map((c) => ({ key: c.company_id, name: c.name, label: displayCompanyName(c.name), value: Number(bucketFor(c, effectivePlat).cadence_per_week || 0), emphasized: !!c.is_client }))} />
                 </div>
                 <div className="space-y-3">
-                    <p className="t-subhead">{COMPARED_RATE_LABEL}</p><p className="t-secondary">Likes, comments and shares divided by impressions (views on video), the same for every company, for companies with an impressions figure.{effectivePlat === "all" ? " Tracked networks, excluding LinkedIn." : ""}</p>
-                  <RankedBars emphasis legend={{ subject: clientName, others: "Competitors" }} format={(v) => pct(v)} rows={ordered.filter(c => { const b = bucketFor(c, effectivePlat); return b.post_count > 0 && b.engagement_rate_avg != null; }).map((c) => ({ key: c.company_id, name: c.name, label: displayCompanyName(c.name), value: Number(bucketFor(c, effectivePlat).engagement_rate_avg || 0), emphasized: !!c.is_client }))} />
+                    <p className="t-subhead">{rateLabel}</p><p className="t-secondary">{byFollowers ? `${FOLLOWER_RATE_NOTE}.` : <>Likes, comments and shares divided by impressions (views on video), the same for every company, for companies with an impressions figure.{effectivePlat === "all" ? " Tracked networks, excluding LinkedIn." : ""}</>}</p>
+                  <RankedBars emphasis legend={{ subject: clientName, others: "Competitors" }} format={(v) => rate(v)} rows={ordered.filter(c => { const b = bucketFor(c, effectivePlat); return b.post_count > 0 && b.engagement_rate_avg != null; }).map((c) => ({ key: c.company_id, name: c.name, label: displayCompanyName(c.name), value: Number(bucketFor(c, effectivePlat).engagement_rate_avg || 0), emphasized: !!c.is_client }))} />
                 </div>
               </CardContent>
             </Card>
@@ -870,7 +879,7 @@ export default function CompetitiveReportView() {
                         <div className="grid grid-cols-3 gap-3">
                           <TileStat value={String(b.post_count)} label="Tracked posts" />
                           <TileStat value={String(b.cadence_per_week)} label="Posts / week" />
-                          {b.engagement_rate_avg != null && <TileStat value={pct(b.engagement_rate_avg)} label={COMPARED_RATE_SHORT} />}
+                          {b.engagement_rate_avg != null && <TileStat value={rate(b.engagement_rate_avg)} label={rateShort} />}
                           {b.engagement_avg != null && <TileStat value={compactNumber(b.engagement_avg)} exact={fmt(b.engagement_avg)} label="Engagements / post" />}
                           {b.impressions_avg != null && <TileStat
                             value={compactNumber(b.impressions_avg)}
@@ -956,7 +965,7 @@ export default function CompetitiveReportView() {
             style={{ order: orderOf("audience") }}
             title={<><Users className="h-5 w-5" /> Audience and momentum</>}
             action={scopeTag(true)}
-            description={<>Totals for the period{previousDays ? ` against the ${previousDays} days before it` : ""}. Followers are the latest count.{effectivePlat === "all" ? " Followers, impressions and engagement rates leave out LinkedIn, and YouTube impressions are video views." : ""}{anyBoosted ? " \"Likely boosted\" is an estimate of paid promotion on Facebook." : ""}</>}
+            description={<>Totals for the period{previousDays ? ` against the ${previousDays} days before it` : ""}. Followers are the latest count.{effectivePlat === "all" ? (byFollowers ? " The follower total leaves out LinkedIn; the engagement rate includes it." : " Followers, impressions and engagement rates leave out LinkedIn, and YouTube impressions are video views.") : ""}{anyBoosted ? " \"Likely boosted\" is an estimate of paid promotion on Facebook." : ""}</>}
           >
             <Card>
               <CardContent className="pt-5 space-y-6">
@@ -1235,7 +1244,7 @@ export default function CompetitiveReportView() {
                                     <span className="t-body font-semibold text-white tabular-nums">{fmt(ex.post.engagement)}</span>
                                     <span className="t-label">engagements</span>
                                   </>}
-                                  {ex.post?.engagement_rate != null ? <span className="t-label">· {pct(ex.post.engagement_rate)} {COMPARED_RATE_SHORT.toLowerCase()}</span> : null}
+                                  {ex.post?.engagement_rate != null ? <span className="t-label">· {rate(ex.post.engagement_rate)} {rateShort.toLowerCase()}</span> : null}
                                 </span>
                                 <span className="t-label block mt-0.5">
                                   {ex.post?.channel ? platformLabel(ex.post.channel) : "Post"}
@@ -1285,7 +1294,7 @@ export default function CompetitiveReportView() {
 
         {/* Top posts */}
         {ordered.some((c) => bucketFor(c, effectivePlat).top_posts?.length) && (
-            <Section id="posts" index={num("posts")} style={{ order: orderOf("posts") }} action={scopeTag(true)} title={<><Layers className="h-5 w-5" /> Top 5 posts per company</>} description={<>Ranked by total engagement in the period. {"Client posts come from the client's connected social profiles. Other posts come from the companies' public profiles and reviewed public LinkedIn pages."} Competitor impressions are estimates.</>}>
+            <Section id="posts" index={num("posts")} style={{ order: orderOf("posts") }} action={scopeTag(true)} title={<><Layers className="h-5 w-5" /> Top 5 posts per company</>} description={<>Ranked by total engagement in the period. {byFollowers ? "Every company's posts come from its public profiles." : "Client posts come from the client's connected social profiles. Other posts come from the companies' public profiles and reviewed public LinkedIn pages. Competitor impressions are estimates."}</>}>
             <Card>
               <CardContent className="pt-5 space-y-8">
                 {ordered.map((c) => ({ c, b: bucketFor(c, effectivePlat) })).filter((x) => x.b.top_posts?.length).map(({ c, b }) => (

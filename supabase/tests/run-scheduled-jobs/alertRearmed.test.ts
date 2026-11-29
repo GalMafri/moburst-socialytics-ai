@@ -17,7 +17,7 @@ function setup() {
   let n = 0;
   const store = {
     schedule: async () => ({ ...schedule }), client: async () => ({ id: "c1", name: "Client", archived_at: null }),
-    competitorSet: async () => ({ id: "set-1" }), competitiveReport: async () => null, reportRun: async () => null,
+    competitorSet: async () => ({ id: "set-1", rivaliq_landscape_id: "ls-1" }), competitiveReport: async () => null, reportRun: async () => null,
     pairedCompetitivePending: async () => false, releaseHeldSocial: async () => {}, webhooks: async () => ({ social: null, competitive: null }),
     insertCompetitiveReport: async () => `r${n++}`, recordRedo: async () => {}, insertSocialReport: async () => "x", holdSocial: async () => {},
     setAnalyzing: async () => {}, dropReport: async () => {}, releaseSet: async () => {}, advance: async () => {}, close: async () => {}, note: async () => {},

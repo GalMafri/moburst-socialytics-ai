@@ -63,6 +63,28 @@ export function postEngagementRate(post: { engagement?: Numeric; channel?: unkno
 }
 
 /**
+ * What a report's rate is divided by. "impressions" (absent on every report
+ * before 29 Nov 2026): engagements per impression, views on video networks.
+ * "followers": a report made from Socialytics' own public profile reads,
+ * which have no impressions (plan of 25 Nov 2026, decision 2): engagements
+ * per post per follower, shown per 1,000 followers; on TikTok also
+ * engagements per view, shown per 1,000 views.
+ */
+export type MetricBasis = "impressions" | "followers";
+
+/** Engagements per post per follower: null unless all three are known and posts and followers are above 0. */
+export function followerRate(engagements: Numeric, posts: Numeric, followers: Numeric): number | null {
+  return valid(engagements) && valid(posts) && posts > 0 && valid(followers) && followers > 0 ? engagements / posts / followers : null;
+}
+
+/** One post's rate on a report's basis: per follower of its profile on a followers basis (per view on video), else per impression. */
+export function postRateOnBasis(post: { engagement?: Numeric; channel?: unknown; views?: Numeric; followers_at_publication?: Numeric; actual_impressions?: Numeric; est_impressions?: Numeric } | null | undefined, basis?: MetricBasis | null): number | null {
+  if (basis !== "followers") return postEngagementRate(post);
+  if (isVideoNetwork(post?.channel)) return engagementRate(post?.engagement, valid(post?.views) && post!.views! > 0 ? post!.views : null);
+  return followerRate(post?.engagement, 1, post?.followers_at_publication);
+}
+
+/**
  * Whether a network shows a post's shares to anyone. Instagram and YouTube
  * keep shares private to the account, so no competitor source can count
  * them; counting the client's would compare different actions.
@@ -213,22 +235,46 @@ function sourceOf(by_network: Record<string, any>, networks: string[]): string {
   return sources.size > 1 ? 'sprout_and_rivaliq' : sources.values().next().value || 'rivaliq';
 }
 
+/**
+ * The rates of a followers-basis report (MetricBasis): per network, the
+ * network's engagements per post (posts that show their likes) per follower;
+ * across networks, LinkedIn included, the engagements of every network with a
+ * rate over its rated posts and its followers. There is no previous rate:
+ * follower history begins with the reads (Lital, 29 Nov 2026: no change
+ * arrows until a month of weekly readings exists).
+ */
+function followerRates(metrics: any) {
+  const by_network: Record<string, any> = metrics.by_network || {};
+  const rated = (n: any): Numeric => (valid(n?.rated_posts?.current) ? n.rated_posts.current : n?.posts?.current);
+  const per = Object.fromEntries(Object.entries(by_network).map(([network, n]) => [network, { current: followerRate(n?.engagement?.current, rated(n), n?.followers?.current), previous: null }])) as Record<string, { current: number | null; previous: null }>;
+  const networks = Object.keys(by_network).filter((network) => per[network].current !== null);
+  const sum = (pick: (n: any) => Numeric) => networks.reduce((total, network) => total + (pick(by_network[network]) as number), 0);
+  const rate = networks.length ? followerRate(sum((n) => n.engagement.current), sum(rated), sum((n) => n.followers.current)) : null;
+  return { engagement_rate: { current: rate, previous: null }, engagement_rate_networks: networks, impressions: { current: null, previous: null }, impression_post_count: null, by_network: per };
+}
+
 /** The comparison metrics with the one rate definition, and no other rate left in them to read. */
 function withRates(metrics: any, rivaliqTotals: any) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { engagement_rate_per_post: _perPost, ...rest } = metrics;
-  const rates = companyRates(rest, rivaliqTotals);
+  const followers = rest.basis === "followers";
+  const rates = followers ? followerRates(rest) : companyRates(rest, rivaliqTotals);
+  const scope = followers ? "public" : sourceOf(rest.by_network || {}, rates.engagement_rate_networks);
   return {
     ...rest,
     engagement_rate: rates.engagement_rate,
     engagement_rate_networks: rates.engagement_rate_networks,
     impressions: rates.impressions,
     impression_post_count: rates.impression_post_count,
-    metric_scopes: { ...rest.metric_scopes, engagement_rate: sourceOf(rest.by_network || {}, rates.engagement_rate_networks), impressions: sourceOf(rest.by_network || {}, rates.engagement_rate_networks) },
+    metric_scopes: { ...rest.metric_scopes, engagement_rate: scope, impressions: scope },
     by_network: Object.fromEntries(Object.entries(rest.by_network || {}).map(([network, value]: [string, any]) => {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { rate: _rate, ...n } = value || {};
-      return [network, { ...n, engagement_rate: rates.by_network[network] ?? { current: null, previous: null } }];
+      return [network, {
+        ...n, engagement_rate: rates.by_network[network] ?? { current: null, previous: null },
+        // On a followers basis a video network also has its rate per view.
+        ...(followers && isVideoNetwork(network) ? { view_rate: { current: engagementRate(n?.engagement?.current, n?.views?.current), previous: null } } : {}),
+      }];
     })),
   };
 }
@@ -253,7 +299,7 @@ export function competitiveCompanyMetrics(c: {rivaliq_metrics?: any; linkedin_me
     ...r,
     audience: useSnapshot ? {current:snapshot.audience,previous:null} : r.audience,
     audience_as_of: useSnapshot ? snapshot.as_of : undefined,
-    metric_scopes: {audience:'rivaliq',estimated_impressions:'rivaliq'},
+    metric_scopes: r.basis === 'followers' ? {audience:'public',estimated_impressions:'public'} : {audience:'rivaliq',estimated_impressions:'rivaliq'},
     by_network: Object.fromEntries(Object.entries(r.by_network || {}).map(([network, value]: [string, any]) => [network,
       useSnapshot && !valid(value.followers?.current) && valid(snapshot.by_network?.[network])
         ? {...value,followers:{current:snapshot.by_network[network],previous:null},audience_as_of:snapshot.as_of} : value,
@@ -273,6 +319,7 @@ export function competitiveCompanyMetrics(c: {rivaliq_metrics?: any; linkedin_me
       followers:valid(li.audience_snapshot?.followers) ? {current:li.audience_snapshot.followers,previous:null} : unknown,
       audience_as_of:li.audience_snapshot?.as_of,
       impressions:unknown, rate:unknown,
+      ...(valid((li as any).rated_posts) ? { rated_posts: {current:(li as any).rated_posts,previous:null} } : {}),
       source:li.provider,
     } },
   }, c.owned_metrics), r);
@@ -348,7 +395,7 @@ export function comparisonScale(client: number, average: number) {
 }
 
 /** Correct numeric views without rewriting stored historical reports or AI prose. */
-type MetricReport = { period?: { start?: string; end?: string; days?: number }; aggregates?: { metric_semantics_version?: number; period?: { start?: string; end?: string; days?: number }; companies?: Company[] }; ai_analysis?: { benchmark_scorecard?: Record<string, unknown> } };
+type MetricReport = { period?: { start?: string; end?: string; days?: number }; aggregates?: { metric_semantics_version?: number; metric_basis?: MetricBasis; period?: { start?: string; end?: string; days?: number }; companies?: Company[] }; ai_analysis?: { benchmark_scorecard?: Record<string, unknown> } };
 export function normalizedCompetitiveMetrics<T>(input: T): T & MetricReport {
   const report = (input && typeof input === "object" ? input : {}) as MetricReport;
   const period = report.period || report.aggregates?.period;
@@ -363,6 +410,7 @@ export function normalizedCompetitiveMetrics<T>(input: T): T & MetricReport {
     ...(metrics?.impressions ? { impressions_total: metrics.impressions.current ?? null, impressions_avg: valid(metrics.impressions.current) && (metrics.impression_post_count ?? posts) ? metrics.impressions.current / (metrics.impression_post_count ?? posts)! : null } : {}),
   });
   const authoritative = (report.aggregates?.metric_semantics_version || 0) >= 3;
+  const basis = (report.aggregates as { metric_basis?: MetricBasis } | undefined)?.metric_basis ?? null;
   const normalizeBucket = (b: { post_count?: number; observed_post_count?: number; top_posts?: any[] }, metrics?: ProviderNetwork) => {
     const count = authoritative && valid(metrics?.posts?.current) ? metrics.posts.current : b.post_count;
     return {
@@ -372,7 +420,7 @@ export function normalizedCompetitiveMetrics<T>(input: T): T & MetricReport {
       ...providerValues(count, metrics),
       ...(days ? { cadence_per_week: Math.round((count || 0) / days * 70) / 10 } : {}),
       // Ranked by total engagement as stored; each post's rate is per impression or view, or none.
-      ...(Array.isArray(b.top_posts) ? { top_posts: b.top_posts.map((p) => ({ ...p, engagement_rate: postEngagementRate(p) })) } : {}),
+      ...(Array.isArray(b.top_posts) ? { top_posts: b.top_posts.map((p) => ({ ...p, engagement_rate: postRateOnBasis(p, basis) })) } : {}),
     };
   };
   const companies = (report.aggregates?.companies || []).map((c) => {

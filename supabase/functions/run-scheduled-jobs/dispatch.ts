@@ -113,8 +113,12 @@ import { NEEDS_TRACKING, selectionFactIn } from "../_shared/competitive/selectio
 import { HELD_REDO_MINUTES, HELD_REDOS, type HeldRedo } from "../_shared/competitive/reportEvidence.ts";
 // The wait before a held competitive analysis is made again is the one the screens read from (reportEvidence.ts).
 export { HELD_REDO_MINUTES };
+import { readsPublicly } from "../_shared/competitive/publicFeed.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { RETRY_MINUTES } from "./worker.ts";
+
+/** Why a set reported from the public profile reads waits: none of its profiles has been read yet. */
+export const PROFILES_NOT_READ = "Waiting for this set's first profile reads.";
 import { STRATEGY_ONLY_JOB_REASON } from "../_shared/sprout/strategyOnly.ts";
 import type { Engine, PipelineDefinition } from "../_shared/pipelines/types.ts";
 import type { ReportPipelineStart } from "../_shared/pipelines/shadow.ts";
@@ -308,6 +312,13 @@ export interface DispatchDeps {
   alert?(text: string): Promise<boolean>;
   /** Is the client strategy-only (_shared/sprout/strategyOnly.ts isStrategyOnly)? Absent: no client is. */
   strategyOnly?(clientId: string): Promise<boolean>;
+  /**
+   * Has any profile of the client's set been read (a done read of a confirmed, active profile)? A set no RivalIQ
+   * landscape is linked to is reported from those reads (pipelines/competitive/publicSources.ts). Absent: never.
+   */
+  profilesRead?(clientId: string): Promise<boolean>;
+  /** Whether a set is reported from the public profile reads (publicFeed.ts readsPublicly). Tests of the RivalIQ path set it. */
+  readsFromProfiles?(set: CompetitorSetRow): boolean;
 }
 
 /** One run of an occurrence, kept on the job for the logs. */
@@ -850,7 +861,19 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
         }
         return { status: "waiting", reason };
       }
-      if (!reportId) {
+      // A set no RivalIQ landscape is linked to is reported from Socialytics' own profile reads, in the app (the n8n
+      // workflow has no such source). It waits, looked at again daily, until its first reads are done.
+      const fromReads = (d.readsFromProfiles ?? readsPublicly)(set);
+      if (fromReads && target.engine !== "app") target = { engine: "app", pipeline: route.pipeline, refused: route.refused, unreadable: route.unreadable };
+      if (fromReads && !reportId && !(await d.profilesRead?.(client.id))) {
+        const reason = PROFILES_NOT_READ;
+        if (!d.dryRun) {
+          await note(reason);
+          await d.store.releaseHeldSocial(client.id);
+        }
+        return { status: "waiting", reason };
+      }
+      if (!reportId && !fromReads) {
         // Before any report row exists or anything is sent: is the confirmed
         // selection tracked (selectionTracking.ts)? A resumed job already
         // passed this check. A job that was making the report again each day

@@ -81,11 +81,12 @@ export default function CompetitiveRun() {
   const { runnable: confirmedSet, newerDraft } = pickRunSelection((sets || []) as SetRow[]);
   const trackingStep = useTrackingStep(id, !!confirmedSet);
   const trackingState = describeTracking(confirmedSet, trackingStep.data);
-  // A set Socialytics reads itself shows its profiles' reads in place of RivalIQ tracking. Its report runs from those
-  // reads in a later step of the plan of 25 Nov 2026; until then the page offers no run for it.
+  // A set Socialytics reads itself shows its profiles' reads in place of RivalIQ tracking, and its report runs from
+  // those reads (pipelines/competitive/publicSources.ts) once one of them is read.
   const publicSet = readsPublicly(confirmedSet);
   const readProfiles = useReadProfiles(publicSet && id ? [id] : []);
   const profiles = describeProfiles(readProfiles.data ?? []);
+  const canRun = publicSet ? profiles.ready : trackingState.ready;
 
   const { data: selectedCompetitors } = useQuery({
     queryKey: ["confirmed-competitors", confirmedSet?.id],
@@ -133,7 +134,7 @@ export default function CompetitiveRun() {
   }, [readyId, id]);
 
   const runAnalysis = async () => {
-    if (active || run.sending || !rangeOk || !confirmedSet || !trackingState.ready) return;
+    if (active || run.sending || !rangeOk || !confirmedSet || !canRun) return;
     runStartedAt.current = performance.now();
     track("competitive_analysis_started", { client_id: id, entity_id: confirmedSet?.id });
     await run.start({ date_range_start: range.start, date_range_end: range.end });
@@ -236,8 +237,8 @@ export default function CompetitiveRun() {
           </ol>
         </Section>
 
-        {/* A set Socialytics reads itself has no run yet (a later step of the plan): no period to pick while nothing runs. */}
-        {(!publicSet || run.view.state !== "idle") && (
+        {/* A set Socialytics reads itself runs once a profile is read: no period to pick before then. */}
+        {(!publicSet || canRun || run.view.state !== "idle") && (
         <Section
           layout="split"
           eyebrow="Period"
@@ -279,7 +280,7 @@ export default function CompetitiveRun() {
               </p>
             )}
 
-            {run.view.state === "idle" && trackingState.ready && (
+            {run.view.state === "idle" && canRun && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Button onClick={runAnalysis} disabled={!rangeOk || run.isLoading || run.sending}>
                   <Play /> Run competitive analysis
@@ -292,7 +293,7 @@ export default function CompetitiveRun() {
               </div>
             )}
 
-            <ReportRunStatus view={run.view} kind="competitive" tracked={trackingState.ready} notCovered={trackingState.state === "not_covered"} />
+            <ReportRunStatus view={run.view} kind="competitive" tracked={canRun} notCovered={!publicSet && trackingState.state === "not_covered"} />
 
             {run.view.state === "ready" && (
               <div className="flex flex-wrap items-center gap-3">

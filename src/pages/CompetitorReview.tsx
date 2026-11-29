@@ -238,11 +238,13 @@ export default function CompetitorReview() {
   const trackingState = describeTracking(runnableSet ?? currentSet, trackingStep.data);
   const viewingDraftBesideRun = !!runnableSet && currentSet?.status === "draft";
   // A confirmed set no RivalIQ landscape is linked to is read by Socialytics itself: its step is its profiles' reads,
-  // and its report runs from them in a later step of the plan of 25 Nov 2026 (until then the step says nothing).
+  // and its report runs from them once one of them is read.
   const publicSet = readsPublicly((runnableSet ?? null) as SetRow | null);
   const readProfiles = useReadProfiles(publicSet && clientId ? [clientId] : []);
   const profilesState = describeProfiles(readProfiles.data ?? []);
-  const analysisState = publicSet ? { headline: "", ready: false } : describeAnalysis(selectionState, trackingState);
+  const analysisState = publicSet
+    ? (selectionState.ready && profilesState.ready ? { headline: "Ready to run", ready: false } : { headline: "", ready: false })
+    : describeAnalysis(selectionState, trackingState);
   /** One handle's read, shown under it on the confirmed set Socialytics reads. */
   const readStatusOf = (competitorId: string, platform: string, handle: string | null) => {
     if (!publicSet || currentSet?.id !== runnableSet?.id) return "";
@@ -796,7 +798,7 @@ export default function CompetitorReview() {
               title: "Analysis",
               // An analysis runs only when the selection is tracked; until then the step says so and links nowhere.
               ...analysisState,
-              href: selectionState.ready && trackingState.ready && !publicSet ? `/clients/${clientId}/competitive/run` : undefined,
+              href: selectionState.ready && (publicSet ? profilesState.ready : trackingState.ready) ? `/clients/${clientId}/competitive/run` : undefined,
               linkLabel: "Open the run page",
             },
             {
