@@ -65,6 +65,17 @@ export interface ReconcileDeps {
   ownKey?: (provider: ProviderId) => Promise<string | null> | string | null;
   /** Waits between retries after a provider says "too many requests". Tests make it instant. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Keeps the key ids found for this tool's own key between runs, so a daily check reads the
+   * organization's key list once instead of every day. The name carries no part of the key.
+   * Left out, the key list is read once per process.
+   */
+  remember?: {
+    get(name: string): Promise<string[] | null>;
+    set(name: string, ids: string[]): Promise<void>;
+  };
+  /** Milliseconds now, for the OpenAI time budget. Tests move it. */
+  clock?: () => number;
 }
 
 export type Adapter = (day: string, deps: ReconcileDeps) => Promise<Theirs>;
@@ -154,15 +165,67 @@ type OwnKeys = { kind: "all" } | { kind: "ids"; ids: string[] } | { kind: "unrec
 const ownKeyCache = new Map<string, string[]>();
 /** Lookups in flight, so the days a run checks at the same time share one key-list read instead of each paging the organization. */
 const ownKeyInFlight = new Map<string, Promise<Scanned | { error: string }>>();
-/** Tests reset the cache of key ids. */
+
+/**
+ * OpenAI's organization endpoints allow 30 requests a minute for the admin key. Every
+ * call waits its turn, this long after the one before, so a key search through many
+ * projects never trips the limit (every daily check from 24 Nov 2026 failed with a 429).
+ */
+export const OPENAI_PACE_MS = 2_100;
+/**
+ * How long one run may spend on OpenAI calls. The daily check shares the edge function's
+ * ~150 s wall clock with the Apify audit and the other providers, and a kill records nothing,
+ * so past this point OpenAI calls stop and the check says what is left for the next run.
+ */
+export const OPENAI_RUN_BUDGET_MS = 80_000;
+/** OpenAI calls this far apart belong to different runs. */
+const NEW_RUN_GAP_MS = 10 * 60_000;
+/** This run's time for OpenAI calls is used up. */
+class OpenAiOutOfTime extends Error {}
+let openaiTurn: Promise<unknown> = Promise.resolve();
+let openaiCallsMade = 0;
+let openaiRunStartedAt: number | null = null;
+let openaiLastCallAt = 0;
+function openaiPaced<T>(deps: ReconcileDeps, call: () => Promise<T>): Promise<T> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const clock = deps.clock ?? Date.now;
+  const run = openaiTurn.then(async () => {
+    if (openaiCallsMade++ > 0) await sleep(OPENAI_PACE_MS);
+    const now = clock();
+    if (openaiRunStartedAt === null || now - openaiLastCallAt > NEW_RUN_GAP_MS) openaiRunStartedAt = now;
+    if (now - openaiRunStartedAt > OPENAI_RUN_BUDGET_MS) throw new OpenAiOutOfTime("this run's time for OpenAI calls is used up");
+    openaiLastCallAt = now;
+    return call();
+  });
+  openaiTurn = run.catch(() => undefined);
+  return run;
+}
+
+/** Tests reset the cache of key ids and the OpenAI pacing. */
 export function clearOwnKeyCache(): void {
   ownKeyCache.clear();
   ownKeyInFlight.clear();
+  openaiTurn = Promise.resolve();
+  openaiCallsMade = 0;
+  openaiRunStartedAt = null;
+  openaiLastCallAt = 0;
+}
+
+/** A short fingerprint of a key, so a remembered key id is filed under a name that carries none of the key. */
+function keyFingerprint(key: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let i = 0; i < key.length; i++) {
+    const c = key.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 
 /** Finds this tool's key ids once per process, from the organization's key list read with the admin key. */
 /** What a key-list search looked through, said when this tool's key is not found (the hints are the provider's own masked forms). */
-interface Scanned { ids: string[]; keys: number; projects?: number; hints: string[] }
+interface Scanned { ids: string[]; keys: number; projects?: number; hints: string[]; incomplete?: string }
 
 async function ownKeyIds(provider: ProviderId, deps: ReconcileDeps, list: (key: string) => Promise<Scanned | { error: string }>): Promise<OwnKeys> {
   if (!deps.ownKey) return { kind: "all" };
@@ -179,7 +242,7 @@ async function ownKeyIds(provider: ProviderId, deps: ReconcileDeps, list: (key: 
   if (cached) return { kind: "ids", ids: cached };
   let pending = ownKeyInFlight.get(cacheKey);
   if (!pending) {
-    pending = list(key);
+    pending = rememberedOrListed(provider, key, deps, list);
     ownKeyInFlight.set(cacheKey, pending);
   }
   let found: Scanned | { error: string };
@@ -189,6 +252,7 @@ async function ownKeyIds(provider: ProviderId, deps: ReconcileDeps, list: (key: 
     ownKeyInFlight.delete(cacheKey);
   }
   if ("error" in found) return { kind: "error", reason: found.error };
+  if (found.incomplete) return { kind: "unreconciled", reason: `this tool's ${label} key was not found yet: ${found.incomplete}` };
   if (!found.ids.length) {
     const where = `${found.keys} key(s)${found.projects != null ? ` in ${found.projects} project(s)` : ""}`;
     const looks = found.hints.length ? `; their masked forms look like ${found.hints.slice(0, 3).join(", ")}` : "";
@@ -196,6 +260,32 @@ async function ownKeyIds(provider: ProviderId, deps: ReconcileDeps, list: (key: 
   }
   ownKeyCache.set(cacheKey, found.ids);
   return { kind: "ids", ids: found.ids };
+}
+
+/**
+ * The key ids an earlier run found (deps.remember), else the organization's key list. Ids found
+ * in the list are remembered for the next run. A memory that cannot be read or written only costs a
+ * key-list read; it never fails the check.
+ */
+async function rememberedOrListed(provider: ProviderId, key: string, deps: ReconcileDeps, list: (key: string) => Promise<Scanned | { error: string }>): Promise<Scanned | { error: string }> {
+  const name = `own-key-ids:${provider}:${keyFingerprint(key)}`;
+  if (deps.remember) {
+    try {
+      const ids = await deps.remember.get(name);
+      if (Array.isArray(ids) && ids.length && ids.every((id) => typeof id === "string")) return { ids, keys: 0, hints: [] };
+    } catch {
+      /* read the key list instead */
+    }
+  }
+  const found = await list(key);
+  if (deps.remember && !("error" in found) && found.ids.length) {
+    try {
+      await deps.remember.set(name, found.ids);
+    } catch {
+      /* the next run reads the key list again */
+    }
+  }
+  return found;
 }
 
 /** Anthropic: GET /v1/organizations/api_keys (Admin API), paged with after_id; each key has partial_key_hint. */
@@ -227,7 +317,8 @@ async function openaiKeyIds(deps: ReconcileDeps, headers: Record<string, string>
     for (let i = 0; i < MAX_PAGES; i++) {
       const q = new URLSearchParams({ limit: "100" });
       if (after) q.set("after", after);
-      const r = await getJson(deps, "openai", providerUrl("openai", `${path}?${q}`, deps.env), headers);
+      const url = providerUrl("openai", `${path}?${q}`, deps.env);
+      const r = await openaiPaced(deps, () => getJson(deps, "openai", url, headers));
       if (!r.ok) return r.reason;
       for (const item of Array.isArray(r.body?.data) ? r.body.data : []) each(item);
       if (!r.body?.has_more || !r.body?.last_id) return null;
@@ -236,17 +327,46 @@ async function openaiKeyIds(deps: ReconcileDeps, headers: Record<string, string>
     return null;
   };
   return ownKeyIds("openai", deps, async (key) => {
+    // Where the search stopped when a run's time ran out, so the next run continues there.
+    const resumeName = `own-key-scan:openai:${keyFingerprint(key)}`;
     const projects: string[] = [];
-    const err = await pages("/v1/organization/projects", (p) => { if (typeof p?.id === "string") projects.push(p.id); });
-    if (err) return { error: err };
+    try {
+      const err = await pages("/v1/organization/projects", (p) => { if (typeof p?.id === "string") projects.push(p.id); });
+      if (err) return { error: err };
+    } catch (e) {
+      if (!(e instanceof OpenAiOutOfTime)) throw e;
+      return { ids: [], keys: 0, projects: 0, hints: [], incomplete: "this run's time for OpenAI calls ran out before the project list was read; the search continues next run" };
+    }
+    let start = 0;
+    if (deps.remember) {
+      try {
+        const at = projects.indexOf((await deps.remember.get(resumeName))?.[0] ?? "");
+        if (at > 0) start = at;
+      } catch {
+        /* start from the first project */
+      }
+    }
+    const order = [...projects.slice(start), ...projects.slice(0, start)];
     const found: Scanned = { ids: [], keys: 0, projects: projects.length, hints: [] };
-    for (const project of projects) {
-      const e = await pages(`/v1/organization/projects/${encodeURIComponent(project)}/api_keys`, (k) => {
-        found.keys++;
-        if (typeof k?.redacted_value === "string" && found.hints.length < 3) found.hints.push(k.redacted_value);
-        if (hintMatches(k?.redacted_value, key) && typeof k?.id === "string") found.ids.push(k.id);
-      });
+    for (let i = 0; i < order.length; i++) {
+      let e: string | null;
+      try {
+        e = await pages(`/v1/organization/projects/${encodeURIComponent(order[i])}/api_keys`, (k) => {
+          found.keys++;
+          if (typeof k?.redacted_value === "string" && found.hints.length < 3) found.hints.push(k.redacted_value);
+          if (hintMatches(k?.redacted_value, key) && typeof k?.id === "string") found.ids.push(k.id);
+        });
+      } catch (x) {
+        if (!(x instanceof OpenAiOutOfTime)) throw x;
+        await deps.remember?.set(resumeName, [order[i]]).catch(() => {});
+        return { ...found, incomplete: `looked through ${i} of ${projects.length} project(s) before this run's time for OpenAI calls ran out; the search continues from there next run` };
+      }
       if (e) return { error: e };
+      // A key belongs to one project: once it is found, the other projects need not be read.
+      if (found.ids.length) {
+        if (start > 0) await deps.remember?.set(resumeName, []).catch(() => {});
+        break;
+      }
     }
     return found;
   });
@@ -321,7 +441,14 @@ export const openaiCosts: Adapter = async (day, deps) => {
     const q = new URLSearchParams({ start_time: String(s), end_time: String(e), bucket_width: "1d", limit: "1" });
     if (mine) q.set("group_by", "api_key_id");
     if (page) q.set("page", page);
-    const r = await getJson(deps, "openai", providerUrl("openai", `/v1/organization/costs?${q}`, deps.env), cred.headers);
+    const url = providerUrl("openai", `/v1/organization/costs?${q}`, deps.env);
+    let r: Awaited<ReturnType<typeof getJson>>;
+    try {
+      r = await openaiPaced(deps, () => getJson(deps, "openai", url, cred.headers));
+    } catch (e) {
+      if (!(e instanceof OpenAiOutOfTime)) throw e;
+      return { kind: "unreconciled", reason: "OpenAI allows 30 requests a minute and this run's time for them is used up; this day is checked again in the next run" };
+    }
     if (!r.ok) return { kind: "error", reason: r.reason };
     if (!Array.isArray(r.body?.data)) return { kind: "unreconciled", reason: "OpenAI's cost report did not have the documented shape (no data array)" };
     for (const bucket of r.body.data) {

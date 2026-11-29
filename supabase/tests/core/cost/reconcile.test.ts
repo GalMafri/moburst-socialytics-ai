@@ -10,6 +10,8 @@ import {
   thresholdFrom,
   clearOwnKeyCache,
   hintMatches,
+  OPENAI_PACE_MS,
+  OPENAI_RUN_BUDGET_MS,
   type Credentials,
   type ReconcileDeps,
 } from "../../../functions/_shared/cost/reconcile";
@@ -61,6 +63,7 @@ function deps(routes: Record<string, Route>, missing: ProviderId[] = []) {
   const calls: Array<{ url: string; headers: Record<string, string> }> = [];
   const d: ReconcileDeps = {
     env: () => undefined,
+    sleep: async () => {},
     credentials: (p): Credentials => (missing.includes(p) ? { missing: `${p.toUpperCase()}_ADMIN_KEY` } : { headers: { "x-test-key": p } }),
     fetch: async (url, init) => {
       calls.push({ url, headers: Object.fromEntries(new Headers(init?.headers).entries()) });
@@ -336,5 +339,126 @@ describe("this tool's own share of a shared organization", () => {
     await Promise.all([reconcileProvider("2026-11-22", "openai", ours(1), d), reconcileProvider("2026-11-23", "openai", ours(1), d)]);
     expect(calls.filter((u) => u.pathname === "/v1/organization/projects")).toHaveLength(1);
     expect(calls.filter((u) => u.pathname === "/v1/organization/projects/proj_a/api_keys")).toHaveLength(1);
+  });
+
+  // Every daily check from 24 Nov 2026 failed with OpenAI's "30 requests every 1 minute" 429:
+  // the key search read every project's key list back to back.
+  const KEY = "sk-proj-MINExxxxxxxxxxxxxxxxxxxxQ9z";
+  const projects = (ids: string[]) => ({ data: ids.map((id) => ({ id })), has_more: false, last_id: ids[ids.length - 1] });
+  const keys = (id: string, hint: string) => ({ data: [{ id, redacted_value: hint }], has_more: false, last_id: id });
+  const mineCost = (usd: number) => ({ object: "page", data: [{ object: "bucket", start_time: Date.UTC(2026, 10, 22) / 1000, end_time: Date.UTC(2026, 10, 23) / 1000, results: [{ object: "organization.costs.result", amount: { value: usd, currency: "usd" }, api_key_id: "key_mine" }] }], has_more: false, next_page: null });
+
+  it("OpenAI: stops looking through projects once this tool's key is found", async () => {
+    clearOwnKeyCache();
+    const { d, calls } = pathDeps({
+      "/v1/organization/projects": projects(["proj_a", "proj_b", "proj_c"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(1),
+    }, { openai: KEY });
+    const row = await reconcileProvider(DAY, "openai", ours(1), d);
+    expect(row).toMatchObject({ theirs_usd: 1, status: "ok" });
+    expect(calls.map((u) => u.pathname).filter((p) => p.endsWith("/api_keys"))).toEqual(["/v1/organization/projects/proj_a/api_keys"]);
+  });
+
+  it("OpenAI: spaces its organization calls under the 30-a-minute limit", async () => {
+    clearOwnKeyCache();
+    const { d, calls, slept } = pathDeps({
+      "/v1/organization/projects": projects(["proj_a", "proj_b"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_other", "sk-oth...aaa"),
+      "/v1/organization/projects/proj_b/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(1),
+    }, { openai: KEY });
+    await reconcileProvider(DAY, "openai", ours(1), d);
+    expect(calls).toHaveLength(4);
+    expect(slept).toEqual([OPENAI_PACE_MS, OPENAI_PACE_MS, OPENAI_PACE_MS]);
+    expect(OPENAI_PACE_MS).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it("OpenAI: a key id found in an earlier run is remembered, so the key list is not read again", async () => {
+    clearOwnKeyCache();
+    const saved = new Map<string, string[]>();
+    const remember = { get: async (name: string) => saved.get(name) ?? null, set: async (name: string, ids: string[]) => { saved.set(name, ids); } };
+    const first = pathDeps({
+      "/v1/organization/projects": projects(["proj_a"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(1),
+    }, { openai: KEY });
+    first.d.remember = remember;
+    await reconcileProvider(DAY, "openai", ours(1), first.d);
+    expect([...saved.values()]).toEqual([["key_mine"]]);
+    // The name it is kept under carries no part of the key.
+    expect([...saved.keys()][0]).not.toMatch(/MINE|Q9z|sk-proj/);
+
+    clearOwnKeyCache(); // the next day's run starts with nothing in memory
+    const second = pathDeps({ "/v1/organization/costs": mineCost(4) }, { openai: KEY });
+    second.d.remember = remember;
+    const row = await reconcileProvider(DAY, "openai", ours(4), second.d);
+    expect(second.calls.map((u) => u.pathname)).toEqual(["/v1/organization/costs"]);
+    expect(row).toMatchObject({ theirs_usd: 4, status: "ok" });
+  });
+
+  it("OpenAI: a memory that cannot be read falls back to the key list", async () => {
+    clearOwnKeyCache();
+    const { d } = pathDeps({
+      "/v1/organization/projects": projects(["proj_a"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(2),
+    }, { openai: KEY });
+    d.remember = { get: async () => { throw new Error("db down"); }, set: async () => { throw new Error("db down"); } };
+    const row = await reconcileProvider(DAY, "openai", ours(2), d);
+    expect(row).toMatchObject({ theirs_usd: 2, status: "ok" });
+  });
+
+  /** A clock that moves this far on every call, so a test can run past the time budget instantly. */
+  function ticking(step: number, d: ReconcileDeps) {
+    let now = 0;
+    const fetch = d.fetch;
+    d.clock = () => now;
+    d.fetch = async (url, init) => {
+      const res = await fetch(url, init);
+      now += step;
+      return res;
+    };
+  }
+
+  it("OpenAI: a key search that runs out of time says so, and the next run continues where it stopped", async () => {
+    clearOwnKeyCache();
+    const saved = new Map<string, string[]>();
+    const remember = { get: async (name: string) => saved.get(name) ?? null, set: async (name: string, ids: string[]) => { saved.set(name, ids); } };
+    const routes = {
+      "/v1/organization/projects": projects(["proj_a", "proj_b", "proj_c", "proj_d"]),
+      "/v1/organization/projects/proj_a/api_keys": keys("k_a", "sk-oth...aaa"),
+      "/v1/organization/projects/proj_b/api_keys": keys("k_b", "sk-oth...bbb"),
+      "/v1/organization/projects/proj_c/api_keys": keys("k_c", "sk-oth...ccc"),
+      "/v1/organization/projects/proj_d/api_keys": keys("key_mine", "sk-proj-MIN...Q9z"),
+      "/v1/organization/costs": mineCost(3),
+    };
+    const step = Math.ceil(OPENAI_RUN_BUDGET_MS / 3.5); // four calls fit in a run, the fifth does not
+    const first = pathDeps(routes, { openai: KEY });
+    first.d.remember = remember;
+    ticking(step, first.d);
+    const row1 = await reconcileProvider(DAY, "openai", ours(3), first.d);
+    expect(row1.status).toBe("unreconciled");
+    expect(row1.note).toMatch(/not found yet.*3 of 4 project\(s\).*continues/);
+    expect(first.calls.map((u) => u.pathname).filter((p) => p.endsWith("/api_keys"))).toHaveLength(3);
+
+    clearOwnKeyCache(); // the next run
+    const second = pathDeps(routes, { openai: KEY });
+    second.d.remember = remember;
+    ticking(step, second.d);
+    const row2 = await reconcileProvider(DAY, "openai", ours(3), second.d);
+    expect(second.calls.map((u) => u.pathname)).toEqual(["/v1/organization/projects", "/v1/organization/projects/proj_d/api_keys", "/v1/organization/costs"]);
+    expect(row2).toMatchObject({ theirs_usd: 3, status: "ok" });
+  });
+
+  it("OpenAI: a long range check stops asking OpenAI once the run's time is used, and says the day is checked next run", async () => {
+    clearOwnKeyCache();
+    const { d } = pathDeps({ "/v1/organization/costs": openaiAnswer([1]) }, {});
+    d.ownKey = undefined;
+    ticking(Math.ceil(OPENAI_RUN_BUDGET_MS / 2.5), d); // three cost calls fit, the fourth does not
+    const rows = [];
+    for (const day of ["2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22"]) rows.push(await reconcileProvider(day, "openai", ours(1), d));
+    expect(rows.map((r) => r.status)).toEqual(["ok", "ok", "ok", "unreconciled"]);
+    expect(rows[3].note).toMatch(/checked again in the next run/);
   });
 });
