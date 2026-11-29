@@ -20,7 +20,8 @@
 //   look    tl.look: the candidate images the read copied, in one call,
 //           each marked graphic or photo, and the graphics' style. Only the
 //           graphics move to people/<personId>/; the candidates are deleted.
-//           No candidates: no call, no look. Only photos: no look.
+//           No image to judge: no call, and the stored look stays. Only
+//           photos: no look.
 //   finish  no call: performance, then voice, topics, look, angles_built_at
 //           and last_good_read_at written together, the person `ready`
 //           (while still `reading`), and the first tl_plan queued when the
@@ -51,7 +52,7 @@ import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import { parseMergeOps, type PlatformVoice, type Preference, type VoiceExample } from "../../_shared/voice/voice.ts";
 import { type DesignStyleSynthesis, flattenSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
-import { learnedBefore, queueJob, stillRunnable } from "../jobs.ts";
+import { queueJob, releaseReading, stillRunnable } from "../jobs.ts";
 import type { PersonPost } from "../reader.ts";
 import { engagement, performanceOf } from "./performance.ts";
 import {
@@ -109,7 +110,7 @@ export interface TlLearnState {
   voice?: PersonVoice | null;
   /** The learned topic names, with why. Set from the look stage on. */
   topics?: Array<{ name: string; why?: string }> | string[];
-  /** The kept graphics' style; null with none. Set at finish. */
+  /** The kept graphics' style; null when the model judged images and kept no graphic. Absent when no image was judged: finish keeps the stored look. */
   look?: PersonLook | null;
 }
 
@@ -160,7 +161,7 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
   const stop = await stillRunnable(db, job, {});
   if (stop) {
     // An archived person or one filed under another client is never touched; anyone who learned before keeps working.
-    if (stop !== "archived" && stop !== "client_mismatch") await backToReadyIfLearned(db, payload.person_id);
+    if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
   const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, about, role, expertise, status, voice, topics, look").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
@@ -185,17 +186,12 @@ function next(person: PersonRow, base: Record<string, unknown>, state: TlLearnSt
   return { status: "queued", reason: `Learning from ${person.full_name ?? "the person"}: ${state.stage} next.`, available_at: now.toISOString(), resetAttempts: true, payload: { ...base, state } };
 }
 
-async function backToReadyIfLearned(db: Db, personId: string): Promise<void> {
-  const p = must(await db.from("tl_people").select("id, status, voice, topics").eq("id", personId).maybeSingle(), "read the person") as { status: string; voice: unknown; topics: unknown } | null;
-  if (p?.status === "reading" && learnedBefore(p)) must(await db.from("tl_people").update({ status: "ready" }).eq("id", personId).eq("status", "reading"), "send the person back to ready");
-}
-
 /** A stage's call gave no answer: tried again while attempts remain, else the learning failed (R16). */
 async function learningFailed(db: Db, job: ScheduledJob, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, why: string, now: Date): Promise<JobOutcome> {
   const reason = `Learning stopped at ${state.stage}: ${why}`;
   if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: { ...base, state } };
-  const status = learnedBefore(person) ? "ready" : "read_failed";
-  must(await db.from("tl_people").update({ status }).eq("id", person.id).eq("status", "reading"), "record the failed learning");
+  // Nothing of this learning was written (it writes at finish), so what the person has is from an earlier one.
+  await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] learning ${person.id} failed: ${reason}`);
   return { status: "failed", reason, payload: { ...base, state: null } };
 }
@@ -324,8 +320,10 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     }
   }
   if (!images.length) {
+    // No image was judged (none copied, none readable, or a re-run after the candidates went): the stored look stays.
     await removeFiles(deps.storage, candidates, "candidates");
-    return next(person, base, { ...state, stage: "finish", look: null }, now);
+    const { look: _unjudged, ...rest } = state;
+    return next(person, base, { ...rest, stage: "finish" }, now);
   }
   const content: unknown[] = [{ type: "text", text: lookPrompt(person.full_name, images.length) }];
   images.forEach((img, i) => {
@@ -365,7 +363,9 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
     : hasCorrections ? { built_at: at, post_count: 0, platforms: {}, examples: {}, corrections } : null;
   const learned = (state.topics ?? []).map((t) => (typeof t === "string" ? { name: t } : t));
   const topics = mergeTopics(person.topics, learned);
-  const look = state.look ?? null;
+  // A look is replaced only when the model judged images (null: it kept no graphic); otherwise the stored one stays.
+  const judged = "look" in state;
+  const look = judged ? state.look ?? null : person.look;
 
   must(await db.from("tl_people").update({
     voice, topics, look, performance: { ...perf, posts: rows.length, built_at: at }, angles_built_at: at, last_good_read_at: at,
@@ -373,7 +373,7 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   must(await db.from("tl_people").update({ status: "ready" }).eq("id", person.id).eq("status", "reading"), "mark the person ready");
 
   // The earlier look's graphics go once the new look replaces them.
-  const old = (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p));
+  const old = judged ? (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p)) : [];
   await removeFiles(deps.storage, old, "the earlier look");
 
   let planQueued = false;

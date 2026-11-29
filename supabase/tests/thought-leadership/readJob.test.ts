@@ -78,6 +78,8 @@ function setup(over: { client?: Record<string, unknown>; person?: Record<string,
 }
 
 const BASE = { person_id: "p1", requested_by: "u1", requested_by_staff: true };
+/** What an earlier learning left on the person (learn/learnJob.ts finish). */
+const LEARNED = { voice: null, topics: [{ name: "Zero trust", state: "learned" }] };
 
 function job(payload: Record<string, unknown> = BASE, over: Partial<ScheduledJob> = {}): ScheduledJob {
   return {
@@ -128,15 +130,28 @@ describe("runTlRead: checks before any Apify call", () => {
     expect(m.rows("tl_reads")).toHaveLength(0);
   });
 
-  it("sends a person with a good read before back to ready when a skip leaves them reading", async () => {
+  it("sends a person with a good read and a learning before back to ready when a skip leaves them reading", async () => {
     const good = "2026-06-01T00:00:00.000Z";
     for (const [over, apifyThrows] of [[{ spend: "false" }, false], [{ client: { thought_leadership_enabled: false } }, false], [{}, true]] as const) {
-      const m = setup({ ...over, person: { last_good_read_at: good } });
+      const m = setup({ ...over, person: { last_good_read_at: good, ...LEARNED } });
       const { client: apify } = fakeApify([]);
       const { fetchImage } = images();
       const out = await runTlRead(m.db, job({ person_id: "p1" }), { now: () => NOW, apify: () => { if (apifyThrows) throw new ApifyTokenMissing(); return apify; }, fetchImage, storage: m.db.storage });
       expect(out.status).toBe("skipped");
       expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", last_good_read_at: good, last_read_at: null });
+    }
+  });
+
+  it("never makes a person ready when their read was good but their learning failed (a retry that is skipped)", async () => {
+    // The first read succeeded (last_good_read_at set), the learning failed (read_failed), staff retried (reading).
+    for (const [over, apifyThrows] of [[{ spend: "false" }, false], [{ client: { thought_leadership_enabled: false } }, false], [{}, true]] as const) {
+      const m = setup({ ...over, person: { last_good_read_at: "2026-11-30T08:00:00.000Z", voice: null, topics: [] } });
+      const { client: apify } = fakeApify([]);
+      const { fetchImage } = images();
+      const out = await runTlRead(m.db, job({ person_id: "p1" }), { now: () => NOW, apify: () => { if (apifyThrows) throw new ApifyTokenMissing(); return apify; }, fetchImage, storage: m.db.storage });
+      expect(out.status).toBe("skipped");
+      // Left to the sweep, which marks it read_failed.
+      expect(m.rows("tl_people")[0].status).toBe("reading");
     }
   });
 
@@ -330,9 +345,18 @@ describe("runTlRead: a read that fails", () => {
     expect(m.files(BUCKET)).toEqual([]);
   });
 
-  it("keeps a person with a good read before working: back to ready, the failure recorded, last_good_read_at unchanged", async () => {
+  it("marks a retry after a failed learning read_failed when its posts run fails, never ready", async () => {
+    const m = setup({ person: { last_good_read_at: "2026-11-30T08:00:00.000Z", voice: null, topics: [] } });
+    const { client: apify } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })));
+    const { fetchImage } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_failed" } });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "read_failed", last_good_read_at: "2026-11-30T08:00:00.000Z" });
+  });
+
+  it("keeps a person with a good read and a learning before working: back to ready, the failure recorded, last_good_read_at unchanged", async () => {
     const good = "2026-06-01T00:00:00.000Z";
-    const m = setup({ person: { last_good_read_at: good, headline: "CEO" } });
+    const m = setup({ person: { last_good_read_at: good, headline: "CEO", ...LEARNED } });
     const { client: apify } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })));
     const { fetchImage } = images();
     const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);

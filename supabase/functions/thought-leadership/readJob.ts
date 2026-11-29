@@ -12,8 +12,9 @@
 //   posts   looks at the run. Under way: looks again. Failed, timed out or
 //           answered only with errors: started again, at most RUN_RETRIES
 //           times, then the read is failed (never "no posts"): a person
-//           with a good read before goes back to `ready` and keeps working,
-//           anyone else becomes `read_failed`. Succeeded: the person's own posts are stored on
+//           with a good read and a learning before goes back to `ready` and
+//           keeps working (jobs.ts releaseReading), anyone else becomes
+//           `read_failed`. Succeeded: the person's own posts are stored on
 //           (person_id, key), and up to MAX_LOOK_IMAGES of their image links
 //           (LinkedIn's media hosts only, newest posts first) are kept for
 //           the next stage.
@@ -30,8 +31,9 @@
 // adds resetAttempts: true; every payload keeps person_id and who asked
 // (stillRunnable reads requested_by_staff). Without an Apify token, or with
 // one Apify refuses, the read is skipped with that reason. A skip sends a
-// person with a good read before back from `reading` to `ready`; anyone else
-// left `reading` is the sweep's (read_failed). A database error
+// person with a good read and a learning before back from `reading` to
+// `ready`; anyone else left `reading` is the sweep's (read_failed). A read
+// that was good but whose learning failed is not enough. A database error
 // is thrown, so the worker tries the job again with the payload it had.
 //
 // Every Apify call goes through the paying desk (apify/client.ts uses
@@ -41,7 +43,7 @@
 
 import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatus } from "../_shared/apify/client.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
-import { queueJob, stillRunnable } from "./jobs.ts";
+import { queueJob, releaseReading, stillRunnable } from "./jobs.ts";
 import { isLinkedInMediaUrl, type PersonPost, personPosts, POSTS_ACTOR, postsInput } from "./reader.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -126,7 +128,7 @@ export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Pr
   if (stop) {
     if (state) await finishRead(db, state.read_id, { status: "skipped", reason: stop, runs: state.runs }, now);
     // An archived person or one filed under another client is never touched.
-    if (stop !== "archived" && stop !== "client_mismatch") await backToReady(db, payload.person_id);
+    if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
   const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, headline, last_good_read_at").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
@@ -153,13 +155,8 @@ async function noApify(db: Db, person: PersonRow, base: Record<string, unknown>,
   const reason = e instanceof ApifyTokenRefused ? "apify_refused" : "no_apify_token";
   console.warn(`[thought-leadership] ${person.linkedin_slug} not read: ${reason}`, e instanceof Error ? e.message : String(e));
   if (state) await finishRead(db, state.read_id, { status: "skipped", reason, runs: state.runs }, now);
-  await backToReady(db, person.id);
+  await releaseReading(db, person.id);
   return { status: "skipped", reason, payload: { ...base, state: null } };
-}
-
-/** A person with a good read before, left `reading` by a read that did not happen, goes back to `ready`. */
-async function backToReady(db: Db, personId: string): Promise<void> {
-  must(await db.from("tl_people").update({ status: "ready" }).eq("id", personId).eq("status", "reading").not("last_good_read_at", "is", null), "send the person back to ready");
 }
 
 async function startRun(apify: ApifyClient, person: PersonRow, since: string) {
@@ -223,11 +220,10 @@ async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record
   }
   const reason = `posts_run_${status.toLowerCase().replace(/-/g, "_")}`;
   await finishRead(db, state.read_id, { status: "failed", reason, runs: state.runs }, now);
-  // When the read was last, never last_good_read_at. A person with a good read before keeps working (back to ready);
-  // only one never read well becomes read_failed.
+  // When the read was last, never last_good_read_at. A person with a good read and a learning before keeps working
+  // (back to ready); anyone else becomes read_failed.
   must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
-  if (person.last_good_read_at) await backToReady(db, person.id);
-  else must(await db.from("tl_people").update({ status: "read_failed" }).eq("id", person.id), "mark the read failed");
+  await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] ${person.linkedin_slug} read failed: ${reason}`);
   return { status: "done", reason: `Read failed: ${reason}.`, result: { read_id: state.read_id, failed: reason }, payload: { ...base, state: null } };
 }

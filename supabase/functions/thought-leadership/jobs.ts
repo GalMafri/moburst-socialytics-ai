@@ -173,6 +173,29 @@ export function learnedBefore(p: { voice: unknown; topics: unknown }): boolean {
   return p.voice != null || (Array.isArray(p.topics) && p.topics.length > 0);
 }
 
+type Releasable = { last_good_read_at: string | null; voice: unknown; topics: unknown };
+
+/** Where a person left `reading` by a read or learning that ended goes: ready only with a good read and a learning before. */
+export function releasedStatus(p: Releasable): "ready" | "read_failed" {
+  return p.last_good_read_at && learnedBefore(p) ? "ready" : "read_failed";
+}
+
+/**
+ * Releases a person left `reading` by a read or learning that ended without
+ * finishing: back to `ready` when they read well and learned before
+ * (releasedStatus); anyone else becomes `otherwise` ("read_failed"), or, with
+ * no `otherwise`, is left `reading` for the sweep. Only a person still
+ * `reading` is changed.
+ */
+export async function releaseReading(db: Db, personId: string, otherwise?: "read_failed"): Promise<void> {
+  const p = must(await db.from("tl_people").select("id, status, last_good_read_at, voice, topics").eq("id", personId).maybeSingle(), "read the person") as
+    (Releasable & { status: string }) | null;
+  if (!p || p.status !== "reading") return;
+  const status = releasedStatus(p);
+  if (status === "read_failed" && !otherwise) return;
+  must(await db.from("tl_people").update({ status }).eq("id", personId).eq("status", "reading"), "release the person");
+}
+
 /**
  * Puts right what a dead job left for the client, cheaply and without spend:
  *   - a piece in drafting whose claiming job is not open goes back to
@@ -226,7 +249,7 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
   let people = 0;
   for (const p of stuckPeople) {
     if (reading.has(p.id)) continue;
-    const status = p.last_good_read_at && learnedBefore(p) ? "ready" : "read_failed";
+    const status = releasedStatus(p);
     const rows = must(await db.from("tl_people").update({ status }).eq("id", p.id).eq("status", "reading").select("id"), "release the person") as unknown[] | null;
     people += (rows ?? []).length;
   }

@@ -346,6 +346,33 @@ describe("runTlLearn", () => {
     expect(m.files(BUCKET)).toEqual([]);
   });
 
+  it("keeps the stored look and its files when a re-read leaves no candidates to judge", async () => {
+    const stored = { synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
+    const m = seed({ files: ["c1/people/p1/look-a-2.jpg"], person: { look: stored, topics: [{ name: "Zero trust", state: "learned" }] } });
+    const { ask, calls } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).not.toContain("tl.look");
+    expect(m.rows("tl_people")[0].look).toEqual(stored);
+    expect(m.files(BUCKET)).toContain("c1/people/p1/look-a-2.jpg");
+  });
+
+  it("keeps a look kept moments ago when the look stage runs again after a crash and finds no candidates", async () => {
+    const files = [1, 2].map((n) => `${CANDIDATES}/${n}.jpg`);
+    const m = seed({ files });
+    const { ask } = fakeAsk({
+      "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "photo" }], style: { color_usage: "Navy and white" } }),
+    });
+    const first = await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: ["Zero trust"] } }), deps(ask, m.db.storage));
+    const kept = (first.payload!.state as { look: { reference_paths: string[] } }).look;
+    // The worker never saw that outcome: the job runs the look stage again from the payload it had.
+    const again = await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: ["Zero trust"] } }), deps(ask, m.db.storage));
+    expect(again.payload!.state).not.toHaveProperty("look");
+    // Finish then keeps the person's look as it is (here the graphics were uploaded but no look stored yet: nothing is wiped).
+    await runTlLearn(m.db, job({ state: again.payload!.state }), deps(ask, m.db.storage));
+    expect(m.files(BUCKET)).toEqual(expect.arrayContaining(kept.reference_paths));
+    expect(m.rows("tl_people")[0].look).toBeNull();
+  });
+
   it("makes no look call when there are no candidates", async () => {
     const m = seed();
     const { ask, calls } = fakeAsk();
