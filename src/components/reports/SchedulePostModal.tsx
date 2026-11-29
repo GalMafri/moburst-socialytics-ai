@@ -81,12 +81,9 @@ export function sendStateLine(row: ScheduledRow | null | undefined, timeZone?: s
   const state = sendStateOf(row, now);
   if (state === "being_sent") return "This post is being sent to Sprout.";
   if (state === "unconfirmed") return "Sprout did not confirm this post. Send it again to be sure it is there.";
-  // QA 22 Nov 2026: the line used to stay the same before and after the draft's time. Nothing reads Sprout
-  // back yet, so once the time has passed it says where to see whether the draft was approved and posted.
+  // A post the profile published is marked published by the worker's sweep (run-scheduled-jobs/sentPosts.ts, P61-03).
   const at = formatDateTime(row?.scheduled_time, { timeZone, year: false });
   if (row?.status === "published" && at) return `Posted from Sprout for ${at}.`;
-  const due = Date.parse(row?.scheduled_time ?? "");
-  if (state === "sent" && Number.isFinite(due) && due < now) return `${sproutDraftLine(row?.scheduled_time, timeZone)} Its time has passed: whether it was approved and posted shows in Sprout.`;
   return sproutDraftLine(row?.scheduled_time, timeZone);
 }
 
