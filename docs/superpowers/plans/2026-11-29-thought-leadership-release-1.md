@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-Status: draft, revised after three design reviews. Not to be executed until Lital approves the spec.
+Status: ready to execute; the spec was approved by Lital on 29 Nov 2026.
 
 **Goal:** Release 1 of the Thought leadership tab: people, linking, reading their LinkedIn posts, learning, a proof library, planning, drafting with originality and figure checks, images, editing, in-app approval, mark as posted, a spend estimate. Nothing posts to LinkedIn; no cron.
 

@@ -1,6 +1,6 @@
 # Thought leadership tab: design
 
-Status: ready for Lital's approval, 29 Nov 2026 (revised the same day after three independent design reviews against the code). Nothing is built and no paid call has been made. Decided with Lital: client-facing; for client executives first and anyone else; plans on its own from the person's performance and topics, no typed topic; approach A; the person approves each piece; the whole company team sees drafts.
+Status: approved by Lital on 29 Nov 2026, after three independent design reviews against the code. Nothing is built and no paid call has been made. Decided with Lital: client-facing; for client executives first and anyone else; plans on its own from the person's performance and topics, no typed topic; approach A; the person approves each piece; the whole company team sees drafts.
 
 ## 1. Why
 
