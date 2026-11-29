@@ -16,7 +16,8 @@
 --      pieces, piece versions and signals. Every row carries its client, and
 --      composite keys keep each row under the client of the row it hangs off.
 --   4. Access: the company (when its switch is on) and staff read; only the
---      service role writes; reads with their dollars are staff only. OAuth
+--      service role writes; reads with their dollars and the link history
+--      are staff only. OAuth
 --      sessions and demo rows are kept out as on the other client tables.
 --   5. Seven job kinds, one open job each (open: queued or running), and the
 --      two enqueuers for the weekly plan and the drafting sweep, for the
@@ -154,7 +155,7 @@ create index if not exists tl_people_client on public.tl_people (client_id) wher
 create index if not exists tl_people_user on public.tl_people (user_id) where user_id is not null;
 comment on table public.tl_people is 'A person a client''s thought leadership is written for: their LinkedIn profile, what was learned from their posts (voice, angles, performance, topics, graphic style) and what people corrected (preferences, pinned and dropped topics). Only the service role writes it.';
 
--- Every change of a person's linked account, kept for staff.
+-- Every change of a person's linked account, kept for staff (staff only).
 create table if not exists public.tl_person_links (
   id uuid primary key default gen_random_uuid(),
   person_id uuid not null,
@@ -348,9 +349,10 @@ drop policy if exists "Company and staff read thought leadership people" on publ
 create policy "Company and staff read thought leadership people" on public.tl_people
   for select to authenticated using (public.tl_visible(client_id));
 
-drop policy if exists "Company and staff read thought leadership links" on public.tl_person_links;
-create policy "Company and staff read thought leadership links" on public.tl_person_links
-  for select to authenticated using (public.tl_visible(client_id));
+-- The link history is for staff only (spec section 7): set_by names staff accounts.
+drop policy if exists "Staff read thought leadership links" on public.tl_person_links;
+create policy "Staff read thought leadership links" on public.tl_person_links
+  for select to authenticated using (public.is_moburst_staff() and public.can_access_client(client_id));
 
 drop policy if exists "Company and staff read thought leadership posts" on public.tl_person_posts;
 create policy "Company and staff read thought leadership posts" on public.tl_person_posts

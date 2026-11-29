@@ -15,7 +15,9 @@ const raw = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..
 const sql = raw.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
 
 const TABLES = ["tl_people", "tl_person_links", "tl_person_posts", "tl_reads", "tl_proof", "tl_pieces", "tl_piece_versions", "tl_signals"];
-const VISIBLE = TABLES.filter((t) => t !== "tl_reads");
+// Reads (with their dollars) and the link history (it names staff accounts) are staff only.
+const STAFF_ONLY = ["tl_person_links", "tl_reads"];
+const VISIBLE = TABLES.filter((t) => !STAFF_ONLY.includes(t));
 const KINDS = ["tl_read", "tl_learn", "tl_proof", "tl_plan", "tl_draft", "tl_image", "tl_pref"];
 // The indexed expression of each kind's one-open-job index.
 const ONE_OPEN: Record<string, string> = {
@@ -112,8 +114,14 @@ describe(FILE, () => {
     for (const t of VISIBLE) {
       expect(sql).toMatch(new RegExp(`on public\\.${t} for select to authenticated using \\(public\\.tl_visible\\(client_id\\)\\)`));
     }
-    expect(sql).toMatch(/on public\.tl_reads for select to authenticated using \(public\.is_moburst_staff\(\) and public\.can_access_client\(client_id\)\)/);
-    expect(sql).not.toMatch(/on public\.tl_reads for select to authenticated using \(public\.tl_visible/);
+    for (const t of STAFF_ONLY) {
+      expect(sql).toMatch(new RegExp(`on public\\.${t} for select to authenticated using \\(public\\.is_moburst_staff\\(\\) and public\\.can_access_client\\(client_id\\)\\)`));
+      expect(sql).not.toMatch(new RegExp(`on public\\.${t} for select to authenticated using \\(public\\.tl_visible`));
+    }
+    // Exactly one permissive select policy per table, and only the staff-only tables skip tl_visible.
+    const selects = [...sql.matchAll(/create policy "[^"]+" on public\.(tl_\w+) for select to authenticated using \((public\.\w+)\(/g)];
+    expect(selects.map((m) => m[1]).sort()).toEqual([...TABLES].sort());
+    for (const m of selects) expect(m[2], m[1]).toBe(STAFF_ONLY.includes(m[1]) ? "public.is_moburst_staff" : "public.tl_visible");
 
     const visible = fn("tl_visible");
     expect(visible).toMatch(/^create or replace function public\.tl_visible\(_client_id uuid\) returns boolean language sql stable security definer set search_path = public/);
