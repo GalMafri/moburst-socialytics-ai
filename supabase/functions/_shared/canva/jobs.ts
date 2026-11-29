@@ -306,16 +306,26 @@ async function startVideoOption(admin: any, req: DesignRequest, settings: Settin
 export const DESIGN_ANGLE = /^Design option \d+$/;
 
 /**
+ * Media someone chose for a post that is not one of the app's designs (an upload, an older generator's image). A
+ * saved copy edit is a selected row with no media, and is never other media (Buzznow, 26 Nov 2026: a Regenerate
+ * visual in the Copy tab kept the new design from the note out of use, folded under Earlier designs).
+ */
+export function isOtherMedia(r: { is_selected?: boolean | null; variant_angle?: string | null; media_urls?: string[] | null }): boolean {
+  return r.is_selected === true && Array.isArray(r.media_urls) && r.media_urls.length > 0 && !DESIGN_ANGLE.test(r.variant_angle ?? "");
+}
+
+/**
  * Whether a finished design becomes the post's design. It does, replacing the
  * post's earlier designs, unless someone put other media in use for the post
  * (an upload, or an older generator's image); that choice is theirs to change.
  * Earlier designs stay on the post, so any of them can be put back in use.
  */
 async function takeOverPost(admin: any, req: DesignRequest): Promise<boolean> {
-  const { data: selected } = await admin.from("post_iterations").select("id, variant_angle")
+  const { data: selected } = await admin.from("post_iterations").select("id, variant_angle, media_urls, is_selected")
     .eq("client_id", req.client_id).eq("calendar_post_key", req.calendar_post_key).eq("is_selected", true);
-  if ((selected ?? []).some((r: { variant_angle: string | null }) => !DESIGN_ANGLE.test(r.variant_angle ?? ""))) return false;
-  const ids = (selected ?? []).map((r: { id: string }) => r.id);
+  if ((selected ?? []).some(isOtherMedia)) return false;
+  // Only the designs leave use; a saved copy edit stays as it is.
+  const ids = (selected ?? []).filter((r: { variant_angle: string | null }) => DESIGN_ANGLE.test(r.variant_angle ?? "")).map((r: { id: string }) => r.id);
   if (ids.length) await admin.from("post_iterations").update({ is_selected: false }).in("id", ids);
   return true;
 }
