@@ -146,6 +146,21 @@ describe("finishPicture", () => {
     expect(sameBytes(got.data, expected.bitmap)).toBe(true);
   }, BIG);
 
+  // 30 Nov 2026: Moburst slides came back at 94 to 99% opacity and a Bader Law design with holes; a feed shows them
+  // washed out or with gaps.
+  it("delivers every pixel fully opaque, in the colour it was drawn", () => {
+    const W = 40, H = 40;
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < data.length; i += 4) { data[i] = 19; data[i + 1] = 55; data[i + 2] = 89; data[i + 3] = i < data.length / 2 ? 245 : 0; }
+    const got = finishPicture({ width: W, height: H, data }, logo, { x: 0, y: 0, width: 4, height: 4 }, [W, H], { width: W, height: H });
+    const alphas = new Set<number>();
+    for (let i = 3; i < got.data.length; i += 4) alphas.add(got.data[i]);
+    expect([...alphas]).toEqual([255]);
+    // A see-through pixel keeps its drawn colour, as nearly as the resample gives it.
+    const mid = ((H / 4) * W + W - 2) * 4;
+    expect(Math.abs(got.data[mid] - 19) + Math.abs(got.data[mid + 1] - 55) + Math.abs(got.data[mid + 2] - 89)).toBeLessThan(6);
+  });
+
   it("clips a logo rectangle that leaves the picture", () => {
     const rect = { x: -40, y: 2600, width: 370, height: 370 };
     const expected = referenceFinish(picture, logo, rect, [2176, 2720], output);

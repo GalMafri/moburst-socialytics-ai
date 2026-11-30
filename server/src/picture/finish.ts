@@ -36,5 +36,10 @@ export function finishPicture(picture: Raster, logo: Raster, rect: Rect, frame: 
       px[i + 3] = 255;
     }
   }
-  return { width: output.width, height: output.height, data: resampleRGBA(px, W, H, output.width, output.height) };
+  const out = resampleRGBA(px, W, H, output.width, output.height);
+  // A finished design is never see-through: the image model can answer with a picture that is partly transparent
+  // (30 Nov 2026: Moburst slides at 94 to 99% opacity, a Bader Law design with holes), which a feed shows washed out
+  // or with gaps. Every pixel keeps the colour it was drawn in, at full opacity.
+  for (let i = 3; i < out.length; i += 4) out[i] = 255;
+  return { width: output.width, height: output.height, data: out };
 }
