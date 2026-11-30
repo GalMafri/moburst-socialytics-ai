@@ -176,6 +176,13 @@
       "when": 1795971779257,
       "tag": "0024_thought_leadership",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796028420219,
+      "tag": "0025_design_settings_carried_rows",
+      "breakpoints": true
     }
   ]
 }
