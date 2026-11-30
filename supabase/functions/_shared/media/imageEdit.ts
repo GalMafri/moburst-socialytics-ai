@@ -22,6 +22,9 @@ export async function imageEdit(cost: CostContext, images: { bytes: Uint8Array; 
   form.append("model", OPENAI_IMAGE_MODEL);
   form.append("size", `${size[0]}x${size[1]}`);
   form.append("quality", "high");
+  // Every edit is a finished picture or a step toward one: never see-through. Left to "auto", the model returned a
+  // Bader Law design with 29% of it transparent, which the cleanup turned black (30 Nov 2026).
+  form.append("background", "opaque");
   form.append("n", "1");
   for (const im of images) {
     const type = /\.png$/i.test(im.name) ? "image/png" : /\.webp$/i.test(im.name) ? "image/webp" : "image/jpeg";

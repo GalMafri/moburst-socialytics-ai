@@ -596,7 +596,7 @@ async function generateImage(cost: CostContext, prompt: string, size: [number, n
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       model: OPENAI_IMAGE_MODEL, prompt, size: `${size[0]}x${size[1]}`, quality: "high", output_format: "png", n: 1,
-      ...(transparent ? { background: "transparent" } : {}),
+      background: transparent ? "transparent" : "opaque",
     }),
     signal: AbortSignal.timeout(transparent ? 120_000 : 360_000),
   });
