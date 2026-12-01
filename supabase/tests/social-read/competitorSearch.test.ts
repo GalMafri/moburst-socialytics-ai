@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ApifyClient, ApifyRun } from "../../functions/_shared/apify/client";
 import { searchCompetitorProfile, searchCompetitorWithoutHandles } from "../../functions/social-read/competitorSearch";
+import { competitorStanding, type SwapCompetitor } from "../../functions/_shared/competitive/competitorSwap";
 import { profileChanges, wantedProfiles, type ProfileSources } from "../../functions/social-read/profiles";
 import { runSocialRead } from "../../functions/social-read/readJob";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
@@ -15,8 +16,8 @@ import { memDb } from "./memDb";
 
 const NOW = new Date("2026-12-01T13:00:00.000Z");
 
-const found = (...handles: Array<[string, string]>) => vi.fn(async (_brand: unknown, _opts: { skip: string[] }) => ({
-  ok: true, handles: handles.map(([platform, handle]) => ({ platform, handle, profile_url: null, confidence: 0.8 })) as never,
+const found = (...handles: Array<[string, string]>) => vi.fn(async (_brand: unknown, _opts: { skip: string[]; want?: string[] }) => ({
+  ok: true, searched: true, handles: handles.map(([platform, handle]) => ({ platform, handle, profile_url: null, confidence: 0.8 })) as never,
 }));
 
 function db(extra: Record<string, Array<Record<string, unknown>>> = {}) {
@@ -194,5 +195,67 @@ describe("a read that finds a competitor's profile is not the brand's", () => {
     expect(out).toMatchObject({ status: "done", result: { confirmed: false } });
     expect((out.result as { reason: string }).reason).not.toMatch(/profile_not_found|no_link_to_brand|name_differs/);
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+// QA 1 Dec 2026 (D01): a search that never ran (Firecrawl down, refusing,
+// timed out, or no key: findBrandProfiles answers searched false) was recorded
+// as "searched, nothing found", and the daily swap then took the competitor
+// out of its set for good. It is left owed, so a later round tries again.
+describe("a competitor search that could not run", () => {
+  const down = () => vi.fn(async (_brand: unknown, _opts: { skip: string[]; want?: string[] }) => ({ ok: false, searched: false, handles: [] as never[] }));
+  const justAnswer: SwapCompetitor = {
+    id: "k1", client_id: "c1", name: "JustAnswer", website_url: "https://www.justanswer.com", similarity_score: 0.8, is_selected: true, selected_rank: 1,
+    profile_searched_at: null, swapped_out_at: null, replaces: null,
+  };
+
+  it("leaves the wrong handle's profile owed a search, so the swap keeps waiting for it", async () => {
+    const m = db();
+    const find = down();
+    expect(await searchCompetitorProfile(m.db, wrongFb, find, NOW)).toEqual({ status: "not_searched", found: null });
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(m.rows("social_profiles")[0].searched_at ?? null).toBeNull();
+    expect(m.rows("competitor_handles").find((h) => h.platform === "facebook")).toMatchObject({ handle: "justanswer", source: "auto" });
+    const handles = m.rows("competitor_handles").filter((h) => h.platform === "facebook") as never;
+    expect(competitorStanding(justAnswer, handles, m.rows("social_profiles") as never)).toEqual({ state: "waiting", why: "search_pending" });
+  });
+
+  it("a homepage that loaded while the web search failed is not a search either", async () => {
+    const m = db();
+    const find = vi.fn(async () => ({ ok: true, searched: false, handles: [] as never[] }));
+    expect((await searchCompetitorProfile(m.db, wrongFb, find, NOW)).status).toBe("not_searched");
+    expect(m.rows("social_profiles")[0].searched_at ?? null).toBeNull();
+  });
+
+  it("a search that ran and found nothing is recorded, once", async () => {
+    const m = db();
+    expect(await searchCompetitorProfile(m.db, wrongFb, found(), NOW)).toEqual({ status: "searched", found: null });
+    expect(m.rows("social_profiles")[0]).toMatchObject({ searched_at: NOW.toISOString() });
+  });
+
+  it("leaves a competitor with no handle owed its search", async () => {
+    const hearMe = { id: "k2", client_id: "c1", name: "HearMe", website_url: "https://hearme.app" };
+    const m = memDb({ competitors: [{ ...hearMe, profile_searched_at: null }], competitor_handles: [], social_profiles: [] });
+    const find = down();
+    expect(await searchCompetitorWithoutHandles(m.db, hearMe, ["instagram", "facebook"], find, NOW)).toEqual({ status: "not_searched", found: [] });
+    expect(m.rows("competitors")[0].profile_searched_at ?? null).toBeNull();
+    // The search is told which platforms it is wanted on, so a homepage that links others still searches the web.
+    expect(find.mock.calls[0][1]).toMatchObject({ want: ["instagram", "facebook"] });
+  });
+});
+
+// QA 1 Dec 2026 (D03): a competitor whose only handles the readers cannot address goes through the search like one with none.
+describe("a competitor whose only handle the readers cannot address", () => {
+  it("is searched, and the handle found takes the place of the unreadable one", async () => {
+    const booking = { id: "k3", client_id: "c1", name: "Booking.com", website_url: "https://www.booking.com" };
+    const m = memDb({
+      competitors: [{ ...booking, profile_searched_at: null }],
+      competitor_handles: [{ competitor_id: "k3", client_id: "c1", platform: "linkedin", handle: "booking.com", profile_url: "https://www.linkedin.com/company/booking.com", source: "auto", is_active: true, detection_confidence: 0.9 }],
+      social_profiles: [],
+    });
+    const find = found(["linkedin", "booking-com"], ["instagram", "bookingcom"]);
+    expect(await searchCompetitorWithoutHandles(m.db, booking, ["instagram", "linkedin"], find, NOW)).toEqual({ status: "searched", found: ["instagram:bookingcom", "linkedin:booking-com"] });
+    expect(m.rows("competitor_handles").map((h) => `${h.platform}:${h.handle}:${h.source}`).sort()).toEqual(["instagram:bookingcom:search", "linkedin:booking-com:search"]);
+    expect(m.rows("competitors")[0]).toMatchObject({ profile_searched_at: NOW.toISOString() });
   });
 });
