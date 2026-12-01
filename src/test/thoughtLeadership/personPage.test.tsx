@@ -126,6 +126,27 @@ describe("a person's page", () => {
     expect(who.db.invoked.some((c) => c.body.action === "person.linkable_users" && c.body.person_id === "p1")).toBe(true);
   });
 
+  it("keeps a long account list in its own scrolling box, with a search, so Save stays on screen", async () => {
+    who.auth = staff;
+    const many = Array.from({ length: 30 }, (_, i) => ({ user_id: `u-${i}`, name: `Person ${i}`, email: `p${i}@moburst.com`, staff: true }));
+    who.db.answer = (body) => body.action === "person.linkable_users"
+      ? { data: { users: [...many, { user_id: "u-dana", name: "Dana Levi", email: "dana@acme.com", staff: false }] }, error: null }
+      : { data: { ok: true }, error: null };
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Link to an account" }));
+    await screen.findByText(/dana@acme\.com/);
+    const list = screen.getByRole("group", { name: "Account" });
+    expect(list.className).toMatch(/overflow-y-auto/);
+    expect(list.className).toMatch(/max-h-/);
+    fireEvent.change(screen.getByLabelText("Find an account"), { target: { value: "p3@" } });
+    expect(screen.getByText(/p3@moburst\.com/)).toBeInTheDocument();
+    expect(screen.queryByText(/dana@acme\.com/)).toBeNull();
+    expect(screen.getByText("Nobody yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/Person 3/));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual(expect.objectContaining({ body: { action: "person.link", person_id: "p1", user_id: "u-3" } })));
+  });
+
   it("never offers the link dialog to a client user", async () => {
     who.auth = client;
     who.db.userId = "u-dana";
