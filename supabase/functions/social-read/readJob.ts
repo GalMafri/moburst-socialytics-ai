@@ -113,6 +113,18 @@ export function readWindow(now: Date, readBefore: boolean): ReadState["window"] 
   return { start: day(new Date(now.getTime() - days * DAY)), end: day(now), max: readBefore ? WEEKLY_READ_MAX_POSTS : FIRST_READ_MAX_POSTS };
 }
 
+/**
+ * Whether a profile has had a full read: a done read, and on a platform with a
+ * reels run (Instagram, 1 Dec 2026), a done read that ran it. An Instagram
+ * profile read only before the reels run existed is read once more over 90
+ * days, so the reels its earlier reads missed are in its figures.
+ */
+export function fullReadDone(platform: string, reads: Array<{ runs?: unknown }>): boolean {
+  const reader = isReadPlatform(platform) ? READERS[platform] : null;
+  if (!reader?.reelsActor) return reads.length > 0;
+  return reads.some((r) => Array.isArray(r.runs) && (r.runs as Array<{ stage?: string }>).some((x) => x?.stage === "reels"));
+}
+
 /** A post's engagement: likes, comments and shares; unknown when likes are hidden. */
 export function engagementOf(p: Pick<ReadPost, "likes" | "comments" | "shares">): number | null {
   if (p.likes === null) return null;
@@ -160,8 +172,8 @@ async function noApify(db: Db, profile: ProfileRow, state: ReadState | null, e: 
 }
 
 async function start(db: Db, job: ScheduledJob, profile: ProfileRow, reader: SocialReader, apify: ApifyClient, now: Date): Promise<JobOutcome> {
-  const before = must(await db.from("social_reads").select("id").eq("profile_id", profile.id).eq("status", "done").limit(1), "read the profile's earlier reads") as unknown[];
-  const window = readWindow(now, (before ?? []).length > 0);
+  const before = must(await db.from("social_reads").select("id, runs").eq("profile_id", profile.id).eq("status", "done"), "read the profile's earlier reads") as Array<{ runs?: unknown }>;
+  const window = readWindow(now, fullReadDone(profile.platform, before ?? []));
   const read = must(await db.from("social_reads").insert({
     profile_id: profile.id, client_id: profile.client_id, job_id: job.id, status: "running", window_start: window.start, window_end: window.end, started_at: now.toISOString(),
   }).select("id").single(), "record the read") as { id: string };
