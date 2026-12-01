@@ -174,7 +174,7 @@ describe("the Design tab's Regenerate", () => {
   const request = (over: any = {}) => ({ id: 'req-1', client_id: 'c1', calendar_post_key: 'post:p1', status: 'preparing', stage: 'designing', kind: 'single', options_wanted: 1, options_ready: 0, created_at: '2026-11-03T11:00:00Z', updated_at: '2026-11-03T11:00:00Z', note: 'Never show people', note_learned: null, ...over });
 
   /** The Design tab (every tab is mounted), once the brand's design settings have loaded. */
-  const designTab = async () => within((await screen.findByText(/Made in your brand's style/)).closest('[role=tabpanel]') as HTMLElement);
+  const designTab = async () => within((await screen.findByText('Regenerate', { selector: 'button' })).closest('[role=tabpanel]') as HTMLElement);
 
   function panel(iterations: any[] = [design()]) {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });

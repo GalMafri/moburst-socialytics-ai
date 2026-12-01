@@ -32,7 +32,7 @@ describe('the report\'s link to the calendar', () => {
 
   it('says where the posts are, and nothing about when they are written', async () => {
     mount();
-    expect(await screen.findByText("This report's findings feed the weekly plan. Each post's copy, design and schedule are in the Calendar.")).toBeInTheDocument();
+    expect(await screen.findByText("Planned weekly from this report.")).toBeInTheDocument();
     expect(screen.queryByText(/Monday before/)).toBeNull();
   });
 

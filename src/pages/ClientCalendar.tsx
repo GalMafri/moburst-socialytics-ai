@@ -23,6 +23,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
+import { StatusPill } from "@/components/ui/hint";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -163,7 +164,7 @@ export default function ClientCalendar() {
   return (
     <AppLayout
       title="Calendar"
-      description="Every planned post on its date, with its copy, design and schedule."
+      description="Plan, design and schedule posts."
       actions={id ? (
         <>
           {isMoburstStaff && <ClientPicker value={id} week={week} />}
@@ -187,10 +188,16 @@ export default function ClientCalendar() {
                 {showPlanBand && <WeekPlanBand plan={weekPlan!} today={today} canAct={active} hasPosts={inWeek.length > 0} onChanged={planChanged} />}
                 {designable && <DesignWeekBand clientId={id!} clientName={clientContext.client_name ?? null} week={week} />}
                 {elsewhere.map((p) => (
-                  <Button key={p.id} size="sm" variant="ghost" onClick={() => goTo(p.week_start)}>
-                    <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />
-                    {weekPlanView(p, today)?.line}
-                  </Button>
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => goTo(p.week_start)}
+                    className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <StatusPill tone="accent" icon={<Loader2 className="animate-spin" aria-hidden />} className="hover:bg-[rgba(185,224,69,0.16)] transition-colors cursor-pointer">
+                      {weekPlanView(p, today)?.line}
+                    </StatusPill>
+                  </button>
                 ))}
               </>
             )}

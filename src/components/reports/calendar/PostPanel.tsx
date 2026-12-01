@@ -9,10 +9,10 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Check, Download, Expand, Loader2, Sparkles, ThumbsDown, Trash2 } from "lucide-react";
+import { CalendarDays, Check, Clock, Download, Expand, Loader2, Sparkles, ThumbsDown, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
-import { mondayOf } from "@/lib/calendarPosts";
+import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { previewWeek, waitingLine } from "@/lib/designWeek";
 import { useDesignRequestForPost, useDesignRequests, useFilmedReasonForPost } from "./DesignRequestsContext";
 import { DesignRequestsPanelDock } from "./DesignRequestsDock";
@@ -22,7 +22,7 @@ import { NOT_YET, NotYet, useNotYet } from "@/components/ui/not-yet";
 import { CalendarPostActions } from "@/components/calendar/CalendarPostActions";
 import { ClipNotAccepted, createDesigns, designVersions, endedWithoutDesign, isDesignOption, isPreparing, ownStatusLine, putDesignInUse, sendDesignFeedback, uploadFilmedClip, type ShotBrief } from "@/lib/designRequests";
 import { useAuth } from "@/hooks/useAuth";
-import { PlatformBadge } from "@/lib/platform-config";
+import { PlatformBadge, PlatformIcon } from "@/lib/platform-config";
 import { CopyEditor } from "./CopyEditor";
 import { SchedulePostModal, scheduledFor, sendStateLine, useScheduledPosts, useSendClock } from "@/components/reports/SchedulePostModal";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
@@ -358,6 +358,9 @@ export function PostPanel({
   // The format as the cards show it: its kind's label, never the planner's raw text.
   const formatText = formatLabel(post.format, post.platform);
   const isCarouselPost = /carousel|document|pdf/i.test(String(post.format || "")) || (versions[0]?.urls.length ?? 0) > 1;
+  // The design in use, shown small on the Copy tab and on the Schedule summary.
+  const designThumb = mediaInUse(postIterations)[0] ?? null;
+  const dayLabel = postDay ? shortDate(postDay) : String(post.date_label || "");
 
   const openPreview = (url: string, video: boolean) => {
     setPreviewUrl(url);
@@ -414,7 +417,17 @@ export function PostPanel({
             </TabsList>
 
             {/* Copy tab */}
-            <TabsContent value="copy" className="mt-4">
+            <TabsContent value="copy" className="mt-4 space-y-4">
+              {designThumb && (
+                <button
+                  type="button"
+                  onClick={() => setTab("design")}
+                  aria-label="Open the design"
+                  className="group block w-28 overflow-hidden rounded-[12px] border border-white/[0.08] hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                >
+                  <DesignThumb url={designThumb} aspect={tileAspectFor(post) || "aspect-[4/5]"} />
+                </button>
+              )}
               <CopyEditor post={post} clientId={clientId} reportId={reportId} brand={clientContext?.client_name ?? null} onCopySaved={(updated) => {
                 setEditedPost(updated);
                 onCopySaved?.(updated);
@@ -432,16 +445,7 @@ export function PostPanel({
               )}
               {designsReady ? (
                 <>
-                  <div className="min-w-0">
-                    <p className="t-h4">{videoDesigns ? "Video" : isCarouselPost ? "Carousel" : "Design"}</p>
-                    {(!filmedReason || versions.length > 0) && (
-                      <p className="t-secondary">{!videoDesigns
-                        ? "Made in your brand's style, with your logo and the post's words."
-                        : filmedReason
-                          ? "Made in the look of your brand's posts, with the post's hook, your logo and sound."
-                          : "Made in the style of your brand's own videos, with sound. Text and logo appear the way your videos use them."}</p>
-                    )}
-                  </div>
+                  <p className="t-h4">{videoDesigns ? "Video" : isCarouselPost ? "Carousel" : "Design"}</p>
                   <PostDesign
                     versions={versions}
                     preparing={preparingDesigns ? designRequest : null}
@@ -576,7 +580,28 @@ export function PostPanel({
             {!isClient && showScheduleTab && (
               <TabsContent value="schedule" className="mt-4 space-y-3">
                 {/* The same state, in the same words, as the send dialog (sendStateOf). */}
-                <p className="t-body" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>
+                <div className="glass-inner p-inner flex items-center gap-4" data-testid="schedule-summary">
+                  <div className="w-16 shrink-0 overflow-hidden rounded-[8px]">
+                    {designThumb ? (
+                      <DesignThumb url={designThumb} aspect={tileAspectFor(post) || "aspect-[4/5]"} />
+                    ) : (
+                      <div className={`${tileAspectFor(post) || "aspect-[4/5]"} flex items-center justify-center bg-[rgba(255,255,255,0.04)] border border-dashed border-white/10`}>
+                        <Sparkles className="h-4 w-4 text-muted-foreground" aria-hidden />
+                      </div>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="t-h4 flex items-center gap-2">
+                      {post.platform && <PlatformIcon platform={post.platform} className="h-4 w-4" />}
+                      <span className="truncate">{[post.platform, formatText].filter(Boolean).join(" ")}</span>
+                    </p>
+                    <p className="t-label flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {dayLabel && <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" aria-hidden />{dayLabel}</span>}
+                      {post.posting_time && <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" aria-hidden />{post.posting_time}</span>}
+                    </p>
+                  </div>
+                </div>
+                <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>
                 {clientId ? (
                   <>
                     <Button onClick={() => setScheduleOpen(true)}>Send to Sprout</Button>
@@ -631,6 +656,17 @@ export function PostPanel({
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** A small, cover-fitted view of a post's design (an image, or a video's first frame). */
+function DesignThumb({ url, aspect }: { url: string; aspect: string }) {
+  return (
+    <div className={`${aspect} w-full bg-[rgba(255,255,255,0.04)]`}>
+      {isVideoUrl(url)
+        ? <video src={url} className="h-full w-full object-cover" muted preload="metadata" />
+        : <img src={url} alt="" className="h-full w-full object-cover" />}
+    </div>
   );
 }
 

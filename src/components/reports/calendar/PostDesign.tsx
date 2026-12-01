@@ -8,6 +8,7 @@
  * Download saves the PNG under the Story's own name.
  */
 
+import { Hint } from "@/components/ui/hint";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Expand, Loader2, RefreshCw, Sparkles, ThumbsDown, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -177,10 +178,15 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
             Use this {noun}
           </Button>
         )}
-        <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen}>
-          {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
-          Regenerate
-        </Button>
+        <Hint text={`Makes a new ${noun} from the current copy. This one stays until it's ready.`}>
+          {/* The wrapper keeps the tooltip working while the button is disabled. */}
+          <span className="inline-flex">
+            <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen}>
+              {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
+              Regenerate
+            </Button>
+          </span>
+        </Hint>
         {storyFileName ? <StoryDownload url={design.urls[0]} filename={storyFileName} /> : <DownloadButton urls={design.urls} filenameStub={filenameStub} />}
         {/* A filmed post keeps the way to film it after a video was made from the posts. */}
         {filmedReason && onUploadClip && <ClipUpload input={clipInput} onUploadClip={onUploadClip} uploadingClip={uploadingClip} compact />}
@@ -205,9 +211,6 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         />
       )}
       {madeBy && !preparing && <DesignNote request={madeBy} brand={brand} made />}
-      {!preparing && !noteOpen && (
-        <p className="t-secondary">Regenerate makes a new {noun} from the post as it is now, including any copy changes. This one stays until the new one is ready.</p>
-      )}
       {storyFileName && <p className="t-secondary">{STORY_POSTED_BY_HAND}</p>}
 
       {earlier.length > 0 && (

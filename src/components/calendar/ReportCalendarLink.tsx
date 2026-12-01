@@ -38,8 +38,8 @@ export function ReportCalendarLink({ clientId, reportId, hasBoard, children }: {
   return (
     <EmptyState
       icon={CalendarDays}
-      title="Posts are planned a week at a time"
-      description="This report's findings feed the weekly plan. Each post's copy, design and schedule are in the Calendar."
+      title="Posts live in the Calendar"
+      description="Planned weekly from this report."
       action={
         <Button asChild size="sm">
           <Link to={`/clients/${clientId}/calendar`}>Open the calendar <ArrowRight /></Link>

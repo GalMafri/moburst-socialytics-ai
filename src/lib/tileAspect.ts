@@ -1,3 +1,5 @@
+import { formatKind, isStoryFormat } from "@/lib/platform";
+
 /**
  * The box a generated variant is shown in.
  *
@@ -12,4 +14,20 @@ export function tileAspectFor(input: { format?: string | null; platform?: string
   if (/reel|stor|short|tiktok/i.test(s)) return "aspect-[9/16]";
   if (/landscape|horizontal|16:9|youtube|banner|article/i.test(s)) return "aspect-video";
   return "aspect-square";
+}
+
+/**
+ * The frame a calendar card shows a post's design in: the shape the post is
+ * seen in on its platform, so a cover-fitted design fills it. A Story, a
+ * Reel or Short, and a video on TikTok or Instagram stand 9:16; LinkedIn and
+ * X posts (and other videos) are square; every other feed post is 4:5.
+ */
+export function cardAspectFor(input: { format?: string | null; platform?: string | null } | null | undefined): string {
+  const format = input?.format ?? null;
+  const platform = String(input?.platform ?? "");
+  const kind = formatKind(format, platform);
+  if (kind === "story" || kind === "short video" || isStoryFormat(String(format ?? ""))) return "aspect-[9/16]";
+  if (kind === "video") return /tiktok|instagram|youtube/i.test(platform) ? "aspect-[9/16]" : "aspect-square";
+  if (/linkedin|twitter|^x$|\bx\b/i.test(platform) || /square|1:1/i.test(String(format ?? ""))) return "aspect-square";
+  return "aspect-[4/5]";
 }

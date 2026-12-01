@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import { formatLabel, isStoryPost, isTextOnlyFormat } from "@/lib/platform";
 import { Badge } from "@/components/ui/badge";
 import { PlatformBadge } from "@/lib/platform-config";
-import { Clock, ImagePlus, Loader2 } from "lucide-react";
+import { CalendarDays, Clock, FileText, FlaskConical, ImagePlus, Lightbulb, Loader2, Swords, TrendingUp, Zap } from "lucide-react";
+import { Hint } from "@/components/ui/hint";
+import { cardAspectFor } from "@/lib/tileAspect";
+import { reasonWords, type PostReason } from "@/lib/calendarPosts";
 import { PostStatusChip } from "./PostStatusChip";
 import type { PostStatus } from "./postStatus";
 import type { SendState } from "@/components/reports/SchedulePostModal";
@@ -42,7 +45,7 @@ interface Props {
   onToggleApproved?: () => void;
 }
 
-/** Why a calendar post is in the plan: a short tag, and the reason itself under it. */
+/** Why a calendar post is in the plan: a short tag with its icon; the reason itself is in the tag's tooltip. */
 const REASON_LABELS: Record<string, string> = {
   report: "From report",
   performance: "Performance",
@@ -51,6 +54,15 @@ const REASON_LABELS: Record<string, string> = {
   seasonal: "Seasonal",
   test: "Test",
   idea: "Idea",
+};
+const REASON_ICONS: Record<string, LucideIcon> = {
+  report: FileText,
+  performance: TrendingUp,
+  trend: Zap,
+  competitor: Swords,
+  seasonal: CalendarDays,
+  test: FlaskConical,
+  idea: Lightbulb,
 };
 
 /** A calendar card: a Story's compact card (StoryCard), or a feed post's. */
@@ -63,21 +75,7 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
   const reasons = Array.isArray((post as { _reasons?: unknown })._reasons) ? ((post as { _reasons: Array<{ type: string; label: string }> })._reasons) : [];
   const thumb = iteration?.media_urls?.[0] || null;
   const isVideo = !!thumb && /\.(mp4|webm|mov)/.test(thumb);
-
-  // The grid keeps captions to three lines. Folded AI copy has to say so, or a
-  // reader takes the card at face value and never opens the full post; the cue
-  // only appears when the text is actually cut, and print shows it all anyway.
-  const copyRef = useRef<HTMLParagraphElement>(null);
-  const [copyClamped, setCopyClamped] = useState(false);
-  useEffect(() => {
-    const el = copyRef.current;
-    if (!el) return;
-    const check = () => setCopyClamped(el.scrollHeight > el.clientHeight + 1);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [copy]);
+  const aspect = cardAspectFor(post);
 
   const { isMoburstStaff } = useAuth();
   const designRequest = useDesignRequestForPost(post as { _calendarPostKey?: string });
@@ -97,18 +95,16 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
         className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       />
       {/* What the card shows lies over the button and lets clicks through; only a chip that is a button takes them
-          (PostStatusChip). The reason pills keep their title for screen readers; their hover tooltip goes, since a
-          pill that took the hover would also take the click that opens the post. */}
+          (PostStatusChip). A reason pill takes the hover for its tooltip, and a click on it opens the post. */}
       <div className="relative pointer-events-none flex flex-col space-y-3">
-      {/* Thumbnail / empty state / generating overlay — 16:10. */}
-      <div className={`relative w-full rounded-[8px] overflow-hidden ${thumb ? "aspect-[16/10]" : "h-16"}`}>
+      {/* Thumbnail / empty state / generating overlay, in the shape the post is seen in on its platform. */}
+      <div data-testid="post-card-media" className={`relative w-full rounded-[12px] overflow-hidden ${thumb ? aspect : "h-16"}`}>
         {thumb ? (
-          <div className="w-full h-full bg-black">
-            {/* The whole design, fitted inside the card (smaller when its shape differs), never cropped. */}
+          <div className="w-full h-full bg-[rgba(255,255,255,0.04)]">
             {isVideo ? (
-              <video src={thumb} className="w-full h-full object-contain" muted preload="metadata" />
+              <video src={thumb} className="w-full h-full object-cover" muted preload="metadata" />
             ) : (
-              <img src={thumb} alt="" className="w-full h-full object-contain" />
+              <img src={thumb} alt="" className="w-full h-full object-cover" />
             )}
           </div>
         ) : (
@@ -182,39 +178,41 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
         )}
       </div>
 
-      {/* Pillar, and why the post is in the plan */}
+      {/* Pillar on one line, and why the post is in the plan as icon pills (the reason in words is in each pill's tooltip). */}
       {(post.pillar || reasons.length > 0) && (
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 min-w-0">
           {post.pillar && (
-            <Badge className="bg-accent text-accent-foreground t-badge tracking-[-0.2px] py-1 px-2.5 rounded-full">
-              {post.pillar}
+            <Badge title={post.pillar} className="bg-accent text-accent-foreground t-badge tracking-[-0.2px] py-1 px-2.5 rounded-full min-w-0 max-w-full shrink">
+              <span className="truncate">{post.pillar}</span>
             </Badge>
           )}
-          {reasons.map((r, i) => (
-            <span key={`${r.type}:${i}`} title={r.label} className="inline-flex items-center px-2 py-0.5 rounded-full border border-white/10 t-badge text-[#b1b7c1]">
-              {REASON_LABELS[r.type] ?? "Idea"}
-            </span>
-          ))}
+          {reasons.map((r, i) => {
+            const Icon = REASON_ICONS[r.type] ?? Lightbulb;
+            const name = REASON_LABELS[r.type] ?? "Idea";
+            const words = reasonWords(r as PostReason);
+            const pill = (
+              <span
+                data-testid="post-reason-pill"
+                onClick={onOpen}
+                className="pointer-events-auto cursor-pointer shrink-0 inline-flex items-center gap-1 h-6 px-2 rounded-full border border-white/10 bg-[rgba(255,255,255,0.03)] t-badge text-[#b1b7c1] hover:text-white hover:border-white/20 transition-colors"
+              >
+                <Icon className="h-3.5 w-3.5" aria-hidden />
+                <span>{name}</span>
+                {words && <span className="sr-only">: {words}</span>}
+              </span>
+            );
+            return words ? <Hint key={`${r.type}:${i}`} text={words}>{pill}</Hint> : <span key={`${r.type}:${i}`}>{pill}</span>;
+          })}
         </div>
-      )}
-
-      {/* The reason in words; a "From report" tag already says all its generic label does. */}
-      {reasons[0]?.label && reasons[0].type !== "idea" && reasons[0].type !== "report" && (
-        <p className="t-secondary line-clamp-2 print:line-clamp-none">{reasons[0].label}</p>
       )}
 
       {!copy && <p className="t-secondary flex-1">No copy yet.</p>}
 
       {/* Copy */}
       {copy && (
-        <div className="space-y-1 flex-1">
-          <p ref={copyRef} className="t-body leading-relaxed tracking-[-0.5px] line-clamp-3 print:line-clamp-none text-foreground">
-            {copy}
-          </p>
-          {copyClamped && (
-            <span className="t-label !text-[#b9e045] print:hidden">Open to read the full copy</span>
-          )}
-        </div>
+        <p className="t-body leading-relaxed tracking-[-0.5px] line-clamp-3 print:line-clamp-none text-foreground flex-1">
+          {copy}
+        </p>
       )}
 
       {/* Status (or in-flight pill) */}

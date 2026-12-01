@@ -167,12 +167,12 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
       }}
     >
       <DialogTrigger asChild>
-        {trigger ?? <Button size="sm"><Plus className="h-3.5 w-3.5 mr-1.5" />New post</Button>}
+        {trigger ?? <Button size="sm" variant="outline"><Plus className="h-3.5 w-3.5 mr-1.5" />New post</Button>}
       </DialogTrigger>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="t-h3">{reason ? "Plan a post from this" : "New post"}</DialogTitle>
-          <DialogDescription>{reason ? "The post is written in the client's voice from this insight and added to the calendar on its date, with the insight as its reason." : "Describe the idea. The post is written in the client's voice and added to the calendar on its date."}</DialogDescription>
+          <DialogDescription>{reason ? "Written in the client's voice from this insight." : "Describe the idea. It's written in the client's voice."}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
