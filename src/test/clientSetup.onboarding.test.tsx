@@ -2,7 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { infoOf, tooltipOf } from './tooltipText';
+import { infoOf, infoSays, tooltipOf } from './tooltipText';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ClientSetup from '@/pages/ClientSetup';
@@ -84,17 +84,17 @@ afterEach(() => { cleanup(); });
 
 it('states what the product read from the profiles as facts with dates and counts, and starts nothing on opening', async () => {
   mount();
-  expect(await infoOf('the website check')).toBe('No website found yet. Looked through 214 posts from the last 12 months and searched the web for Olo on Nov 3, 2026.');
-  expect(await infoOf('the time zone')).toBe("Worked out from where most of the client's followers are (Austin). You can change it here.");
-  expect(await infoOf('the regions')).toBe("From where the client's followers are: United States 70%, United Kingdom 30%. You can change it here.");
-  expect(await infoOf('the languages')).toMatch(/From the client's posts: English in 9 of 12, Spanish in 3 of 12\./);
+  await infoSays('the website check', 'No website found yet. Looked through 214 posts from the last 12 months and searched the web for Olo on Nov 3, 2026.');
+  await infoSays('the time zone', "Worked out from where most of the client's followers are (Austin). You can change it here.");
+  await infoSays('the regions', "From where the client's followers are: United States 70%, United Kingdom 30%. You can change it here.");
+  await infoSays('the languages', /From the client's posts: English in 9 of 12, Spanish in 3 of 12\./);
   expect(f.rpcs).toEqual([]);
 });
 
 it('says where the logo and the brief came from', async () => {
   mount('brief');
-  expect(await infoOf('the logo')).toBe("From the client's LinkedIn profile picture, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.");
-  expect(await infoOf('the brief')).toBe("Drafted from the client's posts on Nov 3, 2026. You can rewrite it; Socialytics never replaces your version.");
+  await infoSays('the logo', "From the client's LinkedIn profile picture, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.");
+  await infoSays('the brief', "Drafted from the client's posts on Nov 3, 2026. You can rewrite it; Socialytics never replaces your version.");
 });
 
 it('says a logo and a time zone from the LinkedIn page came from the page, never from the website', async () => {
@@ -104,32 +104,32 @@ it('says a logo and a time zone from the LinkedIn page came from the page, never
     field_sources: { ...f.client.field_sources, timezone: { by: 'lifecycle', from: 'profile_address' }, logo_url: { by: 'lifecycle', at: NOW, from: 'linkedin_page' } },
   };
   mount();
-  expect(await infoOf('the time zone')).toBe("Worked out from the address on the client's LinkedIn page. You can change it here.");
+  await infoSays('the time zone', "Worked out from the address on the client's LinkedIn page. You can change it here.");
   cleanup();
   mount('brief');
-  expect(await infoOf('the logo')).toBe("From the logo on the client's LinkedIn page, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.");
+  await infoSays('the logo', "From the logo on the client's LinkedIn page, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.");
 });
 
 it('says a time zone from the agency is the one most of the agency\'s clients use', async () => {
   f.client = { ...f.client, timezone: 'America/New_York', location: { source: 'agency', timezone: 'America/New_York', country: null, website: null }, field_sources: { ...f.client.field_sources, timezone: { by: 'lifecycle', from: 'agency' } } };
   mount();
-  expect(await infoOf('the time zone')).toBe("Worked out from the time zone most of the agency's clients use, until the client's own location is found. You can change it here.");
+  await infoSays('the time zone', "Worked out from the time zone most of the agency's clients use, until the client's own location is found. You can change it here.");
 });
 
 it('says why tracking waits as a plain fact', async () => {
   mount('competitors');
-  expect(await infoOf('the competitors')).toBe("RivalIQ follows companies by their website, so tracking starts once the client's website is found.");
+  await infoSays('the competitors', "RivalIQ follows companies by their website, so tracking starts once the client's website is found.");
 });
 
 it('says how many posts with text the brief waits for, and when the time zone is not known yet', async () => {
   f.client = { ...f.client, brief_text: '', content_pillars: [], timezone: 'UTC', location: null, field_sources: {} };
   f.steps = f.steps.map((s) => (s.step === 'brief_pillars' ? { step: 'brief_pillars', status: 'waiting', done_at: null, result: { waiting_for: 'posts', text_posts: 3 } } : s));
   mount();
-  expect(await infoOf('the time zone')).toBe("Not known yet: no address or location in the client's profiles or posts. Calendar times show in UTC until then.");
+  await infoSays('the time zone', "Not known yet: no address or location in the client's profiles or posts. Calendar times show in UTC until then.");
   cleanup();
   mount('strategy');
   // Beside the pillars, in their info icon.
-  expect(await infoOf('the pillars')).toBe('Written once the client has 5 posts with text. It has 3.');
+  await infoSays('the pillars', 'Written once the client has 5 posts with text. It has 3.');
 });
 
 it('uses no developer words, no em dashes and American spelling in any line it adds', async () => {

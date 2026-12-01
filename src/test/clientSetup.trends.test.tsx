@@ -2,7 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { infoOf, tooltipOf } from './tooltipText';
+import { infoOf, infoSays, tooltipOf } from './tooltipText';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ClientSetup from '@/pages/ClientSetup';
@@ -134,7 +134,7 @@ describe('Trends we track on the Content strategy tab', () => {
     mount();
     const heading = await screen.findByRole('heading', { name: 'Trends we track' });
     expect(screen.getByText('Social keywords').compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(await infoOf('the keywords')).toMatch(/Phrases for the brand's space, used for competitor matching and reports\./);
+    await infoSays('the keywords', /Phrases for the brand's space, used for competitor matching and reports\./);
     expect(screen.queryByText(/TikTok and Instagram trend search/)).toBeNull();
     expect(screen.queryByText(/keywords trends are searched for/)).toBeNull();
   });
