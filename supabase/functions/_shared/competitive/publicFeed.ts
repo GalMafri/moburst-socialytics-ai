@@ -26,7 +26,17 @@ export const clientCompanyKey = (clientId: string) => `client:${clientId}`;
 
 /** RivalIQ's channel names, which every feed reader knows. */
 const CHANNEL: Record<string, string> = { instagram: "instagram", facebook: "facebook", tiktok: "tiktok", linkedin: "linkedin" };
-const CHUNK = 200;
+/**
+ * Posts whose counts one read asks for. Each post has a counts row per read, and
+ * a read answers at most 1,000 rows: 50 posts keep a 90-day window of reads
+ * (the client's own posts, ownStoredPosts) under it, newest reads first.
+ */
+const CHUNK = 50;
+
+const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
+  if (r.error) throw new Error(`Could not read ${what}: ${r.error.message}`);
+  return r.data;
+};
 
 /**
  * Whether the client's competitor set is read by Socialytics itself: every
@@ -89,10 +99,6 @@ export function feedPostOf(p: StoredPost, profile: FeedProfile, company: { id: s
 
 /** The week's posts of the client's confirmed profiles, as feed posts, with the profiles they came from. */
 export async function publicFeedPosts(db: Db, client: { id: string; name: string }, window: { start: string; end: string }): Promise<{ posts: Record<string, unknown>[]; profiles: Array<{ company: string; platform: string; handle: string }> }> {
-  const must = <T>(r: { data: T; error: { message: string } | null }, what: string): T => {
-    if (r.error) throw new Error(`Could not read ${what}: ${r.error.message}`);
-    return r.data;
-  };
   const profiles = (must(await db.from("social_profiles").select("id, competitor_id, platform, handle, followers").eq("client_id", client.id).eq("active", true).eq("confirmed", true), "the read profiles") ?? []) as FeedProfile[];
   if (!profiles.length) return { posts: [], profiles: [] };
   const competitorIds = [...new Set(profiles.map((p) => p.competitor_id).filter((x): x is string => !!x))];
@@ -101,22 +107,52 @@ export async function publicFeedPosts(db: Db, client: { id: string; name: string
     ? { id: p.competitor_id, name: competitors.find((c) => c.id === p.competitor_id)?.name ?? "" }
     : { id: clientCompanyKey(client.id), name: client.name };
   const byId = new Map(profiles.map((p) => [p.id, p]));
-  // The window's days in full: published from the first day's start to the last day's end.
-  const until = new Date(Date.parse(`${window.end}T00:00:00Z`) + 86_400_000).toISOString();
-  const stored = (must(await db.from("social_posts").select("id, profile_id, platform, post_key, published_at, url, text, format, paid, media_url")
-    .in("profile_id", [...byId.keys()]).gte("published_at", `${window.start}T00:00:00Z`).lt("published_at", until), "the read posts") ?? []) as StoredPost[];
-  const counts = new Map<string, PostCounts & { read_at: string }>();
-  for (let i = 0; i < stored.length; i += CHUNK) {
-    const rows = (must(await db.from("social_post_metrics").select("post_id, read_at, likes, comments, shares, views, engagement").in("post_id", stored.slice(i, i + CHUNK).map((s) => s.id)), "the posts' counts") ?? []) as Array<PostCounts & { post_id: string; read_at: string }>;
-    for (const r of rows) {
-      const had = counts.get(r.post_id);
-      if (!had || r.read_at > had.read_at) counts.set(r.post_id, r);
-    }
-  }
+  const { stored, counts } = await storedPosts(db, [...byId.keys()], window);
   const posts = stored.flatMap((s) => {
     const profile = byId.get(s.profile_id);
     const company = profile ? companyOf(profile) : null;
     return profile && company?.name ? [feedPostOf(s, profile, company, counts.get(s.id) ?? null)] : [];
   });
   return { posts, profiles: profiles.map((p) => ({ company: companyOf(p).name, platform: p.platform, handle: p.handle })) };
+}
+
+/** The posts of these profiles published in the window's days (YYYY-MM-DD, both whole), each with its newest read's counts. */
+export async function storedPosts(db: Db, profileIds: string[], window: { start: string; end: string }): Promise<{ stored: StoredPost[]; counts: Map<string, PostCounts & { read_at: string }> }> {
+  const counts = new Map<string, PostCounts & { read_at: string }>();
+  if (!profileIds.length) return { stored: [], counts };
+  // The window's days in full: published from the first day's start to the last day's end.
+  const until = new Date(Date.parse(`${window.end}T00:00:00Z`) + 86_400_000).toISOString();
+  const stored = (must(await db.from("social_posts").select("id, profile_id, platform, post_key, published_at, url, text, format, paid, media_url")
+    .in("profile_id", profileIds).gte("published_at", `${window.start}T00:00:00Z`).lt("published_at", until), "the read posts") ?? []) as StoredPost[];
+  for (let i = 0; i < stored.length; i += CHUNK) {
+    const rows = (must(await db.from("social_post_metrics").select("post_id, read_at, likes, comments, shares, views, engagement")
+      .in("post_id", stored.slice(i, i + CHUNK).map((s) => s.id)).order("read_at", { ascending: false }), "the posts' counts") ?? []) as Array<PostCounts & { post_id: string; read_at: string }>;
+    for (const r of rows) {
+      const had = counts.get(r.post_id);
+      if (!had || r.read_at > had.read_at) counts.set(r.post_id, r);
+    }
+  }
+  return { stored, counts };
+}
+
+/**
+ * The client's own posts from its public profile reads (plans follow every
+ * client's real posting, Lital 1 Dec 2026): the posts of its confirmed, active
+ * profiles (competitor_id null) published in the window, each as a feed post
+ * with its newest read's counts, as publicFeedPosts writes them. The weekly
+ * feed keeps only a week's sample of them; the calendar and the strategy read
+ * the whole window here.
+ */
+export async function ownStoredPosts(db: Db, client: { id: string; name: string }, window: { start: string; end: string }): Promise<Record<string, unknown>[]> {
+  const profiles = (must(await db.from("social_profiles").select("id, competitor_id, platform, handle, followers")
+    .eq("client_id", client.id).is("competitor_id", null).eq("active", true).eq("confirmed", true), "the client's read profiles") ?? []) as FeedProfile[];
+  const own = profiles.filter((p) => !p.competitor_id);
+  if (!own.length) return [];
+  const byId = new Map(own.map((p) => [p.id, p]));
+  const { stored, counts } = await storedPosts(db, [...byId.keys()], window);
+  const company = { id: clientCompanyKey(client.id), name: client.name };
+  return stored.flatMap((s) => {
+    const profile = byId.get(s.profile_id);
+    return profile ? [feedPostOf(s, profile, company, counts.get(s.id) ?? null)] : [];
+  });
 }

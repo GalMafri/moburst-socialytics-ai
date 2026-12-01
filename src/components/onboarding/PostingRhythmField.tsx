@@ -1,7 +1,8 @@
 /**
  * How many posts a week each platform gets on the calendar. The weekly plan
- * works this out on its own for every client: from the client's own posts,
- * else its competitors', else the companies the app tracks. The field shows
+ * works this out on its own for every client: the platforms its content
+ * strategy plans, from the client's own posts (the strategy's pace for a new
+ * platform), else its competitors', else the companies the app tracks. The field shows
  * what the latest plan followed and where it came from; a number here
  * overrides it for that platform (0 leaves the platform out). Lital, 19 Oct
  * 2026.
@@ -26,12 +27,13 @@ export function PostingRhythmField({ platforms, value, resolved, sources, onChan
   const unrated = new Set((sources?.unrated ?? []).map((p) => p.toLowerCase()));
   const outside = (platform: string) => (unrated.has(platform.toLowerCase())
     ? "Not in the plan: there are no posting numbers for it yet"
+    : sources?.platforms === "strategy" ? "Not in the plan: the content strategy leaves it out for now"
     : sources?.platforms === "published_90d" ? "Not in the plan: no posts here in the last 90 days" : "Not in the plan");
   return (
     <div className="space-y-2">
       <Label>Posts per week</Label>
       <p className="t-secondary">
-        Each week's plan follows how often the client posts on each platform. A platform with no posts of its own follows its competitors, or the companies the app tracks. Enter a number to plan a different amount, or 0 to leave a platform out.
+        Each week's plan follows the platforms in the client's content strategy and how often the client posts on each. A platform the strategy launches follows the strategy's pace; one with no posts of its own follows its competitors, or the companies the app tracks. Enter a number to plan a different amount, or 0 to leave a platform out.
       </p>
       <div className="grid gap-2 sm:grid-cols-2">
         {names.map((platform) => {

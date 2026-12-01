@@ -5,7 +5,7 @@
 // profile; cadence from the calendar's own rhythm and its fallbacks; and the
 // baselines a strategy's targets are stated against.
 import { describe, expect, it } from "vitest";
-import { baselineOf, platformKey, platformSectionKey, platformStates, type PlatformInput } from "../../../functions/_shared/strategy/platforms";
+import { baselineOf, notNowPlatforms, plannedPlatforms, platformKey, platformSectionKey, platformStates, type PlatformInput } from "../../../functions/_shared/strategy/platforms";
 import type { OwnPost, RhythmLine } from "../../../functions/_shared/calendar/evidence";
 
 const NOW = new Date("2026-11-02T10:00:00.000Z");
@@ -116,5 +116,39 @@ describe("baselines", () => {
     const { platforms } = platformStates(input({ own: [post("Instagram", 5)], primary: ["Instagram", "TikTok"] }));
     expect(platforms.find((p) => p.platform === "Instagram")?.baseline).toMatchObject({ posts: 1 });
     expect(platforms.find((p) => p.platform === "TikTok")?.baseline).toBeNull();
+  });
+});
+
+// Lital, 1 Dec 2026: the weekly plan follows the strategy's platform decisions, the team's own not now list included.
+describe("the platforms a written strategy plans", () => {
+  const written = [
+    { platform: "TikTok", state: "posting", cadence: { per_week: 5.91, source: "published_90d" } },
+    { platform: "instagram", state: "new", cadence: { per_week: 3, source: "competitors" } },
+    { platform: "YouTube", state: "not_now", cadence: null },
+  ];
+
+  it("keeps each platform's written state and cadence when the team never edited the not now list", () => {
+    expect(plannedPlatforms(written, null)).toEqual([
+      { platform: "TikTok", state: "posting", perWeek: 5.91 },
+      { platform: "Instagram", state: "new", perWeek: 3 },
+      { platform: "YouTube", state: "not_now", perWeek: null },
+    ]);
+    expect(plannedPlatforms(null, null)).toEqual([]);
+  });
+
+  it("follows the team's not now list: a platform it lists is not now, one it took off is new, one only it names is not now", () => {
+    const team = { items: [{ platform: "Instagram", reason: "Not yet." }, { platform: "linkedin", reason: "No time." }] };
+    expect(plannedPlatforms(written, team)).toEqual([
+      { platform: "TikTok", state: "posting", perWeek: 5.91 },
+      { platform: "Instagram", state: "not_now", perWeek: 3 },
+      { platform: "YouTube", state: "new", perWeek: null },
+      { platform: "LinkedIn", state: "not_now", perWeek: null },
+    ]);
+  });
+
+  it("reads the not now list as fields or as a 2 Nov text", () => {
+    expect(notNowPlatforms({ items: [{ platform: "youtube", reason: "Costly." }, { platform: "" }] })).toEqual(["YouTube"]);
+    expect(notNowPlatforms("YouTube: costly.\n- Pinterest: later")).toEqual(["YouTube", "Pinterest"]);
+    expect(notNowPlatforms(null)).toEqual([]);
   });
 });

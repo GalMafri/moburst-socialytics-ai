@@ -35,6 +35,7 @@ const SOURCE_WORDS: Record<string, string> = {
   // Plans from before 19 Oct 2026 evening called the 8-week rhythm "published".
   published: "From its posts in the last 8 weeks",
   published_90d: "From its posts in the last 90 days",
+  strategy: "From the content strategy",
   competitors: "From its competitors",
   all_tracked: "From companies the app tracks",
 };

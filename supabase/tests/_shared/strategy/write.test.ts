@@ -577,6 +577,25 @@ describe("the evidence a strategy is written from", () => {
     expect(e.window).toEqual({ start: "2026-08-04", end: "2026-11-02" });
   });
 
+  // Lital, 1 Dec 2026: EPIC Studios' strategy said 5.91 TikToks a week and its cadence 0.31, read from the feed's weekly
+  // sample. The calendar's own posts now hold every stored public post, so the cadence is the real pace.
+  it("states a posting platform's cadence from the client's real posts, counting a post the read also brought back once", async () => {
+    const clip = (i: number) => ({ id: `tiktok:${i}`, platform: "TikTok", format: "short_video", publishedAt: new Date(NOW.getTime() - (3 + i) * 86_400_000).toISOString(), text: `clip ${i}`, link: `https://www.tiktok.com/@epic/video/${i}`, impressions: null, engagement: 10 + i });
+    const own = Array.from({ length: 48 }, (_, i) => clip(i));
+    const hidden = { id: "instagram:I1", platform: "Instagram", format: "image", publishedAt: new Date(NOW.getTime() - 5 * 86_400_000).toISOString(), text: "bts", link: "https://www.instagram.com/p/I1/", impressions: null, engagement: 0, engagementKnown: false };
+    const learnedRhythm = [{ platform: "TikTok", perWeek: 6, days: [], time: null, average: 5.88, source: "published_8w" as const }];
+    const g = io({ gather: async () => ({ own: [...own, hidden], learnedRhythm, evidence: [], avoid: [], thin: [], examples: {}, fallbackRates: { competitors: {}, allTracked: {} } }) });
+    // The strategy's own public read brought back the same clips: by id, and one by its link under another id.
+    const again = (i: number, id = `tiktok:${i}`) => ({ company: "EPIC Studios", client: true, platform: "TikTok", id, publishedAt: own[i].publishedAt, text: own[i].text, link: own[i].link, format: "short_video", engagement: 10, views: 200, followers: 5000, boosted: false, source: "apify" as const });
+    const read = { key: "k", status: "done" as const, started_at: NOW.toISOString(), read_at: NOW.toISOString(), window: { start: "2026-08-04", end: "2026-11-02" }, runs: [], posts: [again(0), again(1, "tiktok:other-id")] };
+    const e = (await strategyEvidence(fakeDb(tables({ sprout_profiles: [] })), client({ primary_platforms: [], field_sources: {} }), NOW, g, read))!;
+    const tt = e.platforms.find((p) => p.platform === "TikTok")!;
+    expect(tt).toMatchObject({ state: "posting", cadence: { per_week: 5.88, source: "published_8w" } });
+    expect(tt.baseline).toMatchObject({ posts: 48 });
+    // Hidden likes: a post, never in the median.
+    expect(e.platforms.find((p) => p.platform === "Instagram")?.baseline).toMatchObject({ posts: 1, median_engagement: null });
+  });
+
   // The feed keeps 90 days of snapshots, so a company dropped from the set
   // stays in it for weeks: Moburst swapped SplitMetrics for Thrive on 2 Nov,
   // and its 3 Nov strategy still charted SplitMetrics.

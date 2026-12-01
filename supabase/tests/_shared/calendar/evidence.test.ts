@@ -563,6 +563,88 @@ describe("resolveRhythm", () => {
   });
 });
 
+// Lital, 1 Dec 2026: every client's weekly plan follows its content strategy's platform decisions and its real posting.
+describe("resolveRhythm with a content strategy", () => {
+  const strategy = (...rows: Array<[string, string, number | null]>) => rows.map(([platform, state, perWeek]) => ({ platform, state, perWeek }));
+  // EPIC Studios' shape: posting on TikTok (76 posts in 90 days), launching Instagram, YouTube not now.
+  const tiktok = spread("TikTok", 47, "2026-08-24", 56);
+  const epic = strategy(["TikTok", "posting", 5.91], ["Instagram", "new", 3], ["YouTube", "not_now", 2]);
+
+  it("plans the strategy's posting and new platforms, never a not now one, and records where each rate came from", () => {
+    const r = resolveRhythm(input({ own: tiktok, primaryPlatforms: ["YouTube"], strategy: epic }));
+    expect(r.sources.platforms).toBe("strategy");
+    expect(r.learned.map((l) => l.platform).sort()).toEqual(["Instagram", "TikTok"]);
+    // TikTok at its own pace (47 posts in the last 8 weeks), Instagram at the strategy's.
+    expect(r.learned.find((l) => l.platform === "TikTok")).toMatchObject({ source: "published_8w", average: 5.88, perWeek: 6 });
+    expect(r.learned.find((l) => l.platform === "Instagram")).toMatchObject({ source: "strategy", average: 3, perWeek: 3 });
+    expect(perWeek(r.applied)).toEqual({ TikTok: 6, Instagram: 3 });
+  });
+
+  it("gives a new platform with no cadence in the strategy its competitors' pace, then every tracked company's", () => {
+    const competitors = { weeks: 10, posts: tracked("benchapp", "Instagram", 20) };
+    const plan = strategy(["TikTok", "posting", 5.91], ["Instagram", "new", null], ["LinkedIn", "new", null]);
+    const first = resolveRhythm(input({ own: tiktok, competitors, allTracked: null, strategy: plan }));
+    expect(first.needsAllTracked).toBe(true);
+    const r = resolveRhythm(input({ own: tiktok, competitors, strategy: plan }));
+    expect(sources(r.learned)).toEqual({ TikTok: "published_8w", Instagram: "competitors", LinkedIn: "all_tracked" });
+  });
+
+  it("keeps planning a posting platform that went quiet at the strategy's pace before the fallbacks", () => {
+    const r = resolveRhythm(input({ own: [], strategy: strategy(["Facebook", "posting", 1.5]) }));
+    expect(r.learned).toEqual([expect.objectContaining({ platform: "Facebook", source: "strategy", average: 1.5, perWeek: 2 })]);
+  });
+
+  it("plans a platform the client posts on that the strategy does not name, at its own pace", () => {
+    const r = resolveRhythm(input({ own: [...tiktok, ...spread("LinkedIn", 16)], strategy: epic }));
+    expect(sources(r.learned)).toEqual({ TikTok: "published_8w", Instagram: "strategy", LinkedIn: "published_8w" });
+  });
+
+  it("leaves a not now platform out even when the client still posts there", () => {
+    const r = resolveRhythm(input({ own: [...tiktok, ...spread("YouTube", 16)], strategy: epic }));
+    expect(r.learned.map((l) => l.platform)).not.toContain("YouTube");
+  });
+
+  it("plans a not now platform when staff's setting names it, and lets the setting override or remove any platform", () => {
+    const r = resolveRhythm(input({ own: tiktok, strategy: epic, setting: { youtube: 1, tiktok: 4, instagram: 0 } }));
+    expect(perWeek(r.applied)).toEqual({ TikTok: 4, YouTube: 1 });
+    expect(sources(r.applied)).toEqual({ TikTok: "setting", YouTube: "setting" });
+    // What the plan would follow without the setting.
+    expect(sources(r.learned)).toEqual({ TikTok: "published_8w", Instagram: "strategy" });
+  });
+
+  it("works as before without a strategy, or with one that plans no platform", () => {
+    const posts = [...spread("LinkedIn", 21), ...spread("Instagram", 7)];
+    const before = resolveRhythm(input({ own: posts }));
+    for (const s of [null, undefined, [], strategy(["YouTube", "not_now", 2])]) {
+      const r = resolveRhythm(input({ own: posts, strategy: s }));
+      expect(r.applied).toEqual(before.applied);
+      expect(r.sources.platforms).toBe("published_90d");
+    }
+  });
+
+  it("never falls back to a platform the strategy leaves out when nothing resolves", () => {
+    const r = resolveRhythm(input({ strategy: strategy(["X", "new", null], ["YouTube", "not_now", null]) }));
+    expect(r.sources.platforms).toBe("all_tracked");
+    expect(r.learned.map((l) => l.platform)).not.toContain("YouTube");
+    expect(r.learned.length).toBeGreaterThan(0);
+  });
+
+  it("keeps a week from being empty: a new platform at under one a week still gets its one post", () => {
+    const weeks = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16"].map((monday) => resolveRhythm(input({ monday, strategy: strategy(["Instagram", "new", 0.5]) })));
+    for (const r of weeks) expect(r.applied.length).toBe(1);
+  });
+});
+
+describe("scoreOwnPosts and hidden engagement", () => {
+  it("counts a post whose platform hides its engagement as a post, never in a median or a score", () => {
+    const posts = [10, 12, 11, 40].map((e, i) => own(`ig${i}`, "Instagram", "image", `2026-09-0${i + 1}T12:00:00Z`, null, e));
+    const hidden = { ...own("ig9", "Instagram", "image", "2026-09-09T12:00:00Z", null, 0), engagementKnown: false };
+    const scored = scoreOwnPosts([...posts, hidden], NOW);
+    expect([...scored.top, ...scored.low].map((s) => s.post.id)).not.toContain("ig9");
+    expect(scored.platforms.Instagram.posts).toBe(4);
+  });
+});
+
 describe("posting rates from the competitor feeds", () => {
   const post = (id: string, companyId: string, companyName: string, channel: string, publishedAt: string | null, extra: Record<string, unknown> = {}) =>
     ({ postId: id, companyId, companyName, channel, publishedAt, message: "Long text the rates never need", ...extra });

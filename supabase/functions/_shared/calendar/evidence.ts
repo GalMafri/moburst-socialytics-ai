@@ -16,7 +16,9 @@
 //     timely and nothing more). A competitor's post is read by its format,
 //     its numbers and its subject the same way;
 //   * the client's posting rhythm, which always resolves (resolveRhythm):
-//     its own posting, then its competitors', then every tracked company's.
+//     the platforms its content strategy plans, at its own posting pace, the
+//     strategy's pace for a new platform, then its competitors', then every
+//     tracked company's.
 // There is no published threshold for "outperformed", so posts are ranked by
 // how far above their own median they are and the multiple is shown as is.
 // Free of Deno and network imports so it can be tested.
@@ -37,8 +39,10 @@ export interface OwnPost {
   link: string | null;
   impressions: number | null;
   engagement: number;
-  /** Paid promotion (Sprout's is_boosted, RivalIQ's "Likely Boosted"): left out, paid reach is not a content signal. */
+  /** Paid promotion (Sprout's is_boosted, RivalIQ's "Likely Boosted", a public post's paid label): left out, paid reach is not a content signal. */
   boosted?: boolean;
+  /** False when the platform hides the post's engagement (Instagram's hidden likes on a public read): it counts as a post, never in a median or a score. */
+  engagementKnown?: boolean;
 }
 
 export interface CompetitorPost {
@@ -95,10 +99,25 @@ export interface EvidenceItem {
 /**
  * Where a platform's posts per week came from, in order of preference:
  * the client's own posts over the last 8 full weeks, its own posts over 90
- * days, the median of its tracked competitors, the median of every company
- * the app tracks; or staff's setting, which overrides all of them.
+ * days, the pace its content strategy plans (first for a platform the
+ * strategy launches), the median of its tracked competitors, the median of
+ * every company the app tracks; or staff's setting, which overrides all of
+ * them.
  */
-export type RhythmSource = "published_8w" | "published_90d" | "competitors" | "all_tracked" | "setting";
+export type RhythmSource = "published_8w" | "published_90d" | "strategy" | "competitors" | "all_tracked" | "setting";
+
+/**
+ * A platform of the client's content strategy as the calendar plans from it
+ * (strategy/prompt.ts strategyPlatforms): its state, with the team's own
+ * not now list applied, and the posts per week the strategy plans for it.
+ */
+export interface StrategyPlatformPlan {
+  platform: string;
+  /** posting, new or not_now; a state the calendar does not know plans nothing. */
+  state: string;
+  /** The strategy's cadence (content_strategies.platforms[].cadence.per_week); null without one. */
+  perWeek: number | null;
+}
 
 export interface RhythmLine {
   platform: string;
@@ -182,7 +201,7 @@ export function scoreOwnPosts(posts: OwnPost[], now: Date, opts: { top?: number;
   const t = now.getTime();
   const settled = posts.filter((p) => {
     const at = Date.parse(p.publishedAt);
-    return !p.boosted && Number.isFinite(at) && at <= t - SETTLE_HOURS * 3600_000 && at >= t - OWN_DAYS * 86400_000;
+    return !p.boosted && p.engagementKnown !== false && Number.isFinite(at) && at <= t - SETTLE_HOURS * 3600_000 && at >= t - OWN_DAYS * 86400_000;
   });
   const perPlatform = new Map<string, number>();
   for (const p of settled) perPlatform.set(p.platform, (perPlatform.get(p.platform) ?? 0) + 1);
@@ -561,6 +580,8 @@ export interface RhythmInput {
   allTracked: Record<string, number> | null;
   /** clients.posting_rhythm: staff's override, optional. */
   setting: Record<string, unknown> | null | undefined;
+  /** The client's content strategy's platforms; null or absent without a written strategy. */
+  strategy?: StrategyPlatformPlan[] | null;
   /** The Monday of the week being planned. */
   monday: string;
   now: Date;
@@ -569,7 +590,7 @@ export interface RhythmInput {
 
 export interface RhythmSources {
   /** Where the list of platforms came from. */
-  platforms: "published_90d" | "primary_platforms" | "all_tracked";
+  platforms: "strategy" | "published_90d" | "primary_platforms" | "all_tracked";
   /** Weeks of competitor feeds the competitor rates are from. */
   competitor_weeks: number;
   /** Competitors with posts in those feeds. */
@@ -590,14 +611,21 @@ export interface ResolvedRhythm {
 
 /**
  * The posting rhythm a week is planned with. It never needs a setting:
- *   * platforms: those the client published on in the last 90 days; with
- *     none, its primary platforms;
+ *   * platforms: with a written content strategy, the ones it posts on and
+ *     launches (posting and new, the team's not now list applied), and any
+ *     the client publishes on that the strategy does not name; a platform the
+ *     strategy leaves out (not now) is planned only when staff's setting
+ *     names it. Without a strategy, those the client published on in the last
+ *     90 days; with none, its primary platforms;
  *   * each platform's rate, the first that exists: its own posts over the
- *     last 8 full weeks, its own posts over 90 days, the median of its
- *     tracked competitors, the median of every company the app tracks;
+ *     last 8 full weeks, its own posts over 90 days, the strategy's cadence,
+ *     the median of its tracked competitors, the median of every company the
+ *     app tracks. A platform the strategy launches (new) takes the
+ *     strategy's cadence first;
  *   * a platform no source has a rate for is left out, and when no platform
  *     resolves at all, every platform with a median across tracked companies
- *     is planned, so a plan always has platforms;
+ *     is planned (but those the strategy leaves out), so a plan always has
+ *     platforms;
  *   * rates under one a week post some weeks only (postsInWeek);
  *   * usual days and hour from the client's own posts, else its competitors';
  *   * staff's setting overrides per platform (0 removes one).
@@ -627,21 +655,42 @@ export function resolveRhythm(input: RhythmInput): ResolvedRhythm {
     ({ platform, perWeek: postsInWeek(rate, input.monday), days: t?.days ?? [], time: t?.time ?? null, average: rate, source });
 
   const primary = [...new Set((Array.isArray(input.primaryPlatforms) ? input.primaryPlatforms : []).map(platformName).filter(Boolean))];
-  let from: RhythmSources["platforms"] = own90.size ? "published_90d" : "primary_platforms";
-  const platforms = own90.size ? [...own90.keys()] : primary;
+  // The strategy decides the platforms once it plans any: posting and new are planned, every other state is left out.
+  const stated = new Map<string, StrategyPlatformPlan>();
+  for (const p of input.strategy ?? []) {
+    const name = platformName(p?.platform);
+    if (name && !stated.has(name)) stated.set(name, p);
+  }
+  const plans = (name: string) => ["posting", "new"].includes(String(stated.get(name)?.state ?? ""));
+  const leftOut = new Set([...stated.keys()].filter((name) => !plans(name)));
+  const byStrategy = [...stated.keys()].some(plans);
+  let from: RhythmSources["platforms"] = byStrategy ? "strategy" : own90.size ? "published_90d" : "primary_platforms";
+  const platforms = byStrategy
+    ? [...[...stated.keys()].filter(plans), ...[...own90.keys()].filter((name) => !stated.has(name))]
+    : own90.size ? [...own90.keys()] : primary;
+  const planned = (name: string) => {
+    const n = Number(stated.get(name)?.perWeek);
+    return plans(name) && Number.isFinite(n) && n > 0 ? round2(Math.min(7, n)) : 0;
+  };
 
   const learned: RhythmLine[] = [];
   const unrated: string[] = [];
   let needsAllTracked = false;
   for (const platform of platforms) {
-    // The client's own pace: its last 8 weeks when that is a weekly habit;
-    // otherwise the faster of its 8-week and 90-day pace, so a quiet month
-    // (Pay The Pyper: 0.25 a week lately, 0.78 over 90 days) does not shrink
-    // its calendar below what it has kept up over the quarter.
+    // A platform the strategy launches (new) is planned at the strategy's pace.
+    // Any other at the client's own pace: its last 8 weeks when that is a
+    // weekly habit; otherwise the faster of its 8-week and 90-day pace, so a
+    // quiet month (Pay The Pyper: 0.25 a week lately, 0.78 over 90 days) does
+    // not shrink its calendar below what it has kept up over the quarter. A
+    // strategy platform with no posts of its own in 90 days takes the
+    // strategy's pace before the fallbacks.
     const r8 = round2((own8.get(platform)?.posts ?? 0) / RHYTHM_WEEKS);
     const r90 = round2(((own90.get(platform)?.posts ?? 0) * 7) / OWN_DAYS);
-    if (r8 >= WEEKLY_RATE || (r8 > 0 && r8 >= r90)) learned.push(line(platform, r8, "published_8w", own8.get(platform)));
+    const strategyRate = planned(platform);
+    if (strategyRate > 0 && stated.get(platform)?.state === "new") learned.push(line(platform, strategyRate, "strategy", timingOf(platform)));
+    else if (r8 >= WEEKLY_RATE || (r8 > 0 && r8 >= r90)) learned.push(line(platform, r8, "published_8w", own8.get(platform)));
     else if (r90 > 0) learned.push(line(platform, r90, "published_90d", own90.get(platform)));
+    else if (strategyRate > 0) learned.push(line(platform, strategyRate, "strategy", timingOf(platform)));
     else if ((competitorRates[platform] ?? 0) > 0) learned.push(line(platform, competitorRates[platform], "competitors", competitorTiming.get(platform)));
     else if (input.allTracked === null) needsAllTracked = true;
     else if ((input.allTracked[platform] ?? 0) > 0) learned.push(line(platform, input.allTracked[platform], "all_tracked", timingOf(platform)));
@@ -652,7 +701,7 @@ export function resolveRhythm(input: RhythmInput): ResolvedRhythm {
     else {
       from = "all_tracked";
       for (const [platform, rate] of Object.entries(input.allTracked)) {
-        if (rate > 0) learned.push(line(platform, rate, "all_tracked", timingOf(platform)));
+        if (rate > 0 && !leftOut.has(platformName(platform))) learned.push(line(platform, rate, "all_tracked", timingOf(platform)));
       }
     }
   }
