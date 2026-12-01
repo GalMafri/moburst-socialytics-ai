@@ -350,7 +350,7 @@ export default function ClientSetup() {
       void queryClient.invalidateQueries({ queryKey: ["clients"] });
       void queryClient.invalidateQueries({ queryKey: ["client", isNew ? data.id : id] });
       void queryClient.invalidateQueries({ queryKey: ["sprout-profiles"] });
-      // An account added or removed can open or close the client's calendar, analytics and reports (src/lib/strategyOnly.ts).
+      // An account added or removed can open or close the client's analytics, reports and sending to Sprout (src/lib/strategyOnly.ts).
       void queryClient.invalidateQueries({ queryKey: ["strategy-only-clients"] });
       toast.success("Saved");
       if (isNew) navigate(`/clients/${data.id}/setup`, { replace: true });

@@ -2,6 +2,8 @@
 // 20261118140000_strategy_only_clients.sql. A client with no active account
 // in Sprout is strategy-only: it keeps its strategy, and its calendar, its
 // reports and its weekly trends are not started until it has an account.
+// This file is held as it was written; 20261201100000 opens the calendar and
+// the trends again (strategyOnlyCalendarOpen.test.ts).
 //
 // Read as text: the three definitions, and each restated function held to
 // its latest earlier definition with one condition added and nothing else.
@@ -144,13 +146,16 @@ describe(`${FILE}, as text`, () => {
     expect([...sql.matchAll(/raise exception '([^']*strategy only[^']*)'/g)]).toHaveLength(2);
   });
 
-  it("restates each function from its latest definition: no migration after those defines them", () => {
+  it("restates each function from its latest definition: no migration between those and this one defines them", () => {
     const files = (name: string) => readdirSync(migrations).filter((f) => f.endsWith(".sql") && new RegExp(`create (or replace )?function +(public\\.)?${name} *\\(`, "i").test(readFileSync(join(migrations, f), "utf8"))).sort();
-    expect(files("calendar_request_week").slice(-2)).toEqual(["20261110100000_calendar_plan_cancel.sql", FILE]);
-    expect(files("calendar_request_revision").slice(-2)).toEqual(["20261118110000_calendar_replan.sql", FILE]);
-    expect(files("enqueue_scheduled_report_jobs").slice(-2)).toEqual(["20261019190000_calendar_self_serve.sql", FILE]);
-    expect(files("enqueue_trend_refresh_jobs").slice(-2)).toEqual(["20261113101501_trend_past_weeks_close.sql", FILE]);
-    expect(files("scheduled_report_gaps")).toEqual(["20261006150000_scheduled_report_queue.sql", FILE]);
+    // 20261201100000 opens the calendar, trends and competitive report again and restates five of them from this file
+    // (supabase/tests/migrations/strategyOnlyCalendarOpen.test.ts holds it to that).
+    const OPEN = "20261201100000_strategy_only_calendar_open.sql";
+    expect(files("calendar_request_week").slice(-3)).toEqual(["20261110100000_calendar_plan_cancel.sql", FILE, OPEN]);
+    expect(files("calendar_request_revision").slice(-3)).toEqual(["20261118110000_calendar_replan.sql", FILE, OPEN]);
+    expect(files("enqueue_scheduled_report_jobs").slice(-3)).toEqual(["20261019190000_calendar_self_serve.sql", FILE, OPEN]);
+    expect(files("enqueue_trend_refresh_jobs").slice(-3)).toEqual(["20261113101501_trend_past_weeks_close.sql", FILE, OPEN]);
+    expect(files("scheduled_report_gaps")).toEqual(["20261006150000_scheduled_report_queue.sql", FILE, OPEN]);
   });
 });
 

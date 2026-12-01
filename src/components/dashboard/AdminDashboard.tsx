@@ -148,8 +148,9 @@ export function AdminDashboard() {
     },
   });
 
-  // A strategy-only client (no active account in Sprout): its card says so and leads to its strategy,
-  // in place of its performance, this week's posts and its reports (src/lib/strategyOnly.ts).
+  // A strategy-only client (no active account in Sprout): its card says that its analytics and monthly social report
+  // wait for an account, and leads to its strategy and its calendar, in place of its performance and its monthly
+  // reports. Its competitive analyses are offered as for any client (src/lib/strategyOnly.ts).
   const strategyOnly = useStrategyOnlyClients();
 
   // The dashboard is the one screen that shows the archive, on request. The
@@ -354,9 +355,9 @@ export function AdminDashboard() {
                   <nav aria-label={`${client.name} pages`} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                     <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/setup`)}><Settings /> Client setup</Button>
                     {canRunAnalysis && !client.archived_at && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive`)}><Crosshair /> Edit competitors</Button>}
-                    {canRunAnalysis && !client.archived_at && !closed && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive/run`)}><Play /> Run competitive analysis</Button>}
+                    {canRunAnalysis && !client.archived_at && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive/run`)}><Play /> Run competitive analysis</Button>}
                     {!closed && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/reports`)}><FileText /> Monthly reports</Button>}
-                    {!closed && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive/reports`)}><Crosshair /> Competitive analyses</Button>}
+                    <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive/reports`)}><Crosshair /> Competitive analyses</Button>
                     {!closed && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/analytics`)}><BarChart3 /> Analytics</Button>}
                   </nav>
                 </CardContent>

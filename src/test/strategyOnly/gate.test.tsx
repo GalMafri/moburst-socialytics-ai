@@ -5,10 +5,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrategyOnlyGate } from "@/components/clients/StrategyOnly";
 
-// A strategy-only client (no active account in Sprout): its Calendar,
-// Analytics and Reports pages show one calm sentence in place of their
-// content, with the way to its strategy and, for staff, its setup. Any other
-// client's page is shown as it always was.
+// A strategy-only client (no active account in Sprout): its Analytics and
+// Reports pages show one calm sentence in place of their content, with the
+// way to its calendar and, for staff, its strategy and its setup. Its
+// Calendar page is open like any client's (1 Dec 2026). Any other client's
+// page is shown as it always was.
 
 const w = vi.hoisted(() => ({
   auth: { isMoburstStaff: true, isClient: false, user: { _id: "staff-1" } } as any,
@@ -30,12 +31,12 @@ function Page() {
   w.mounted++;
   return <section aria-label="The page">Planned posts and figures</section>;
 }
-function mount(path = "/clients/c1/calendar") {
+function mount(path = "/clients/c1/analytics") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={qc}><MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/clients/:id/calendar" element={<StrategyOnlyGate title="Calendar"><Page /></StrategyOnlyGate>} />
+        <Route path="/clients/:id/analytics" element={<StrategyOnlyGate title="Analytics"><Page /></StrategyOnlyGate>} />
       </Routes>
     </MemoryRouter></QueryClientProvider>,
   );
@@ -47,37 +48,38 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const LINE = "Its calendar, designs, analytics and reports open once its social accounts are connected in Sprout.";
-const CLIENT_LINE = "Its calendar, designs, analytics and reports open once its social accounts are connected.";
+const LINE = "Its analytics and monthly social report open once its social accounts are connected in Sprout.";
+const CLIENT_LINE = "Its analytics and monthly social report open once its social accounts are connected.";
 
 describe("a strategy-only client's page", () => {
   it("shows the one sentence in place of the content, under the page's own title", async () => {
     mount();
-    expect(await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" })).toBeInTheDocument();
     expect(screen.getByText(LINE)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Calendar");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Analytics");
     expect(screen.queryByText("Planned posts and figures")).not.toBeInTheDocument();
   });
 
-  it("gives staff the way to its strategy and its setup", async () => {
+  it("gives staff the way to its strategy, its calendar and its setup", async () => {
     mount();
     expect(await screen.findByRole("link", { name: "Open the strategy" })).toHaveAttribute("href", "/clients/c1/strategy");
+    expect(screen.getByRole("link", { name: "Open the calendar" })).toHaveAttribute("href", "/clients/c1/calendar");
     expect(screen.getByRole("link", { name: "Client setup" })).toHaveAttribute("href", "/clients/c1/setup");
   });
 
-  it("says the same sentence to the client's own user, without the staff links and without the word Sprout", async () => {
+  it("says the same sentence to the client's own user, with the way to its calendar only and without the word Sprout", async () => {
     w.auth = { isMoburstStaff: false, isClient: true, user: { _id: "client-user-1" } };
     mount();
-    const heading = await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" });
+    const heading = await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" });
     expect(screen.getByText(CLIENT_LINE)).toBeInTheDocument();
     // The name of the tool the team connects accounts in is for staff only.
     expect(heading.closest("main")!.textContent).not.toMatch(/Sprout/);
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/clients/c1/calendar"]);
   });
 
   it("reads as a fact: no error, no button to press, no developer's word", async () => {
     mount();
-    const heading = await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" });
+    const heading = await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" });
     const text = heading.closest("main")!.textContent ?? "";
     expect(text).not.toMatch(/error|failed|blocked|not allowed|sprout_profiles|flag|[—–]/i);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -90,7 +92,7 @@ describe("any other client's page", () => {
     w.answer = async () => ({ data: ["another-client"], error: null });
     mount();
     await waitFor(() => expect(screen.getByText("Planned posts and figures")).toBeVisible());
-    expect(screen.queryByText(/strategy only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
     // The page's own layout is the only one on screen.
     expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
   });
@@ -115,7 +117,7 @@ describe("any other client's page", () => {
     await waitFor(() => expect(w.mounted).toBeGreaterThan(0));
     expect(screen.getByText("Planned posts and figures")).not.toBeVisible();
     settle({ data: ["c1"], error: null });
-    expect(await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" })).toBeInTheDocument();
     expect(screen.queryByText("Planned posts and figures")).not.toBeInTheDocument();
   });
 
@@ -123,6 +125,22 @@ describe("any other client's page", () => {
     w.answer = async () => ({ data: null, error: { message: "no answer" } });
     mount();
     await waitFor(() => expect(screen.getByText("Planned posts and figures")).toBeVisible());
-    expect(screen.queryByText(/strategy only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
+  });
+});
+
+describe("which of a client's pages the gate stands in front of (src/App.tsx)", () => {
+  it("is the Analytics and monthly report pages, never the Calendar or the competitive reports (1 Dec 2026)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const app = readFileSync(join(process.cwd(), "src", "App.tsx"), "utf8");
+    const route = (path: string) => app.split("\n").find((l) => l.includes(`<Route path="${path}" `)) ?? "";
+    expect(route("calendar")).toContain("element={<ClientCalendar />}");
+    expect(route("calendar")).not.toContain("StrategyOnlyGate");
+    for (const path of ["analytics", "reports", "reports/:reportId", "analyze"]) expect(route(path)).toContain("StrategyOnlyGate");
+    for (const path of ["competitive/run", "competitive/reports", "competitive/reports/:reportId"]) {
+      expect(route(path)).not.toBe("");
+      expect(route(path)).not.toContain("StrategyOnlyGate");
+    }
   });
 });

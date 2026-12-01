@@ -42,9 +42,9 @@ export default function AllReports() {
   const nextMonthly = useNextRun(clientFilter !== "all" ? clientFilter : null, "monthly");
   const nextCompetitive = useNextRun(clientFilter !== "all" ? clientFilter : null, "competitive");
 
-  // A strategy-only client (no active account in Sprout) has no reports page: the reports it already has stay
-  // stored and are left out of both lists, in the query, so a page of 50 is still 50. Chosen in the picker, it
-  // shows the one sentence in place of the lists.
+  // A strategy-only client (no active account in Sprout) has no monthly social reports: the ones it already has stay
+  // stored and are left out of the monthly list, in the query, so a page of 50 is still 50. Chosen in the picker, it
+  // shows the one sentence in place of that list. Its competitive analyses are listed as any client's (1 Dec 2026).
   const strategyOnly = useStrategyOnlyClients();
   const hidden = [...strategyOnly.ids].sort();
   const closedClient = clientFilter !== "all" && strategyOnly.has(clientFilter) ? clientFilter : null;
@@ -79,8 +79,7 @@ export default function AllReports() {
   });
 
   const { data: competitive, isLoading: competitiveLoading, isError: competitiveFailed, error: competitiveError, refetch: refetchCompetitive } = useQuery({
-    queryKey: ["all-competitive-reports", clientFilter, competitiveLimit, hidden.join(",")],
-    enabled: !strategyOnly.isLoading && !closedClient,
+    queryKey: ["all-competitive-reports", clientFilter, competitiveLimit],
     // QA 22 Nov 2026: a page is cut from the listed runs, as the monthly tab's
     // is, never from raw rows. Cut from raw rows, 50 runs that did not finish
     // (left out of the list) made page 1 say "No competitive analyses yet"
@@ -98,7 +97,6 @@ export default function AllReports() {
           .order("id", { ascending: false })
           .range(from, from + CHUNK - 1);
         if (clientFilter !== "all") query = query.eq("client_id", clientFilter);
-        else if (hidden.length) query = query.not("client_id", "in", `(${hidden.join(",")})`);
         const { data, error } = await query;
         if (error) throw error;
         all.push(...(data ?? []));
@@ -132,9 +130,6 @@ export default function AllReports() {
         </Select>
       }
     >
-        {closedClient ? (
-          <StrategyOnlyNotice clientId={closedClient} clientName={filteredClientName} />
-        ) : (
         <Tabs value={tab} onValueChange={(v) => setTab(v as any)} className="space-y-section">
           <TabsList>
             <TabsTrigger value="social" className="gap-1.5"><FileText className="h-4 w-4" /> Monthly reports</TabsTrigger>
@@ -142,6 +137,9 @@ export default function AllReports() {
           </TabsList>
 
           <TabsContent value="social">
+            {closedClient ? (
+              <StrategyOnlyNotice clientId={closedClient} clientName={filteredClientName} />
+            ) : (
             <Card>
               <CardHeader>
                 <CardTitle className="t-h3">{filteredClientName ? `${filteredClientName}: monthly reports` : "All monthly reports"}</CardTitle>
@@ -206,6 +204,7 @@ export default function AllReports() {
                 {!isLoading && !isError && (!!reports?.length || socialLimit > 50) && <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-white/[0.06]"><p className="t-label mr-auto">{reports?.length ? `Monthly reports ${socialLimit - 49} to ${socialLimit - 50 + Math.min(reports.length, 50)}` : "No more monthly reports"}{(reports?.length || 0) > 50 ? "; more available" : ""}.</p>{socialLimit > 50 && <Button size="sm" variant="outline" aria-label="Previous monthly reports" onClick={() => setSocialLimit((n) => n - 50)}>Previous</Button>}{(reports?.length || 0) > 50 && <Button size="sm" variant="outline" aria-label="Next monthly reports" onClick={() => setSocialLimit((n) => n + 50)}>Next</Button>}</div>}
               </CardContent>
             </Card>
+            )}
           </TabsContent>
 
           <TabsContent value="competitive">
@@ -214,7 +213,7 @@ export default function AllReports() {
                 <CardTitle className="t-h3">{filteredClientName ? `${filteredClientName}: competitive analyses` : "All competitive analyses"}</CardTitle>
               </CardHeader>
               <CardContent>
-                {competitiveLoading || strategyOnly.isLoading ? (
+                {competitiveLoading ? (
                   <Loading label="Loading competitive analyses" />
                 ) : competitiveFailed ? (
                   <LoadRetry context="competitive analyses" error={competitiveError} onRetry={() => refetchCompetitive()} />
@@ -272,7 +271,6 @@ export default function AllReports() {
             </Card>
           </TabsContent>
         </Tabs>
-        )}
     </AppLayout>
   );
 }

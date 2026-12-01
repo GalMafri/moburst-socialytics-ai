@@ -81,6 +81,7 @@ describe(FILE, () => {
     const defining = readdirSync(join(root, "supabase", "migrations")).filter((f) => f.endsWith(".sql") && /create or replace function public\.calendar_request_revision\(/i.test(read(f))).sort();
     // 20261118140000 restates it from this file with the refusal for a strategy-only client and nothing else
     // (supabase/tests/migrations/strategyOnlyClients.test.ts holds it to that).
-    expect(defining).toEqual(["20261019140000_weekly_calendar.sql", FILE, "20261118140000_strategy_only_clients.sql"]);
+    // 20261201100000 restates it again with that refusal taken out (strategyOnlyCalendarOpen.test.ts).
+    expect(defining).toEqual(["20261019140000_weekly_calendar.sql", FILE, "20261118140000_strategy_only_clients.sql", "20261201100000_strategy_only_calendar_open.sql"]);
   });
 });

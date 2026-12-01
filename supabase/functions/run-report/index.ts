@@ -20,9 +20,10 @@ import { competitiveRangeError, dayInZone, socialRangeError } from "../_shared/r
 // last check left on the set; it is never made again and again in between.
 //
 // A strategy-only client (no active account in Sprout,
-// _shared/sprout/strategyOnly.ts) gets no report: the request is answered
-// 422 with the one sentence its screens show, as an archived client's is,
-// and nothing is queued.
+// _shared/sprout/strategyOnly.ts) gets no monthly social report: that
+// request is answered 422 with the one sentence its screens show, as an
+// archived client's is, and nothing is queued. Its competitive report runs
+// as any client's (1 Dec 2026).
 //
 // A report id (an older screen's "Run now" on a run that did not finish)
 // asks for that report's kind and period again, the same way.
@@ -75,7 +76,7 @@ Deno.serve(async (req) => {
     const { data: client, error: clientErr } = await admin.from("clients").select("id, name, archived_at, timezone").eq("id", clientId).maybeSingle();
     if (clientErr || !client) return json({ error: "Client not found" }, 404);
     if (client.archived_at) return json({ error: `${client.name} is archived.` }, 422);
-    const closed = await strategyOnlyRefusal(admin, clientId);
+    const closed = kind === "social" ? await strategyOnlyRefusal(admin, clientId) : null;
     if (closed) return json({ error: closed }, 422);
 
     // Default range: the last 30 days, matching what the run pages offer.

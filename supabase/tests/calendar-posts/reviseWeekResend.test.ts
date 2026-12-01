@@ -4,7 +4,7 @@
 // send queued the revision; the resend of the SAME note is answered 409, so
 // the screen shows a revision that is queued as not sent. The rpc below
 // follows calendar_request_revision's guard as written in
-// supabase/migrations/20261118140000_strategy_only_clients.sql:222-231.
+// supabase/migrations/20261201100000_strategy_only_calendar_open.sql (calendar_request_revision).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeDb, type FakeDb } from "../support/lifecycleFakeDb";
 

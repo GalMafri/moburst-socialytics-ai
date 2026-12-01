@@ -39,8 +39,9 @@
 // every screen reads "Being redone" or "Not shared" from it.
 //
 // A strategy-only client (no active account in Sprout,
-// _shared/sprout/strategyOnly.ts) gets no report. The daily enqueue queues no
-// dispatch for it, and a dispatch that is there anyway (queued before its
+// _shared/sprout/strategyOnly.ts) gets no monthly social report; its
+// competitive report runs as any client's (1 Dec 2026). The daily enqueue
+// queues no social dispatch for it, and a dispatch that is there anyway (queued before its
 // last account went, or asked for by hand) makes nothing: no report row, no
 // request, no alert. It looks again a few minutes later, since a client can
 // read as strategy-only for a moment while its accounts change, and ends on
@@ -687,7 +688,7 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     return { status: "skipped", reason: `The manual run was asked for ${MANUAL_RUN_DAYS} days ago and could not start.` };
   }
 
-  // A strategy-only client gets no report. Nothing was made for this run, so
+  // A strategy-only client gets no monthly social report (its competitive report runs). Nothing was made for this run, so
   // it ends quietly and unalerted; a redo an earlier held run queued is not
   // coming. A schedule's occurrence closes as one does when no run finished
   // in time, and the schedule's next run takes over.
@@ -696,7 +697,7 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
   // one account aside before it brings another back, and a person can swap a
   // client's only account. So the job looks again a few minutes later, and
   // only its last attempt ends it. A next run a person chose is kept.
-  if (!job.report_id && d.strategyOnly && (await d.strategyOnly(client.id))) {
+  if (!job.report_id && !competitive && d.strategyOnly && (await d.strategyOnly(client.id))) {
     if (d.dryRun) return { status: "skipped", reason: `dry run: ${STRATEGY_ONLY_JOB_REASON}` };
     if (job.attempts < job.max_attempts) {
       return { status: "queued", reason: STRATEGY_ONLY_JOB_REASON, available_at: new Date(now.getTime() + RETRY_MINUTES * MINUTE).toISOString(), ...(job.result ? { result: job.result } : {}) };

@@ -25,6 +25,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { PlatformBadge } from "@/lib/platform-config";
 import { CopyEditor } from "./CopyEditor";
 import { SchedulePostModal, scheduledFor, sendStateLine, useScheduledPosts, useSendClock } from "@/components/reports/SchedulePostModal";
+import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import type { ClientContext } from "@/lib/clientContext";
 import { formatLabel, isStoryPost, isTextOnlyFormat, isVideoFormat } from "@/lib/platform";
 import { storyFileName } from "@/lib/story";
@@ -133,8 +134,12 @@ export function PostPanel({
       return preview?.code === "not_set_up" ? waitingLine(preview.waiting_for, preview.client_name ?? clientContext?.client_name) : null;
     },
   });
+  // A strategy-only client (no active account in Sprout, src/lib/strategyOnly.ts) has everything this panel offers but
+  // sending to Sprout: no Schedule tab, and no read of what was sent. Hidden until the client's state is known.
+  const strategyOnly = useStrategyOnlyClients();
+  const sendsToSprout = !strategyOnly.isLoading && !strategyOnly.has(clientId);
   // The post's state in Sprout: sent for a time, or not sent yet.
-  const { data: scheduledRows } = useScheduledPosts(clientId, open && !isClient);
+  const { data: scheduledRows } = useScheduledPosts(clientId, open && !isClient && sendsToSprout);
   const scheduled = scheduledFor(scheduledRows, sourcePost);
   const sendClock = useSendClock(scheduled);
   // A filmed post's video can instead be made in the look of the client's
@@ -347,7 +352,7 @@ export function PostPanel({
   const videoDesigns = plannedVideo && designsReady;
   // The Video tab lists the videos a post already has; it makes none.
   const showVideoTab = !videoDesigns && !story && videoTiles.length > 0;
-  const showScheduleTab = !isClient && !story;
+  const showScheduleTab = !isClient && !story && sendsToSprout;
   const versions = designVersions(postIterations, videoDesigns ? isVideoUrl : (u) => !isVideoUrl(u));
   const otherTiles = imageTiles.filter((t) => !isDesignOption({ variant_angle: t.variantAngle }));
   // The format as the cards show it: its kind's label, never the planner's raw text.
@@ -394,7 +399,7 @@ export function PostPanel({
           <SheetDescription className="sr-only">Review the copy and creative for this post.</SheetDescription>
 
           {notYet.line && <NotYet className="mt-4">{notYet.line}</NotYet>}
-          <Tabs value={tab} onValueChange={setTab} className="mt-4">
+          <Tabs value={tab === "schedule" && !showScheduleTab ? "copy" : tab} onValueChange={setTab} className="mt-4">
             <TabsList className={`grid ${TAB_COLUMNS[2 + (showVideoTab ? 1 : 0) + (showScheduleTab ? 1 : 0)]}`}>
               <TabsTrigger value="copy">{story ? "Message" : "Copy"}</TabsTrigger>
               {/* A video post's design is made as a video, so its one media tab is Video. */}
@@ -567,8 +572,8 @@ export function PostPanel({
               )}
             </TabsContent>
 
-            {/* Schedule tab — hidden for clients */}
-            {!isClient && (
+            {/* Schedule tab: hidden for clients, Stories and a strategy-only client. */}
+            {!isClient && showScheduleTab && (
               <TabsContent value="schedule" className="mt-4 space-y-3">
                 {/* The same state, in the same words, as the send dialog (sendStateOf). */}
                 <p className="t-body" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>

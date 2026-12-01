@@ -1,9 +1,11 @@
 /**
  * What a strategy-only client's closed screens show (18 Nov 2026): one calm
- * sentence in place of the content, with the way to its strategy and, for
- * staff, its setup. A client with no active account in Sprout gets its
- * strategy; its calendar, designs, analytics and reports open by themselves
- * once an account is connected (src/lib/strategyOnly.ts).
+ * sentence in place of the content, with the way to its calendar and, for
+ * staff, its strategy and its setup. A client with no active account in
+ * Sprout gets its strategy, its calendar, its designs and its competitive
+ * report like any client (1 Dec 2026); its analytics and monthly social
+ * report open by themselves once an account is connected
+ * (src/lib/strategyOnly.ts).
  *
  * The Strategy page and the setup page are staff pages, so their links are
  * shown to staff only. A client's own user reads the same sentence without
@@ -13,7 +15,7 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Compass, Settings } from "lucide-react";
+import { CalendarDays, Compass, Settings } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -22,11 +24,17 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { strategyOnlyLead, strategyOnlyOpens, useStrategyOnlyClients } from "@/lib/strategyOnly";
 
-/** The links a notice carries, for staff: the client's strategy, then its setup (left out where the screen already offers it). */
+/** The way to the client's calendar, which is open for every client. */
+function CalendarLink({ clientId, primary }: { clientId: string; primary: boolean }) {
+  return <Button asChild size="sm" variant={primary ? "default" : "outline"}><Link to={`/clients/${clientId}/calendar`}><CalendarDays /> Open the calendar</Link></Button>;
+}
+
+/** The links a notice carries, for staff: the client's strategy, its calendar, then its setup (left out where the screen already offers it). */
 export function StrategyOnlyLinks({ clientId, setup = true }: { clientId: string; setup?: boolean }) {
   return (
     <>
       <Button asChild size="sm"><Link to={`/clients/${clientId}/strategy`}><Compass /> Open the strategy</Link></Button>
+      <CalendarLink clientId={clientId} primary={false} />
       {setup && <Button asChild size="sm" variant="outline"><Link to={`/clients/${clientId}/setup`}><Settings /> Client setup</Link></Button>}
     </>
   );
@@ -54,13 +62,13 @@ export function StrategyOnlyNotice({ clientId, clientName, compact = false, setu
       compact={compact}
       title={strategyOnlyLead(clientName ?? named.data)}
       description={strategyOnlyOpens(!!isMoburstStaff)}
-      action={isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} /> : undefined}
+      action={isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} /> : <CalendarLink clientId={clientId} primary />}
     />
   );
 }
 
 /**
- * Around a client's Calendar, Analytics and Reports pages: the page for a
+ * Around a client's Analytics and monthly report pages: the page for a
  * client in Sprout, the sentence for a strategy-only one. The page is mounted
  * from the start, so its own reads run as they always did, and is only shown
  * once the client's state is known; for a strategy-only client it is taken

@@ -91,21 +91,22 @@ const App = () => (
                   not exist, or, for a client's own user, an archived client); a read that fails closes nothing.
                   Staff pages are staff-only (StaffOnlyRoute). Open to Clients for their own mapped clients only
                   (RLS-scoped): reports, analytics, calendar and the finished competitive reports (status=complete).
-                  A strategy-only client's Calendar, Analytics and Reports pages show one sentence in their place
-                  (StrategyOnlyGate); its Strategy, setup and competitor pages are as for any client. */}
+                  A strategy-only client's Analytics and monthly report pages show one sentence in their place
+                  (StrategyOnlyGate); its Calendar, Strategy, setup, competitor and competitive report pages are as
+                  for any client. */}
               <Route path="/clients/:id" element={<ClientAccessGate />}>
                 <Route path="setup" element={<StaffOnlyRoute><ClientSetup /></StaffOnlyRoute>} />
                 <Route path="analyze" element={<StaffOnlyRoute><StrategyOnlyGate title="Reports"><RunAnalysis /></StrategyOnlyGate></StaffOnlyRoute>} />
                 <Route path="competitive" element={<StaffOnlyRoute><CompetitorReview /></StaffOnlyRoute>} />
-                <Route path="competitive/run" element={<StaffOnlyRoute><StrategyOnlyGate title="Reports"><CompetitiveRun /></StrategyOnlyGate></StaffOnlyRoute>} />
+                <Route path="competitive/run" element={<StaffOnlyRoute><CompetitiveRun /></StaffOnlyRoute>} />
                 <Route path="competitive/feed" element={<StaffOnlyRoute><CompetitiveFeed /></StaffOnlyRoute>} />
-                <Route path="competitive/reports" element={<StrategyOnlyGate title="Reports"><CompetitiveReportHistory /></StrategyOnlyGate>} />
-                <Route path="competitive/reports/:reportId" element={<StrategyOnlyGate title="Reports"><CompetitiveReportView /></StrategyOnlyGate>} />
+                <Route path="competitive/reports" element={<CompetitiveReportHistory />} />
+                <Route path="competitive/reports/:reportId" element={<CompetitiveReportView />} />
                 <Route path="strategy" element={<StaffOnlyRoute><ClientStrategy /></StaffOnlyRoute>} />
                 <Route path="reports/:reportId" element={<StrategyOnlyGate title="Reports"><ReportView /></StrategyOnlyGate>} />
                 <Route path="reports" element={<StrategyOnlyGate title="Reports"><ReportHistory /></StrategyOnlyGate>} />
                 <Route path="analytics" element={<StrategyOnlyGate title="Analytics"><Analytics /></StrategyOnlyGate>} />
-                <Route path="calendar" element={<StrategyOnlyGate title="Calendar"><ClientCalendar /></StrategyOnlyGate>} />
+                <Route path="calendar" element={<ClientCalendar />} />
                 <Route path="thought-leadership" element={<ThoughtLeadershipGate><ClientThoughtLeadership /></ThoughtLeadershipGate>} />
                 <Route path="thought-leadership/:personId" element={<ThoughtLeadershipGate><ThoughtLeadershipPerson /></ThoughtLeadershipGate>} />
                 <Route path="*" element={<NotFound />} />

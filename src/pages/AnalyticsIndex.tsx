@@ -52,7 +52,7 @@ export default function AnalyticsIndex() {
                 key={c.id}
                 className="hover-lift"
                 onClick={() => navigate(`/clients/${c.id}/analytics`)}
-                ariaLabel={`${c.name}: strategy only`}
+                ariaLabel={`${c.name}: no social accounts connected yet`}
               >
                 <CardContent className="flex items-center gap-3">
                   <ClientLogo client={c} />
