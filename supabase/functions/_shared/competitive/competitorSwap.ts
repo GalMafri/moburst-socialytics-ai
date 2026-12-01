@@ -22,9 +22,11 @@
 //   * The replacement is the proposed company with the highest similarity
 //     that has a website and was never swapped out; it takes the same rank,
 //     and its profiles are looked up at once (detectCompetitorHandles).
-//   * One swap per place: the competitor swapped out is never chosen again
-//     (swapped_out_at), and the one swapped in is never swapped out in turn
-//     (replaces), so a set never flips back and forth.
+//   * A place is swapped again when the company swapped in is no more
+//     readable after its own read and search, down the proposed companies
+//     until one can be read or none is left (the last one then stays). A
+//     competitor swapped out of a set is never chosen for it again
+//     (swapped_out_at), so a set never flips back.
 //
 // A swap changes which companies the next monthly report compares, and
 // nothing else. The only paid call is the swapped-in competitor's profile
@@ -85,16 +87,13 @@ export type Standing =
   | { state: "readable" }
   | { state: "unreadable" }
   | { state: "waiting"; why: "not_checked" | "search_pending" }
-  | { state: "kept"; why: "chosen_by_person" | "swapped_in" };
+  | { state: "kept"; why: "chosen_by_person" };
 
 /** Where a selected competitor stands: readable, settled as unreadable, waiting for a read or a search, or never swapped. */
 export function competitorStanding(c: SwapCompetitor, handles: SwapHandle[], profiles: SwapProfile[]): Standing {
   const mine = readableHandles(handles, c.id);
   if (mine.some((h) => BY_PERSON.has(String(h.source)))) return { state: "kept", why: "chosen_by_person" };
-  if (!mine.length) {
-    if (c.replaces) return { state: "kept", why: "swapped_in" };
-    return c.profile_searched_at ? { state: "unreadable" } : { state: "waiting", why: "search_pending" };
-  }
+  if (!mine.length) return c.profile_searched_at ? { state: "unreadable" } : { state: "waiting", why: "search_pending" };
   let waiting: "not_checked" | "search_pending" | null = null;
   for (const h of mine) {
     const p = profiles.find((x) => x.competitor_id === c.id && x.platform === String(h.platform).toLowerCase() && clean(x.handle) === clean(h.handle));
@@ -103,7 +102,7 @@ export function competitorStanding(c: SwapCompetitor, handles: SwapHandle[], pro
     else if (SEARCHED_REASONS.has(String(p.confirmed_reason)) && !p.searched_at) waiting ??= "search_pending";
   }
   if (waiting) return { state: "waiting", why: waiting };
-  return c.replaces ? { state: "kept", why: "swapped_in" } : { state: "unreadable" };
+  return { state: "unreadable" };
 }
 
 export interface PlannedSwap {

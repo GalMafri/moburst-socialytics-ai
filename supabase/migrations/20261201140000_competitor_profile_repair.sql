@@ -13,7 +13,9 @@
 --      set chosen automatically (competitor_sets.confirmed_by null) that still
 --      has no readable profile after its search gives its place to the next
 --      proposed company of the same set (_shared/competitive/competitorSwap.ts,
---      lifecycle step competitor_swap). One swap per place, never back. A set
+--      lifecycle step competitor_swap). The place keeps passing to the next
+--      proposed company until one can be read or none is left; a competitor
+--      swapped out never comes back to the set. A set
 --      a person chose or edited (confirmed_by set) is never swapped.
 --   4. competitor_handles.source gains 'search': a handle the search found in
 --      place of a wrong automatic one (no check constraint holds the column,
@@ -33,7 +35,7 @@ alter table public.competitors add column if not exists replaces uuid references
 comment on column public.competitors.profile_searched_at is 'When a competitor with no handle was searched for on the web on the client''s read platforms (social-read/competitorSearch.ts). Set once.';
 comment on column public.competitors.swapped_out_at is 'When the system took this competitor out of an automatically chosen set because none of its profiles could be read; it is never chosen again in that set (_shared/competitive/competitorSwap.ts).';
 comment on column public.competitors.replaced_by is 'The competitor that took this one''s place when it was swapped out.';
-comment on column public.competitors.replaces is 'The competitor whose place this one took. A competitor swapped in is never swapped out again: one swap per place.';
+comment on column public.competitors.replaces is 'The competitor whose place this one took when it was swapped in.';
 
 comment on column public.competitor_handles.source is 'auto = found by detect-competitor-handles; manual = entered by a person; rivaliq = RivalIQ''s record; rejected = a person removed it; search = found by the web search after a read showed the automatic handle was wrong. A refresh never overwrites a manual, rivaliq, rejected or search row.';
 comment on column public.social_profiles.handle_source is 'Where the handle came from: competitor_handles.source (auto, manual, rivaliq, search) or client_public_profiles.source (website, search, person, rivaliq).';

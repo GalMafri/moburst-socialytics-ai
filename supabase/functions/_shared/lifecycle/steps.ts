@@ -1877,7 +1877,8 @@ export const STEPS: Record<string, StepDef> = {
   // proposed in the same set, with its profiles looked up at once
   // (competitive/competitorSwap.ts). Looked at daily, as the reads come in. A
   // set a person chose or edited (confirmed_by set) is never swapped: the step
-  // has no input for it. One swap per place, never back.
+  // has no input for it. The place keeps passing to the next proposed company
+  // until one can be read or none is left; one swapped out never comes back.
   competitor_swap: {
     policy: { refreshDays: 1 },
     async inputs(db, client, rows) {

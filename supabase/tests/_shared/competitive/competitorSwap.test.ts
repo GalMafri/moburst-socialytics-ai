@@ -3,8 +3,10 @@
 // profile after its search gives its place to the next proposed company of
 // the same set (1 Dec 2026: HearMe had no profile at all, JustAnswer and Bigo
 // Live none that could be read). Only once its standing is settled, never in
-// a set a person chose or edited, never to a company without a website, and
-// once per place, so the set never flips back.
+// a set a person chose or edited, never to a company without a website. A
+// newcomer that cannot be read either passes the place on to the next
+// candidate, until one can be read or none is left; a competitor swapped out
+// never comes back, so the set never flips back.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { competitorStanding, planSwaps, swapUnreadableCompetitors, type SwapCompetitor, type SwapHandle, type SwapProfile } from "../../../functions/_shared/competitive/competitorSwap";
 import { deps, STEPS } from "../../../functions/_shared/lifecycle/steps";
@@ -51,11 +53,11 @@ describe("competitorStanding", () => {
     expect(competitorStanding(comp("bare", { is_selected: true, selected_rank: 1 }), [], [])).toEqual({ state: "waiting", why: "search_pending" });
   });
 
-  it("never swaps a competitor a person or RivalIQ stands behind, or one that was swapped in", () => {
+  it("never swaps a competitor a person or RivalIQ stands behind; one that was swapped in is judged like any other", () => {
     expect(competitorStanding(selected[2], [...handles, handle("justanswer", "tiktok", "ja", "manual")], profiles)).toEqual({ state: "kept", why: "chosen_by_person" });
     expect(competitorStanding(selected[2], [...handles, handle("justanswer", "tiktok", "ja", "rivaliq")], profiles)).toEqual({ state: "kept", why: "chosen_by_person" });
-    expect(competitorStanding({ ...selected[2], replaces: "old" }, handles, profiles)).toEqual({ state: "kept", why: "swapped_in" });
-    expect(competitorStanding({ ...selected[0], replaces: "old" }, handles, profiles)).toEqual({ state: "kept", why: "swapped_in" });
+    expect(competitorStanding({ ...selected[2], replaces: "old" }, handles, profiles)).toEqual({ state: "unreadable" });
+    expect(competitorStanding({ ...selected[0], replaces: "old" }, handles, profiles)).toEqual({ state: "unreadable" });
   });
 });
 
@@ -93,7 +95,7 @@ function setDb(confirmedBy: string | null) {
 }
 
 describe("swapUnreadableCompetitors", () => {
-  it("swaps once in a set the system chose, records both sides, looks the newcomer's profiles up, and never flips back", async () => {
+  it("swaps in a set the system chose, records both sides, looks the newcomer's profiles up, and waits for the newcomer's own search", async () => {
     const m = setDb(null);
     const detect = vi.fn(async () => undefined);
     const out = await swapUnreadableCompetitors(m.db, "c1", NOW, detect);
@@ -109,6 +111,35 @@ describe("swapUnreadableCompetitors", () => {
     expect(byId("hearme")).toMatchObject({ is_selected: false });
     expect(byId("talkspace")).toMatchObject({ is_selected: true, selected_rank: 1 });
     expect(detect).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the place down the candidates while each newcomer is unreadable, never back to one swapped out, and leaves the last when none is left", async () => {
+    const m = setDb(null);
+    m.rows("competitors").push({ ...comp("betterhelp", { similarity_score: 0.6 }), set_id: "set1" });
+    // JustAnswer reads fine here, so only HearMe's place moves.
+    Object.assign(m.rows("social_profiles").find((p) => p.competitor_id === "justanswer" && p.platform === "facebook")!, { confirmed: true, confirmed_reason: "links_brand_site" });
+    const detect = vi.fn(async () => undefined);
+    const byId = (id: string) => m.rows("competitors").find((c) => c.id === id)!;
+    const day = (n: number) => new Date(NOW.getTime() + n * 86_400_000);
+
+    // Day 1: HearMe gives its place to Talkspace.
+    expect((await swapUnreadableCompetitors(m.db, "c1", NOW, detect)).swapped).toEqual([{ out: "hearme", in: "talkspace", rank: 1 }]);
+    // Day 2: Talkspace has not been searched yet, so it waits.
+    expect(await swapUnreadableCompetitors(m.db, "c1", day(1), detect)).toEqual({ set_id: "set1", owner: "system", swapped: [], left: [{ name: "talkspace", why: "search_pending" }] });
+    // Day 3: its search found nothing; the place passes to BetterHelp, never back to HearMe.
+    byId("talkspace").profile_searched_at = day(1).toISOString();
+    expect((await swapUnreadableCompetitors(m.db, "c1", day(2), detect)).swapped).toEqual([{ out: "talkspace", in: "betterhelp", rank: 1 }]);
+    expect(byId("talkspace")).toMatchObject({ is_selected: false, swapped_out_at: day(2).toISOString(), replaced_by: "betterhelp" });
+    expect(byId("betterhelp")).toMatchObject({ is_selected: true, selected_rank: 1, replaces: "talkspace" });
+    // Day 4: BetterHelp cannot be read either, and no candidate is left (HearMe and Talkspace were swapped out): it stays.
+    byId("betterhelp").profile_searched_at = day(3).toISOString();
+    const last = await swapUnreadableCompetitors(m.db, "c1", day(3), detect);
+    expect(last.swapped).toEqual([]);
+    expect(last.left).toEqual([{ name: "betterhelp", why: "no_candidate" }]);
+    expect(byId("betterhelp")).toMatchObject({ is_selected: true, selected_rank: 1 });
+    expect(byId("hearme")).toMatchObject({ is_selected: false });
+    expect(m.rows("competitors").filter((c) => c.is_selected).map((c) => c.id).sort()).toEqual(["betterhelp", "justanswer", "pearl"]);
+    expect(detect.mock.calls.map((c) => (c[0] as { id: string }).id)).toEqual(["talkspace", "betterhelp"]);
   });
 
   it("never swaps in a set a person chose or edited", async () => {
