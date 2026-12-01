@@ -8,7 +8,10 @@
 // candidate, until one can be read or none is left; a competitor swapped out
 // never comes back, so the set never flips back.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { competitorStanding, planSwaps, swapUnreadableCompetitors, type SwapCompetitor, type SwapHandle, type SwapProfile } from "../../../functions/_shared/competitive/competitorSwap";
+import { competitorStanding, planSwaps, readableHandles, swapUnreadableCompetitors, type SwapCompetitor, type SwapHandle, type SwapProfile } from "../../../functions/_shared/competitive/competitorSwap";
+import { extractSocialHandles } from "../../../functions/_shared/competitive/extractSocialHandles";
+import { readerHandle } from "../../../functions/_shared/competitive/profileAddress";
+import { wantedProfiles, type ProfileSources } from "../../../functions/social-read/profiles";
 import { deps, STEPS } from "../../../functions/_shared/lifecycle/steps";
 import { memDb } from "../../social-read/memDb";
 
@@ -180,5 +183,52 @@ describe("the competitor_swap lifecycle step", () => {
     const out = await STEPS.competitor_swap.run(m.db, client, { force: false, previous: null, rows: new Map(), by: { actor: "schedule", executionId: "job-1" } });
     expect(out).toMatchObject({ status: "done", result: { owner: "system", swapped: [{ out: "hearme", in: "talkspace", rank: 1 }] } });
     expect(lookups).toEqual([{ ids: ["talkspace"], by: { actor: "schedule", executionId: "job-1" } }]);
+  });
+});
+
+// QA 1 Dec 2026 (D03): the swap counted any non-empty handle on a read
+// platform as readable, while the reads use only the handles their reader can
+// address. A LinkedIn slug with a dot (linkedin.com/company/booking.com, kept
+// by the detection) never got a profile, so its competitor waited for ever:
+// never searched, never swapped. The swap now applies the reads' own test.
+describe("a handle the reads cannot address", () => {
+  const linkedinFromSite = extractSocialHandles(
+    `<a href="https://www.linkedin.com/company/booking.com">LinkedIn</a><a href="https://www.instagram.com/bookingcom/">IG</a>`,
+    "Booking.com",
+  ).find((h) => h.platform === "linkedin");
+  const bookingHandles: SwapHandle[] = [
+    { competitor_id: "booking", platform: "instagram", handle: "bookingcom", profile_url: "https://www.instagram.com/bookingcom/", is_active: true, source: "auto" },
+    { competitor_id: "booking", platform: "linkedin", handle: linkedinFromSite?.handle ?? "booking.com", profile_url: linkedinFromSite?.profile_url ?? null, is_active: true, source: "auto" },
+  ];
+  const sources: ProfileSources = {
+    client: { id: "c1", name: "Client", website_url: "https://client.com" }, own: [], sprout: [],
+    competitors: [{ id: "booking", name: "Booking.com", website_url: "https://www.booking.com" }],
+    handles: bookingHandles.map((h) => ({ ...h, profile_url: h.profile_url ?? null, detection_confidence: 0.9 })),
+  };
+  const booking = comp("booking", { name: "Booking.com", is_selected: true, selected_rank: 2 });
+
+  it("is not counted readable: the swap and the reads agree on which handles make a profile", () => {
+    expect(linkedinFromSite?.handle).toBe("booking.com");
+    expect(readerHandle("linkedin", "booking.com", "https://www.linkedin.com/company/booking.com")).toBe("");
+    expect(readableHandles(bookingHandles, "booking").map((h) => h.platform)).toEqual(["instagram"]);
+    expect(wantedProfiles(sources).filter((p) => p.competitor_id === "booking").map((p) => p.platform)).toEqual(["instagram"]);
+  });
+
+  it("settles the competitor once every profile the reads can make was checked and searched", () => {
+    const checked = [prof("booking", "instagram", "bookingcom")];
+    expect(competitorStanding(booking, bookingHandles, checked)).toEqual({ state: "unreadable" });
+    const plan = planSwaps([booking, comp("expedia", { similarity_score: 0.6 })], bookingHandles, checked);
+    expect(plan.swaps.map((s) => `${s.out.id}>${s.in.id}`)).toEqual(["booking>expedia"]);
+  });
+
+  it("a competitor whose only handles the readers reject waits for its search, then is swapped like one with none", () => {
+    const onlyBad = [bookingHandles[1]];
+    expect(competitorStanding(booking, onlyBad, [])).toEqual({ state: "waiting", why: "search_pending" });
+    expect(competitorStanding({ ...booking, profile_searched_at: "2026-11-30T03:00:00.000Z" }, onlyBad, [])).toEqual({ state: "unreadable" });
+  });
+
+  it("matches a profile by the handle the reads key on, from the stored address", () => {
+    const fromUrl: SwapHandle = { competitor_id: "booking", platform: "facebook", handle: "Booking.com Official", profile_url: "https://www.facebook.com/bookingcom", is_active: true, source: "auto" };
+    expect(competitorStanding(booking, [fromUrl], [prof("booking", "facebook", "bookingcom", { confirmed: true, confirmed_reason: "links_brand_site" })])).toEqual({ state: "readable" });
   });
 });

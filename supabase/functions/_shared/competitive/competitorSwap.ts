@@ -32,6 +32,8 @@
 // nothing else. The only paid call is the swapped-in competitor's profile
 // lookup (Firecrawl, through the paying desk in detectCompetitorHandles).
 
+import { readerHandle } from "./profileAddress.ts";
+
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
@@ -63,6 +65,8 @@ export interface SwapHandle {
   competitor_id: string;
   platform: string;
   handle: string | null;
+  /** The stored address, which the reads prefer to the handle (profileAddress.ts). */
+  profile_url?: string | null;
   is_active: boolean | null;
   source: string | null;
 }
@@ -77,10 +81,16 @@ export interface SwapProfile {
   searched_at: string | null;
 }
 
-/** The handles the reads would use: on a read platform, switched on, not removed by a person, with a handle. */
+/**
+ * The handles the reads would use: on a read platform, switched on, not
+ * removed by a person, and one its reader can address (the same test the
+ * reads apply, profileAddress.ts). A handle the readers reject never gets a
+ * profile, so it counts as no handle: its competitor is searched for and,
+ * when nothing readable is found, swapped like one with no handle at all.
+ */
 export function readableHandles<T extends SwapHandle>(handles: T[], competitorId: string): T[] {
   return handles.filter((h) => h.competitor_id === competitorId && (READ_PLATFORMS as readonly string[]).includes(String(h.platform).toLowerCase())
-    && h.is_active !== false && h.source !== "rejected" && !!clean(h.handle));
+    && h.is_active !== false && h.source !== "rejected" && !!clean(h.handle) && !!readerHandle(h.platform, h.handle, h.profile_url));
 }
 
 export type Standing =
@@ -96,7 +106,8 @@ export function competitorStanding(c: SwapCompetitor, handles: SwapHandle[], pro
   if (!mine.length) return c.profile_searched_at ? { state: "unreadable" } : { state: "waiting", why: "search_pending" };
   let waiting: "not_checked" | "search_pending" | null = null;
   for (const h of mine) {
-    const p = profiles.find((x) => x.competitor_id === c.id && x.platform === String(h.platform).toLowerCase() && clean(x.handle) === clean(h.handle));
+    const keyed = readerHandle(h.platform, h.handle, h.profile_url);
+    const p = profiles.find((x) => x.competitor_id === c.id && x.platform === String(h.platform).toLowerCase() && (clean(x.handle) === keyed || clean(x.handle) === clean(h.handle)));
     if (p?.active && p.confirmed === true) return { state: "readable" };
     if (!p || !p.active || p.confirmed !== false) waiting = "not_checked";
     else if (SEARCHED_REASONS.has(String(p.confirmed_reason)) && !p.searched_at) waiting ??= "search_pending";
@@ -174,7 +185,7 @@ export async function swapUnreadableCompetitors(db: Db, clientId: string, now: D
   let profiles: SwapProfile[] = [];
   if (ids.length) {
     const [h, p] = await Promise.all([
-      db.from("competitor_handles").select("competitor_id, platform, handle, is_active, source").in("competitor_id", ids),
+      db.from("competitor_handles").select("competitor_id, platform, handle, profile_url, is_active, source").in("competitor_id", ids),
       db.from("social_profiles").select("competitor_id, platform, handle, active, confirmed, confirmed_reason, searched_at").eq("client_id", clientId).in("competitor_id", ids),
     ]);
     handles = must(h, "read the competitors' handles") ?? [];

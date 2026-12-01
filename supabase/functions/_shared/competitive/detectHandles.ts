@@ -115,8 +115,10 @@ async function searchProfiles(cost: CostContext, name: string, opts: { siteDomai
  * whose only link on the site is one of them is searched for on the web even
  * when the site links other profiles (JustAnswer, 1 Dec 2026: its homepage
  * links a Facebook page that does not exist).
+ * `want`: platforms the caller needs a profile on; one the site does not link
+ * is searched for on the web too.
  */
-export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean; skip?: string[] } = {}) {
+export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean; skip?: string[]; want?: string[] } = {}) {
   const skip = new Set((opts.skip ?? []).map((k) => k.toLowerCase()));
   const keep = (hs: DetectedHandle[]) => (skip.size ? hs.filter((h) => !skip.has(handleKey(h))) : hs);
   const base = normalizeUrl(websiteUrl);
@@ -129,13 +131,15 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
     groups.push(...more.map((r) => keep(extractSocialHandles(r.html, brandName))));
   }
   const websiteHandles = mergeHandles(...groups);
-  const skippedPlatforms = [...skip].map((k) => k.split(":")[0]);
-  const searchWanted = !websiteHandles.length || skippedPlatforms.some((p) => !websiteHandles.some((h) => h.platform === p));
+  const neededPlatforms = [...[...skip].map((k) => k.split(":")[0]), ...(opts.want ?? []).map((p) => p.toLowerCase())];
+  const searchWanted = !websiteHandles.length || neededPlatforms.some((p) => !websiteHandles.some((h) => h.platform === p));
   const searched = !searchWanted || !brandName ? { handles: [] as DetectedHandle[], ok: false } : await searchProfiles(cost, brandName, { siteDomain: opts.searchNeedsSite ? siteDomain(base) : null, skip });
   const indexed = { ...searched, handles: keep(searched.handles) };
   return {
     handles: mergeHandles(websiteHandles, indexed.handles),
     searchedIndex: indexed.ok,
+    /** The web search was not needed: the site itself linked a profile on every platform asked about. */
+    siteAnswered: !searchWanted,
     readSucceeded: reads.some((r) => r.ok),
     // Missing optional contact or about pages do not make a homepage lookup a failure.
     warnings: [direct, reads[1]].filter((r): r is SiteRead => !!r && !r.ok).map((r) => r.warning!).filter(Boolean),
@@ -143,19 +147,29 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
 }
 
 /**
+ * What a brand profile search gave. ok: the homepage loaded or the web search
+ * answered. searched: the lookup reached an answer, because the web search
+ * ran, or because the site itself linked a profile on every platform asked
+ * about. A lookup that was not searched (Firecrawl down, refusing, timed out,
+ * or no key) says nothing about the brand's profiles, so a caller that
+ * records a search as done records it only when searched is true.
+ */
+export interface BrandProfiles { handles: DetectedHandle[]; ok: boolean; searched: boolean }
+
+/**
  * A client's own profiles when its homepage and RivalIQ gave none (Lital, 26 Nov 2026): a competitor's reads, whose
  * search results must name the client's site; with no website, the search by name alone (extractIndexedProfiles).
  */
-export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }, opts: { skip?: string[] } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
+export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }, opts: { skip?: string[]; want?: string[] } = {}): Promise<BrandProfiles> {
   if (brand.website && validWebsite(brand.website)) {
     // A searched profile must name the client's own site (resultsLinkingSite).
-    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true, skip: opts.skip });
-    return { handles: found.handles, ok: found.readSucceeded || found.searchedIndex };
+    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true, skip: opts.skip, want: opts.want });
+    return { handles: found.handles, ok: found.readSucceeded || found.searchedIndex, searched: found.searchedIndex || found.siteAnswered };
   }
-  if (!brand.name.trim()) return { handles: [], ok: false };
+  if (!brand.name.trim()) return { handles: [], ok: false, searched: false };
   const skip = new Set((opts.skip ?? []).map((k) => k.toLowerCase()));
   const found = await searchProfiles(cost, brand.name, { skip });
-  return { ...found, handles: found.handles.filter((h) => !skip.has(handleKey(h))) };
+  return { ...found, handles: found.handles.filter((h) => !skip.has(handleKey(h))), searched: found.ok };
 }
 
 // deno-lint-ignore no-explicit-any

@@ -6,6 +6,7 @@
 // 2026). Each post carries the author's followers. The platform's own labels
 // (isAd, isSponsored) are the paid label.
 
+import { PROFILE_ADDRESS, tiktokHandle as handleIn } from "../../_shared/competitive/profileAddress.ts";
 import type { ProfileRecord, ReaderProfile, ReadPost, SocialReader } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -22,18 +23,13 @@ const iso = (v: unknown): string | null => {
   const d = typeof v === "number" ? new Date(v < 1e12 ? v * 1000 : v) : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
-const handleIn = (url: string) => (url.match(/tiktok\.com\/@([a-z0-9._]+)/i)?.[1] ?? "").toLowerCase();
 const QUIET = { shouldDownloadVideos: false, shouldDownloadCovers: false, shouldDownloadSlideshowImages: false, shouldDownloadAvatars: false, downloadSubtitlesOptions: "NEVER_DOWNLOAD_SUBTITLES", profileScrapeSections: ["videos"], profileSorting: "latest" };
 
 export const tiktokReader: SocialReader = {
   platform: "tiktok",
   profileActor: { id: "clockworks~tiktok-profile-scraper", name: "clockworks/tiktok-profile-scraper", timeoutSecs: 180 },
   postsActor: { id: "clockworks~tiktok-profile-scraper", name: "clockworks/tiktok-profile-scraper", timeoutSecs: 600 },
-  profileUrl(handle, url) {
-    const h = handleIn(str(url)) || str(handle).replace(/^@/, "").toLowerCase();
-    return /^[a-z0-9._]{2,24}$/.test(h) ? `https://www.tiktok.com/@${h}` : "";
-  },
-  handleOf: handleIn,
+  ...PROFILE_ADDRESS.tiktok,
   profileInput: (p) => ({ profiles: [handleIn(p.url)], resultsPerPage: 1, ...QUIET }),
   profile(items, p): ProfileRecord | null {
     const handle = handleIn(p.url);

@@ -12,12 +12,16 @@ import { answerErrors } from "../../functions/social-read/readers/types";
 const here = dirname(fileURLToPath(import.meta.url));
 
 describe("readers", () => {
-  it("are small mapping files: nothing imported but their own types", () => {
+  it("are small mapping files: nothing imported but their own types and the profile addresses", () => {
     const dir = join(here, "..", "..", "functions", "social-read", "readers");
+    // The profile addresses are shared with the competitor swap (QA 1 Dec 2026), so both agree on which handles make a profile.
+    const ADDRESS = '"../../_shared/competitive/profileAddress.ts"';
     for (const f of readdirSync(dir).filter((n) => !["index.ts", "types.ts"].includes(n))) {
       const imports = [...readFileSync(join(dir, f), "utf8").matchAll(/^import\s.+from\s+"([^"]+)"/gm)].map((m) => m[0]);
-      expect(imports.every((l) => l.startsWith("import type") && l.includes('"./types.ts"')), f).toBe(true);
+      expect(imports.every((l) => (l.startsWith("import type") && l.includes('"./types.ts"')) || l.endsWith(ADDRESS)), f).toBe(true);
     }
+    const address = readFileSync(join(here, "..", "..", "functions", "_shared", "competitive", "profileAddress.ts"), "utf8");
+    expect(address.match(/^import\s/gm)).toBeNull();
   });
 
   it("make one address per profile and refuse what is not a profile", () => {

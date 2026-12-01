@@ -14,13 +14,20 @@
 // again only when its handle or its source changes (a new row, or
 // profiles.ts clearing its confirmation).
 //
-// Before a client's profiles are synced, the round catches up on the
+// Once every client's reads are queued, the round catches up on the
 // competitor searches a read would have run (competitorSearch.ts): a selected
 // competitor's profile found missing or not the brand's that was never
 // searched for, and a selected competitor with no handle at all that was
-// never searched for. At most CATCH_UP_SEARCHES a round, and only when the
-// round is not a dry run; what a search finds is synced and read in the same
-// round. Paid (Firecrawl), charged to the client through the paying desk.
+// never searched for. At most CATCH_UP_SEARCHES a round, only when the round
+// is not a dry run, and no new search starts once CATCH_UP_BUDGET_MS have
+// passed (the rest wait, unsearched, for the next round). What a search finds
+// is synced and read in the same round. Paid (Firecrawl), charged to the
+// client through the paying desk.
+//
+// QA 1 Dec 2026: the searches used to run before any read was queued, one
+// after another (each up to about 50 s), so a slow round could reach the
+// function's time limit with nothing queued and every client missed that
+// day's reads. The reads are queued first, so a search can never cost them.
 
 import { READ_PLATFORMS, readableHandles, SEARCHED_REASONS } from "../_shared/competitive/competitorSwap.ts";
 import { READABLE_SET_STATUSES } from "../_shared/strategy/competitorSet.ts";
@@ -76,6 +83,9 @@ export interface ReadRound {
 
 /** The most competitor searches one round catches up on (each is a homepage read and a web search, a few cents). */
 export const CATCH_UP_SEARCHES = 10;
+
+/** How long a round spends on catch-up searches: none starts after this, and one still running is no longer waited for. */
+export const CATCH_UP_BUDGET_MS = 90_000;
 
 export interface CatchUp {
   /** Selected competitors' profiles a read did not confirm for a reason the search can fix, never searched for. */
@@ -139,7 +149,13 @@ export interface RoundOptions {
   clientId?: string | null;
   /** The competitor search, charged to the named client; without it the round only counts the searches due. */
   findCompetitorProfiles?(clientId: string): FindCompetitorProfiles;
+  /** The catch-up searches' time budget (CATCH_UP_BUDGET_MS by default). */
+  searchBudgetMs?: number;
+  /** Milliseconds now, for the budget (Date.now by default). */
+  clock?(): number;
 }
+
+interface ClientPlan { reads: PlannedRead[]; unconfirmed: number; unpriced: number }
 
 export async function planReadRound(db: Db, now: Date, o: RoundOptions): Promise<ReadRound> {
   const clients = await roundClients(db, o.clientId);
@@ -147,46 +163,37 @@ export async function planReadRound(db: Db, now: Date, o: RoundOptions): Promise
   const searches = { due: 0, run: 0, found: 0 };
   let unconfirmed = 0;
   let unpriced = 0;
+  const add = (plan: ClientPlan) => {
+    reads.push(...plan.reads);
+    unconfirmed += plan.unconfirmed;
+    unpriced += plan.unpriced;
+  };
+  for (const clientId of clients) add(await planClient(db, clientId, now, o));
+  let queued = await queueReads(db, reads, now, o.dryRun, 0);
+
+  // The catch-up searches, after the reads are queued. A client whose search found a handle is planned again,
+  // so what was found is read in this round; a failure here never costs the reads already queued.
+  const clock = o.clock ?? Date.now;
+  const deadline = clock() + (o.searchBudgetMs ?? CATCH_UP_BUDGET_MS);
+  const foundFor: string[] = [];
   for (const clientId of clients) {
-    await catchUp(db, clientId, now, o, searches);
-    const { profiles, changes } = await syncSocialProfiles(db, clientId, now, { dryRun: o.dryRun });
-    // A dry run counts the profiles syncing would add as profiles to read.
-    const planned: StoredProfile[] = [
-      ...profiles,
-      ...(o.dryRun ? changes.insert.map((r, i) => ({ ...(r as unknown as StoredProfile), id: `new-${clientId}-${i}`, last_read_at: null, last_read_status: null, confirmed: (r.confirmed as boolean | undefined) ?? null })) : []),
-    ];
-    const deactivated = new Set(o.dryRun ? changes.update.filter((u) => u.patch.active === false).map((u) => u.id) : []);
-    const ids = planned.map((p) => p.id).filter((id) => !id.startsWith("new-"));
-    const doneReads = new Map<string, Array<{ runs?: unknown }>>();
-    if (ids.length) {
-      const { data, error } = await db.from("social_reads").select("profile_id, runs").in("profile_id", ids).eq("status", "done");
-      if (error) throw new Error(`Could not read the earlier reads: ${error.message}`);
-      for (const r of (data ?? []) as Array<{ profile_id: string; runs?: unknown }>) doneReads.set(r.profile_id, [...(doneReads.get(r.profile_id) ?? []), r]);
-    }
-    for (const p of planned) {
-      if (deactivated.has(p.id)) continue;
-      if (p.active && p.confirmed === false) { unconfirmed++; continue; }
-      if (!toRead([p]).length) continue;
-      const earlier = doneReads.get(p.id) ?? [];
-      const first = !fullReadDone(p.platform, earlier);
-      const e = readEstimate(p.platform, first);
-      if (e.unpricedCheck) unpriced++;
-      // A profile read before, but never in full (its reels run came later), gets its full read this week even after its weekly one.
-      reads.push({ client_id: clientId, profile_id: p.id, platform: p.platform, handle: p.handle, first, usd: Math.round(e.usd * 10_000) / 10_000, ...(first && earlier.length ? { refill: true } : {}) });
+    const before = searches.found;
+    await catchUp(db, clientId, now, o, searches, { clock, deadline });
+    if (searches.found > before) foundFor.push(clientId);
+  }
+  for (const clientId of foundFor) {
+    try {
+      const again = await planClient(db, clientId, now, o);
+      const known = new Set(reads.map((r) => `${r.profile_id}:${r.refill ? "full" : ""}`));
+      const fresh = again.reads.filter((r) => !known.has(`${r.profile_id}:${r.refill ? "full" : ""}`));
+      queued += await queueReads(db, fresh, now, o.dryRun, reads.length);
+      reads.push(...fresh);
+      unpriced += fresh.filter((r) => readEstimate(r.platform, r.first).unpricedCheck).length;
+    } catch (e) {
+      console.warn(`[social-read] could not queue the reads a search found for client ${clientId}; the next round reads them:`, e instanceof Error ? e.message : String(e));
     }
   }
-  let queued = 0;
-  if (!o.dryRun && reads.length) {
-    const week = isoWeek(now);
-    const rows = reads.map((r, i) => ({
-      kind: "social_read", client_id: r.client_id, dedupe_key: `social_read:${r.profile_id}:${week}${r.refill ? ":full" : ""}`, priority: 60,
-      // Spread over a few minutes so one tick does not start every run at once.
-      available_at: new Date(now.getTime() + Math.floor(i / 4) * 60_000).toISOString(), payload: { profile_id: r.profile_id },
-    }));
-    const { data, error } = await db.from("scheduled_jobs").upsert(rows, { onConflict: "dedupe_key", ignoreDuplicates: true }).select("id");
-    if (error) throw new Error(`Could not queue the reads: ${error.message}`);
-    queued = (data ?? []).length;
-  }
+
   const usd = Math.round(reads.reduce((s, r) => s + r.usd, 0) * 100) / 100;
   return {
     dry_run: o.dryRun, at: now.toISOString(), clients: clients.length, reads, unconfirmed,
@@ -199,8 +206,65 @@ export async function planReadRound(db: Db, now: Date, o: RoundOptions): Promise
   };
 }
 
-/** One client's share of the catch-up searches. A search that fails is tried again in a later round; it never fails this one. */
-async function catchUp(db: Db, clientId: string, now: Date, o: RoundOptions, searches: ReadRound["searches"]) {
+/** One client's profiles kept in line with its handles, and the reads they are owed. */
+async function planClient(db: Db, clientId: string, now: Date, o: RoundOptions): Promise<ClientPlan> {
+  const out: ClientPlan = { reads: [], unconfirmed: 0, unpriced: 0 };
+  const { profiles, changes } = await syncSocialProfiles(db, clientId, now, { dryRun: o.dryRun });
+  // A dry run counts the profiles syncing would add as profiles to read.
+  const planned: StoredProfile[] = [
+    ...profiles,
+    ...(o.dryRun ? changes.insert.map((r, i) => ({ ...(r as unknown as StoredProfile), id: `new-${clientId}-${i}`, last_read_at: null, last_read_status: null, confirmed: (r.confirmed as boolean | undefined) ?? null })) : []),
+  ];
+  const deactivated = new Set(o.dryRun ? changes.update.filter((u) => u.patch.active === false).map((u) => u.id) : []);
+  const ids = planned.map((p) => p.id).filter((id) => !id.startsWith("new-"));
+  const doneReads = new Map<string, Array<{ runs?: unknown }>>();
+  if (ids.length) {
+    const { data, error } = await db.from("social_reads").select("profile_id, runs").in("profile_id", ids).eq("status", "done");
+    if (error) throw new Error(`Could not read the earlier reads: ${error.message}`);
+    for (const r of (data ?? []) as Array<{ profile_id: string; runs?: unknown }>) doneReads.set(r.profile_id, [...(doneReads.get(r.profile_id) ?? []), r]);
+  }
+  for (const p of planned) {
+    if (deactivated.has(p.id)) continue;
+    if (p.active && p.confirmed === false) { out.unconfirmed++; continue; }
+    if (!toRead([p]).length) continue;
+    const earlier = doneReads.get(p.id) ?? [];
+    const first = !fullReadDone(p.platform, earlier);
+    const e = readEstimate(p.platform, first);
+    if (e.unpricedCheck) out.unpriced++;
+    // A profile read before, but never in full (its reels run came later), gets its full read this week even after its weekly one.
+    out.reads.push({ client_id: clientId, profile_id: p.id, platform: p.platform, handle: p.handle, first, usd: Math.round(e.usd * 10_000) / 10_000, ...(first && earlier.length ? { refill: true } : {}) });
+  }
+  return out;
+}
+
+/** The social_read jobs for these reads (never in a dry run); offset spreads them after reads already queued. */
+async function queueReads(db: Db, reads: PlannedRead[], now: Date, dryRun: boolean, offset: number): Promise<number> {
+  if (dryRun || !reads.length) return 0;
+  const week = isoWeek(now);
+  const rows = reads.map((r, i) => ({
+    kind: "social_read", client_id: r.client_id, dedupe_key: `social_read:${r.profile_id}:${week}${r.refill ? ":full" : ""}`, priority: 60,
+    // Spread over a few minutes so one tick does not start every run at once.
+    available_at: new Date(now.getTime() + Math.floor((offset + i) / 4) * 60_000).toISOString(), payload: { profile_id: r.profile_id },
+  }));
+  const { data, error } = await db.from("scheduled_jobs").upsert(rows, { onConflict: "dedupe_key", ignoreDuplicates: true }).select("id");
+  if (error) throw new Error(`Could not queue the reads: ${error.message}`);
+  return (data ?? []).length;
+}
+
+/** Resolves with "timeout" once the deadline passes, so a search that hangs is no longer waited for. */
+function beforeDeadline<T>(work: Promise<T>, clock: () => number, deadline: number): Promise<T | "timeout"> {
+  const left = deadline - clock();
+  if (left <= 0) return Promise.resolve("timeout");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => { timer = setTimeout(() => resolve("timeout"), left); });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * One client's share of the catch-up searches. A search that fails is tried again in a later round; it never fails
+ * this one. None starts once the budget's deadline has passed, and one still running then is no longer waited for.
+ */
+async function catchUp(db: Db, clientId: string, now: Date, o: RoundOptions, searches: ReadRound["searches"], budget: { clock: () => number; deadline: number }) {
   let due: CatchUp;
   try {
     due = await catchUpSearches(db, clientId);
@@ -217,9 +281,18 @@ async function catchUp(db: Db, clientId: string, now: Date, o: RoundOptions, sea
   ];
   for (const run of work) {
     if (searches.run >= CATCH_UP_SEARCHES) return;
+    if (budget.clock() >= budget.deadline) {
+      console.warn(`[social-read] the catch-up searches used their time; client ${clientId}'s remaining searches wait for the next round`);
+      return;
+    }
     searches.run++;
     try {
-      if (await run()) searches.found++;
+      const outcome = await beforeDeadline(run(), budget.clock, budget.deadline);
+      if (outcome === "timeout") {
+        console.warn(`[social-read] a competitor search of client ${clientId} outran the round's time; it is tried again in a later round`);
+        return;
+      }
+      if (outcome) searches.found++;
     } catch (e) {
       console.warn(`[social-read] a competitor search of client ${clientId} failed:`, e instanceof Error ? e.message : String(e));
     }

@@ -5,7 +5,7 @@
 // 1 Dec 2026). Each is searched once, at most CATCH_UP_SEARCHES a round, never
 // in a dry run, and what a search finds is read in the same round.
 import { describe, expect, it, vi } from "vitest";
-import { CATCH_UP_SEARCHES, catchUpSearches, planReadRound } from "../../functions/social-read/plan";
+import { CATCH_UP_BUDGET_MS, CATCH_UP_SEARCHES, catchUpSearches, planReadRound } from "../../functions/social-read/plan";
 import { memDb } from "./memDb";
 
 const NOW = new Date("2026-12-01T03:00:00.000Z");
@@ -47,7 +47,7 @@ const finder = (handles: Array<[string, string]> = []) => {
   const calls: Array<{ client: string; name: string; skip: string[] }> = [];
   const make = (client: string) => async (brand: { name: string }, opts: { skip: string[] }) => {
     calls.push({ client, name: brand.name, skip: opts.skip });
-    return { ok: true, handles: handles.map(([platform, handle]) => ({ platform, handle, profile_url: null, confidence: 0.8 })) as never };
+    return { ok: true, searched: true, handles: handles.map(([platform, handle]) => ({ platform, handle, profile_url: null, confidence: 0.8 })) as never };
   };
   return { calls, make };
 };
@@ -115,5 +115,55 @@ describe("planReadRound's catch-up", () => {
     expect(round.searches).toMatchObject({ run: 3, found: 0 });
     expect(round.queued).toBeGreaterThan(0);
     expect(m.rows("social_profiles").find((p) => p.id === "fb")!.searched_at ?? null).toBeNull();
+  });
+});
+
+// QA 1 Dec 2026 (suspected, D04): the catch-up searches ran before any read
+// was queued, one after another, so one slow round could reach the function's
+// time limit with nothing queued. The reads are queued first, and no search
+// starts once the round's search time (CATCH_UP_BUDGET_MS) is used.
+describe("planReadRound's catch-up never costs the reads", () => {
+  const queuedReads = (m: ReturnType<typeof db>) => m.rows("scheduled_jobs").filter((j) => j.kind === "social_read").map((j) => (j.payload as { profile_id: string }).profile_id);
+
+  it("queues the reads before any search starts, and a search that hangs is no longer waited for once the budget is used", async () => {
+    const m = db();
+    let queuedWhenSearched: string[] | null = null;
+    const hang = () => vi.fn(() => {
+      queuedWhenSearched ??= queuedReads(m);
+      return new Promise<never>(() => {});
+    });
+    const round = await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: hang, searchBudgetMs: 30 });
+    expect(queuedWhenSearched).toEqual(["own"]);
+    expect(round.queued).toBe(1);
+    expect(round.searches).toMatchObject({ due: 3, run: 1, found: 0 });
+    // Nothing is recorded for the searches that did not finish: the next round tries them again.
+    expect(m.rows("social_profiles").find((p) => p.id === "fb")!.searched_at ?? null).toBeNull();
+    expect(m.rows("competitors").find((c) => c.id === "k2")!.profile_searched_at ?? null).toBeNull();
+  });
+
+  it("queues the reads when every search throws", async () => {
+    const m = db();
+    const round = await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: () => vi.fn(async () => { throw new Error("Firecrawl timed out"); }) });
+    expect(queuedReads(m)).toEqual(["own"]);
+    expect(round.queued).toBe(1);
+  });
+
+  it("starts no search once the budget is used; the rest wait, unsearched, for the next round", async () => {
+    const m = db();
+    let t = 0;
+    const f = finder();
+    // Each search takes a minute on this clock; the budget is CATCH_UP_BUDGET_MS (90 s).
+    const slow = (client: string) => {
+      const run = f.make(client);
+      return async (brand: { name: string }, opts: { skip: string[] }) => { t += 60_000; return run(brand, opts); };
+    };
+    const round = await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: slow, clock: () => t });
+    expect(CATCH_UP_BUDGET_MS).toBe(90_000);
+    expect(f.calls).toHaveLength(2);
+    expect(round.searches).toMatchObject({ due: 3, run: 2 });
+    expect(round.queued).toBeGreaterThan(0);
+    // The one not started is still owed and runs in the next round.
+    const next = await planReadRound(m.db, new Date(NOW.getTime() + 86_400_000), { dryRun: false, findCompetitorProfiles: f.make });
+    expect(next.searches).toMatchObject({ due: 1, run: 1 });
   });
 });

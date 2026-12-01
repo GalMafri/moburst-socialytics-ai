@@ -8,6 +8,7 @@
 // likes are the post's reactions; views are shown on video only; there is no
 // paid label in the answer, so paid stays unknown unless it says so.
 
+import { facebookSlug as slug, PROFILE_ADDRESS } from "../../_shared/competitive/profileAddress.ts";
 import type { ProfileRecord, ReaderProfile, ReadPost, SocialReader } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -24,19 +25,13 @@ const iso = (v: unknown): string | null => {
   const d = typeof v === "number" ? new Date(v < 1e12 ? v * 1000 : v) : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
-const RESERVED = new Set(["sharer", "sharer.php", "share", "pages", "groups", "events", "watch", "profile.php", "people", "marketplace", "login", "help", "policies", "hashtag", "reel", "reels", "story.php", "permalink.php"]);
-const slug = (url: string) => (url.match(/facebook\.com\/([A-Za-z0-9.\-_]+)/i)?.[1] ?? "").toLowerCase();
 const hashtagsOf = (text: string) => [...text.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((m) => m[1]);
 
 export const facebookReader: SocialReader = {
   platform: "facebook",
   profileActor: { id: "apify~facebook-pages-scraper", name: "apify/facebook-pages-scraper", timeoutSecs: 180 },
   postsActor: { id: "apify~facebook-posts-scraper", name: "apify/facebook-posts-scraper", timeoutSecs: 900 },
-  profileUrl(handle, url) {
-    const h = slug(str(url)) || str(handle).replace(/^@/, "").toLowerCase();
-    return /^[a-z0-9.\-_]{2,80}$/.test(h) && !RESERVED.has(h) ? `https://www.facebook.com/${h}` : "";
-  },
-  handleOf: (url) => slug(url),
+  ...PROFILE_ADDRESS.facebook,
   profileInput: (p) => ({ startUrls: [{ url: p.url }] }),
   profile(items, p): ProfileRecord | null {
     const wanted = slug(p.url);

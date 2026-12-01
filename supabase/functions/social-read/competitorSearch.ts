@@ -26,6 +26,12 @@
 //     for a competitor with no handle at all (competitors.profile_searched_at),
 //     on the client's read platforms. The read round catches up on profiles
 //     that were found wrong before this existed (plan.ts).
+//   * A search is recorded as done only when it reached an answer (the web
+//     search ran, or the site linked a profile on every platform asked about:
+//     findBrandProfiles' searched). QA 1 Dec 2026: a Firecrawl outage, refusal,
+//     timeout or missing key was recorded as "searched, nothing found", and
+//     the daily swap (competitorSwap.ts) then took the competitor out of its
+//     set for good. Such a search is left owed, so a later round tries again.
 //
 // The search is paid (Firecrawl), charged to the client through the paying
 // desk under COMPETITOR_SEARCH_FEATURE. A search that fails never fails a
@@ -39,8 +45,11 @@ type Db = any;
 
 export const COMPETITOR_SEARCH_FEATURE = "competitors.profile_search";
 
-/** The brand profile search, told the handles ("platform:handle", lowercased) already known to be wrong. */
-export type FindCompetitorProfiles = (brand: { name: string; website: string | null }, opts: { skip: string[] }) => Promise<{ handles: DetectedHandle[]; ok: boolean }>;
+/**
+ * The brand profile search, told the handles ("platform:handle", lowercased) already known to be wrong and the
+ * platforms a profile is wanted on. searched: the search reached an answer (detectHandles.ts BrandProfiles).
+ */
+export type FindCompetitorProfiles = (brand: { name: string; website: string | null }, opts: { skip: string[]; want?: string[] }) => Promise<{ handles: DetectedHandle[]; ok: boolean; searched?: boolean }>;
 
 export interface CompetitorSearchProfile {
   id: string;
@@ -52,8 +61,11 @@ export interface CompetitorSearchProfile {
 }
 
 export interface CompetitorSearchResult {
-  /** searched: the search ran; found: the handle recorded, when one was. kept: a person's handle, or one already replaced. */
-  status: "not_competitor" | "kept" | "searched";
+  /**
+   * searched: the search ran; found: the handle recorded, when one was. kept: a person's handle, or one already replaced.
+   * not_searched: the search could not run (nothing recorded, so a later round tries again).
+   */
+  status: "not_competitor" | "kept" | "searched" | "not_searched";
   found?: string | null;
 }
 
@@ -108,8 +120,12 @@ export async function searchCompetitorProfile(db: Db, profile: CompetitorSearchP
 
   const wrong = new Set([...(await wrongCompetitorHandles(db, competitorId)), key(profile.platform, profile.handle)]);
   const found = await find(brand, { skip: [...wrong] });
-  await markSearched(db, profile.id, now);
   const pick = found.handles.find((h) => h.platform === profile.platform && clean(h.handle) && !wrong.has(key(profile.platform, h.handle)));
+  if (!pick && found.searched !== true) {
+    console.warn(`[social-read] the search for competitor ${competitorId}'s ${profile.platform} profile could not run; it is tried again in a later round`);
+    return { status: "not_searched", found: null };
+  }
+  await markSearched(db, profile.id, now);
   if (!pick) return { status: "searched", found: null };
 
   const write = handleRow(pick, profile.platform, now);
@@ -133,24 +149,38 @@ export interface BareCompetitor {
 }
 
 /**
- * A competitor with no readable handle at all (HearMe): its profiles on the
+ * A competitor with no readable handle at all (HearMe), or only handles the
+ * readers cannot address (a LinkedIn slug with a dot): its profiles on the
  * client's read platforms are searched for, once. A platform a person decided
- * (any row on it: a removed handle, one switched off, one entered) is left as it is.
+ * (a removed handle, one switched off, one entered, one RivalIQ tracks) is
+ * left as it is; an unreadable handle the app wrote gives way to the one found.
  */
-export async function searchCompetitorWithoutHandles(db: Db, competitor: BareCompetitor, platforms: string[], find: FindCompetitorProfiles, now: Date): Promise<{ status: "has_handles" | "searched"; found: string[] }> {
-  const rows = (must(await db.from("competitor_handles").select("competitor_id, platform, handle, is_active, source").eq("competitor_id", competitor.id), "read the competitor's handles") ?? []) as
-    Array<{ competitor_id: string; platform: string; handle: string | null; is_active: boolean | null; source: string | null }>;
+export async function searchCompetitorWithoutHandles(db: Db, competitor: BareCompetitor, platforms: string[], find: FindCompetitorProfiles, now: Date): Promise<{ status: "has_handles" | "searched" | "not_searched"; found: string[] }> {
+  const rows = (must(await db.from("competitor_handles").select("competitor_id, platform, handle, profile_url, is_active, source").eq("competitor_id", competitor.id), "read the competitor's handles") ?? []) as
+    Array<{ competitor_id: string; platform: string; handle: string | null; profile_url: string | null; is_active: boolean | null; source: string | null }>;
   if (readableHandles(rows, competitor.id).length) return { status: "has_handles", found: [] };
-  const decided = new Set(rows.map((r) => String(r.platform).toLowerCase()));
+  const byPerson = (r: (typeof rows)[number]) => KEPT_SOURCES.has(String(r.source)) || r.is_active === false;
+  const decided = new Set(rows.filter(byPerson).map((r) => String(r.platform).toLowerCase()));
+  const appWritten = new Set(rows.filter((r) => !byPerson(r)).map((r) => String(r.platform).toLowerCase()));
   const wrong = new Set(await wrongCompetitorHandles(db, competitor.id));
-  const result = await find({ name: competitor.name, website: competitor.website_url }, { skip: [...wrong] });
+  const want = platforms.filter((p) => !decided.has(p));
+  const result = await find({ name: competitor.name, website: competitor.website_url }, { skip: [...wrong], want });
+  const picks = want.map((platform) => ({ platform, pick: result.handles.find((h) => h.platform === platform && clean(h.handle) && !wrong.has(key(platform, h.handle))) }))
+    .filter((x): x is { platform: string; pick: DetectedHandle } => !!x.pick);
+  if (!picks.length && result.searched !== true) {
+    console.warn(`[social-read] the search for competitor ${competitor.name}'s profiles could not run; it is tried again in a later round`);
+    return { status: "not_searched", found: [] };
+  }
   const found: string[] = [];
-  for (const platform of platforms) {
-    if (decided.has(platform)) continue;
-    const pick = result.handles.find((h) => h.platform === platform && clean(h.handle) && !wrong.has(key(platform, h.handle)));
-    if (!pick) continue;
-    must(await db.from("competitor_handles").upsert({ competitor_id: competitor.id, client_id: competitor.client_id, platform, ...handleRow(pick, platform, now) }, { onConflict: "competitor_id,platform", ignoreDuplicates: true }),
-      "record the competitor's searched profile");
+  for (const { platform, pick } of picks) {
+    if (appWritten.has(platform)) {
+      // Only over what the app wrote: a person's entry or removal made since the read above is kept.
+      must(await db.from("competitor_handles").update(handleRow(pick, platform, now)).eq("competitor_id", competitor.id).eq("platform", platform).not("source", "in", "(manual,rivaliq,rejected)"),
+        "record the competitor's searched profile");
+    } else {
+      must(await db.from("competitor_handles").upsert({ competitor_id: competitor.id, client_id: competitor.client_id, platform, ...handleRow(pick, platform, now) }, { onConflict: "competitor_id,platform", ignoreDuplicates: true }),
+        "record the competitor's searched profile");
+    }
     found.push(`${platform}:${clean(pick.handle)}`);
   }
   must(await db.from("competitors").update({ profile_searched_at: now.toISOString() }).eq("id", competitor.id), "record the search on the competitor");

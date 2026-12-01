@@ -7,6 +7,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const paidCalls: string[] = [];
+/** The web search's answer status; 200 unless a test says otherwise. */
+let searchStatus = 200;
 vi.mock("../../../functions/_shared/paid/index", async (original) => ({
   ...(await original<typeof import("../../../functions/_shared/paid/index")>()),
   hasKey: vi.fn(async () => true),
@@ -14,6 +16,7 @@ vi.mock("../../../functions/_shared/paid/index", async (original) => ({
     fetch: vi.fn(async (_ctx: unknown, _provider: string, path: string) => {
       paidCalls.push(path);
       if (path === "/v1/search") {
+        if (searchStatus !== 200) return new Response(JSON.stringify({ success: false }), { status: searchStatus });
         return new Response(JSON.stringify({ success: true, data: [
           { url: "https://www.instagram.com/bigolive_global/", title: "Bigo Live (@bigolive_global) • Instagram", description: "Live streaming. www.bigolive.tv" },
           { url: "https://www.instagram.com/bigolive.official/", title: "Bigo Live (@bigolive.official) • Instagram", description: "bigolive.tv" },
@@ -35,6 +38,7 @@ const HOME = `<html><body><footer class="footer social">
 afterEach(() => {
   vi.unstubAllGlobals();
   paidCalls.length = 0;
+  searchStatus = 200;
 });
 
 const cost = costCtx({ clientId: "c1", feature: "competitors.profile_search", actor: "schedule" });
@@ -55,5 +59,43 @@ describe("findBrandProfiles with handles known to be wrong", () => {
     const found = await findBrandProfiles(cost, brand);
     expect(paidCalls).not.toContain("/v1/search");
     expect(Object.fromEntries(found.handles.map((h) => [h.platform, h.handle])).instagram).toBe("bigolive.official");
+  });
+});
+
+// QA 1 Dec 2026 (D01): whether the lookup reached an answer, so a search that
+// could not run is never recorded as done (social-read/competitorSearch.ts).
+describe("findBrandProfiles says whether it searched", () => {
+  const home = () => vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).replace(/\/$/, "") === "https://www.bigolive.tv" ? new Response(HOME) : new Response("", { status: 404 }))));
+
+  it("searched when the web search answered", async () => {
+    home();
+    expect(await findBrandProfiles(cost, brand, { skip: ["instagram:bigolive.official"] })).toMatchObject({ ok: true, searched: true });
+  });
+
+  it("not searched when the web search was refused, although the homepage loaded", async () => {
+    home();
+    searchStatus = 402;
+    const found = await findBrandProfiles(cost, brand, { skip: ["instagram:bigolive.official"] });
+    expect(paidCalls).toContain("/v1/search");
+    expect(found).toMatchObject({ ok: true, searched: false });
+  });
+
+  it("searched without the web when the homepage links a profile on every platform asked about", async () => {
+    home();
+    expect(await findBrandProfiles(cost, brand, { want: ["facebook"] })).toMatchObject({ searched: true });
+    expect(paidCalls).not.toContain("/v1/search");
+  });
+
+  it("a platform wanted that the homepage does not link is searched for on the web", async () => {
+    home();
+    searchStatus = 503;
+    const found = await findBrandProfiles(cost, brand, { want: ["tiktok"] });
+    expect(paidCalls).toContain("/v1/search");
+    expect(found.searched).toBe(false);
+  });
+
+  it("not searched with no website when the search cannot run", async () => {
+    searchStatus = 500;
+    expect(await findBrandProfiles(cost, { name: "Bigo Live", website: null })).toMatchObject({ ok: false, searched: false, handles: [] });
   });
 });
