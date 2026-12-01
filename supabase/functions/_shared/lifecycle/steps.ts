@@ -18,6 +18,7 @@
 //   access          the company slug, by the portal's slug rule
 //   design_refs     the client's designed posts per platform, checked weekly, and the visual style learned from them
 //   competitors     identify, pick the three closest with a website, confirm as the system
+//   competitor_swap daily: in a set the system chose, a competitor no profile of which can be read, after its search, gives its place to the next proposed one
 //   trend_profile   what Trends tracks: audience, topics, hashtags, exclusions, fit rubric, platforms
 //   trend_hashtags  the profile's hashtags refreshed from the newest best posts, once a month
 //   content_strategy the client's content strategy, written from all of the above once the profile is current
@@ -46,6 +47,7 @@ import { briefFromStrategyDoc, derivePillars, isGenericPillars, pageEvidence, Pi
 import { fetchSiteText, identifyCompetitors, IdentifyError } from "../competitive/identify.ts";
 import { detectCompetitorHandles, findBrandProfiles } from "../competitive/detectHandles.ts";
 import { confirmDraftSet } from "../competitive/confirmSet.ts";
+import { swapUnreadableCompetitors } from "../competitive/competitorSwap.ts";
 import { scrapeMarkdown, searchWeb } from "../net/firecrawl.ts";
 import { followerMarkets, pageOf, runSocialRead, socialResult, socialVersionKey, topPostsText } from "./socialRead.ts";
 import { liveSocialIO } from "./socialIO.ts";
@@ -1864,6 +1866,30 @@ export const STEPS: Record<string, StepDef> = {
         deps.detectCompetitorHandles(db, [c], { by: by ?? { actor: "schedule" } }).catch((e: unknown) => console.warn("[lifecycle] profile lookup skipped", c.name, e instanceof Error ? e.message : e))));
       await deps.confirmDraftSet(db, draftId, { confirmedBy: null, notes: site ? "Chosen automatically: the three closest competitors with a website." : "Chosen automatically from the client's posts: the three closest competitors with a website." });
       return { status: "done", result: { set_id: draftId, selected: chosen.map((c: { name: string }) => c.name), proposed: (comps ?? []).length, created: true, chosen_from: site ? "website" : "posts", ...(again ? { replaced: set!.id } : {}) } };
+    },
+  },
+
+  // Every client's monthly competitor analysis compares three competitors that
+  // can be read (1 Dec 2026: JustAnswer, Bigo Live and HearMe were blank). In
+  // a set the system chose (confirmed_by null), a selected competitor whose
+  // profiles were all checked and not confirmed after their search (or that
+  // has none, and whose search found none) gives its place to the next company
+  // proposed in the same set, with its profiles looked up at once
+  // (competitive/competitorSwap.ts). Looked at daily, as the reads come in. A
+  // set a person chose or edited (confirmed_by set) is never swapped: the step
+  // has no input for it. One swap per place, never back.
+  competitor_swap: {
+    policy: { refreshDays: 1 },
+    async inputs(db, client, rows) {
+      const set = await currentSet(db, client.id);
+      if (!set || set.confirmed_by) return null;
+      // A set chosen from posts alone is identified again with the new website first.
+      if (await chosenFromPostsAgain(db, client, rows, set)) return null;
+      return `${set.id}`;
+    },
+    async run(db, client, { by }) {
+      const result = await swapUnreadableCompetitors(db, client.id, deps.now(), (c) => deps.detectCompetitorHandles(db, [c], { by: by ?? { actor: "schedule" } }));
+      return { status: "done", result: { ...result } };
     },
   },
 
