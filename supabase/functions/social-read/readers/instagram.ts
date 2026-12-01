@@ -46,9 +46,10 @@ export const instagramReader: SocialReader = {
     };
     add(o.externalUrl);
     if (Array.isArray(o.externalUrls)) o.externalUrls.forEach(add);
+    const latest = (Array.isArray(o.latestPosts) ? o.latestPosts : []).map((p: Any) => iso(p?.timestamp)).filter(Boolean).sort().pop() ?? null;
     return {
       found: true, private: o.private === true, page: true, name: str(o.fullName) || null, links: [...links],
-      bio: str(o.biography).slice(0, 1000), followers: count(o.followersCount),
+      bio: str(o.biography).slice(0, 1000), followers: count(o.followersCount), latestPostAt: latest,
     };
   },
   postsInput: (p, since, max) => ({

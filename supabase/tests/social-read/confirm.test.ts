@@ -30,6 +30,14 @@ describe("confirmProfile", () => {
     expect(confirmProfile({ source: "auto", foundOnSite: false, brand, handle: "poliform", record: rec({ name: "Poliform" }) })).toEqual({ confirmed: false, reason: "no_link_to_brand" });
   });
 
+  it("never confirms a private profile or a personal one, whoever chose it; a chosen one stands when its record did not come back", () => {
+    for (const source of ["manual", "person", "rivaliq", "sprout"]) {
+      expect(confirmProfile({ source, foundOnSite: false, brand, handle: "x", record: rec({ private: true }) }), source).toEqual({ confirmed: false, reason: "private" });
+      expect(confirmProfile({ source, foundOnSite: false, brand, handle: "x", record: rec({ page: false }) }), source).toEqual({ confirmed: false, reason: "not_a_page" });
+      expect(confirmProfile({ source, foundOnSite: false, brand, handle: "x", record: null }).confirmed, source).toBe(true);
+    }
+  });
+
   it("never confirms a missing, private or personal profile", () => {
     expect(confirmProfile({ source: "auto", foundOnSite: true, brand, handle: "x", record: null }).reason).toBe("profile_not_found");
     expect(confirmProfile({ source: "auto", foundOnSite: true, brand, handle: "x", record: rec({ private: true, links: ["https://poliform.it"] }) }).reason).toBe("private");

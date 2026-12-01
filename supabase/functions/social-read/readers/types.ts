@@ -39,7 +39,25 @@ export interface ProfileRecord {
   /** The bio or about text. */
   bio: string;
   followers: number | null;
+  /** When the profile last posted, where its record shows it (Instagram's latest posts); undefined where the record does not say. */
+  latestPostAt?: string | null;
 }
+
+/**
+ * The error codes an actor answered with instead of rows: Apify's social
+ * actors write one row such as {"error":"not_available"} (a page a logged-out
+ * visitor cannot see) or {"error":"no_items"} (nothing newer than the date
+ * asked for, or a private profile) and end SUCCEEDED (1 Dec 2026: European Wax
+ * Center's Facebook, read as "0 posts" for a month).
+ */
+export function answerErrors(items: unknown[]): string[] {
+  return (items ?? []).flatMap((i) => (i && typeof i === "object" && typeof (i as { error?: unknown }).error === "string" ? [String((i as { error: string }).error)] : []));
+}
+
+/** The error code for a page or profile a logged-out visitor cannot see. */
+export const NOT_AVAILABLE = "not_available";
+/** The error code for an answer with no rows: nothing in the window, or a profile that hides its posts. */
+export const NO_ITEMS = "no_items";
 
 /** One post as a read gives it. */
 export interface ReadPost {

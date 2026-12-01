@@ -5,7 +5,7 @@
 // means no read.
 import { describe, expect, it } from "vitest";
 import { ApifyTokenMissing, type ApifyClient, type ApifyRun } from "../../functions/_shared/apify/client";
-import { engagementOf, FIRST_READ_DAYS, fullReadDone, runSocialRead, RUN_RETRIES, WEEKLY_READ_DAYS } from "../../functions/social-read/readJob";
+import { emptyAnswer, engagementOf, FIRST_READ_DAYS, fullReadDone, runSocialRead, RUN_RETRIES, WEEKLY_READ_DAYS } from "../../functions/social-read/readJob";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
 import { memDb } from "./memDb";
 
@@ -201,5 +201,58 @@ describe("runSocialRead", () => {
     expect(fullReadDone("tiktok", [])).toBe(false);
     expect(fullReadDone("instagram", [{ runs: [{ stage: "posts" }] }, { runs: null }])).toBe(false);
     expect(fullReadDone("instagram", [{ runs: [{ stage: "posts" }] }, { runs: [{ stage: "reels" }] }])).toBe(true);
+  });
+  it("fails a read whose posts run answered only with an error, after its retries, and stores no week of posts (European Wax Center, 1 Dec 2026)", async () => {
+    const m = setup({ confirmed: true, handle_source: "sprout" });
+    const notAvailable = { status: "SUCCEEDED", items: [{ url: "https://www.instagram.com/brand", error: "not_available", errorDescription: "This content isn't available" }] };
+    const { client, started } = fakeApify({
+      "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }],
+      "apify~instagram-post-scraper": Array.from({ length: RUN_RETRIES + 1 }, () => ({ ...notAvailable })),
+    });
+    const outcomes = await drive(m.db, client);
+    expect(started.filter((s) => s.actor === "apify~instagram-post-scraper")).toHaveLength(RUN_RETRIES + 1);
+    expect(started.map((s) => s.actor)).not.toContain("apify~instagram-reel-scraper");
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_unavailable" } });
+    expect(m.rows("social_reads")[0]).toMatchObject({ status: "failed", reason: "posts_run_unavailable", posts: null });
+    expect(m.rows("social_profiles")[0]).toMatchObject({ last_read_status: "failed" });
+    expect(m.rows("social_posts")).toHaveLength(0);
+  });
+
+  it("fails an empty posts answer when the profile's own record shows a post inside the window", async () => {
+    const m = setup({ confirmed: true, handle_source: "manual" });
+    const empty = { status: "SUCCEEDED", items: [{ error: "no_items", errorDescription: "Empty or private data for provided input" }] };
+    const { client } = fakeApify({
+      "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [{ ...profileItem, latestPosts: [{ timestamp: "2026-11-24T10:00:00.000Z" }] }] }],
+      "apify~instagram-post-scraper": Array.from({ length: RUN_RETRIES + 1 }, () => ({ ...empty })),
+    });
+    const outcomes = await drive(m.db, client);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_run_empty" } });
+    expect(m.rows("social_reads")[0]).toMatchObject({ status: "failed", reason: "posts_run_empty" });
+  });
+
+  it("takes an empty answer as an empty window when the profile has not posted in it, and a reels answer with none as no reels", async () => {
+    const m = setup({ confirmed: true, handle_source: "manual" });
+    const empty = { status: "SUCCEEDED", items: [{ error: "no_items" }] };
+    const { client, started } = fakeApify({
+      "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [{ ...profileItem, latestPosts: [{ timestamp: "2026-06-01T10:00:00.000Z" }] }] }],
+      "apify~instagram-post-scraper": [{ ...empty }],
+      "apify~instagram-reel-scraper": [{ ...empty }],
+    });
+    const outcomes = await drive(m.db, client);
+    expect(started).toHaveLength(3);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 0 } });
+    expect(m.rows("social_reads")[0]).toMatchObject({ status: "done", posts: 0 });
+  });
+
+  it("emptyAnswer: an error other than no_items is unavailable; no_items is empty only against a recent post in the record, and never on the reels run", () => {
+    const state = (stage: "posts" | "reels", latestPostAt: string | null) => ({ stage, window: { start: "2026-11-16", end: "2026-11-30", max: 60 }, record: { found: true, private: false, page: true, name: null, links: [], bio: "", followers: 1, latestPostAt } });
+    expect(emptyAnswer(["not_available"], state("posts", null))).toBe("UNAVAILABLE");
+    expect(emptyAnswer(["not_available"], state("reels", null))).toBe("UNAVAILABLE");
+    expect(emptyAnswer(["no_items"], state("posts", "2026-11-20T00:00:00Z"))).toBe("EMPTY");
+    expect(emptyAnswer(["no_items"], state("posts", "2026-11-01T00:00:00Z"))).toBeNull();
+    expect(emptyAnswer(["no_items"], state("reels", "2026-11-20T00:00:00Z"))).toBeNull();
+    // No row at all while the record shows a recent post is no empty window either.
+    expect(emptyAnswer([], state("posts", "2026-11-20T00:00:00Z"))).toBe("EMPTY");
+    expect(emptyAnswer([], state("posts", null))).toBeNull();
   });
 });

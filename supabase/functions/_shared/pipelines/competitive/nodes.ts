@@ -232,7 +232,7 @@ export function assembleReportData(a: { landscape: Any; aggregates: Any; pages: 
   const reportData = sanitize(normalizedCompetitiveMetrics({
     source: fromReads ? "public" : "rivaliq",
     provider_status: 1,
-    landscape: { id: a.landscape.landscape_id, name: a.landscape.landscape_name, matched_by: a.landscape.matched_by, focus_company_id: a.landscape.focus_company_id, companies: a.landscape.companies },
+    landscape: { id: a.landscape.landscape_id, name: a.landscape.landscape_name, matched_by: a.landscape.matched_by, focus_company_id: a.landscape.focus_company_id, companies: a.landscape.companies, ...(Array.isArray(a.landscape.not_compared) && a.landscape.not_compared.length ? { not_compared: a.landscape.not_compared } : {}) },
     period: a.aggregates.period,
     // rivaliq_calls: landscapes list + status + companies + one socialposts call per weekly window.
     totals: fromReads ? { posts_analyzed: a.aggregates.total_posts_analyzed, profiles_read: a.landscape.profiles_read ?? null } : { posts_analyzed: a.aggregates.total_posts_analyzed, post_windows: a.pages, rivaliq_calls: 3 + a.pages },

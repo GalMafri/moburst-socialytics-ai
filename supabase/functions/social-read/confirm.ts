@@ -11,8 +11,11 @@
 //   * Otherwise the profile's own record (one cheap profile read) decides:
 //     it is confirmed when it links the brand's website, or when its name
 //     matches the brand and the brand's website links to it.
-//   * A profile that is not there, is private, or is a personal Facebook
-//     profile is not confirmed.
+//   * A profile that is not there, is private (or a Facebook page a
+//     logged-out visitor cannot see), or is a personal Facebook profile is not
+//     confirmed. A private one, a page a logged-out visitor cannot see, or a
+//     personal profile is not confirmed whoever chose it, a person or Sprout:
+//     its posts cannot be read (1 Dec 2026, European Wax Center's Facebook).
 //
 // "The brand's website links to it": the handle was found on the brand's own
 // site with the score the competitor review already trusts (detection
@@ -54,12 +57,14 @@ export function confirmedWithoutRead(source: string): Confirmation | null {
 }
 
 export function confirmProfile(i: ConfirmInput): Confirmation {
+  const r = i.record;
+  if (r?.found && !r.page) return { confirmed: false, reason: "not_a_page" };
+  if (r?.found && r.private) return { confirmed: false, reason: "private" };
+  // A person's entry, a profile RivalIQ tracked or the client's Sprout account stands even when the record read failed
+  // to come back: its posts read says whether it can be read (readJob.ts emptyAnswer).
   const given = confirmedWithoutRead(i.source);
   if (given) return given;
-  const r = i.record;
   if (!r || !r.found) return { confirmed: false, reason: "profile_not_found" };
-  if (!r.page) return { confirmed: false, reason: "not_a_page" };
-  if (r.private) return { confirmed: false, reason: "private" };
   if (linksSite(r, i.brand.website)) return { confirmed: true, reason: "links_brand_site" };
   if (i.foundOnSite) {
     return nameMatches(i.brand.name, r.name, i.handle) ? { confirmed: true, reason: "name_and_site_link" } : { confirmed: false, reason: "name_differs" };

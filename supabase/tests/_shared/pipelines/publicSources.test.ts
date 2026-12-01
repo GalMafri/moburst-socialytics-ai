@@ -34,6 +34,9 @@ function db() {
       { id: "pk", client_id: "c1", competitor_id: "k1", platform: "instagram", handle: "toast", url: "https://www.instagram.com/toast/", followers: 5000, active: true, confirmed: true },
       { id: "pl", client_id: "c1", competitor_id: "k1", platform: "linkedin", handle: "toast", url: "https://www.linkedin.com/company/toast", followers: 800, active: true, confirmed: true },
       { id: "pt", client_id: "c1", competitor_id: "k1", platform: "tiktok", handle: "toast", url: "https://www.tiktok.com/@toast", followers: 70, active: true, confirmed: true },
+      // A page a logged-out visitor cannot see (European Wax Center's Facebook, 1 Dec 2026), and one still waiting for its first check.
+      { id: "px", client_id: "c1", competitor_id: "k2", platform: "facebook", handle: "square", url: "https://www.facebook.com/square", followers: null, active: true, confirmed: false, confirmed_reason: "private" },
+      { id: "pn", client_id: "c1", competitor_id: "k2", platform: "instagram", handle: "square", url: "https://www.instagram.com/square/", followers: null, active: true, confirmed: null, confirmed_reason: null },
     ],
     social_reads: [
       { id: "first", profile_id: "pc", status: "done", window_start: "2026-08-31", window_end: "2026-11-29", posts: 4 },
@@ -95,6 +98,16 @@ describe("buildPublicSources", () => {
     expect(s.rival).toMatchObject({ expected_windows: 1, failed_windows: 0, truncated_pages: 0 });
     // Only compared profiles' posts of the period: no TikTok, no September.
     expect(s.rival.socialPosts.map((p: { postId: string }) => p.postId).sort()).toEqual(["instagram:c-oct-1", "instagram:c-oct-2", "instagram:k-oct-1", "instagram:k-oct-2", "linkedin:l-oct"]);
+  });
+
+  it("names every profile it leaves out and why: one not confirmed with its reason, one whose reads do not cover the period; never one still waiting for its check", async () => {
+    const { s } = await report();
+    expect(s.landscape.not_compared).toEqual([
+      { company: "Square", platform: "facebook", reason: "private" },
+      { company: "Toast", platform: "tiktok", reason: "reads_incomplete" },
+    ]);
+    const assembled = assembleReportData({ landscape: s.landscape, aggregates: (await report()).aggregates, pages: 0, analysis: { executive_summary: "x" }, startedAt: cfg.started_at, now: STARTED });
+    expect(assembled.report_data.landscape.not_compared).toHaveLength(2);
   });
 
   it("stops with a plain reason when the client has no profile read for the period", async () => {

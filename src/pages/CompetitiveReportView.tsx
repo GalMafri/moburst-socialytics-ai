@@ -11,7 +11,7 @@ import { competitiveReportQuality } from "../../supabase/functions/_shared/compe
 // by_channel data, so the filter only appears when it can do something.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { competitiveRecovery } from "@/lib/competitiveFlow";
+import { competitiveRecovery, notComparedSentence } from "@/lib/competitiveFlow";
 import { cleanText, compactNumber, competitiveRunStatus, countOf, formatDate, formatDateTime, heldRunsOfPeriod, newerRowOfPeriod, NO_DATA, timeZoneName } from "@/lib/display";
 import { StatCard, StatGrid, formatPercentChange } from "@/components/ui/stat-card";
 import { useParams, useNavigate } from "react-router-dom";
@@ -690,6 +690,10 @@ export default function CompetitiveReportView() {
               {isMoburstStaff && companies.some((c: Company) => c.linkedin_metrics) && <span data-print="hide"><Chip>LinkedIn collected</Chip></span>}
               {effectivePlat !== "all" && <Chip>{platformLabel(effectivePlat)} only</Chip>}
             </div>
+            {/* The profiles the report could not compare, named for the account team (never in the client's PDF). */}
+            {isMoburstStaff && notComparedSentence(rd.landscape?.not_compared) && (
+              <p data-print="hide" className="t-secondary">{notComparedSentence(rd.landscape?.not_compared)}</p>
+            )}
             {/* The competitors, by name, before anything else is read. */}
             {rivals.length > 0 && (
               <div className="flex items-center gap-2 flex-wrap pt-1">
