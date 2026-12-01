@@ -10,7 +10,7 @@ type Db = any;
 export const LIMITS = { people: 10, proofPerDay: 20, newCopyPerDay: 5, newImagePerDay: 5, refreshDays: 7, readsPerDay: 10, personReadsPerDay: 3 } as const;
 export const DAY = 86_400_000;
 export const TAG = {
-  draft: "draft", newCopy: "new_copy", newImage: "new_image", read: "read", userRead: "user_read", extend: "extend", userExtend: "user_extend", refresh: "refresh", userRefresh: "user_refresh",
+  draft: "draft", newCopy: "new_copy", newImage: "new_image", editImage: "edit_image", read: "read", userRead: "user_read", extend: "extend", userExtend: "user_extend", refresh: "refresh", userRefresh: "user_refresh",
 } as const;
 export const NOT_FOUND = "That was not found.";
 

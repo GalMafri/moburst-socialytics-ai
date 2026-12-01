@@ -60,8 +60,9 @@ interface PersonRow {
 }
 
 const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, image_source, claim_job_id";
-// R20: a redraft keeps a generated or uploaded image; the image job is queued only for these.
-const NEEDS_IMAGE = new Set([null, "none", "pending"]);
+// A generated image is made from the piece's words, so every draft (New copy too) makes a new one to match them.
+// Only a picture the person uploaded is kept as it is.
+const NEEDS_IMAGE = new Set([null, "none", "pending", "generated"]);
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 

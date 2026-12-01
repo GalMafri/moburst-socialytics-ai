@@ -527,7 +527,7 @@ describe("runTlDraft", () => {
     expect(m.rows("tl_piece_versions")[0]).toMatchObject({ image_path: "c1/tl/piece-1-1.png", reason: "draft" });
   });
 
-  it("queues an image for a piece whose image is none, and keeps a generated one", async () => {
+  it("queues an image for a piece whose image is none, and remakes a generated one so it matches the new words", async () => {
     const none = seed({ piece: { image_source: "none" } });
     const a = fakeAsk([GOOD_POST, PASS]);
     await drive(none, job(), deps(a.ask), a.calls);
@@ -537,8 +537,11 @@ describe("runTlDraft", () => {
     const generated = seed({ piece: { status: "approved", image_path: "c1/tl/piece-1-2.png", image_source: "generated" } });
     const b = fakeAsk([GOOD_POST, PASS]);
     await drive(generated, job(), deps(b.ask), b.calls);
-    expect(generated.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
-    expect(piece(generated)).toMatchObject({ status: "waiting_approval", image_source: "generated", image_path: "c1/tl/piece-1-2.png" });
+    const remade = generated.rows("scheduled_jobs").filter((r) => r.kind === "tl_image");
+    expect(remade).toHaveLength(1);
+    expect(remade[0].payload).toMatchObject({ piece_id: piece(generated).id });
+    // The old image stays on the piece until the new one replaces it.
+    expect(piece(generated)).toMatchObject({ status: "waiting_approval", image_source: "pending", image_path: "c1/tl/piece-1-2.png" });
   });
 
   it("skips with the spend off and leaves the piece as it was", async () => {
