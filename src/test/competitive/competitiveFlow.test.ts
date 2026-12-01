@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHOSEN_AUTOMATICALLY, describeAnalysis, describeProfiles, describeReport, describeSelection, describeTracking, notComparedSentence, pickRunSelection, profileStatus, readsPublicly, competitiveRecovery, stateLine, type ReadProfile, type SetRow } from "@/lib/competitiveFlow";
+import { CHOSEN_AUTOMATICALLY, describeAnalysis, describeProfiles, describeReport, describeSelection, describeTracking, pickRunSelection, profileStatus, readsPublicly, competitiveRecovery, stateLine, type ReadProfile, type SetRow } from "@/lib/competitiveFlow";
 
 const set = (o: Partial<SetRow> & { id: string; status: string; created_at: string }): SetRow => o as SetRow;
 
@@ -243,12 +243,5 @@ describe("a set Socialytics reads itself", () => {
     expect(profileStatus(p({ confirmed: true, last_read_status: "failed" }))).toBe("Not compared: the last read did not finish");
     expect(profileStatus(p({}))).toBe("Not read yet");
     expect(profileStatus(p({ confirmed: false, confirmed_reason: "private" }))).toBe("Not compared: not visible to the public");
-  });
-
-  it("notComparedSentence names the profiles a report left out, for the account team", () => {
-    expect(notComparedSentence([{ company: "European Wax Center", platform: "facebook", reason: "private" }, { company: "Toast", platform: "tiktok", reason: "reads_incomplete" }]))
-      .toBe("Not compared: European Wax Center on Facebook (not visible to the public); Toast on TikTok (its reads do not cover the period).");
-    expect(notComparedSentence(undefined)).toBe("");
-    expect(notComparedSentence([])).toBe("");
   });
 });

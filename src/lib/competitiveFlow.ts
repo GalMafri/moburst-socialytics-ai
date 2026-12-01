@@ -217,16 +217,6 @@ const NOT_COMPARED: Record<string, string> = {
   no_link_to_brand: "it does not link the brand's website",
 };
 
-/** The profiles a report left out (report_data.landscape.not_compared), in one sentence for the account team; "" when none was. */
-export function notComparedSentence(rows: unknown): string {
-  const list = (Array.isArray(rows) ? rows : []) as Array<{ company?: string; platform?: string; reason?: string }>;
-  const why = (r: string | undefined) => (r === "reads_incomplete" ? "its reads do not cover the period" : NOT_COMPARED[r ?? ""] ?? "profile not confirmed");
-  const NAMES: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", linkedin: "LinkedIn" };
-  const parts = list.filter((r) => r?.company && r?.platform)
-    .map((r) => `${r.company} on ${NAMES[String(r.platform)] ?? String(r.platform)} (${why(r.reason)})`);
-  return parts.length ? `Not compared: ${parts.join("; ")}.` : "";
-}
-
 /** One profile's read, as a short label: when it was read, or why it is not compared. */
 export function profileStatus(r: ReadProfile): string {
   if (r.last_read_status === "done") return `Read ${formatDate(r.last_read_at)}`;
