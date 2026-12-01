@@ -9,8 +9,9 @@ import AllReports from "@/pages/AllReports";
 import CompetitiveIndex from "@/pages/CompetitiveIndex";
 
 // The all-clients lists for a strategy-only client (no active account in
-// Sprout): its posts and reports are not shown, and its row says so in a few
-// words. Everything it already has stays stored; nothing is deleted. A client
+// Sprout): its reports and analytics are not shown, and its row says so in a
+// few words. Its calendar posts are on the week like any client's (1 Dec
+// 2026). Everything it already has stays stored; nothing is deleted. A client
 // with an account is listed as it always was.
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -79,26 +80,22 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const SHORT = "Strategy only until its social accounts are connected in Sprout.";
+const SHORT = "Analytics and reports open once its social accounts are connected in Sprout.";
 
 describe("the all-clients Calendar", () => {
-  it("leaves a strategy-only client's posts off the week, and names it in one line that leads to its strategy", async () => {
+  it("shows a strategy-only client's posts on the week like any client's, with no line about it", async () => {
     mount(<CalendarIndex />, "/calendar?week=2026-11-02");
-    expect(await screen.findByRole("button", { name: /Pine Street Labs/ })).toBeInTheDocument();
-    expect(screen.queryByText(/A post planned before/)).not.toBeInTheDocument();
-    const row = screen.getByRole("link", { name: "Harbor Lane" });
-    expect(row).toHaveAttribute("href", "/clients/c2/strategy");
-    expect(row.closest("li")).toHaveTextContent(`Harbor Lane: ${SHORT}`);
-    // The post is still stored: it was read, and only left off the screen.
-    expect(w.tables.calendar_posts).toHaveLength(2);
+    expect(await screen.findByRole("button", { name: /Harbor Lane/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pine Street Labs/ })).toBeInTheDocument();
+    expect(screen.queryByText(/strategy only|social accounts are connected/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Clients set up for strategy only" })).not.toBeInTheDocument();
   });
 
-  it("shows the same client's posts again once it has an account, and no line", async () => {
+  it("shows the same posts once the client has an account", async () => {
     w.only = [];
     mount(<CalendarIndex />, "/calendar?week=2026-11-02");
     expect(await screen.findByRole("button", { name: /Harbor Lane/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pine Street Labs/ })).toBeInTheDocument();
-    expect(screen.queryByText(SHORT, { exact: false })).not.toBeInTheDocument();
   });
 });
 
@@ -117,7 +114,7 @@ describe("the Analytics tab for a client's own user", () => {
     who.client = true;
     mount(<AnalyticsIndex />);
     const closed = await screen.findByRole("button", { name: "Harbor Lane: strategy only" });
-    expect(closed).toHaveTextContent("Strategy only until its social accounts are connected.");
+    expect(closed).toHaveTextContent("Analytics and reports open once its social accounts are connected.");
     expect(document.body.textContent).not.toMatch(/Sprout/);
   });
 });

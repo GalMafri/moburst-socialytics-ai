@@ -44,22 +44,29 @@ describe("strategyOnlyClients", () => {
 describe("what is said", () => {
   it("is one calm sentence with the client's name, in two halves a screen can set as heading and line", () => {
     expect(strategyOnlyLead("Harbor Lane")).toBe("Harbor Lane is set up for strategy only");
-    expect(STRATEGY_ONLY_OPENS).toBe("Its calendar, designs, analytics and reports open once its social accounts are connected.");
-    expect(strategyOnlySentence("Harbor Lane")).toBe("Harbor Lane is set up for strategy only. Its calendar, designs, analytics and reports open once its social accounts are connected.");
-    expect(strategyOnlySentence("  ")).toBe("This client is set up for strategy only. Its calendar, designs, analytics and reports open once its social accounts are connected.");
+    expect(STRATEGY_ONLY_OPENS).toBe("Its analytics and reports open once its social accounts are connected.");
+    expect(strategyOnlySentence("Harbor Lane")).toBe("Harbor Lane is set up for strategy only. Its analytics and reports open once its social accounts are connected.");
+    expect(strategyOnlySentence("  ")).toBe("This client is set up for strategy only. Its analytics and reports open once its social accounts are connected.");
     expect(strategyOnlySentence(null)).toMatch(/^This client is set up/);
   });
 
   it("has a short form for a card or a row", () => {
-    expect(STRATEGY_ONLY_SHORT).toBe("Strategy only until its social accounts are connected.");
+    expect(STRATEGY_ONLY_SHORT).toBe("Analytics and reports open once its social accounts are connected.");
   });
 
   it("names Sprout to staff only: every server answer and a client user's wording leave it out", () => {
-    expect(STRATEGY_ONLY_OPENS_STAFF).toBe("Its calendar, designs, analytics and reports open once its social accounts are connected in Sprout.");
-    expect(STRATEGY_ONLY_SHORT_STAFF).toBe("Strategy only until its social accounts are connected in Sprout.");
+    expect(STRATEGY_ONLY_OPENS_STAFF).toBe("Its analytics and reports open once its social accounts are connected in Sprout.");
+    expect(STRATEGY_ONLY_SHORT_STAFF).toBe("Analytics and reports open once its social accounts are connected in Sprout.");
     expect(strategyOnlyOpens(true)).toBe(STRATEGY_ONLY_OPENS_STAFF);
     expect(strategyOnlyShort(true)).toBe(STRATEGY_ONLY_SHORT_STAFF);
     for (const text of [strategyOnlyOpens(false), strategyOnlyShort(false), strategyOnlySentence("Harbor Lane"), STRATEGY_ONLY_OPENS, STRATEGY_ONLY_SHORT]) expect(text).not.toMatch(/Sprout/);
+  });
+
+  it("names only what still needs Sprout: analytics and reports, never the calendar or designs (1 Dec 2026)", () => {
+    for (const text of [STRATEGY_ONLY_OPENS, STRATEGY_ONLY_OPENS_STAFF, STRATEGY_ONLY_SHORT, STRATEGY_ONLY_SHORT_STAFF, STRATEGY_ONLY_JOB_REASON]) {
+      expect(text).not.toMatch(/calendar|design|video|trend/i);
+    }
+    expect(STRATEGY_ONLY_JOB_REASON).toBe("The client is set up for strategy only: its monthly report waits until its social accounts are connected in Sprout.");
   });
 
   it("reads as a fact, never as an error, a dash or a developer's word", () => {

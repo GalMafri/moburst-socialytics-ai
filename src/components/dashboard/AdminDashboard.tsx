@@ -148,8 +148,8 @@ export function AdminDashboard() {
     },
   });
 
-  // A strategy-only client (no active account in Sprout): its card says so and leads to its strategy,
-  // in place of its performance, this week's posts and its reports (src/lib/strategyOnly.ts).
+  // A strategy-only client (no active account in Sprout): its card says that its analytics and reports wait for an
+  // account, and leads to its strategy and its calendar, in place of its performance and its reports (src/lib/strategyOnly.ts).
   const strategyOnly = useStrategyOnlyClients();
 
   // The dashboard is the one screen that shows the archive, on request. The

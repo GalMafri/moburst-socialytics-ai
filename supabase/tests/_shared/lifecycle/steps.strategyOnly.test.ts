@@ -1,10 +1,12 @@
 // A strategy-only client (no active account in Sprout) in the client
-// lifecycle: every step up to its strategy is as for any client. The two
-// that mend its calendar and steer its weekly trends wait until an account
-// is connected, and first_output plans nothing and starts no report: it only
-// asks for the voice profile the strategy is written in, as the client's
-// first plan would have. The rule is the database's (client_strategy_only);
-// the fake answers it as each test says.
+// lifecycle (Lital, 1 Dec 2026): every step runs as for any client. Its
+// trend hashtags are refreshed, its calendar is checked, and first_output
+// plans its first two weeks through lifecycle_first_output, which starts no
+// report for it (20261201100000_strategy_only_calendar_open.sql). The
+// first_output key carries a mark while the client is strategy-only, so the
+// step runs again the moment an account is connected and its first report
+// starts then. The rule is the database's (client_strategy_only); the fake
+// answers it as each test says.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,107 +41,56 @@ function world(only: { value: boolean }) {
     trend_profiles: [{ client_id: "c1", written_at: "2026-11-10T08:00:00.000Z" }],
   }, { lifecycle_write_client: writeClientRpc, client_strategy_only: (args: { p_client: string }) => args.p_client === "c1" && only.value });
 }
-const CLOSED = ["trend_hashtags", "calendar_recheck"] as const;
 const FIRST_KEY = "week:2026-11-16|plans:00|voice:1|report:0|schedules:2";
 
 describe("a strategy-only client in the lifecycle", () => {
-  it.each(CLOSED)("%s waits: it has no input, so it is never due and never run", async (step) => {
+  it("has its trend hashtags and its calendar check keyed exactly as for a client in Sprout", async () => {
     deps.now = () => NOW;
-    const db = world({ value: true });
-    const key = await STEPS[step].inputs(db, client(), rows());
-    expect(key).toBeNull();
-    expect(decide(null, key, STEPS[step].policy, NOW)).toMatchObject({ due: false, why: "no_input" });
-    // Whatever the step stored before stays as it is, and is not run again either.
-    expect(decide(row(step, { inputs_key: "from before" }), key, STEPS[step].policy, NOW).due).toBe(false);
-    expect(db.rpcCalls.map((r) => r.name)).toEqual(["client_strategy_only"]);
-  });
-
-  it("the same three steps are keyed exactly as before for a client with an account in Sprout", async () => {
-    deps.now = () => NOW;
-    const db = world({ value: false });
-    expect(await STEPS.trend_hashtags.inputs(db, client(), rows())).toBe("2026-11:2026-11-10T08:00:00.000Z");
-    expect(await STEPS.first_output.inputs(db, client(), rows())).toBe(FIRST_KEY);
-    expect(await STEPS.calendar_recheck.inputs(db, client(), rows())).toBe(`rules:1|voice:${BUILT}|own:`);
-  });
-
-  it("the moment it has an account, each of the three is due on the look that account sets off", async () => {
-    deps.now = () => NOW;
-    const only = { value: true };
-    const db = world(only);
-    for (const step of CLOSED) expect(await STEPS[step].inputs(db, client(), rows())).toBeNull();
-    const before = await STEPS.first_output.inputs(db, client(), rows());
-    only.value = false;
-    // first_output ran for the strategy-only client under a key of its own, so its full run is due at once.
-    const after = await STEPS.first_output.inputs(db, client(), rows());
-    expect(after).toBe(FIRST_KEY);
-    expect(decide(row("first_output", { inputs_key: before }), after, STEPS.first_output.policy, NOW)).toMatchObject({ due: true, why: "inputs_changed" });
-    for (const step of CLOSED) {
-      const key = await STEPS[step].inputs(db, client(), rows());
-      expect(key).not.toBeNull();
-      // Never run for this client, or last run on other inputs: due either way.
-      expect(decide(null, key, STEPS[step].policy, NOW)).toMatchObject({ due: true, why: "new" });
-      expect(decide(row(step, { inputs_key: "from before" }), key, STEPS[step].policy, NOW)).toMatchObject({ due: true, why: "inputs_changed" });
+    for (const value of [true, false]) {
+      const db = world({ value });
+      expect(await STEPS.trend_hashtags.inputs(db, client(), rows())).toBe("2026-11:2026-11-10T08:00:00.000Z");
+      expect(await STEPS.calendar_recheck.inputs(db, client(), rows())).toBe(`rules:1|voice:${BUILT}|own:`);
+      expect(db.rpcCalls.map((r) => r.name)).not.toContain("client_strategy_only");
     }
   });
 
-  describe("first_output", () => {
-    const given = (only: { value: boolean }, calls: string[]) => fakeDb({ clients: [], calendar_plans: [], reports: [], report_schedules: [], scheduled_jobs: [] }, {
-      client_strategy_only: () => only.value,
-      voice_profile_request: (args: { p_client: string }) => { calls.push(`voice ${args.p_client}`); return true; },
-      lifecycle_first_output: (args: { p_client: string }) => { calls.push(`first output ${args.p_client}`); return { week: "2026-11-16", weeks_requested: ["2026-11-16", "2026-11-23"], first_report: "started" }; },
-    });
-    const ctx = { force: false, previous: null, rows: new Map<string, StepRow>() };
-
-    it("is keyed for a strategy-only client by the week and its voice, never by plans, reports or schedules", async () => {
-      deps.now = () => NOW;
-      const db = world({ value: true });
-      expect(await STEPS.first_output.inputs(db, client(), rows())).toBe("strategy_only|week:2026-11-16|voice:1");
-      expect(await STEPS.first_output.inputs(db, client({ voice_built_at: null }), rows())).toBe("strategy_only|week:2026-11-16|voice:0");
-      // The following Monday it is due again, as the Monday plan would have asked for the voice profile again.
-      deps.now = () => new Date("2026-11-23T08:00:00Z");
-      expect(await STEPS.first_output.inputs(db, client(), rows())).toBe("strategy_only|week:2026-11-23|voice:1");
-      // It still waits for what it always waited for.
-      expect(await STEPS.first_output.inputs(db, client({ exclude_from_reporting: true }), rows())).toBeNull();
-      expect(await STEPS.first_output.inputs(db, client(), rowsOf(row("brief_pillars")))).toBeNull();
-    });
-
-    it("plans nothing and starts no report for a strategy-only client: it asks only for the voice profile the strategy is written in", async () => {
-      const calls: string[] = [];
-      const out = await STEPS.first_output.run(given({ value: true }, calls), client(), ctx);
-      expect(out).toEqual({ status: "done", result: { strategy_only: true, voice_requested: true } });
-      expect(calls).toEqual(["voice c1"]);
-    });
-
-    it("runs in full, as before, for a client in Sprout and for the same client once it has an account", async () => {
-      const calls: string[] = [];
-      const only = { value: true };
-      const db = given(only, calls);
-      await STEPS.first_output.run(db, client(), ctx);
-      only.value = false;
-      const out = await STEPS.first_output.run(db, client(), ctx);
-      expect(out).toEqual({ status: "done", result: { week: "2026-11-16", weeks_requested: ["2026-11-16", "2026-11-23"], first_report: "started" } });
-      expect(calls).toEqual(["voice c1", "first output c1"]);
-    });
-
-    it("a client whose last account went between the look and the run gets no plan either", async () => {
-      const calls: string[] = [];
-      const out = await STEPS.first_output.run(given({ value: true }, calls), client(), { ...ctx, previous: row("first_output", { inputs_key: FIRST_KEY }) });
-      expect(out.status).toBe("done");
-      expect(calls).not.toContain("first output c1");
-    });
-  });
-
-  it("the question is asked last, so a step that waits for something else never asks it", async () => {
+  it("is due for its first output by the same inputs as any client, with a mark while it has no account", async () => {
     deps.now = () => NOW;
-    const db = world({ value: true });
-    expect(await STEPS.first_output.inputs(db, client({ exclude_from_reporting: true }), rows())).toBeNull();
-    expect(await STEPS.first_output.inputs(db, client(), rowsOf(row("brief_pillars")))).toBeNull();
-    expect(await STEPS.calendar_recheck.inputs(db, client({ voice_built_at: null }), rows())).toBeNull();
-    expect(await STEPS.trend_hashtags.inputs(db, client(), rowsOf(row("brief_pillars")))).toBeNull();
-    expect(db.rpcCalls).toEqual([]);
+    expect(await STEPS.first_output.inputs(world({ value: false }), client(), rows())).toBe(FIRST_KEY);
+    const key = await STEPS.first_output.inputs(world({ value: true }), client(), rows());
+    expect(key).toBe(`${FIRST_KEY}|strategy_only`);
+    // Never run, or last run under the key it had before 1 Dec 2026 (no plan): due.
+    expect(decide(null, key, STEPS.first_output.policy, NOW)).toMatchObject({ due: true, why: "new" });
+    expect(decide(row("first_output", { inputs_key: "strategy_only|week:2026-11-16|voice:1" }), key, STEPS.first_output.policy, NOW)).toMatchObject({ due: true, why: "inputs_changed" });
+    // It still waits for what it always waited for.
+    expect(await STEPS.first_output.inputs(world({ value: true }), client({ exclude_from_reporting: true }), rows())).toBeNull();
+    expect(await STEPS.first_output.inputs(world({ value: true }), client(), rowsOf(row("brief_pillars")))).toBeNull();
   });
 
-  it("no other step asks whether the client is strategy-only: the strategy is written for every client", () => {
+  it("runs its first output again the moment it has an account, so its first report starts then", async () => {
+    deps.now = () => NOW;
+    const only = { value: true };
+    const db = world(only);
+    const before = await STEPS.first_output.inputs(db, client(), rows());
+    only.value = false;
+    const after = await STEPS.first_output.inputs(db, client(), rows());
+    expect(after).toBe(FIRST_KEY);
+    expect(decide(row("first_output", { inputs_key: before }), after, STEPS.first_output.policy, NOW)).toMatchObject({ due: true, why: "inputs_changed" });
+  });
+
+  it("asks lifecycle_first_output for its first two weeks, as any client, and never only for a voice profile", async () => {
+    const calls: string[] = [];
+    const db = fakeDb({ clients: [], calendar_plans: [], reports: [], report_schedules: [], scheduled_jobs: [] }, {
+      client_strategy_only: () => true,
+      voice_profile_request: (args: { p_client: string }) => { calls.push(`voice ${args.p_client}`); return true; },
+      lifecycle_first_output: (args: { p_client: string }) => { calls.push(`first output ${args.p_client}`); return { week: "2026-11-16", weeks_requested: ["2026-11-16", "2026-11-23"], first_report: "strategy_only" }; },
+    });
+    const out = await STEPS.first_output.run(db, client(), { force: false, previous: null, rows: new Map<string, StepRow>() });
+    expect(out).toEqual({ status: "done", result: { week: "2026-11-16", weeks_requested: ["2026-11-16", "2026-11-23"], first_report: "strategy_only" } });
+    expect(calls).toEqual(["first output c1"]);
+  });
+
+  it("only first_output asks whether the client is strategy-only, and only for its key", () => {
     const source = readFileSync(join(functionsDir, "_shared", "lifecycle", "steps.ts"), "utf8");
     const asks = [...source.matchAll(/^ {2}([a-z_]+): \{$|isStrategyOnly\(db, client\.id\)/gm)];
     const asking: string[] = [];
@@ -148,11 +99,7 @@ describe("a strategy-only client in the lifecycle", () => {
       if (m[1]) step = m[1];
       else asking.push(step);
     }
-    // first_output asks twice: when it is keyed, and again when it runs.
-    expect(asking).toEqual(["trend_hashtags", "first_output", "first_output", "calendar_recheck"]);
-    for (const kept of ["website", "brand_read", "brief_pillars", "accounts", "competitors", "trend_profile", "content_strategy", "tracking"]) {
-      expect(Object.keys(STEPS)).toContain(kept);
-      expect(asking).not.toContain(kept);
-    }
+    expect(asking).toEqual(["first_output"]);
+    expect(source).not.toContain("voice_profile_request");
   });
 });

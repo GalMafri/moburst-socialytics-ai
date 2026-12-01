@@ -1218,7 +1218,7 @@ describe("one Slack alert for a report still not made after a day", () => {
 // strategy-only for a moment while its accounts change, so the job looks
 // again a few minutes later and only its last attempt ends it.
 describe("a strategy-only client gets no report", () => {
-  const REASON = "The client is set up for strategy only: nothing is made until its social accounts are connected in Sprout.";
+  const REASON = "The client is set up for strategy only: its monthly report waits until its social accounts are connected in Sprout.";
   const LAST = { attempts: 3, max_attempts: 3 };
 
   for (const kind of ["social", "competitive"] as const) {

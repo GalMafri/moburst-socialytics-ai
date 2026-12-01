@@ -126,7 +126,7 @@ describe("run-report period", () => {
     const h = await load();
     const res = await ask(h, { client_id: "c1", kind, date_range_start: "2026-10-01", date_range_end: "2026-10-31" });
     expect(res.status).toBe(422);
-    expect((await res.json()).error).toBe("Harbor Lane is set up for strategy only. Its calendar, designs, analytics and reports open once its social accounts are connected.");
+    expect((await res.json()).error).toBe("Harbor Lane is set up for strategy only. Its analytics and reports open once its social accounts are connected.");
     expect(db.inserts).toEqual([]);
   });
 

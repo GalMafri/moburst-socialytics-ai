@@ -2,15 +2,12 @@
  * The Calendar tab. Staff see every client's posts for the week, with a client
  * filter. A client's own users go straight to their calendar when they have
  * one client, choose between them when they have several, and see the
- * dashboard's empty state when none is linked yet.
- *
- * A strategy-only client (no active account in Sprout, src/lib/strategyOnly.ts)
- * has no calendar: its posts are left off the week, and one line under the
- * week names it, with the way to its strategy.
+ * dashboard's empty state when none is linked yet. A strategy-only client (no
+ * active account in Sprout) is on the week like any client (1 Dec 2026).
  */
 
 import { useEffect, useMemo } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -29,7 +26,6 @@ import { readAll } from "@/lib/readAll";
 import { thisWeek as thisWeekWindow, viewerTimeZone, weekFromParam } from "@/lib/weekWindow";
 import { AllClientsWeek, type ClientPost } from "@/components/calendar/AllClientsWeek";
 import { addDays, mondayOf, shortDate, type CalendarPostRow } from "@/lib/calendarPosts";
-import { STRATEGY_ONLY_SHORT_STAFF, useStrategyOnlyClients } from "@/lib/strategyOnly";
 
 export default function CalendarIndex() {
   const navigate = useNavigate();
@@ -53,8 +49,6 @@ export default function CalendarIndex() {
   const thisWeek = current.start;
   const goTo = (monday: string) => setParams((prev) => { const next = new URLSearchParams(prev); next.set("week", monday); return next; });
 
-  // A strategy-only client's posts stay where they are and are not shown; they are there again once it has an account.
-  const strategyOnly = useStrategyOnlyClients();
   const posts = useQuery({
     queryKey: ["calendar-all-posts", week],
     enabled: isMoburstStaff,
@@ -65,18 +59,15 @@ export default function CalendarIndex() {
         .select("*").gte("post_date", week).lte("post_date", addDays(week, 6)).order("post_date").order("id").range(from, to)),
   });
   const active = useMemo(() => new Map((clients.data || []).filter(isActiveClient).map((c) => [c.id, c] as const)), [clients.data]);
-  const closed = [...active.values()].filter((c) => strategyOnly.has(c.id));
-  // The clients whose posts this page shows: active, and not strategy-only.
-  const shown = [...active.keys()].filter((id) => !strategyOnly.has(id)).sort();
-  const weekPosts: ClientPost[] = (posts.data || []).filter((p) => active.has(p.client_id) && !strategyOnly.has(p.client_id)).map((p) => ({ ...p, client_name: active.get(p.client_id)!.name, client_timezone: active.get(p.client_id)!.timezone }));
+  // The clients whose posts this page shows: the active ones.
+  const shown = [...active.keys()].sort();
+  const weekPosts: ClientPost[] = (posts.data || []).filter((p) => active.has(p.client_id)).map((p) => ({ ...p, client_name: active.get(p.client_id)!.name, client_timezone: active.get(p.client_id)!.timezone }));
   // QA 22 Nov 2026: the pointer and the week list use one rule for "a post
-  // this page shows" (shown above). Before, the pointer ran only when every
-  // post of the week was strategy-only and skipped only those, so a week
-  // holding only an archived client's posts had no way on, and the pointer
-  // could land on such a week.
+  // this page shows" (shown above), so a week holding only an archived
+  // client's posts still has a way on, and the pointer never lands on one.
   const nextPlanned = useQuery({
     queryKey: ["calendar-all-next", week, shown.join(",")],
-    enabled: isMoburstStaff && !strategyOnly.isLoading && !!clients.data && !!posts.data && weekPosts.length === 0,
+    enabled: isMoburstStaff && !!clients.data && !!posts.data && weekPosts.length === 0,
     queryFn: async () => {
       if (!shown.length) return null;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -114,7 +105,7 @@ export default function CalendarIndex() {
       description="Every client's planned posts on their dates."
       actions={<ClientPicker value={ALL_CLIENTS} week={week} />}
     >
-      {clients.isLoading || posts.isLoading || strategyOnly.isLoading ? (
+      {clients.isLoading || posts.isLoading ? (
         <Loading label="Loading the calendar" />
       ) : clients.isError || posts.isError ? (
         <LoadRetry context="calendar" error={clients.error || posts.error} onRetry={() => { void clients.refetch(); void posts.refetch(); }} />
@@ -132,15 +123,6 @@ export default function CalendarIndex() {
             />
           ) : (
             <AllClientsWeek posts={weekPosts} week={week} />
-          )}
-          {closed.length > 0 && (
-            <ul className="space-y-1" aria-label="Clients set up for strategy only">
-              {closed.map((c) => (
-                <li key={c.id} className="t-secondary">
-                  <Link to={`/clients/${c.id}/strategy`} className="t-link">{c.name}</Link>: {STRATEGY_ONLY_SHORT_STAFF}
-                </li>
-              ))}
-            </ul>
           )}
         </div>
       )}

@@ -47,15 +47,17 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const LINE = "Its calendar, designs, analytics and reports open once its social accounts are connected in Sprout.";
+const LINE = "Its analytics and reports open once its social accounts are connected in Sprout.";
 const REPORT_NAMES = ["Run monthly report", "Run competitive analysis", "Monthly reports", "Competitive analyses", "Analytics"];
 
 describe("the staff dashboard's client card", () => {
-  it("for a strategy-only client: the sentence and the way to its strategy, in place of performance, posts and report links", async () => {
+  it("for a strategy-only client: the sentence and the way to its strategy and its calendar, in place of performance and report links", async () => {
     mount(<AdminDashboard />, "/?client=only");
     expect(await screen.findByText("Harbor Lane is set up for strategy only")).toBeInTheDocument();
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the strategy" })).toHaveAttribute("href", "/clients/only/strategy");
+    // Its calendar and designs are open (1 Dec 2026).
+    expect(screen.getByRole("link", { name: "Open the calendar" })).toHaveAttribute("href", "/clients/only/calendar");
     // What stays: its setup (the card's own button, so the sentence carries no second one) and its competitors, which the strategy is written from.
     expect(screen.queryByRole("link", { name: "Client setup" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Client setup" })).toBeInTheDocument();
@@ -94,13 +96,13 @@ describe("the staff dashboard's client card", () => {
 describe("a client user's dashboard", () => {
   beforeEach(() => { w.auth = { isMoburstStaff: false, isClient: true, isGosSession: true, user: { _id: "client-user-1", company: null } }; });
 
-  it("for a strategy-only client: the same sentence, without the staff links or the word Sprout, in place of the overview and the report cards", async () => {
+  it("for a strategy-only client: the same sentence, with the way to its calendar only and without the word Sprout, in place of the overview and the report cards", async () => {
     w.clients = [w.clients[0]];
     mount(<ClientDashboard />);
     expect(await screen.findByText("Harbor Lane is set up for strategy only")).toBeInTheDocument();
-    expect(screen.getByText("Its calendar, designs, analytics and reports open once its social accounts are connected.")).toBeInTheDocument();
+    expect(screen.getByText("Its analytics and reports open once its social accounts are connected.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Sprout/);
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/clients/only/calendar"]);
     expect(screen.queryByText("Overview of only")).not.toBeInTheDocument();
     for (const name of ["Open the latest report", "Open report history", "Open competitive analyses", "Open analytics"]) {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();

@@ -1,15 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles of the database and of Deno. */
 // @vitest-environment node
-// calendar-posts for a strategy-only client (no active account in Sprout):
-// "Plan next week" and "Revise this week" answer 409 with the one sentence
-// and ask the database for nothing; for a client in Sprout both go on as
-// before. The function is loaded with Deno.serve captured and the database
-// replaced by a recording fake.
+// calendar-posts for a strategy-only client (no active account in Sprout,
+// Lital, 1 Dec 2026): "Plan next week" and "Revise this week" go through as
+// for any client, and the function never asks whether the client is
+// strategy-only. The function is loaded with Deno.serve captured and the
+// database replaced by a recording fake.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Any = any;
 const g = globalThis as Any;
-const SENTENCE = "Harbor Lane is set up for strategy only. Its calendar, designs, analytics and reports open once its social accounts are connected.";
 
 let world: { strategyOnly: boolean; rpcs: Array<{ name: string; args: Any }>; member: (clientId: string) => Promise<string> };
 
@@ -54,25 +53,23 @@ beforeEach(() => {
 afterEach(() => { delete g.Deno; vi.useRealTimers(); vi.doUnmock("../../functions/_shared/supabase.ts"); vi.doUnmock("../../functions/_shared/auth/requireMember.ts"); });
 
 describe("calendar-posts for a strategy-only client", () => {
-  it("answers Plan next week with the one sentence, and asks for no plan", async () => {
+  it("plans the next week as for any client", async () => {
     const h = await load();
     const res = await ask(h, { action: "plan_next_week", client_id: "c1" });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: SENTENCE });
-    // A client's own user can press this: the answer never names the tool the team connects accounts in.
-    expect(SENTENCE).not.toMatch(/Sprout/);
-    expect(asked("calendar_request_week")).toEqual([]);
+    expect(res.status).toBe(202);
+    expect(asked("calendar_request_week")).toEqual([{ name: "calendar_request_week", args: { p_client: "c1", p_week: "2026-11-16", p_trigger: "button", p_user: "person-1" } }]);
+    expect(asked("client_strategy_only")).toEqual([]);
   });
 
-  it("answers Revise this week with the one sentence, and asks for no revision", async () => {
+  it("revises the week as for any client", async () => {
     const h = await load();
     const res = await ask(h, { action: "revise_week", plan_id: "plan-1", note: "Shorter posts." });
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: SENTENCE });
-    expect(asked("calendar_request_revision")).toEqual([]);
+    expect(res.status).toBe(202);
+    expect(asked("calendar_request_revision")).toEqual([{ name: "calendar_request_revision", args: { p_plan: "plan-1", p_note: "Shorter posts.", p_user: "person-1", p_scope: "untouched" } }]);
+    expect(asked("client_strategy_only")).toEqual([]);
   });
 
-  it("says nothing about the client to someone who cannot work on it", async () => {
+  it("still says nothing about the client to someone who cannot work on it", async () => {
     const h = await load();
     // The same class the function itself imports, read after the function is loaded.
     const { AuthzError } = await import("../../functions/_shared/auth/requireStaff.ts");
@@ -80,20 +77,14 @@ describe("calendar-posts for a strategy-only client", () => {
     for (const body of [{ action: "plan_next_week", client_id: "c1" }, { action: "revise_week", plan_id: "plan-1", note: "Shorter posts." }]) {
       const res = await ask(h, body);
       expect(res.status).toBe(403);
-      expect((await res.json()).error).not.toMatch(/strategy only/);
     }
-    expect(asked("client_strategy_only")).toEqual([]);
+    expect(asked("calendar_request_week")).toEqual([]);
+    expect(asked("calendar_request_revision")).toEqual([]);
   });
 
-  it("plans and revises as before for a client in Sprout, and for the same client once it has an account", async () => {
-    const h = await load();
-    expect((await ask(h, { action: "plan_next_week", client_id: "c1" })).status).toBe(409);
-    world.strategyOnly = false;
-    const planned = await ask(h, { action: "plan_next_week", client_id: "c1" });
-    expect(planned.status).toBe(202);
-    expect(asked("calendar_request_week")).toEqual([{ name: "calendar_request_week", args: { p_client: "c1", p_week: "2026-11-16", p_trigger: "button", p_user: "person-1" } }]);
-    const revised = await ask(h, { action: "revise_week", plan_id: "plan-1", note: "Shorter posts." });
-    expect(revised.status).toBe(202);
-    expect(asked("calendar_request_revision")).toEqual([{ name: "calendar_request_revision", args: { p_plan: "plan-1", p_note: "Shorter posts.", p_user: "person-1", p_scope: "untouched" } }]);
+  it("does not read whether the client is strategy-only anywhere in the function", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../../functions/calendar-posts/index.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/strategyOnlyRefusal|isStrategyOnly|client_strategy_only/);
   });
 });

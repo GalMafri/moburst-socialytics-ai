@@ -119,7 +119,7 @@ function mountPanel(iterations: any[] = [design], from: CalendarPostRow = row) {
 }
 
 async function openScheduler() {
-  fireEvent.mouseDown(screen.getByRole("tab", { name: "Schedule" }));
+  fireEvent.mouseDown(await screen.findByRole("tab", { name: "Schedule" }));
   fireEvent.click(await screen.findByRole("button", { name: "Send to Sprout" }));
   return screen.findByRole("dialog", { name: /Sprout/ });
 }
@@ -279,7 +279,7 @@ describe("Sending to Sprout now, as a draft", () => {
     async (status, at, words) => {
       f.scheduled = [{ id: "s1", calendar_post_key: `post:${POST_ID}`, platform: "LinkedIn", status, scheduled_time: at }];
       mountPanel();
-      fireEvent.mouseDown(screen.getByRole("tab", { name: "Schedule" }));
+      fireEvent.mouseDown(await screen.findByRole("tab", { name: "Schedule" }));
       expect(await screen.findByText(`Sent to Sprout as a draft for ${words}.`)).toBeInTheDocument();
     },
   );
