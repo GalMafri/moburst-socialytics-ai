@@ -88,7 +88,7 @@ export function AppSidebar() {
               )}
               {navItems.map((item) => {
                 const section = activeNavigationSection(location.pathname);
-                const visibleSection = navItems.some((n) => n.href === section) ? section : "/";
+                const visibleSection = section === "" ? "" : navItems.some((n) => n.href === section) ? section : "/";
                 const isActive = visibleSection === item.href;
                 return (
                   <SidebarMenuItem key={item.href}>

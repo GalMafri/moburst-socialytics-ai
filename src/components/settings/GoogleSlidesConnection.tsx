@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/display";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { openSignIn } from "@/lib/signInTab";
 import { useAuth } from "@/hooks/useAuth";
+import { InfoTip } from "@/components/ui/hint";
 
 /** The one account strategy decks are made in and shared from. */
 const DECK_ACCOUNT = "ai@moburst.com";
@@ -85,8 +86,7 @@ export function GoogleSlidesConnection({ signInResult = null }: { signInResult?:
     <Section
       layout="split"
       eyebrow="Strategy decks"
-      title="Google Slides"
-      description="Each client's strategy can be made into a Moburst-branded Google Slides deck, a new copy in ai@moburst.com's Drive shared with the person who asks."
+      title={<>Google Slides <InfoTip label="About Google Slides" text={`Strategies become Moburst-branded decks in ${DECK_ACCOUNT}'s Drive, shared with whoever asks.`} /></>}
       action={isAdmin && data?.ready ? (
         <Button onClick={connect} disabled={busy} variant={connected ? "outline" : "default"} size="sm">
           {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <LinkIcon aria-hidden="true" />}
@@ -125,7 +125,7 @@ export function GoogleSlidesConnection({ signInResult = null }: { signInResult?:
           {connected && " The connection above is unchanged."}
         </p>
       )}
-      {opened && !connected && <p role="status" className="t-secondary">Google's sign-in is open in a new tab. Sign in as {DECK_ACCOUNT} there; this panel updates when you come back.</p>}
+      {opened && !connected && <p role="status" className="t-secondary">Google's sign-in is open in a new tab. Sign in as {DECK_ACCOUNT}.</p>}
     </Section>
   );
 }

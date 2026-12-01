@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { infoOf, tooltipOf } from './tooltipText';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ClientSetup from '@/pages/ClientSetup';
@@ -76,8 +77,11 @@ afterEach(() => { cleanup(); client.forEach((c) => c.clear()); client.clear(); }
 
 it('shows where the derived values came from, offers no setup step, and starts no paid work on opening', async () => {
   mount();
-  expect(await screen.findByText('Worked out from the business address the website publishes. You can change it here.')).toBeInTheDocument();
-  expect(screen.getByText(/Read from the website on Oct 19, 2026\. You can change any of it here\./)).toBeInTheDocument();
+  // Where each value came from is in the info icon beside its label, and the website's last read is a badge.
+  expect(await infoOf('the time zone')).toBe('Worked out from the business address the website publishes. You can change it here.');
+  expect(await infoOf('Brand identity')).toMatch(/Read from the website on Oct 19, 2026\. You can change any of it here\./);
+  expect(screen.getByText('Read Oct 19, 2026')).toBeInTheDocument();
+  expect(screen.queryByText(/Worked out from the business address/)).toBeNull();
   for (const gone of [/Research Brand/, /Propose pillars/, /Implement/, /Remember to hit Save/, /No profile connected for/, /Google Doc ID/]) expect(screen.queryByText(gone)).toBeNull();
   await waitFor(() => expect(f.invokes).toEqual(['sprout-profiles']));
   expect(f.rpcs).toEqual([]);
@@ -96,7 +100,7 @@ it('saves only the field the person changed', async () => {
 
 it('asks the lifecycle to read the website again, quietly, and says so while it runs', async () => {
   mount();
-  await screen.findByText(/Worked out from the business address/);
+  await screen.findByRole('button', { name: 'About the time zone' });
   fireEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[0]);
   await waitFor(() => expect(f.rpcs).toEqual([{ name: 'lifecycle_request', p_client: 'c1', p_step: 'brand_read' }]));
   expect(await screen.findByText('Reading the website')).toBeInTheDocument();
@@ -104,7 +108,7 @@ it('asks the lifecycle to read the website again, quietly, and says so while it 
 
 it('keeps the matched Sprout accounts, and removes only the one a person takes off', async () => {
   mount('sprout');
-  expect(await screen.findByText(/Matched automatically from Sprout's brand names/)).toBeInTheDocument();
+  expect(await infoOf('Sprout Social profiles')).toMatch(/Matched daily from Sprout's brand names/);
   const remove = await screen.findByRole('checkbox', { name: 'Assign Bader FB' });
   fireEvent.click(remove);
   fireEvent.click(screen.getByRole('button', { name: /Save/ }));
@@ -154,7 +158,8 @@ it('never calls the app "the product" on any setup tab', async () => {
   }
 });
 
-it('says what the competitor choice weighs in two plain sentences', async () => {
+it('says what the competitor choice weighs in two short sentences, in the section info icon', async () => {
   mount('competitors');
-  expect(await screen.findByText('The three closest competitors with a website are chosen automatically. Notes from the account team are weighed heavily in that choice.')).toBeInTheDocument();
+  expect(await infoOf('Competitive context')).toBe('The three closest competitors are chosen automatically. Your notes weigh heavily.');
+  expect(screen.queryByText(/Your notes weigh heavily/)).toBeNull();
 });

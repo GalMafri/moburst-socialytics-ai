@@ -47,4 +47,11 @@ describe("Settings", () => {
     await screen.findByText("Google Slides");
     expect(f.toast).toHaveBeenCalledWith({ title: "Google Slides connected" });
   });
+
+  it("carries no note about where the API keys went", async () => {
+    mount("/settings");
+    await screen.findByText("Google Slides");
+    expect(screen.queryByText(/moved to/i)).toBeNull();
+    expect(screen.queryByTestId("api-moved")).toBeNull();
+  });
 });

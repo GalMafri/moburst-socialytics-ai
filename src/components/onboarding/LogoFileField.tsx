@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { InfoTip } from "@/components/ui/hint";
 import { Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -39,8 +40,10 @@ export function LogoFileField({ clientId, clientName, logoUrl, onChange }: { cli
 
   return (
     <div className="space-y-2">
-      <Label className="t-secondary">Logo file</Label>
-      <p className="t-label">PNG, JPG or WebP under 5 MB; PNG with a transparent background is best. Designs place this file as it is. When none is here, the logo is taken from the client's website.</p>
+      <div className="flex items-center gap-2">
+        <Label className="t-secondary">Logo file</Label>
+        <InfoTip label="About the logo file" text="PNG, JPG or WebP under 5 MB. A transparent PNG works best. Without one, the website's logo is used." />
+      </div>
       {logoUrl ? (
         <div className="flex items-center gap-3 p-inner glass-inner">
           <div className="h-12 w-28 rounded bg-background flex items-center justify-center overflow-hidden">

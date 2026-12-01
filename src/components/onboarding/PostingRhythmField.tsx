@@ -9,6 +9,7 @@
  */
 
 import { Input } from "@/components/ui/input";
+import { InfoTip } from "@/components/ui/hint";
 import { Label } from "@/components/ui/label";
 import { rateWords, sourceWords, type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
 
@@ -31,10 +32,10 @@ export function PostingRhythmField({ platforms, value, resolved, sources, onChan
     : sources?.platforms === "published_90d" ? "Not in the plan: no posts here in the last 90 days" : "Not in the plan");
   return (
     <div className="space-y-2">
-      <Label>Posts per week</Label>
-      <p className="t-secondary">
-        Each week's plan follows the platforms in the client's content strategy and how often the client posts on each. A platform the strategy launches follows the strategy's pace; one with no posts of its own follows its competitors, or the companies the app tracks. Enter a number to plan a different amount, or 0 to leave a platform out.
-      </p>
+      <div className="flex items-center gap-2">
+        <Label>Posts per week</Label>
+        <InfoTip label="About posts per week" text="Each week follows the content strategy and how often the client posts. Enter a number to change it, or 0 to leave a platform out." />
+      </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {names.map((platform) => {
           const line = byPlatform.get(platform.toLowerCase());

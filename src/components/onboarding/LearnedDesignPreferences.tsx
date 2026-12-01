@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { sendQuietly, writeResendable } from "@/lib/quietSend";
 import { formatDate } from "@/lib/display";
 import { DESIGN_LEARNINGS_LIMIT } from "../../../supabase/functions/_shared/design-prompts/learnings";
-import { Section } from "@/components/ui/section";
+import { SetupSection } from "@/components/onboarding/SetupSection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NOT_YET, NotYet } from "@/components/ui/not-yet";
@@ -55,11 +55,10 @@ export function LearnedDesignPreferences({ clientId }: { clientId: string }) {
     void qc.invalidateQueries({ queryKey: ["design-learnings", clientId] });
   };
   return (
-    <Section
-      layout="split"
+    <SetupSection
       eyebrow="Designs"
       title="Learned design preferences"
-      description="Learned from designs turned down with Not right, and from notes left on Regenerate that say something lasting. Every design for this client follows these."
+      description="Learned from Not right and Regenerate notes. Every design follows these."
     >
       <div className="space-y-3">
         {learnings.map((l) => (
@@ -78,6 +77,6 @@ export function LearnedDesignPreferences({ clientId }: { clientId: string }) {
           </div>
         ))}
       </div>
-    </Section>
+    </SetupSection>
   );
 }

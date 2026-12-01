@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles of the database and the session. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { tooltipOf } from "../tooltipText";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AdminDashboard } from "@/components/dashboard/AdminDashboard";
@@ -54,8 +55,13 @@ const COMPETITIVE_NAMES = ["Run competitive analysis", "Competitive analyses"];
 describe("the staff dashboard's client card", () => {
   it("for a strategy-only client: the sentence and the way to its strategy and its calendar, in place of performance and report links", async () => {
     mount(<AdminDashboard />, "/?client=only");
-    expect(await screen.findByText("Harbor Lane has no social accounts connected yet")).toBeInTheDocument();
-    expect(screen.getByText(LINE)).toBeInTheDocument();
+    // An amber badge with a plug icon; the client's state is its tooltip.
+    expect(await screen.findByText("No social accounts")).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId("no-accounts-badge"))).toBe(`Harbor Lane has no social accounts connected yet. ${LINE}`);
+    expect(screen.queryByText(LINE)).not.toBeInTheDocument();
+    // Its two links are inside the notice, and neither is a primary button.
+    const notice = screen.getByTestId("strategy-only-notice");
+    expect(within(notice).getAllByRole("link").map((l) => l.textContent?.trim())).toEqual(["Open the strategy", "Open the calendar"]);
     expect(screen.getByRole("link", { name: "Open the strategy" })).toHaveAttribute("href", "/clients/only/strategy");
     // Its calendar and designs are open (1 Dec 2026).
     expect(screen.getByRole("link", { name: "Open the calendar" })).toHaveAttribute("href", "/clients/only/calendar");
@@ -103,7 +109,8 @@ describe("a client user's dashboard", () => {
     w.clients = [w.clients[0]];
     mount(<ClientDashboard />);
     expect(await screen.findByText("Harbor Lane has no social accounts connected yet")).toBeInTheDocument();
-    expect(screen.getByText("Its analytics and monthly social report open once its social accounts are connected.")).toBeInTheDocument();
+    expect(screen.getByText("No social accounts")).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId("no-accounts-badge"))).toBe("Its analytics and monthly social report open once its social accounts are connected.");
     expect(document.body.textContent).not.toMatch(/Sprout/);
     expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/clients/only/calendar"]);
     expect(screen.queryByText("Overview of only")).not.toBeInTheDocument();

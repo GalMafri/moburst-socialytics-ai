@@ -1,4 +1,6 @@
+/** The sidebar section a page belongs to; "" for a page no sidebar item stands for (a client's setup), so nothing is highlighted there. */
 export function activeNavigationSection(path: string): string {
+  if (/^\/clients\/[^/]+\/setup(?:\/|$)/.test(path)) return "";
   if (/^\/clients\/[^/]+\/competitive(?:\/|$)/.test(path) || /^\/competitive(?:\/|$)/.test(path)) return "/competitive";
   if (/^\/clients\/[^/]+\/calendar(?:\/|$)/.test(path) || /^\/calendar(?:\/|$)/.test(path)) return "/calendar";
   if (/^\/clients\/[^/]+\/thought-leadership(?:\/|$)/.test(path) || /^\/thought-leadership(?:\/|$)/.test(path)) return "/thought-leadership";

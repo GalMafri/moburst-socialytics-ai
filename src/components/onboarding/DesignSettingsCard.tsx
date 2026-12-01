@@ -31,7 +31,8 @@ import { Check, ImageUp, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
-import { Section } from "@/components/ui/section";
+import { SetupSection } from "@/components/onboarding/SetupSection";
+import { Hint, StatusPill } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -289,17 +290,19 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
   };
 
   return (
-    <Section
-      layout="split"
+    <SetupSection
       eyebrow="Designs"
       title="Design settings"
-      description={
-        <>
-          Every design for this client is built from these. Designs are made only when someone asks for one on a post.
-          <span className="block mt-2 t-label">{origin || "They are worked out automatically from the client's logo and its own posts once those are read."}</span>
-          <span className="block mt-2 t-label">The client's posts they follow refresh on their own, under Brand references from social posts.</span>
-        </>
-      }
+      description="Every design is built from these, only when someone asks for one."
+      meta={origin ? (
+        <Hint text={origin}>
+          <span tabIndex={0} data-testid="design-settings-origin" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            {data?.settings?.source === "lifecycle"
+              ? <StatusPill tone="accent">Worked out automatically</StatusPill>
+              : <StatusPill tone="success">Set by your team</StatusPill>}
+          </span>
+        </Hint>
+      ) : undefined}
     >
       <div className="grid gap-6 xl:grid-cols-[1fr_220px]">
         <div className="space-y-6">
@@ -408,6 +411,6 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
           </div>
         </div>
       </div>
-    </Section>
+    </SetupSection>
   );
 }

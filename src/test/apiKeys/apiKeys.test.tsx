@@ -168,8 +168,11 @@ describe("the Docs tab", () => {
   it("is one card: the base URL and the connector with Copy, the reference on its own page, and the OpenAPI download", async () => {
     respond(() => undefined);
     mountPage("/api-access");
-    expect(await screen.findByText(/^Use the Socialytics API to do from code what you do here in the app\. Every call is limited to the companies on the token\.$/)).toBeInTheDocument();
-    expect(screen.getByText(/\/functions\/v1\/api\/v1$/)).toBeInTheDocument();
+    expect(await screen.findByText(/\/functions\/v1\/api\/v1$/)).toBeInTheDocument();
+    // The explanations are tooltips on info icons, not paragraphs.
+    expect(screen.queryByText(/^Use the Socialytics API/)).toBeNull();
+    expect(screen.getByRole("button", { name: "About Base URL" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About Claude connector" })).toBeInTheDocument();
     expect(screen.getByText(/\/functions\/v1\/mcp$/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Base URL" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy Claude connector" })).toBeInTheDocument();
@@ -215,8 +218,7 @@ describe("a staff member's own keys", () => {
     expect(within(revoked).queryByRole("button", { name: /revoke/i })).toBeNull();
 
     // Two of the four still work.
-    expect(screen.getByText(/2 of 10 active/)).toBeInTheDocument();
-    expect(screen.getByText(/sees what you see/i)).toBeInTheDocument();
+    expect(screen.getByTestId("tokens-mine")).toHaveTextContent("2 of 10");
     expect(screen.getByText(/90 days/)).toBeInTheDocument();
     // A staff member sees no tool keys and never asks for them.
     expect(calls.filter((c) => c.url.includes("/admin/keys"))).toEqual([]);
@@ -464,7 +466,7 @@ describe("revoking a key", () => {
     const row = screen.getByText("Nightly export").closest("tr")!;
     expect(await within(row).findByText("Revoked", { selector: "[data-state-badge]" })).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: /revoke/i })).toBeNull();
-    expect(screen.getByText(/1 of 10 active/)).toBeInTheDocument();
+    expect(screen.getByTestId("tokens-mine")).toHaveTextContent("1 of 10");
   });
 
   it("keeps a key that was not revoked as it is, and says so plainly", async () => {
@@ -500,6 +502,30 @@ describe("an admin's Tokens tab", () => {
     expect(screen.getByText("Nightly export")).toBeInTheDocument();
     // Another person's personal key is theirs to manage; only tool keys join the table.
     expect(screen.queryByText("Neria's script")).toBeNull();
+  });
+
+  it("counts the active keys the table lists: the person's own against the limit, and the tool keys on their own tile", async () => {
+    // The bug: three Active tool keys in the table under a header that said "0 of 10 active".
+    f.role = "admin";
+    const tools = [tool, { ...tool, id: "t2", name: "Portal" }, { ...tool, id: "t3", name: "Agent" }, { ...tool, id: "t4", name: "Gone", revoked_at: iso(now - DAY) }];
+    respond((method, url) => (method === "GET" && url.endsWith("/me/keys") ? list([]) : method === "GET" && url.endsWith("/admin/keys") ? list(tools) : undefined));
+    mountPage();
+    await screen.findByText("Portal");
+    expect(screen.getByTestId("tokens-mine")).toHaveTextContent("0 of 10");
+    expect(await screen.findByTestId("tokens-tool")).toHaveTextContent("3");
+    const activeBadges = screen.getAllByText("Active", { selector: "[data-state-badge]" });
+    expect(activeBadges).toHaveLength(3);
+    expect(Number(screen.getByTestId("tokens-tool").textContent) + Number(screen.getByTestId("tokens-mine").textContent!.split(" ")[0])).toBe(activeBadges.length);
+  });
+
+  it("matches the person's own tile to their Active rows", async () => {
+    f.role = "admin";
+    respond((method, url) => (method === "GET" && url.endsWith("/me/keys") ? list([ACTIVE, NEVER, EXPIRED, REVOKED]) : method === "GET" && url.endsWith("/admin/keys") ? list([tool]) : undefined));
+    mountPage();
+    await screen.findByText("gOS");
+    const mineActive = ["Nightly export", "Board deck", "Old script", "Spare"].filter((n) => within(screen.getByText(n).closest("tr")!).queryByText("Active", { selector: "[data-state-badge]" }));
+    expect(screen.getByTestId("tokens-mine")).toHaveTextContent(`${mineActive.length} of 10`);
+    expect(await screen.findByTestId("tokens-tool")).toHaveTextContent("1");
   });
 
   it("makes a tool key from the same dialog, with costs for the portal, and shows it once", async () => {
