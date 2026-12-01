@@ -14,7 +14,9 @@
 //     a round of reads (plan.ts): which profiles it covers and its estimated
 //     cost. A dry run, writing nothing, unless "dry_run": false is sent; then
 //     it keeps the profiles in line with the handles and queues one
-//     social_read job per profile (paid: Apify). The social-reads-enqueue cron
+//     social_read job per profile (paid: Apify). Before that it catches up on
+//     the competitor profile searches the reads are owed (paid: Firecrawl,
+//     competitorSearch.ts, at most plan.ts CATCH_UP_SEARCHES a round). The social-reads-enqueue cron
 //     calls this every day at 03:00 UTC (migration 20261129100000); a profile is
 //     read once a week.
 
@@ -25,6 +27,7 @@ import { costCtx } from "../_shared/paid/index.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { findBrandProfiles } from "../_shared/competitive/detectHandles.ts";
 import { OWN_SEARCH_FEATURE } from "./ownSearch.ts";
+import { COMPETITOR_SEARCH_FEATURE } from "./competitorSearch.ts";
 import { runSocialRead, SOCIAL_READ_FEATURE } from "./readJob.ts";
 import { planReadRound } from "./plan.ts";
 
@@ -45,12 +48,17 @@ Deno.serve(async (req) => {
         now: () => new Date(),
         // The job's client, the schedule as the actor and the job as the execution (CLAUDE.md, paid calls).
         apify: (j) => apifyClient({ cost: costCtx({ clientId: j.client_id, feature: SOCIAL_READ_FEATURE, actor: "schedule", executionId: j.id }) }),
-        findBrandProfiles: (j) => (brand) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: OWN_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand),
+        findBrandProfiles: (j) => (brand, opts) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: OWN_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand, opts),
+        findCompetitorProfiles: (j) => (brand, opts) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: COMPETITOR_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand, opts),
       }));
     }
     if (body?.mode === "plan") {
       const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : null;
-      return json(await planReadRound(db, new Date(), { dryRun: body.dry_run !== false, clientId }));
+      return json(await planReadRound(db, new Date(), {
+        dryRun: body.dry_run !== false, clientId,
+        // The catch-up searches: each charged to the client it is for, the schedule as the actor.
+        findCompetitorProfiles: (forClient) => (brand, opts) => findBrandProfiles(costCtx({ clientId: forClient, feature: COMPETITOR_SEARCH_FEATURE, actor: "schedule" }), brand, opts),
+      }));
     }
     return json({ error: "mode must be job or plan" }, 400);
   } catch (e) {

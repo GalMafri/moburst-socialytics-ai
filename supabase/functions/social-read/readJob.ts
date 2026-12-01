@@ -9,7 +9,9 @@
 //   1. The profile's own record (one cheap profile run) gives its name,
 //      links and followers, and decides whether it is confirmed (confirm.ts).
 //      An unconfirmed profile is not read: the read is recorded as
-//      not_confirmed, with the reason, and the job ends.
+//      not_confirmed, with the reason, and the job ends. A missing own
+//      profile, or a competitor's that is missing or not the brand's, has its
+//      right handle searched for first (ownSearch.ts, competitorSearch.ts).
 //   2. The posts run reads the profile's posts since the window's first
 //      day: 90 days on the first read, 14 days after that, so each post is
 //      read in its first week and again once its engagement has settled.
@@ -33,6 +35,8 @@ import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatu
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { type Confirmation, confirmProfile } from "./confirm.ts";
 import { type FindBrandProfiles, searchMissingOwnProfile } from "./ownSearch.ts";
+import { type FindCompetitorProfiles, searchCompetitorProfile } from "./competitorSearch.ts";
+import { SEARCHED_REASONS } from "../_shared/competitive/competitorSwap.ts";
 import { ON_SITE_CONFIDENCE } from "./profiles.ts";
 import { isReadPlatform, type ProfileRecord, READERS, type ReadPost, type SocialReader } from "./readers/index.ts";
 import { answerErrors, NO_ITEMS } from "./readers/types.ts";
@@ -90,6 +94,8 @@ export interface ReadDeps {
   apify(job: ScheduledJob): ApifyClient;
   /** The brand profile search, charged to this job's client (ownSearch.ts); without it a missing own profile is only recorded. */
   findBrandProfiles?(job: ScheduledJob): FindBrandProfiles;
+  /** The same search for a competitor's real profile, charged to this job's client (competitorSearch.ts). */
+  findCompetitorProfiles?(job: ScheduledJob): FindCompetitorProfiles;
 }
 
 interface ProfileRow {
@@ -215,14 +221,17 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
     if (!confirmation.confirmed) {
       await finishRead(db, state.read_id, { status: "not_confirmed", reason: confirmation.reason, runs, followers: record?.followers ?? null }, now);
       must(await db.from("social_profiles").update({ last_read_status: "not_confirmed", updated_at: now.toISOString() }).eq("id", profile.id), "record the check on the profile");
-      // The client's own profile is not there: its right handle is looked for now (ownSearch.ts). A search that fails never fails the read.
+      // The client's own profile is not there, or a competitor's is missing or not the brand's: the right handle is looked
+      // for now (ownSearch.ts, competitorSearch.ts). A search that fails never fails the read.
       let searched: string | null | undefined;
-      if (confirmation.reason === "profile_not_found" && !profile.competitor_id && deps.findBrandProfiles) {
-        try {
+      try {
+        if (confirmation.reason === "profile_not_found" && !profile.competitor_id && deps.findBrandProfiles) {
           searched = (await searchMissingOwnProfile(db, profile, deps.findBrandProfiles(job), now)).found;
-        } catch (e) {
-          console.warn(`[social-read] the search for ${profile.platform} of client ${profile.client_id} failed:`, e instanceof Error ? e.message : String(e));
+        } else if (profile.competitor_id && SEARCHED_REASONS.has(confirmation.reason) && deps.findCompetitorProfiles) {
+          searched = (await searchCompetitorProfile(db, profile, deps.findCompetitorProfiles(job), now)).found;
         }
+      } catch (e) {
+        console.warn(`[social-read] the search for ${profile.platform} ${profile.handle} of client ${profile.client_id} failed:`, e instanceof Error ? e.message : String(e));
       }
       return {
         status: "done", reason: `Not read: ${confirmation.reason}.${searched ? ` Found ${searched} instead; it is read next.` : ""}`,

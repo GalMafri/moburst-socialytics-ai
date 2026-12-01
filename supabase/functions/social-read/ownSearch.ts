@@ -39,7 +39,12 @@ export interface OwnSearchProfile {
   handle_source: string;
 }
 
-export type FindBrandProfiles = (brand: { name: string; website: string | null }) => Promise<{ handles: DetectedHandle[]; ok: boolean }>;
+/**
+ * The brand profile search, told the handles ("platform:handle", lowercased) known to be missing: it leaves them out
+ * and searches the web for their platform even when the homepage links them (Olo, 29 Nov 2026: the homepage's
+ * Instagram handle does not exist, and the search used to stop there).
+ */
+export type FindBrandProfiles = (brand: { name: string; website: string | null }, opts: { skip: string[] }) => Promise<{ handles: DetectedHandle[]; ok: boolean }>;
 
 export interface OwnSearchResult {
   /** searched: the search ran; found: the handle recorded, when one was. */
@@ -61,7 +66,7 @@ export async function searchMissingOwnProfile(db: Db, profile: OwnSearchProfile,
   if (!client?.name) return { status: "kept" };
 
   const missing = new Set([...(await missingOwnHandles(db, profile.client_id)), `${profile.platform}:${clean(profile.handle).toLowerCase()}`]);
-  const found = await find({ name: String(client.name), website: client.website_url ? String(client.website_url) : null });
+  const found = await find({ name: String(client.name), website: client.website_url ? String(client.website_url) : null }, { skip: [...missing] });
   const pick = found.handles.find((h) => h.platform === profile.platform && clean(h.handle) && !missing.has(`${profile.platform}:${clean(h.handle).toLowerCase()}`));
   if (!pick) return { status: "searched", found: null };
 

@@ -88,7 +88,8 @@ describe("searchMissingOwnProfile", () => {
     const m = db();
     const find = found(["facebook", "acmefb"], ["instagram", "acme_old"], ["instagram", "acme.official"]);
     expect(await searchMissingOwnProfile(m.db, missing, find, NOW)).toEqual({ status: "searched", found: "acme.official" });
-    expect(find).toHaveBeenCalledWith({ name: "Acme", website: "https://acme.com" });
+    // Told the missing handle, so a homepage that links it does not stop the search.
+    expect(find).toHaveBeenCalledWith({ name: "Acme", website: "https://acme.com" }, { skip: ["instagram:acme_old"] });
     expect(m.rows("client_public_profiles")).toEqual([{ client_id: "c1", platform: "instagram", handle: "acme.official", url: "https://www.instagram.com/acme.official/", source: "search", updated_by: null, updated_at: NOW.toISOString() }]);
   });
 
@@ -98,7 +99,9 @@ describe("searchMissingOwnProfile", () => {
       { id: "p2", client_id: "c1", competitor_id: null, platform: "tiktok", handle: "acmetok", confirmed_reason: "profile_not_found" },
     ] });
     const tiktok = { ...missing, platform: "tiktok", handle: "acmetok" };
-    expect(await searchMissingOwnProfile(m.db, tiktok, found(["tiktok", "ACME_TT"]), NOW)).toEqual({ status: "searched", found: null });
+    const first = found(["tiktok", "ACME_TT"]);
+    expect(await searchMissingOwnProfile(m.db, tiktok, first, NOW)).toEqual({ status: "searched", found: null });
+    expect((first.mock.calls[0] as unknown[])[1]).toEqual({ skip: ["tiktok:acme_tt", "tiktok:acmetok"] });
     expect(await searchMissingOwnProfile(m.db, tiktok, found(["tiktok", "acme_tt"], ["tiktok", "acme"]), NOW)).toEqual({ status: "searched", found: "acme" });
     expect(m.rows("client_public_profiles").find((r) => r.platform === "tiktok")).toMatchObject({ handle: "acme", source: "search" });
   });

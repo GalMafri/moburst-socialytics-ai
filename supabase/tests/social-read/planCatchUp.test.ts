@@ -1,0 +1,119 @@
+// @vitest-environment node
+// The daily read round catches up on the competitor searches the reads are
+// owed: a selected competitor's profile found missing or not the brand's
+// before the search existed, and a competitor with no handle at all (HearMe,
+// 1 Dec 2026). Each is searched once, at most CATCH_UP_SEARCHES a round, never
+// in a dry run, and what a search finds is read in the same round.
+import { describe, expect, it, vi } from "vitest";
+import { CATCH_UP_SEARCHES, catchUpSearches, planReadRound } from "../../functions/social-read/plan";
+import { memDb } from "./memDb";
+
+const NOW = new Date("2026-12-01T03:00:00.000Z");
+
+const profile = (id: string, competitor: string | null, platform: string, handle: string, o: Record<string, unknown> = {}) => ({
+  id, client_id: "c1", competitor_id: competitor, platform, handle, url: `https://www.${platform}.com/${handle}`, handle_source: competitor ? "auto" : "website",
+  active: true, confirmed: false, confirmed_reason: "profile_not_found", last_read_at: null, last_read_status: "not_confirmed", searched_at: null, ...o,
+});
+
+function db() {
+  return memDb({
+    clients: [{ id: "c1", name: "Buzznow", website_url: "https://buzznow.com", archived_at: null, demo_job_id: null, exclude_from_reporting: false }],
+    competitor_sets: [{ id: "set1", client_id: "c1", status: "confirmed" }],
+    competitors: [
+      { id: "k1", set_id: "set1", client_id: "c1", name: "JustAnswer", website_url: "https://www.justanswer.com", is_selected: true, profile_searched_at: null },
+      { id: "k2", set_id: "set1", client_id: "c1", name: "HearMe", website_url: "https://hearme.co", is_selected: true, profile_searched_at: null },
+      { id: "k3", set_id: "set1", client_id: "c1", name: "Pearl", website_url: "https://pearl.com", is_selected: true, profile_searched_at: null },
+      { id: "k4", set_id: "set1", client_id: "c1", name: "Not chosen", website_url: "https://x.com", is_selected: false, profile_searched_at: null },
+    ],
+    competitor_handles: [
+      { competitor_id: "k1", client_id: "c1", platform: "facebook", handle: "justanswer", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 },
+      { competitor_id: "k1", client_id: "c1", platform: "linkedin", handle: "justanswer", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 },
+      { competitor_id: "k3", client_id: "c1", platform: "instagram", handle: "pearl", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 },
+      { competitor_id: "k3", client_id: "c1", platform: "tiktok", handle: "pearltok", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 },
+    ],
+    client_public_profiles: [{ client_id: "c1", platform: "instagram", handle: "buzznow", url: null, source: "person" }],
+    sprout_profiles: [],
+    social_profiles: [
+      profile("own", null, "instagram", "buzznow", { handle_source: "person", confirmed: true, confirmed_reason: "entered_by_person" }),
+      profile("fb", "k1", "facebook", "justanswer"),
+      profile("li", "k1", "linkedin", "justanswer", { searched_at: "2026-11-30T03:00:00.000Z" }),
+      profile("pi", "k3", "instagram", "pearl", { confirmed_reason: "private" }),
+      profile("pt", "k3", "tiktok", "pearltok", { confirmed_reason: "no_link_to_brand" }),
+    ],
+  });
+}
+
+const finder = (handles: Array<[string, string]> = []) => {
+  const calls: Array<{ client: string; name: string; skip: string[] }> = [];
+  const make = (client: string) => async (brand: { name: string }, opts: { skip: string[] }) => {
+    calls.push({ client, name: brand.name, skip: opts.skip });
+    return { ok: true, handles: handles.map(([platform, handle]) => ({ platform, handle, profile_url: null, confidence: 0.8 })) as never };
+  };
+  return { calls, make };
+};
+
+describe("catchUpSearches", () => {
+  it("picks the selected competitors' wrong profiles never searched for, and those with no handle", async () => {
+    const due = await catchUpSearches(db().db, "c1");
+    expect(due.profiles.map((p) => p.id).sort()).toEqual(["fb", "pt"]);
+    expect(due.bare.map((c) => c.name)).toEqual(["HearMe"]);
+    // The client's own read platforms.
+    expect(due.platforms).toEqual(["instagram"]);
+  });
+
+  it("leaves out a competitor already searched for, and a client with no own profile is searched on every read platform", async () => {
+    const m = db();
+    m.rows("competitors").find((c) => c.id === "k2")!.profile_searched_at = "2026-11-30T03:00:00.000Z";
+    m.rows("social_profiles").splice(0, 1);
+    const due = await catchUpSearches(m.db, "c1");
+    expect(due.bare).toEqual([]);
+    expect(due.platforms).toEqual(["instagram", "facebook", "tiktok", "linkedin"]);
+  });
+});
+
+describe("planReadRound's catch-up", () => {
+  it("a dry run only counts the searches due", async () => {
+    const m = db();
+    const f = finder();
+    const round = await planReadRound(m.db, NOW, { dryRun: true, findCompetitorProfiles: f.make });
+    expect(round.searches).toEqual({ due: 3, run: 0, found: 0 });
+    expect(f.calls).toEqual([]);
+    expect(m.writes).toEqual([]);
+  });
+
+  it("runs each search once, charged to the client, and reads what it finds in the same round", async () => {
+    const m = db();
+    const f = finder([["facebook", "justanswerus"], ["instagram", "hearme.app"]]);
+    const round = await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: f.make });
+    expect(round.searches).toEqual({ due: 3, run: 3, found: 2 });
+    expect(f.calls.map((c) => `${c.client}:${c.name}`).sort()).toEqual(["c1:HearMe", "c1:JustAnswer", "c1:Pearl"]);
+    expect(m.rows("competitor_handles").find((h) => h.competitor_id === "k1" && h.platform === "facebook")).toMatchObject({ handle: "justanswerus", source: "search" });
+    expect(m.rows("competitor_handles").find((h) => h.competitor_id === "k2")).toMatchObject({ platform: "instagram", handle: "hearme.app", source: "search" });
+    expect(round.reads.map((r) => r.handle).sort()).toEqual(["buzznow", "hearme.app", "justanswerus"]);
+    expect(m.rows("social_profiles").find((p) => p.id === "fb")).toMatchObject({ active: false, searched_at: NOW.toISOString() });
+    // Nothing is searched twice.
+    const again = await planReadRound(m.db, new Date(NOW.getTime() + 86_400_000), { dryRun: false, findCompetitorProfiles: f.make });
+    expect(again.searches).toEqual({ due: 0, run: 0, found: 0 });
+    expect(f.calls).toHaveLength(3);
+  });
+
+  it("stops at CATCH_UP_SEARCHES a round", async () => {
+    const m = db();
+    for (let i = 0; i < CATCH_UP_SEARCHES + 2; i++) {
+      m.rows("competitors").push({ id: `x${i}`, set_id: "set1", client_id: "c1", name: `Bare ${i}`, website_url: `https://bare${i}.com`, is_selected: true, profile_searched_at: null });
+    }
+    const f = finder();
+    const round = await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: f.make });
+    expect(round.searches.run).toBe(CATCH_UP_SEARCHES);
+    expect(f.calls).toHaveLength(CATCH_UP_SEARCHES);
+  });
+
+  it("a search that fails never fails the round", async () => {
+    const m = db();
+    const make = () => vi.fn(async () => { throw new Error("Firecrawl is down"); });
+    const round = await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: make });
+    expect(round.searches).toMatchObject({ run: 3, found: 0 });
+    expect(round.queued).toBeGreaterThan(0);
+    expect(m.rows("social_profiles").find((p) => p.id === "fb")!.searched_at ?? null).toBeNull();
+  });
+});
