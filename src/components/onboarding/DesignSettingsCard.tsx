@@ -32,6 +32,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent } from "@/components/ui/card";
 import { SetupSection } from "@/components/onboarding/SetupSection";
+import { Hint, StatusPill } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -292,12 +293,16 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
     <SetupSection
       eyebrow="Designs"
       title="Design settings"
-      description={
-        <>
-          Every design is built from these, only when someone asks for one.
-          <span className="block mt-2">{origin || "Worked out from the client's logo and posts once those are read."}</span>
-        </>
-      }
+      description="Every design is built from these, only when someone asks for one."
+      meta={origin ? (
+        <Hint text={origin}>
+          <span tabIndex={0} data-testid="design-settings-origin" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            {data?.settings?.source === "lifecycle"
+              ? <StatusPill tone="accent">Worked out automatically</StatusPill>
+              : <StatusPill tone="success">Set by your team</StatusPill>}
+          </span>
+        </Hint>
+      ) : undefined}
     >
       <div className="grid gap-6 xl:grid-cols-[1fr_220px]">
         <div className="space-y-6">

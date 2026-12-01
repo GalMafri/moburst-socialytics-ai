@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles of the database and the session. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { tooltipOf } from "../tooltipText";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrategyOnlyGate } from "@/components/clients/StrategyOnly";
@@ -55,7 +56,10 @@ describe("a strategy-only client's page", () => {
   it("shows the one sentence in place of the content, under the page's own title", async () => {
     mount();
     expect(await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" })).toBeInTheDocument();
-    expect(screen.getByText(LINE)).toBeInTheDocument();
+    // The amber badge the dashboard uses, with the longer sentence in its tooltip only.
+    expect(screen.getByText("No social accounts")).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId("no-accounts-badge"))).toBe(LINE);
+    expect(screen.queryByText(LINE)).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Analytics");
     expect(screen.queryByText("Planned posts and figures")).not.toBeInTheDocument();
   });
@@ -71,7 +75,7 @@ describe("a strategy-only client's page", () => {
     w.auth = { isMoburstStaff: false, isClient: true, user: { _id: "client-user-1" } };
     mount();
     const heading = await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" });
-    expect(screen.getByText(CLIENT_LINE)).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId("no-accounts-badge"))).toBe(CLIENT_LINE);
     // The name of the tool the team connects accounts in is for staff only.
     expect(heading.closest("main")!.textContent).not.toMatch(/Sprout/);
     expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/clients/c1/calendar"]);

@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LogoFileField } from '../components/onboarding/LogoFileField';
+import { infoOf } from './tooltipText';
 const f = vi.hoisted(() => ({ upload: vi.fn(), publicUrl: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: () => ({ upload: f.upload, getPublicUrl: f.publicUrl }) } } }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -37,8 +38,9 @@ it('shows the logo on file with replace and remove', () => {
   expect(onChange).toHaveBeenCalledWith('');
 });
 
-it('says where the logo comes from when none is uploaded, without calling the app "the product"', () => {
+it('says where the logo comes from when none is uploaded, in the info icon, without calling the app "the product"', async () => {
   render(<LogoFileField clientId="client-1" clientName="Moburst" logoUrl="" onChange={vi.fn()} />);
-  expect(document.body.textContent).not.toMatch(/the product/i);
-  expect(screen.getByText(/When none is here, the logo is taken from the client's website\./)).toBeInTheDocument();
+  const tip = await infoOf('the logo file');
+  expect(tip).toBe("PNG, JPG or WebP under 5 MB. A transparent PNG works best. Without one, the website's logo is used.");
+  expect(`${document.body.textContent} ${tip}`).not.toMatch(/the product/i);
 });

@@ -1,6 +1,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { tooltipOf } from './tooltipText';
 import { AutomaticBrandReferences } from '../components/onboarding/AutomaticBrandReferences';
 import { checkedLine, chosenLine, copyLines, lookLine, OCCASION_WORDS, ownerLine, platformLines, type RefsStep } from '../lib/designReferences';
 
@@ -39,6 +40,8 @@ const platforms = {
 };
 const voice = { overall: { summary: 'Plain.' }, thin: { TikTok: 3 } };
 
+
+const tileIn = (row: string, platform: string) => document.querySelector(`[data-tile-row="${row}"] [data-platform-tile="${platform}"]`) as HTMLElement;
 function mount(ready = vi.fn(), over: { result?: Record<string, unknown>; client?: Record<string, unknown> } = {}) {
   f.client = { harvested_design_references: library, design_style_synthesis: synthesis, social_voice: voice, design_references: ['c/upload.png'], ...over.client };
   f.step = { status: 'done', done_at: '2026-11-02T08:00:00Z', attempted_at: '2026-11-02T08:00:00Z', result: { platforms, ...over.result } };
@@ -50,20 +53,25 @@ describe('what the card says', () => {
   it('says when the posts were checked, when the look was learned, and how each platform stands, for designs and for copy', async () => {
     const ready = vi.fn();
     mount(ready);
-    expect(await screen.findByText('Checked for new posts Nov 2, 2026. Look learned Oct 28, 2026 from 11 posts.')).toBeInTheDocument();
-    for (const line of [
-      'Instagram: 6 posts, newest Oct 27.',
-      'LinkedIn: 2 posts. LinkedIn designs follow the Instagram look until there are 4.',
-      'TikTok: no designed posts yet. TikTok designs follow the Instagram look until there are 4.',
-      "TikTok: 3 posts. TikTok copy follows the brand's overall voice until there are 5.",
-      'New look in posts since Oct 20, 2026: A coral and navy palette with a serif headline.',
-    ]) expect(screen.getByText(line)).toBeInTheDocument();
+    // The check's state is two badges.
+    expect(await screen.findByText('Checked Nov 2')).toBeInTheDocument();
+    expect(screen.getByText('Look learned Oct 28, 11 posts')).toBeInTheDocument();
+    // Each platform is a tile; its sentence is the tile's tooltip.
+    for (const [row, platform, line] of [
+      ['Designs', 'Instagram', 'Instagram: 6 posts, newest Oct 27.'],
+      ['Designs', 'LinkedIn', 'LinkedIn: 2 posts. LinkedIn designs follow the Instagram look until there are 4.'],
+      ['Designs', 'TikTok', 'TikTok: no designed posts yet. TikTok designs follow the Instagram look until there are 4.'],
+      ['Copy', 'TikTok', "TikTok: 3 posts. TikTok copy follows the brand's overall voice until there are 5."],
+    ]) expect(await tooltipOf(tileIn(row, platform))).toBe(line);
+    expect(await tooltipOf(screen.getByTestId('refs-look'))).toBe('New look in posts since Oct 20, 2026: A coral and navy palette with a serif headline.');
+    // No hidden copies of those sentences on the page.
+    expect(screen.queryByText('Instagram: 6 posts, newest Oct 27.')).toBeNull();
     expect(ready).toHaveBeenCalledWith(synthesis, 3);
   });
 
   it('has no button to refresh, starts nothing when the page opens, and uses no developer words or British spellings', async () => {
     const view = mount();
-    await screen.findByText(/Checked for new posts/);
+    await screen.findByText('Checked Nov 2');
     expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
     expect(f.invoke).not.toHaveBeenCalled();
     expect(f.rpc).not.toHaveBeenCalled();
@@ -224,11 +232,12 @@ describe('whose library it is', () => {
   it("shows a library the team chose with its sentence, without the per-platform design lines, and offers recent everyday posts with Add", async () => {
     f.rpc.mockResolvedValue({ data: {}, error: null });
     const view = mount(vi.fn(), theirs);
-    expect(await screen.findByText('Designs use the 3 references your team chose. New posts are not added on their own.')).toBeInTheDocument();
+    expect(await screen.findByText('Team picks only')).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId('refs-owner'))).toBe('Designs use the 3 references your team chose. New posts are not added on their own.');
     expect(screen.queryByText('Designs')).toBeNull();
-    expect(screen.queryByText('Instagram: 6 posts, newest Oct 27.')).toBeNull();
-    // The copy lines stay.
-    expect(screen.getByText("TikTok: 3 posts. TikTok copy follows the brand's overall voice until there are 5.")).toBeInTheDocument();
+    expect(document.querySelector('[data-tile-row="Designs"]')).toBeNull();
+    // The copy tiles stay.
+    expect(await tooltipOf(tileIn('Copy', 'TikTok'))).toBe("TikTok: 3 posts. TikTok copy follows the brand's overall voice until there are 5.");
     expect(screen.getAllByRole('group', { name: 'Uploaded by the team' })).toHaveLength(3);
     expect(screen.getByText('Recent everyday posts (not used in designs)')).toBeInTheDocument();
     const offered = screen.getByRole('group', { name: 'Instagram post, Nov 12' });
@@ -265,11 +274,13 @@ describe('whose library it is', () => {
   it('lists the posts left out for an occasion in a closed list, each with what it was made for, and Use anyway keeps one', async () => {
     f.rpc.mockResolvedValue({ data: {}, error: null });
     const view = mount(vi.fn(), automatic);
-    expect(await screen.findByText("Designs use this client's everyday posts, picked from its accounts every week.")).toBeInTheDocument();
+    expect(await screen.findByText('Everyday posts')).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId('refs-owner'))).toBe("Designs use this client's everyday posts, picked from its accounts every week.");
     // One upload chosen so far.
-    expect(screen.getByText('Your team has chosen 1 reference. With 3 or more, designs use only the references your team chose.')).toBeInTheDocument();
-    // An automatic library keeps its per-platform lines.
-    expect(screen.getByText('Instagram: 6 posts, newest Oct 27.')).toBeInTheDocument();
+    expect(screen.getByText('1 of 3 picked')).toBeInTheDocument();
+    expect(await tooltipOf(screen.getByTestId('refs-progress'))).toBe('Your team has chosen 1 reference. With 3 or more, designs use only the references your team chose.');
+    // An automatic library keeps its per-platform tiles.
+    expect(tileIn('Designs', 'Instagram')).not.toBeNull();
     const list = screen.getByText('Left out: made for an occasion (5)').closest('details')!;
     expect(list).not.toHaveAttribute('open');
     for (const label of ['Holiday or season', 'Awareness day or month', 'Dated event', 'Named person', 'Contest or game']) expect(within(list).getByText(label)).toBeInTheDocument();
@@ -285,7 +296,7 @@ describe('whose library it is', () => {
     const used = screen.getByRole('group', { name: 'Instagram post, Oct 31' });
     expect(within(used).getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'true');
     // Two chosen now: the upload and this post.
-    expect(screen.getByText('Your team has chosen 2 references. With 3 or more, designs use only the references your team chose.')).toBeInTheDocument();
+    expect(screen.getByText('2 of 3 picked')).toBeInTheDocument();
 
     // Leaving it out afterwards puts it in the list of posts left out, where it can be used again.
     fireEvent.click(within(used).getByRole('button', { name: 'Leave out' }));
@@ -306,10 +317,10 @@ describe('whose library it is', () => {
 
   it('shows the card as it was for a result from before the rule', async () => {
     mount();
-    await screen.findByText(/Checked for new posts/);
+    await screen.findByText('Checked Nov 2');
     expect(screen.getByText('Designs')).toBeInTheDocument();
-    expect(screen.queryByText(/Designs use/)).toBeNull();
-    expect(screen.queryByText(/Your team has chosen/)).toBeNull();
+    expect(screen.queryByTestId('refs-owner')).toBeNull();
+    expect(screen.queryByTestId('refs-progress')).toBeNull();
     expect(screen.queryByText('Recent everyday posts (not used in designs)')).toBeNull();
     expect(screen.queryByText(/Left out: made for an occasion/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add' })).toBeNull();
@@ -326,7 +337,7 @@ describe('whose library it is', () => {
 
   it('shows each platform as a small tile, green once it has its own design rules', async () => {
     mount();
-    await screen.findByText(/Checked for new posts/);
+    await screen.findByText('Checked Nov 2');
     const tile = (p: string) => document.querySelector(`[data-platform-tile="${p}"]`) as HTMLElement;
     expect(tile('Instagram').dataset.ready).toBe('true');
     expect(tile('Instagram').textContent).toContain('Instagram 4/4');

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 /**
  * A band on the client setup page: an eyebrow and a title across the top,
  * with the form below it at full width. What the section is for sits in an
- * info icon beside the title (and is read out with it), so the page shows
+ * info icon beside the title ("About <title>"), so the page shows
  * its fields instead of a column of explanations.
  */
 export function SetupSection({ id, eyebrow, title, description, meta, action, children, className }: {
@@ -30,7 +30,6 @@ export function SetupSection({ id, eyebrow, title, description, meta, action, ch
             {title}
             {description && <InfoTip text={description} label={`About ${name}`} />}
           </h2>
-          {description && <div className="sr-only">{description}</div>}
           {meta && <div className="flex flex-wrap items-center gap-2 pt-1">{meta}</div>}
         </div>
         {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}

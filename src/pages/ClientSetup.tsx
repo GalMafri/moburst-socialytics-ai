@@ -125,15 +125,10 @@ const PILLAR_SOURCES: Record<string, string> = {
 type Row = Record<string, any>;
 interface SproutProfile { id: string | number; name?: string; native_name?: string; network_type?: string; network_display?: string; native_link?: string; missing?: boolean; declined?: { brand?: string; declined_at?: string } | null }
 
-/** Where a value came from, in an info icon beside its label (and read out with it); nothing when nobody set it yet. */
-function Origin({ children }: { children: React.ReactNode }) {
+/** Where a value came from, in an info icon beside its label; nothing when nobody set it yet. `about` names the icon ("About the time zone"). */
+function Origin({ about, children }: { about: string; children: React.ReactNode }) {
   if (!children) return null;
-  return (
-    <span className="inline-flex items-center">
-      <InfoTip text={children} label="Where this comes from" />
-      <span className="sr-only">{children}</span>
-    </span>
-  );
+  return <InfoTip text={children} label={`About ${about}`} />;
 }
 
 /** A field's label with its badges and info icon on the same line. */
@@ -482,12 +477,12 @@ export default function ClientSetup() {
                     {clientId && brandReadOn && (
                       <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />}>Read {brandReadOn}</StatusPill>
                     )}
-                    <Origin>
+                    <Origin about="the website">
                       {clientId && brandReadOn
                         ? `The brand, logo, location, time zone and language are read from the website, last on ${brandReadOn}, and again whenever it changes.`
                         : "The brand, logo, location, time zone and language are read from the website."}
                     </Origin>
-                    {facts.website && <Origin>{facts.website}</Origin>}
+                    {facts.website && <Origin about="the website check">{facts.website}</Origin>}
                   </FieldHead>
                   <div className="flex gap-2 items-start flex-wrap sm:flex-nowrap">
                     <Input id="client-website" value={form.website_url} onChange={(e) => set("website_url", e.target.value)} placeholder="https://example.com" />
@@ -497,7 +492,7 @@ export default function ClientSetup() {
 
                 <div className="space-y-2">
                   <FieldHead htmlFor="client-timezone" label="Client time zone">
-                    <Origin>
+                    <Origin about="the time zone">
                       {by("timezone") === "person"
                         ? "Set by your team. Socialytics keeps it as it is."
                         : facts.timezone
@@ -561,7 +556,7 @@ export default function ClientSetup() {
             <SetupSection eyebrow="Audience" title="Platforms, regions and languages">
                 <div className="space-y-2">
                   <FieldHead label="Primary platforms">
-                    <Origin>
+                    <Origin about="the platforms">
                       {by("primary_platforms") === "person"
                         ? "Set by your team. These platforms get content recommendations and calendar posts."
                         : by("primary_platforms") === "lifecycle"
@@ -583,7 +578,7 @@ export default function ClientSetup() {
                 </div>
                 <div className="space-y-2">
                   <FieldHead label="Geographic focus">
-                    <Origin>{by("geo") === "lifecycle" ? `${facts.regions || "Read from the website."} You can change it here.` : ""}</Origin>
+                    <Origin about="the regions">{by("geo") === "lifecycle" ? `${facts.regions || "Read from the website."} You can change it here.` : ""}</Origin>
                   </FieldHead>
                   <div className="flex flex-wrap gap-2">
                     {geoOptions.map((g) => {
@@ -599,7 +594,7 @@ export default function ClientSetup() {
                 </div>
                 <div className="space-y-2">
                   <FieldHead label="Content languages">
-                    <Origin>{`${by("language") === "lifecycle" ? `${facts.languages || "Read from the website."} ` : ""}Copy is written in these languages, and trends include posts in any of them.`}</Origin>
+                    <Origin about="the languages">{`${by("language") === "lifecycle" ? `${facts.languages || "Read from the website."} ` : ""}Copy is written in these languages, and trends include posts in any of them.`}</Origin>
                   </FieldHead>
                   <div className="flex flex-wrap gap-2">
                     {languageOptions.map((l) => {
@@ -665,7 +660,7 @@ export default function ClientSetup() {
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <Label>Content pillars</Label>
-                      <Origin>
+                      <Origin about="the pillars">
                         {by("content_pillars") === "person"
                           ? "Set by your team. Socialytics keeps them as they are."
                           : facts.brief.startsWith("Written once")
@@ -707,7 +702,7 @@ export default function ClientSetup() {
 
                 <div className="space-y-2">
                   <FieldHead label="Social keywords">
-                    <Origin>{`Phrases for the brand's space, used for competitor matching and reports.${by("social_keywords") === "lifecycle" ? " Read with the pillars; you can change any of them here." : ""}`}</Origin>
+                    <Origin about="the keywords">{`Phrases for the brand's space, used for competitor matching and reports.${by("social_keywords") === "lifecycle" ? " Read with the pillars; you can change any of them here." : ""}`}</Origin>
                   </FieldHead>
                   <div className="flex flex-wrap gap-2 mb-2">
                     {form.social_keywords.map((k) => (
@@ -763,7 +758,7 @@ export default function ClientSetup() {
                 {!chosenFailed && (competitorNames.length > 0 || facts.competitors.tracking) && (
                   <div className="space-y-2">
                     <FieldHead label="Competitors chosen">
-                      {facts.competitors.tracking && <Origin>{facts.competitors.tracking}</Origin>}
+                      {facts.competitors.tracking && <Origin about="the competitors">{facts.competitors.tracking}</Origin>}
                     </FieldHead>
                     {competitorNames.length > 0 && (
                       <div className="flex flex-wrap gap-2">
@@ -794,7 +789,7 @@ export default function ClientSetup() {
                 </div>
                 <LogoFileField clientId={clientId} clientName={form.name} logoUrl={form.logo_url} onChange={(url) => set("logo_url", url)} />
                 {(facts.logo || by("logo_url") === "lifecycle") && (
-                  <div className="flex items-center gap-2 t-label">Logo source <Origin>{facts.logo || "The logo on file was taken from the client's website."}</Origin></div>
+                  <div className="flex items-center gap-2 t-label">Logo source <Origin about="the logo">{facts.logo || "The logo on file was taken from the client's website."}</Origin></div>
                 )}
                 <details className="space-y-3"><summary className="cursor-pointer t-secondary">Brand documents and references</summary>
                   <BrandBookUpload
@@ -816,7 +811,7 @@ export default function ClientSetup() {
                 </details>
                 <div className="space-y-2">
                   <FieldHead htmlFor="brief-text" label="Brief text">
-                    <Origin>
+                    <Origin about="the brief">
                       {by("brief_text") === "lifecycle"
                         ? `${facts.brief || `Written by Socialytics from ${client?.strategy_doc_file_path ? "the strategy document" : "the website"}.`} You can rewrite it; Socialytics never replaces your version.`
                         : by("brief_text") === "person" ? "" : facts.brief}
@@ -969,7 +964,6 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
               <Switch className="mt-0.5" checked={active} disabled={toggle.isPending} onCheckedChange={(v) => toggle.mutate({ kind, active: v })} aria-label={`${label} on or off`} />
               <div className="space-y-1 min-w-0">
                 <p className="t-h4 flex items-center gap-2">{label} <InfoTip text={description} label={`About the ${label.toLowerCase()}`} /></p>
-                <span className="sr-only">{description}</span>
                 {lines.map((line) => <p key={line} className="t-label">{line}</p>)}
               </div>
             </div>

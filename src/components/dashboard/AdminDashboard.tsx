@@ -293,11 +293,6 @@ export function AdminDashboard() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      {canRunAnalysis && !client.archived_at && !closed && (
-                        <Button size="sm" onClick={() => navigate(`/clients/${client.id}/analyze`)}>
-                          <Play /> Run monthly report
-                        </Button>
-                      )}
                       <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon-sm" aria-label="More actions">
@@ -372,7 +367,8 @@ export function AdminDashboard() {
                     {canRunAnalysis && !client.archived_at && (
                       <Button size="sm" onClick={() => navigate(`/clients/${client.id}/competitive/run`)}><Play /> Run competitive analysis</Button>
                     )}
-                    <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+                    <div className="grid gap-2 grid-cols-2 sm:grid-cols-3">
+                      {canRunAnalysis && !client.archived_at && !closed && <PageTile icon={Play} label="Run monthly report" onClick={() => navigate(`/clients/${client.id}/analyze`)} />}
                       <PageTile icon={Settings} label="Client setup" onClick={() => navigate(`/clients/${client.id}/setup`)} />
                       {canRunAnalysis && !client.archived_at && <PageTile icon={Crosshair} label="Edit competitors" onClick={() => navigate(`/clients/${client.id}/competitive`)} />}
                       {!closed && <PageTile icon={FileText} label="Monthly reports" onClick={() => navigate(`/clients/${client.id}/reports`)} />}

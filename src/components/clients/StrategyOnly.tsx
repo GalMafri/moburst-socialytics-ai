@@ -20,7 +20,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { Hint, StatusPill } from "@/components/ui/hint";
 import { strategyOnlyLead, strategyOnlyOpens, useStrategyOnlyClients } from "@/lib/strategyOnly";
@@ -42,7 +41,9 @@ export function StrategyOnlyLinks({ clientId, setup = true, quiet = false }: { c
 }
 
 /**
- * The sentence, as an empty state. `clientName` saves the read when the
+ * The notice: an amber "No social accounts" badge (its tooltip says what
+ * opens once accounts are connected), the client's state as a short
+ * heading on a full page, and the ways on. `clientName` saves the read when the
  * screen already has it; `compact` is the form for inside a card, and
  * `setupLink={false}` is for a card that has its own way to the setup page.
  */
@@ -59,30 +60,38 @@ export function StrategyOnlyNotice({ clientId, clientName, compact = false, setu
   });
   const lead = strategyOnlyLead(clientName ?? named.data);
   const opens = strategyOnlyOpens(!!isMoburstStaff);
+  // An amber badge whose tooltip says what opens once accounts are connected.
+  const badge = (
+    <Hint text={opens}>
+      <span tabIndex={0} data-testid="no-accounts-badge" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <StatusPill tone="warning" icon={<Plug aria-hidden />}>No social accounts</StatusPill>
+      </span>
+    </Hint>
+  );
   if (compact) {
-    // Inside a card: an amber badge, the sentence in its tooltip (and read out with it), and the notice's own two links.
+    // Inside a card: the badge, the client's state in its tooltip, and the notice's own two links.
     return (
       <div data-testid="strategy-only-notice" className="rounded-[12px] border border-warning/25 bg-warning/5 p-inner flex flex-wrap items-center gap-2">
-        <Hint text={<span className="block space-y-1"><span className="block font-semibold">{lead}</span><span className="block">{opens}</span></span>}>
-          <span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        <Hint text={`${lead}. ${opens}`}>
+          <span tabIndex={0} data-testid="no-accounts-badge" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <StatusPill tone="warning" icon={<Plug aria-hidden />}>No social accounts</StatusPill>
           </span>
         </Hint>
-        <span className="sr-only"><span>{lead}</span> <span>{opens}</span></span>
         <div className="flex flex-wrap gap-2 sm:ml-auto">
           {isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} quiet /> : <CalendarLink clientId={clientId} primary={false} />}
         </div>
       </div>
     );
   }
+  // In place of a page: the badge, one short heading, and the ways on.
   return (
-    <EmptyState
-      icon={Compass}
-      compact={compact}
-      title={lead}
-      description={opens}
-      action={isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} /> : <CalendarLink clientId={clientId} primary />}
-    />
+    <div data-testid="strategy-only-notice" className="glass flex flex-col items-center text-center gap-3 px-card py-10">
+      {badge}
+      <h2 className="t-h3">{lead}</h2>
+      <div className="flex flex-wrap justify-center gap-2 pt-1">
+        {isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} /> : <CalendarLink clientId={clientId} primary />}
+      </div>
+    </div>
   );
 }
 

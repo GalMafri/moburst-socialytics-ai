@@ -231,18 +231,23 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
       title={<>Brand references <InfoTip label="About brand references" text="Everyday posts from the client's accounts, picked every week. Posts made for an occasion are left out. With 3 or more team picks, designs use only those." /></>}
     />
     <CardContent className="space-y-4">
-      {/* Where the check stands, as badges; the full sentence is read out once. */}
-      {(badges.length > 0 || whose || progress || look) && <div className="flex flex-wrap items-center gap-2">
-        {status && <span role={busy ? 'status' : undefined} className="sr-only">{status}</span>}
-        {badges.map((b) => <StatusPill key={b.text} tone={b.tone} icon={b.busy ? <Loader2 className="animate-spin" aria-hidden /> : undefined}><span aria-hidden>{b.text}</span></StatusPill>)}
-        {whose && <Hint text={whose}><span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          <StatusPill icon={<Users aria-hidden />}>{owner === 'person' ? 'Team picks only' : 'Everyday posts'}<span className="sr-only">{whose}</span></StatusPill>
+      {/* Where the check stands, as badges. */}
+      {(badges.length > 0 || whose || progress || look) && <div className="flex flex-wrap items-center gap-2" data-testid="reference-badges">
+        {badges.map((b) => {
+          const pill = <StatusPill tone={b.tone} icon={b.busy ? <Loader2 className="animate-spin" aria-hidden /> : undefined}>{b.text}</StatusPill>;
+          // A wait says why in its tooltip.
+          return b.tone === 'warning' && status
+            ? <Hint key={b.text} text={status}><span tabIndex={0} data-testid="refs-wait" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{pill}</span></Hint>
+            : <span key={b.text} role={b.busy ? 'status' : undefined}>{pill}</span>;
+        })}
+        {whose && <Hint text={whose}><span tabIndex={0} data-testid="refs-owner" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <StatusPill icon={<Users aria-hidden />}>{owner === 'person' ? 'Team picks only' : 'Everyday posts'}</StatusPill>
         </span></Hint>}
-        {progress && <Hint text={progress}><span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          <StatusPill tone="accent">{chosen} of 3 picked<span className="sr-only">{progress}</span></StatusPill>
+        {progress && <Hint text={progress}><span tabIndex={0} data-testid="refs-progress" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <StatusPill tone="accent">{chosen} of 3 picked</StatusPill>
         </span></Hint>}
-        {look && <Hint text={look}><span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-          <StatusPill tone="accent" icon={<Sparkles aria-hidden />}>New look<span className="sr-only">{look}</span></StatusPill>
+        {look && <Hint text={look}><span tabIndex={0} data-testid="refs-look" className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <StatusPill tone="accent" icon={<Sparkles aria-hidden />}>New look</StatusPill>
         </span></Hint>}
       </div>}
       {(showDesignLines || voiceTiles.length > 0) && <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -296,13 +301,12 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
 function TileRow({ label, tiles }: { label: string; tiles: PlatformTile[] }) {
   return <div className="space-y-1.5">
     <p className="t-label">{label}</p>
-    <ul className="flex flex-wrap gap-2">
+    <ul data-tile-row={label} className="flex flex-wrap gap-2">
       {tiles.map((t) => <li key={t.platform}>
         <Hint text={t.line}>
           <span tabIndex={0} data-platform-tile={t.platform} data-ready={t.ready ? 'true' : 'false'} className={`inline-flex items-center gap-2 rounded-[12px] border px-2.5 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${t.ready ? 'border-success/25 bg-success/10 text-success' : 'border-white/[0.08] bg-[rgba(255,255,255,0.03)] text-muted-foreground'}`}>
             <PlatformIcon platform={t.platform} className="h-4 w-4" />
-            <span aria-hidden className="t-badge">{`${platformName(t.platform)} ${t.count}/${t.target}`}</span>
-            <span className="sr-only">{t.line}</span>
+            <span className="t-badge">{`${platformName(t.platform)} ${t.count}/${t.target}`}</span>
           </span>
         </Hint>
       </li>)}

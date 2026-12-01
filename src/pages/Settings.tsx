@@ -4,7 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Section } from "@/components/ui/section";
 import { useToast } from "@/hooks/use-toast";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import { HubCompanySync } from "@/components/HubCompanySync";
 import { HiggsfieldConnection } from "@/components/settings/HiggsfieldConnection";
@@ -68,8 +68,6 @@ export default function Settings() {
       <HiggsfieldConnection />
 
       <GoogleSlidesConnection signInResult={googleFailure} />
-
-      <p className="t-secondary" data-testid="api-moved">API keys and docs moved to <Link to="/api-access?tab=tokens" className="text-primary underline-offset-4 hover:underline">API</Link>.</p>
 
       <Section layout="split" eyebrow="Data" title="Sprout Social" description="Connected once for the whole workspace.">
         <div className="glass-inner p-inner flex items-start gap-3">

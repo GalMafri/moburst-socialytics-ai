@@ -36,5 +36,6 @@ it('reads the check again after a saved choice starts it', async () => {
   await waitFor(() => expect(f.rpc).toHaveBeenCalledTimes(1));
   // Expected: the card reads its state again and says it is checking. Actual: no read, no status.
   await waitFor(() => expect(f.stepReads).toBeGreaterThan(readsBefore), { timeout: 3000 });
-  expect(await screen.findByText("Checking the client's posts for new designs.")).toBeInTheDocument();
+  expect(await screen.findByText('Checking posts')).toBeInTheDocument();
+  expect(screen.getByText('Checking posts').closest('[role=status]')).not.toBeNull();
 });

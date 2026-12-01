@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { infoOf, tooltipOf } from './tooltipText';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ClientSetup from '@/pages/ClientSetup';
@@ -83,17 +84,17 @@ afterEach(() => { cleanup(); });
 
 it('states what the product read from the profiles as facts with dates and counts, and starts nothing on opening', async () => {
   mount();
-  expect(await screen.findByText('No website found yet. Looked through 214 posts from the last 12 months and searched the web for Olo on Nov 3, 2026.')).toBeInTheDocument();
-  expect(await screen.findByText("Worked out from where most of the client's followers are (Austin). You can change it here.")).toBeInTheDocument();
-  expect(screen.getByText("From where the client's followers are: United States 70%, United Kingdom 30%. You can change it here.")).toBeInTheDocument();
-  expect(screen.getByText(/From the client's posts: English in 9 of 12, Spanish in 3 of 12\./)).toBeInTheDocument();
+  expect(await infoOf('the website check')).toBe('No website found yet. Looked through 214 posts from the last 12 months and searched the web for Olo on Nov 3, 2026.');
+  expect(await infoOf('the time zone')).toBe("Worked out from where most of the client's followers are (Austin). You can change it here.");
+  expect(await infoOf('the regions')).toBe("From where the client's followers are: United States 70%, United Kingdom 30%. You can change it here.");
+  expect(await infoOf('the languages')).toMatch(/From the client's posts: English in 9 of 12, Spanish in 3 of 12\./);
   expect(f.rpcs).toEqual([]);
 });
 
 it('says where the logo and the brief came from', async () => {
   mount('brief');
-  expect(await screen.findByText("From the client's LinkedIn profile picture, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.")).toBeInTheDocument();
-  expect(screen.getByText("Drafted from the client's posts on Nov 3, 2026. You can rewrite it; Socialytics never replaces your version.")).toBeInTheDocument();
+  expect(await infoOf('the logo')).toBe("From the client's LinkedIn profile picture, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.");
+  expect(await infoOf('the brief')).toBe("Drafted from the client's posts on Nov 3, 2026. You can rewrite it; Socialytics never replaces your version.");
 });
 
 it('says a logo and a time zone from the LinkedIn page came from the page, never from the website', async () => {
@@ -103,17 +104,16 @@ it('says a logo and a time zone from the LinkedIn page came from the page, never
     field_sources: { ...f.client.field_sources, timezone: { by: 'lifecycle', from: 'profile_address' }, logo_url: { by: 'lifecycle', at: NOW, from: 'linkedin_page' } },
   };
   mount();
-  expect(await screen.findByText("Worked out from the address on the client's LinkedIn page. You can change it here.")).toBeInTheDocument();
+  expect(await infoOf('the time zone')).toBe("Worked out from the address on the client's LinkedIn page. You can change it here.");
   cleanup();
   mount('brief');
-  expect(await screen.findByText("From the logo on the client's LinkedIn page, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.")).toBeInTheDocument();
-  expect(screen.queryByText("The logo on file was taken from the client's website.")).toBeNull();
+  expect(await infoOf('the logo')).toBe("From the logo on the client's LinkedIn page, Nov 3, 2026. The website's logo replaces it once the website is found; a logo you upload is kept.");
 });
 
 it('says a time zone from the agency is the one most of the agency\'s clients use', async () => {
   f.client = { ...f.client, timezone: 'America/New_York', location: { source: 'agency', timezone: 'America/New_York', country: null, website: null }, field_sources: { ...f.client.field_sources, timezone: { by: 'lifecycle', from: 'agency' } } };
   mount();
-  expect(await screen.findByText("Worked out from the time zone most of the agency's clients use, until the client's own location is found. You can change it here.")).toBeInTheDocument();
+  expect(await infoOf('the time zone')).toBe("Worked out from the time zone most of the agency's clients use, until the client's own location is found. You can change it here.");
 });
 
 it('says why tracking waits as a plain fact', async () => {
@@ -134,8 +134,9 @@ it('says how many posts with text the brief waits for, and when the time zone is
 
 it('uses no developer words, no em dashes and American spelling in any line it adds', async () => {
   mount();
-  await screen.findByText(/No website found yet/);
-  const text = document.body.textContent ?? '';
+  // The lines it adds are tooltips: read each one.
+  const lines = [await infoOf('the website check'), await infoOf('the time zone'), await infoOf('the regions'), await infoOf('the languages')];
+  const text = `${document.body.textContent ?? ''} ${lines.join(' ')}`;
   expect(text).not.toMatch(/social_read|brief_pillars|client_website|rivaliq_full|waiting_for|profile_picture|undefined|NaN/);
   expect(text).not.toMatch(/—/);
   expect(text).not.toMatch(/colour|organis|recognis|licence/);
