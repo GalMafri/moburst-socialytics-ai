@@ -87,7 +87,6 @@ export function DesignWeekBand({ clientId, clientName, week }: { clientId: strin
 
   if (!active && !designed && !waiting && !offered && !notYet.line) return null;
 
-  const previewId = `design-week-preview-${week}`;
   const previewLines = offered ? [previewLine(counts!, credits, minutes), filming].filter((l): l is string => !!l) : [];
 
   return (
@@ -110,12 +109,9 @@ export function DesignWeekBand({ clientId, clientName, week }: { clientId: strin
       {notYet.line && <NotYet>{notYet.line}</NotYet>}
       {offered && (
         <>
-          {/* What a press would design is the button's description: read out with it, and shown on hover. */}
-          <span id={previewId} className="sr-only">
-            {previewLines.map((line) => <span key={line}>{line} </span>)}
-          </span>
+          {/* What a press would design is the button's tooltip, on hover and on focus. */}
           <Hint text={<span className="block space-y-1">{previewLines.map((line) => <span key={line} className="block">{line}</span>)}</span>}>
-            <Button size="sm" variant="outline" onClick={press} disabled={busy} aria-describedby={previewId}>
+            <Button size="sm" variant="outline" onClick={press} disabled={busy}>
               {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5 mr-1.5" />}
               {buttonLabel(n)}
             </Button>

@@ -4,6 +4,7 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PostCard } from "@/components/reports/calendar/PostCard";
+import { tooltipOf } from "../tooltipText";
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false }) }));
@@ -82,14 +83,15 @@ describe("a calendar card", () => {
     expect(shape({ platform: "Instagram", format: "Reel", copy: "x" }).box).toContain("aspect-[9/16]");
   });
 
-  it("keeps the pillar to one line, shows the reason as an icon pill, and drops the read-more cue", () => {
+  it("keeps the pillar to one line, shows the reason as an icon pill, and drops the read-more cue", async () => {
     const post = { ...feed, pillar: "Victory Vault - Case Studies & Wins, the very long pillar name", _reasons: [{ type: "performance", label: "Your Facebook image post from Oct 22 got 2.5x your usual engagement." }] };
     render(<PostCard post={post} iteration={designed} status="designed" onOpen={() => {}} />);
     expect(screen.getByText(post.pillar).className).toContain("truncate");
     const pill = screen.getByTestId("post-reason-pill");
-    expect(pill.textContent).toContain("Performance");
-    // The reason's words are in its tooltip (and read out with the pill), not a line on the card.
-    expect(pill.querySelector(".sr-only")?.textContent).toContain("2.5x your usual engagement");
+    expect(pill.textContent).toBe("Performance");
+    // The reason's words are the pill's tooltip, and only there.
+    expect(await tooltipOf(pill)).toBe("Your Facebook image post from Oct 22 got 2.5x your usual engagement.");
+    expect(screen.queryByText(/2\.5x your usual engagement/)).toBeNull();
     expect(screen.queryByText("Open to read the full copy")).toBeNull();
   });
 });
