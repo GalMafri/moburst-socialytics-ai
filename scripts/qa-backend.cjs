@@ -85,49 +85,6 @@ function actualStaffGuard({staff=true,valid=true,canWrite=true,roleError=false}=
 // runScheduler drove the single-request scheduler, replaced by the scheduled-jobs
 // queue on 2026-10-06; its QA-10, QA-11 and QA-04 behaviours are Vitest tests in
 // supabase/functions/run-scheduled-jobs and the SQL ones are in scripts/qa-sql-queue.mjs.
-async function runFeed({landscapes,explicit,posts=[],providerStatus=200}) {
- const state=database({due:false});Object.assign(state.tables.clients[0],{name:'Subliy',website_url:'https://subliy.com'});
- if(explicit)state.tables.competitor_sets[0].rivaliq_landscape_id=explicit;
- state.tables.competitors=[{set_id:'fixture-set',name:'Jobber',website_url:'https://getjobber.com',is_selected:true}];
- let handler;const requests=[];
- const globals={AbortSignal,Deno:{env:{get:n=>n==='ANTHROPIC_API_KEY'?undefined:'fixture'},serve:f=>handler=f},fetch:async url=>{
- requests.push(url);
- if(url.includes('/landscapes?'))return new Response(JSON.stringify({landscapes}),{status:providerStatus});
- if(url.includes('/socialposts?'))return new Response(JSON.stringify({socialPosts:posts}));
- if(url.startsWith('https://fixture.invalid/'))return new Response('',{status:404});
- throw Error('Unexpected outbound call');
- }};
- // The refresh moved to _shared/competitive/refreshFeed.ts (2026-10-06); the endpoint is auth plus a call.
- const refreshFeed=moduleFrom('supabase/functions/_shared/competitive/refreshFeed.ts',{
- './ownedSource.ts':{collectOwnedCompetitive:async()=>({coverage:'not_connected',profiles:[],posts:[],metrics:null}),...moduleFrom('supabase/functions/_shared/competitive/ownedMerge.ts')},
- './rivaliqLandscape.ts':moduleFrom('supabase/functions/_shared/competitive/rivaliqLandscape.ts'),
- './linkedinSource.ts':moduleFrom('supabase/functions/_shared/competitive/linkedinSource.ts',{'./rivaliqLandscape.ts':moduleFrom('supabase/functions/_shared/competitive/rivaliqLandscape.ts')}),
- './rivaliqFetch.ts':moduleFrom('supabase/functions/_shared/competitive/rivaliqFetch.ts',{},globals),
- '../design-prompts/designRefs.ts':{harvestedPaths:()=>[]}
- },globals);
- moduleFrom('supabase/functions/refresh-competitor-feed/index.ts',{
- 'https://esm.sh/@supabase/supabase-js@2':{createClient:()=>state.db},
- '../_shared/competitive/refreshFeed.ts':refreshFeed,
- '../_shared/auth/requireStaff.ts':{requireStaff:async()=>({})},
- '../_shared/auth/secretEquals.ts':{secretEquals:async()=>true}
- },globals);
- const response=await handler(new Request('https://fixture.invalid/feed',{method:'POST',body:JSON.stringify({client_id:'fixture-client'})}));
- return {...state,requests,status:response.status,body:await response.json()};
-}
-async function runImport({matches=true}={}) {
- const state=database({due:false});Object.assign(state.tables.clients[0],{name:'Subliy',website_url:'https://subliy.com'});
- state.tables.competitors=[];state.tables.competitor_handles=[];
- let handler;const companies=[{id:1,name:'Jobber',url:'https://getjobber.com'}];if(matches)companies.push({id:2,name:'Subliy',url:'https://subliy.com'});
- class AuthzError extends Error{}
- moduleFrom('supabase/functions/import-rivaliq-landscape/index.ts',{
- 'https://esm.sh/@supabase/supabase-js@2':{createClient:()=>state.db},
- '../_shared/auth/requireStaff.ts':{AuthzError,requireStaff:async()=>({userId:'fixture-user',asCaller:{rpc:async()=>({data:true,error:null})}})},
- '../_shared/competitive/ownedSource.ts':{collectOwnedCompetitive:async()=>({coverage:'not_connected',profiles:[],posts:[],metrics:null}),...moduleFrom('supabase/functions/_shared/competitive/ownedMerge.ts')},
- '../_shared/competitive/rivaliqLandscape.ts':moduleFrom('supabase/functions/_shared/competitive/rivaliqLandscape.ts')
- },{Deno:{env:{get:()=> 'fixture'},serve:f=>handler=f},fetch:async()=>new Response(JSON.stringify({landscapes:[{id:42,name:'Fixture',focusCompanyId:1,companies}]}))});
- const r=await handler(new Request('https://fixture.invalid/import',{method:'POST',body:JSON.stringify({client_id:'fixture-client',mode:'import',landscape_id:'42'})}));
- return{status:r.status,body:await r.json(),state};
-}
 async function runManual(transport, options={}){
  const state=options.state || database();let handler;let dispatches=0;const sentHeaders=[];
  class AuthzError extends Error{constructor(status,message){super(message);this.status=status;}}
@@ -202,12 +159,6 @@ async function confirmCompetitorsQa({handlesById={},handlesError=false}={}) {
  await check('QA-07','regression','timeout retains usable analysis with warning',()=>{const r=gamma({status:'pending',_gamma_timeout:true});assert.equal(r.status,'success');assert.equal(r.gamma_status,'timed_out');assert.match(r.warnings[0],/timed out/);});
  for(const [start,end,count,days,cadence] of [['2026-09-09','2026-09-15',16,7,16],['2024-02-01','2024-02-29',29,29,7],['2026-09-09','2026-09-09',7,1,49],['2026-09-09','2026-09-15',0,7,0]])await check('QA-08','regression','inclusive cadence '+start+' '+end,()=>{const r=aggregate(start,end,count);assert.equal(r.period.days,days);assert.equal(r.companies[0].cadence_per_week,cadence);});
  await check('QA-10','control','explicit dependency cannot use another client report',async()=>{const state=database();state.tables.competitive_reports[0].client_id='other';await assert.rejects(()=>payloadModule().buildSocialPayload({supabase:state.db,client:state.tables.clients[0],reportId:'fixture',range:{},competitiveReportId:'old-complete'}),/required competitive/);});
- for(const explicit of [null,'612909']) await check('QA-FEED','regression','unrelated Subliy landscape rejected before all writes '+explicit,async()=>{const r=await runFeed({explicit,landscapes:[{id:612909,name:'Subliy',focusCompanyId:1,companies:[{id:1,name:'Jobber',url:'https://getjobber.com'}]}]});assert.equal(r.status,422);assert.equal(r.body.code,explicit?'RIVALIQ_LANDSCAPE_MISSING':'RIVALIQ_CLIENT_NOT_TRACKED');assert.equal(r.requests.length,1);onlyTrackingRecord(r.operations,r.body.code);});
- await check('QA-FEED','regression','ambiguous identity is rejected before writes',async()=>{const r=await runFeed({explicit:'1',landscapes:[{id:1,focusCompanyId:1,companies:[{id:1,name:'Subliy',url:'https://subliy.com'},{id:2,name:'Subliy LLC',url:'http://www.subliy.com/'}]}]});assert.equal(r.status,422);onlyTrackingRecord(r.operations,'RIVALIQ_LANDSCAPE_MISSING');});
- await check('QA-FEED','regression','provider failure remains an error with no writes',async()=>{const r=await runFeed({landscapes:[],providerStatus:429});assert.equal(r.status,500);assert.equal(r.body.code,undefined);assert.equal(r.operations.length,0);});
- await check('QA-FEED','regression','non-focus client harvest uses client identity, never focus company',async()=>{const r=await runFeed({explicit:'1',landscapes:[{id:1,focusCompanyId:1,companies:[{id:1,name:'Jobber',url:'https://getjobber.com'},{id:2,name:'Subliy',url:'https://subliy.com'}]}],posts:[{companyId:1,postId:'rival',image:'https://fixture.invalid/rival.jpg'},{companyId:2,postId:'client',image:'https://fixture.invalid/client.jpg'}]});assert.equal(r.status,200);assert.equal(r.body.posts,2);assert(r.requests.includes('https://fixture.invalid/client.jpg'));assert(!r.requests.includes('https://fixture.invalid/rival.jpg'));assert.equal(r.requests.filter(u=>u.includes('/landscapes?')).length,1);});
- await check('QA-IMPORT','regression','unrelated landscape cannot create a competitor set',async()=>{const r=await runImport({matches:false});assert.equal(r.status,422);assert.equal(r.state.operations.length,0);});
- await check('QA-IMPORT','regression','non-focus client is excluded and focus competitor retained',async()=>{const r=await runImport();assert.equal(r.status,200);assert.equal(r.state.tables.competitors.length,1);assert.equal(r.state.tables.competitors[0].name,'Jobber');});
  await check('QA-04','regression','manual dispatch includes workflow authentication',async()=>{const r=await runManual('accept');assert.equal(r.status,200);assert.equal(r.sentHeaders[0]['X-Socialytics-Secret'],'fixture');});
  await check('QA-04','regression','missing workflow secret cannot create or dispatch reports',async()=>{const r=await runManual('accept',{missingDispatchSecret:true});assert.equal(r.status,503);assert.equal(r.dispatches,0);assert.equal(r.state.operations.length,0);});
  for(const transport of ['throw','reject','accept','late-completed'])await check('QA-11','regression','manual dispatch '+transport,async()=>{const r=await runManual(transport);assert.equal(r.status,transport==='reject'?502:transport==='accept'?200:500);assert.equal(r.reportStatus,transport==='accept'?'running':transport==='late-completed'?'completed':'failed');});
@@ -241,15 +192,6 @@ async function confirmCompetitorsQa({handlesById={},handlesError=false}={}) {
   assert.equal(r.status,200,JSON.stringify(r.body));const row=state.tables[table].find(r=>r.id==='stale-output');
   assert.equal(row.status,'running');assert.equal(row.gamma_url,null);assert.equal(row.duration_minutes,null);assert.equal(Object.keys(row.report_data).length,0);
  });
- for(const explicit of [false,true]) await check('QA-IDENTITY','regression','competitive rejects unrelated client before writes, explicit landscape '+explicit,async()=>{
-  const state=database();Object.assign(state.tables.clients[0],{name:'Subliy',website_url:'https://www.subliy.com'});
-  if(explicit)state.tables.competitor_sets[0].rivaliq_landscape_id='612909';
-  const landscapes=[{id:612909,name:'Subliy',focusCompanyId:1955162,companies:[{id:1955162,name:'Jobber',url:'https://getjobber.com'}]}];
-  const before=state.tables.competitive_reports.length;
-  const r=await runManual('accept',{state,landscapes,body:{client_id:'fixture-client',kind:'competitive',date_range_start:'2026-09-10',date_range_end:'2026-09-16'}});
-  // A linked landscape that does not track the client is a broken link (missing), not setup still to do.
-  assert.equal(r.status,422);assert.match(r.body.error,explicit?/no longer tracks Subliy/:/No RivalIQ landscape tracks Subliy/);assert.equal(r.body.code,explicit?'RIVALIQ_LANDSCAPE_MISSING':'RIVALIQ_CLIENT_NOT_TRACKED');assert.equal(r.dispatches,0);assert.equal(state.tables.competitive_reports.length,before);onlyTrackingRecord(state.operations,r.body.code);
- });
  await check('QA-HANDLES','regression','identification preserves existing drafts when fewer than three sites are reachable',async()=>{const r=await identifySitesQa(2);assert.equal(r.status,422);assert.equal(r.writes.length,0);assert.equal(r.body.rejected.length,2);});
  await check('QA-HANDLES','control','identification saves reachable candidates and excludes failed AI domains',async()=>{const r=await identifySitesQa(3);assert.equal(r.status,200);assert.equal(r.writes.find(w=>w.table==='competitors').payload.length,3);assert.equal(r.body.rejected.length,1);});
  for (const op of ['report','snapshot']) await check('QA-ATTEMPT','regression','old '+op+' callback cannot overwrite a retry',async()=>{const r=await competitiveWritebackQa({op,stale:true});assert.equal(r.status,200);assert.equal(r.body.skipped,'superseded report attempt');assert.equal(r.state.operations.length,0);});
@@ -273,21 +215,6 @@ async function confirmCompetitorsQa({handlesById={},handlesError=false}={}) {
   'competitor-3':[{source:'auto',detection_confidence:0.8,is_active:true}],
  };const r=await confirmCompetitorsQa({handlesById:ready});assert.equal(r.status,200);assert.equal(r.updated,true);});
  await check('QA-HANDLES','regression','confirmation fails closed when handle verification cannot be read',async()=>{const r=await confirmCompetitorsQa({handlesError:true});assert.equal(r.status,500);assert.equal(r.updated,false);});
- // Missing reviewed profiles are written to RivalIQ only on a landscape this app created; a shared team landscape is read, never edited.
- for(const owned of [false,true]) await check('QA-RIVALIQ','regression','profile repairs '+(owned?'update an app-created landscape':'never edit a shared landscape'),async()=>{
-  const state=database();state.tables.clients[0].website_url='https://fixture.example';
-  state.tables.competitors.forEach((c,i)=>c.website_url='https://competitor'+i+'.example');
-  const name=owned?'Socialytics - Fixture - fixture-set':'TIER 2 FIRMS';
-  state.tables.rivaliq_setup_jobs=owned?[{set_id:'fixture-set',landscape_id:'123',plan:{name}}]:[{set_id:'other-set',landscape_id:'123',plan:{name:'Socialytics - Fixture - other-set'}}];
-  const landscapes=[{id:123,name,focusCompanyId:1,companies:[{id:1,name:'Fixture',url:'https://fixture.example'},...state.tables.competitors.map((c,i)=>({id:i+2,name:c.name,url:c.website_url}))]}];
-  const puts=[];
-  const r=await runManual('accept',{state,landscapes,body:{client_id:'fixture-client',kind:'competitive',date_range_start:'2026-09-10',date_range_end:'2026-09-16'},onFetch:(url,opts)=>{if(opts?.method!=='PUT')return null;puts.push(url);const patch=JSON.parse(opts.body);return new Response(JSON.stringify({company:patch}));}});
-  assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.dispatches,1);
-  assert.equal(puts.length,owned?3:0);
-  // A passing check is kept on the set for the Competitors screen.
-  assert.equal(state.tables.competitor_sets[0].tracking_check?.code,'ok');
- });
- await check('QA-RIVALIQ','regression','hourly limit refuses dispatch without creating a report',async()=>{const state=database({due:false});const before=state.tables.competitive_reports.length;const r=await runManual('accept',{state,provider429:true,body:{client_id:'fixture-client',kind:'competitive'}});assert.equal(r.status,429);assert.equal(r.body.code,'RIVALIQ_BUSY');assert.equal(r.dispatches,0);assert.equal(state.tables.competitive_reports.length,before);});
  await check('QA-HANDLES','regression','legacy confirmed set with weak profiles cannot start analysis',async()=>{const state=database({due:false});state.tables.competitor_handles.forEach(h=>h.detection_confidence=.45);const before=state.tables.competitive_reports.length;const r=await runManual('accept',{state,body:{client_id:'fixture-client',kind:'competitive'}});assert.equal(r.status,422);assert.match(r.body.error,/low-confidence automatic profiles/);assert.equal(r.dispatches,0);assert.equal(state.tables.competitive_reports.length,before);});
  for (const [start,end] of [['2026-08-31','2026-08-01'],['2026-02-30','2026-03-02'],['2026-01-01','2099-01-01'],['2024-01-01','2026-01-01'],['2026-01-01','']]) await check('QA-DATE','regression','reject invalid competitive dates '+start+' / '+end,async()=>{
   const r=await runManual('accept',{body:{client_id:'fixture-client',kind:'competitive',date_range_start:start,date_range_end:end}});assert.equal(r.status,400);assert.equal(r.dispatches,0);assert.equal(r.state.operations.filter(x=>x.mode==='insert').length,0);

@@ -10,7 +10,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
-import type { LandscapeCheck } from "../../functions/_shared/competitive/landscapeCheck";
 import type { ReportPipelineStart } from "../../functions/_shared/pipelines/shadow";
 import type { AppRunView } from "../../functions/_shared/pipelines/store";
 import type { Engine, PipelineDefinition } from "../../functions/_shared/pipelines/types";
@@ -66,12 +65,6 @@ const job = (kind: "competitive" | "social", over: Partial<ScheduledJob> = {}): 
   created_at: DUE, started_at: DUE, finished_at: null, ...over,
 });
 
-const TRACKED: LandscapeCheck = {
-  ok: true, linked: true,
-  summary: { id: "ls-1", name: "Fixture", focus_company: "Fixture", is_match: true, client_company_id: "1", match_reason: "focus company", companies: [] },
-  landscape: { id: "ls-1", name: "Fixture", focusCompanyId: 1, companies: [] },
-};
-
 /** none: no switch reader at all. n8n-bare: a reader that answers n8n, and no in-app hooks. */
 type Switch = "none" | "n8n-bare" | "n8n" | "unreadable" | "app-unreadable" | "shadow" | "app" | "app-no-watch" | "app-no-pipeline";
 const placeholder = (kind: "social" | "competitive") => REGISTRY.get(`placeholder_${kind}`)!;
@@ -79,7 +72,6 @@ const appPipeline = (kind: "social" | "competitive"): PipelineDefinition => ({ .
 
 function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "accept" | "reject" | "throw"; startFails?: boolean; appRun?: () => AppRunView | null; alert?: (text: string) => Promise<boolean>; profilesRead?: boolean } = {}) {
   const posts: string[] = [];
-  const checks: string[] = [];
   const saved: Array<Record<string, unknown>> = [];
   const starts: ReportPipelineStart[] = [];
   const order: string[] = [];
@@ -105,7 +97,7 @@ function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "a
   const deps = (j: ScheduledJob): DispatchDeps => ({
     store: w.store,
     now: () => w.tables.clock,
-    // The RivalIQ path until it is removed: a set linked to a landscape takes it, as before 1 Dec 2026.
+    // Tests only: a fixture set linked to a landscape takes the n8n route, so the shared rules are tested through it.
     readsFromProfiles: (s) => !String(s.rivaliq_landscape_id ?? "").trim(),
     async post(url) {
       posts.push(url); order.push("post");
@@ -114,7 +106,6 @@ function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "a
     },
     async buildSocialPayload(a) { return { report_id: a.reportId, date_range_start: a.range.start, date_range_end: a.range.end }; },
     async buildCompetitivePayload(a) { return { report_id: a.reportId, set_id: a.set.id, attempt_started_at: a.attemptStartedAt }; },
-    async checkLandscape() { checks.push("landscape"); return TRACKED; },
     ...(opts.profilesRead !== undefined ? { async profilesRead() { return opts.profilesRead!; } } : {}),
     async saveJob(patch) { saved.push(JSON.parse(JSON.stringify(patch))); order.push(`save ${patch.phase ?? "-"}`); Object.assign(j, patch); },
     ...engineDeps(),
@@ -126,7 +117,7 @@ function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "a
     j.status = outcome.status;
     return outcome;
   };
-  return { posts, saved, starts, order, checks, run, setTransport: (t: "accept" | "reject" | "throw") => { transport = t; } };
+  return { posts, saved, starts, order, run, setTransport: (t: "accept" | "reject" | "throw") => { transport = t; } };
 }
 
 /** A scenario: leases of one job with things happening between them. Returns everything observable. */
@@ -354,7 +345,6 @@ describe("no automatic hand-off to n8n", () => {
       async post(url) { h.posts.push(url); return { ok: true, status: 200 }; },
       async buildSocialPayload(a) { return { report_id: a.reportId }; },
       async buildCompetitivePayload(a) { return { report_id: a.reportId }; },
-      async checkLandscape() { return TRACKED; },
       async saveJob() {},
       async engine(kind) { return { engine: "app", pipeline: appPipeline(kind) }; },
     });
@@ -620,15 +610,13 @@ describe("app: one Slack alert for a report still not made after a day", () => {
   });
 });
 
-// Step 4 of the own competitor reads plan (29 Nov 2026): a set no RivalIQ landscape is linked to is reported from
-// Socialytics' own public profile reads, in the app, with no RivalIQ check.
+// Every set is reported from Socialytics' own public profile reads, in the app (29 Nov 2026; every set since 1 Dec 2026).
 describe("a set reported from the public profile reads", () => {
   const PUBLIC_SET = { id: "set-1", rivaliq_landscape_id: null };
-  it("starts in the app once a profile is read, and never asks RivalIQ", async () => {
+  it("starts in the app once a profile is read", async () => {
     const w = world(["competitive"], PUBLIC_SET);
     const h = harness(w, "app", { profilesRead: true });
     await h.run(job("competitive"));
-    expect(h.checks).toEqual([]);
     expect(h.posts).toEqual([]);
     expect(h.starts).toHaveLength(1);
   });
@@ -637,21 +625,13 @@ describe("a set reported from the public profile reads", () => {
     const h = harness(w, "n8n", { profilesRead: true });
     await h.run(job("competitive"));
     expect(h.posts).toEqual([]);
-    expect(h.checks).toEqual([]);
   });
   it("waits, with nothing made, until one of its profiles is read", async () => {
     const w = world(["competitive"], PUBLIC_SET);
     const h = harness(w, "app", { profilesRead: false });
     const out = await h.run(job("competitive"));
     expect(out).toMatchObject({ status: "waiting", reason: PROFILES_NOT_READ });
-    expect(h.checks).toEqual([]);
     expect(h.starts).toHaveLength(0);
     expect(w.writes.filter((x) => /insert competitive/.test(x))).toEqual([]);
-  });
-  it("a set linked to a landscape is checked with RivalIQ as before", async () => {
-    const w = world(["competitive"]);
-    const h = harness(w, "app", { profilesRead: false });
-    await h.run(job("competitive"));
-    expect(h.checks).toEqual(["landscape"]);
   });
 });

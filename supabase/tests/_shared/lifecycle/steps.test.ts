@@ -833,75 +833,23 @@ describe("competitors", () => {
 });
 
 describe("tracking", () => {
+  // Since 1 Dec 2026 the confirmed set is read by Socialytics itself; the step (its key kept for the API and the
+  // connector) is done once a confirmed set exists, and asks RivalIQ nothing.
   const set = (over = {}) => ({ id: "s1", client_id: "c1", status: "confirmed", confirmed_at: T, created_at: T, rivaliq_landscape_id: null, tracking_check: null, ...over });
   it("waits for a confirmed set", async () => {
     expect(await STEPS.tracking.inputs(dbWith({ competitor_sets: [] }), client(), new Map())).toBeNull();
+    expect(await STEPS.tracking.run(dbWith({ competitor_sets: [] }), client(), ctx())).toEqual({ status: "waiting", reason: "competitor_set" });
   });
-  it("takes each tracked company's handles from RivalIQ once a landscape is linked, and only once", async () => {
-    const db = dbWith({ competitor_sets: [set({ rivaliq_landscape_id: "L1", tracking_check: { code: "ok" } })] });
-    let syncs = 0;
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.advanceSetupOnServer = fail("the setup");
-    deps.syncTrackedHandles = (async () => { syncs++; return { client: { company_id: "RC0", name: "Moburst", url: null, handles: [] }, competitors: 3, handles: 9 }; }) as never;
-    const out = await STEPS.tracking.run(db, client(), ctx());
-    expect(out).toMatchObject({ status: "done", result: { landscape_id: "L1", synced_landscape: "L1", competitors_matched: 3, client_company: { company_id: "RC0" } } });
-    const again = await STEPS.tracking.run(db, client(), ctx({ rows: rowsOf(row("tracking", { result: (out as { result: Record<string, unknown> }).result })) }));
-    expect(again.status).toBe("done");
-    expect(syncs).toBe(1);
-  });
-  it("keeps the link of a set whose landscape is there but does not hold the selection: no reset, no setup, and its handles are read as before", async () => {
-    // Only a landscape recorded as gone, by the selection decision and for this very link, is ever reset.
-    const kept: Array<[string, Record<string, unknown>]> = [
-      ["the selection is not covered", { code: "RIVALIQ_SELECTION_NOT_COVERED", landscape_id: "L1", uncovered: { client: false, competitors: ["Contoso Rides"] } }],
-      ["the client is not there as one company", { code: "RIVALIQ_SELECTION_NOT_COVERED", landscape_id: "L1", uncovered: { client: true, competitors: [] } }],
-      ["a record of a missing landscape that does not say it is gone", { code: "RIVALIQ_LANDSCAPE_MISSING", landscape_id: "L1" }],
-      ["gone, but about another landscape", { code: "RIVALIQ_LANDSCAPE_MISSING", landscape_id: "L0", gone: true }],
-      ["gone as a word, not the mark the decision writes", { code: "RIVALIQ_LANDSCAPE_MISSING", landscape_id: "L1", gone: "true" }],
-      ["not set up, recorded before the link", { code: "RIVALIQ_CLIENT_NOT_TRACKED", landscape_id: null }],
-      ["no record", null as never],
-    ];
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.resetTracking = fail("the reset") as never;
-    deps.advanceSetupOnServer = fail("the setup") as never;
-    for (const [what, tracking_check] of kept) {
-      const db = dbWith({ competitor_sets: [set({ rivaliq_landscape_id: "L1", tracking_check })] });
-      const synced: unknown[] = [];
-      deps.syncTrackedHandles = (async (_d: unknown, id: string, l: string) => { synced.push([id, l]); return { client: null, competitors: 2, handles: 0 }; }) as never;
-      expect(await STEPS.tracking.run(db, client(), ctx()), what).toMatchObject({ status: "done", result: { set_id: "s1", landscape_id: "L1" } });
-      expect(synced, what).toEqual([["s1", "L1"]]);
-      expect(db.tables.competitor_sets[0].rivaliq_landscape_id, what).toBe("L1");
+  it("is done once a set is confirmed, a set linked to a RivalIQ landscape too, keyed on the set", async () => {
+    for (const s of [set(), set({ rivaliq_landscape_id: "L1", tracking_check: { code: "RIVALIQ_LANDSCAPE_MISSING", landscape_id: "L1", gone: true } })]) {
+      const db = dbWith({ competitor_sets: [s], competitors: [] });
+      expect(await STEPS.tracking.inputs(db, client(), new Map())).toBe("s1|public_reads");
+      expect(await STEPS.tracking.run(db, client(), ctx())).toEqual({ status: "done", result: { set_id: "s1", source: "public_reads" } });
+      expect(db.tables.competitor_sets[0].rivaliq_landscape_id).toBe(s.rivaliq_landscape_id);
     }
-  });
-  it("sets tracking up again when the linked landscape is gone, and waits quietly while RivalIQ adds the companies", async () => {
-    const db = dbWith({ competitor_sets: [set({ rivaliq_landscape_id: "L1", tracking_check: { code: "RIVALIQ_LANDSCAPE_MISSING", landscape_id: "L1", gone: true } })] });
-    const resets: unknown[] = [];
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.now = () => new Date(T);
-    deps.resetTracking = (async (_d: unknown, id: string, l: string) => { resets.push([id, l]); }) as never;
-    deps.advanceSetupOnServer = (async () => ({ state: "pending", phase: "following", landscape_id: "L2", since: T })) as never;
-    expect(await STEPS.tracking.run(db, client(), ctx())).toMatchObject({ status: "waiting", reason: "in_progress", recheckMinutes: 5, result: { phase: "following" } });
-    expect(resets).toEqual([["s1", "L1"]]);
-  });
-  it("waits for a usable selection, and tries again quietly without a key", async () => {
-    const { SetupError } = await import("../../../functions/_shared/competitive/rivaliqSetupRun");
-    const db = dbWith({ competitor_sets: [set()] });
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.advanceSetupOnServer = async () => { throw new SetupError("selection", "Use the company website rather than a social-profile URL."); };
-    expect(await STEPS.tracking.run(db, client(), ctx())).toMatchObject({ status: "waiting", reason: "selection" });
-    deps.rivaliqKey = () => null;
-    expect(await STEPS.tracking.run(db, client(), ctx())).toMatchObject({ status: "failed" });
   });
 });
 
-// Kitcaster's LinkedIn page states a page on moburst.com, the website of
-// Moburst, another client (spec: docs/superpowers/specs/2026-11-08-onboarding-
-// profile-pages-and-no-n8n-design.md, section B): the page feeds the brief,
-// pillars, keywords and competitors, never Moburst's logo, brand, place,
-// profile links or RivalIQ company.
 describe("a page on another client's site is used for text only", () => {
   const KITCASTER = "https://www.moburst.com/services/organic/podcast-booking/";
   const MOBURST_SITE = `<html lang="en-US"><body><header><img class="logo" src="/logo.png"></header><h1>Growth done right</h1><footer>1250 Broadway, New York, NY 10001 <a href="https://www.linkedin.com/company/moburst/">in</a> <a href="https://www.instagram.com/moburst.agency/">ig</a></footer></body></html>`;
@@ -962,25 +910,13 @@ describe("a page on another client's site is used for text only", () => {
     }
     expect(db.tables.sprout_profiles).toEqual([]);
   });
-  it("tracking waits for a site of its own, asking RivalIQ nothing", async () => {
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.advanceSetupOnServer = fail("the setup");
-    deps.syncTrackedHandles = fail("the handle sync");
-    expect(await STEPS.tracking.run(dbWith({ clients: [moburst(), kit()], competitor_sets: [set()] }), kit(), ctx())).toEqual({ status: "waiting", reason: "own_site", result: { set_id: "s1" } });
-    // A landscape linked earlier is not matched by the other client's website either.
-    expect(await STEPS.tracking.run(dbWith({ clients: [moburst(), kit()], competitor_sets: [set({ rivaliq_landscape_id: "L1" })] }), kit(), ctx())).toEqual({ status: "waiting", reason: "own_site", result: { set_id: "s1" } });
-  });
-  it("keys brand_read and tracking on the page being another client's, so the site is read again when that changes", async () => {
+  it("keys brand_read on the page being another client's, so the site is read again when that changes", async () => {
     const other = moburst();
     const db = dbWith({ clients: [other, kit()], competitor_sets: [set()], competitors: [] });
     expect(await STEPS.brand_read.inputs(db, kit(), new Map())).toBe("moburst.com/services/organic/podcast-booking|text_only");
-    const tracked = await STEPS.tracking.inputs(db, kit(), new Map());
-    expect(tracked).toMatch(/\|moburst\.com\/services\/organic\/podcast-booking\|text_only$/);
     // Once Moburst is archived, nobody else has the site: the page is the client's own and both keys move.
     Object.assign(other, { archived_at: T });
     expect(await STEPS.brand_read.inputs(db, kit(), new Map())).toBe("moburst.com/services/organic/podcast-booking");
-    expect(await STEPS.tracking.inputs(db, kit(), new Map())).toBe(tracked!.replace(/\|text_only$/, ""));
   });
   it("counts only a client that sits above the page: one stored beside it on the same site marks neither (fix round 1)", async () => {
     const db = dbWith({ clients: [{ ...moburst(), website_url: "https://www.moburst.com/en/" }, kit()], competitor_sets: [set()], competitors: [] });
@@ -1045,14 +981,8 @@ describe("a plain-domain client is unchanged by the parent-page rule", () => {
     expect(accounts).toMatchObject({ status: "done", result: { profiles: 1, matched: [{ id: "7", network: "linkedin_company", handle: "olo", by: ["site_link"] }], assigned: 1, platforms: ["LinkedIn"], written: ["primary_platforms"] } });
     expect(Object.keys((accounts as { result: Record<string, unknown> }).result).sort()).toEqual(["assigned", "display_names", "list", "matched", "own", "own_dropped_at", "own_open", "platforms", "profiles", "site_profiles", "skipped", "written"]);
 
-    const { FollowFailure } = await import("../../../functions/_shared/competitive/rivaliqFollowFailure");
-    let asked = 0;
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.advanceSetupOnServer = async () => { asked++; throw new FollowFailure("RivalIQ's plan tracks 40 distinct companies and 40 are in use, so Olo could not be added.", true); };
-    expect(await STEPS.tracking.inputs(db, c, new Map())).toMatch(/^s1\|none\|\|[^|]+\|olo\.com$/);
-    expect(await STEPS.tracking.run(db, c, ctx())).toEqual({ status: "waiting", reason: "rivaliq_full", recheckDays: 1, result: { set_id: "s1" } });
-    expect(asked).toBe(1);
+    expect(await STEPS.tracking.inputs(db, c, new Map())).toBe("s1|public_reads");
+    expect(await STEPS.tracking.run(db, c, ctx())).toEqual({ status: "done", result: { set_id: "s1", source: "public_reads" } });
     expect(tables).not.toContain("clients");
   });
 });
@@ -3326,55 +3256,6 @@ describe("a client with profiles and no website (onboarding from social profiles
     deps.now = () => new Date(NOW);
     const c = olo({ brief_text: "Drafted from the client's posts on 2026-11-03:\n\nOlo", timezone: "America/Chicago" });
     expect(await STEPS.first_output.inputs(db, c, rowsOf(row("brief_pillars"), row("accounts")))).toMatch(/^week:2026-11-02\|/);
-  });
-
-  it("waits to track without a website, asking RivalIQ nothing, and waits for a free place when the plan is full, never failing", async () => {
-    const { FollowFailure } = await import("../../../functions/_shared/competitive/rivaliqFollowFailure");
-    const set = { id: "s1", client_id: "c1", status: "confirmed", confirmed_at: T, created_at: T, rivaliq_landscape_id: null, tracking_check: null };
-    deps.rivaliqKey = () => null;
-    deps.advanceSetupOnServer = fail("the setup");
-    expect(await STEPS.tracking.run(dbWith({ competitor_sets: [set] }), olo(), ctx())).toEqual({ status: "waiting", reason: "client_website", result: { set_id: "s1" } });
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    deps.advanceSetupOnServer = async () => { throw new FollowFailure("RivalIQ's plan tracks 40 distinct companies and 40 are in use, so Olo could not be added.", true); };
-    expect(await STEPS.tracking.run(dbWith({ competitor_sets: [set] }), olo({ website_url: "https://olo.com" }), ctx())).toEqual({ status: "waiting", reason: "rivaliq_full", recheckDays: 1, result: { set_id: "s1" } });
-  });
-
-  it("waits on the selection when a chosen competitor's website refuses the visit: no failure, a different competitor starts it at once, and it is asked again weekly", async () => {
-    const { followFailure } = await import("../../../functions/_shared/competitive/rivaliqFollowFailure");
-    const { decide, rowAfter } = await import("../../../functions/_shared/lifecycle/policy");
-    const { SITE_REFUSED_RECHECK_DAYS } = await import("../../../functions/_shared/lifecycle/steps");
-    const set = { id: "s1", client_id: "c1", status: "confirmed", confirmed_at: T, created_at: T, rivaliq_landscape_id: null, tracking_check: null };
-    const brand = client({ name: "Northwind Bikes", website_url: "https://northwindbikes.example" });
-    deps.rivaliqKey = () => "rk";
-    deps.rivalIqApi = (() => async () => ({})) as never;
-    // What RivalIQ answers for a website that refused its visit: the URL not followed, in these words.
-    const REFUSED = { status: 3, error: { message: "ProblemFetchingUrlError: HTTPError: Response code 403 ()" } };
-    let asked = 0;
-    deps.advanceSetupOnServer = async () => { asked++; throw followFailure([{ name: "Tailspin Cycles", result: REFUSED }]); };
-    const outcome = await STEPS.tracking.run(dbWith({ competitor_sets: [set] }), brand, ctx());
-    expect(SITE_REFUSED_RECHECK_DAYS).toBe(7);
-    expect(outcome).toEqual({ status: "waiting", reason: "site_refused", recheckDays: 7, result: { set_id: "s1", refused: ["Tailspin Cycles"] } });
-    expect(asked).toBe(1);
-
-    // Stored as a wait, not a failure: nothing for a week, then one more ask, so a refusal that passed does not hold tracking for good.
-    const now = new Date(T);
-    const stored = rowAfter(null, { client_id: "c1", step: "tracking", inputs_key: "s1|none||abc|northwindbikes.example" }, outcome as never, now);
-    expect(stored).toMatchObject({ status: "waiting", attempts: 0, error: null, next_attempt_at: new Date(now.getTime() + 7 * 86_400_000).toISOString(), result: { waiting_for: "site_refused", refused: ["Tailspin Cycles"] } });
-    for (const days of [0, 1, 6.9]) expect(decide(stored, stored.inputs_key, STEPS.tracking.policy, new Date(now.getTime() + days * 86_400_000))).toMatchObject({ due: false });
-    expect(decide(stored, stored.inputs_key, STEPS.tracking.policy, new Date(now.getTime() + 7 * 86_400_000))).toMatchObject({ due: true, why: "recheck" });
-    // A different competitor is part of the step's inputs: tracking starts for it at once.
-    expect(decide(stored, "s1|none||other-selection|northwindbikes.example", STEPS.tracking.policy, now)).toMatchObject({ due: true, why: "inputs_changed" });
-
-    // A full plan still waits for a place and is looked at daily.
-    deps.advanceSetupOnServer = async () => { throw followFailure([{ name: "Tailspin Cycles", result: { status: 3, error: { data: { credits: { plan: 40, distinct: 40 } } } } }, { name: "Fabrikam Wheels", result: REFUSED }]); };
-    expect(await STEPS.tracking.run(dbWith({ competitor_sets: [set] }), brand, ctx())).toMatchObject({ status: "waiting", reason: "rivaliq_full", recheckDays: 1 });
-    // Only the refused websites count. Another website not followed for another reason is a fault with its usual retry,
-    // and so is an answer that only mentions 403 without being RivalIQ's refusal.
-    for (const other of [{ status: 3, error: "Unknown company" }, { status: 3, error: "Response code 403" }, { status: 3, error: "Forbidden" }, { status: 3, error: "Company 14030 could not be read" }, { status: 2, error: REFUSED.error }]) {
-      deps.advanceSetupOnServer = async () => { throw followFailure([{ name: "Tailspin Cycles", result: REFUSED }, { name: "Fabrikam Wheels", result: other }]); };
-      await expect(STEPS.tracking.run(dbWith({ competitor_sets: [set] }), brand, ctx())).rejects.toThrow(/Tailspin Cycles/);
-    }
   });
 
   it("takes the website's values once it is found only where the site ranks higher, and keeps a person's", async () => {

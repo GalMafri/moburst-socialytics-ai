@@ -21,7 +21,7 @@
 //   trend_profile   what Trends tracks: audience, topics, hashtags, exclusions, fit rubric, platforms
 //   trend_hashtags  the profile's hashtags refreshed from the newest best posts, once a month
 //   content_strategy the client's content strategy, written from all of the above once the profile is current
-//   tracking        RivalIQ tracking for the confirmed set (decision 1), then handles from RivalIQ; a client on another client's site waits for its own
+//   tracking        done once a confirmed set exists: its profiles are read by Socialytics (RivalIQ until 1 Dec 2026)
 //   design_settings logo file, placement and background derived from data (decision 2)
 //   first_output    this week and next planned, and the first monthly report
 //   calendar_recheck the upcoming calendar checked against the copy rules when they or the voice change: names corrected, weeks re-planned
@@ -46,10 +46,7 @@ import { briefFromStrategyDoc, derivePillars, isGenericPillars, pageEvidence, Pi
 import { fetchSiteText, identifyCompetitors, IdentifyError } from "../competitive/identify.ts";
 import { detectCompetitorHandles, findBrandProfiles } from "../competitive/detectHandles.ts";
 import { confirmDraftSet } from "../competitive/confirmSet.ts";
-import { advanceSetupOnServer, resetTracking, rivalIqApi, SetupError, syncTrackedHandles } from "../competitive/rivaliqSetupRun.ts";
-import { LANDSCAPE_MISSING } from "../competitive/landscapeCheck.ts";
 import { scrapeMarkdown, searchWeb } from "../net/firecrawl.ts";
-import { FollowFailure } from "../competitive/rivaliqFollowFailure.ts";
 import { followerMarkets, pageOf, runSocialRead, socialResult, socialVersionKey, topPostsText } from "./socialRead.ts";
 import { liveSocialIO } from "./socialIO.ts";
 import { linksTo, siteLinkSet } from "./siteLinks.ts";
@@ -75,7 +72,7 @@ import { liveStrategyIO, readPending, savePending, saveStrategy, startStrategy, 
 import { advancePublicRead, POLL_MINUTES } from "../strategy/publicRead.ts";
 import { desiredProfiles, profileInputs, profilesKey, syncProfiles } from "../strategy/profiles.ts";
 import { apifyClient } from "../apify/client.ts";
-import { LONG_RETRY_MINUTES, type StepOutcome, type StepPolicy, type StepRow } from "./policy.ts";
+import type { StepOutcome, StepPolicy, StepRow } from "./policy.ts";
 import { NotInStorage, PictureError } from "../picture/client.ts";
 import type { LogoSetResult, PostLogo } from "../picture/contract.ts";
 import { chooseSet, postSearchPlan, TONE_RULE, type SetPaths } from "../design/logoTone.ts";
@@ -146,7 +143,6 @@ export const deps = {
   /** Whether the AI connections are set (the paying desk holds the keys). */
   openaiReady: () => hasKey("openai"),
   anthropicReady: () => hasKey("anthropic"),
-  rivaliqKey: () => env("RIVALIQ_API_KEY") ?? null,
   projectUrl: () => env("SUPABASE_URL") ?? "",
   derivePillars,
   briefFromStrategyDoc,
@@ -165,10 +161,6 @@ export const deps = {
   detectCompetitorHandles,
   findBrandProfiles,
   confirmDraftSet,
-  rivalIqApi,
-  advanceSetupOnServer,
-  resetTracking,
-  syncTrackedHandles,
   refsIO: () => liveRefsIO(),
   imaging: () => import("./imaging.ts"),
   /** The picture service, for a client's logo set (design_settings). */
@@ -1065,8 +1057,6 @@ async function pickLogo(db: Db, client: ClientRow, ctx: StepContext, base: Recor
   return { status: "waiting", reason: "in_progress", recheckMinutes: 1, result };
 }
 
-/** How often tracking is asked again for a selection with a website that refused the visit (the weekly wait of policy.ts LONG_RETRY_MINUTES). */
-export const SITE_REFUSED_RECHECK_DAYS = LONG_RETRY_MINUTES / (24 * 60);
 
 /** What a look learned from the brand book was learned from: the book and the posts people uploaded. */
 const bookInputs = (client: ClientRow): string =>
@@ -2005,85 +1995,25 @@ export const STEPS: Record<string, StepDef> = {
     },
   },
 
-  // Without a client website RivalIQ cannot follow the client, and with its
-  // plan full it cannot follow anyone new (Lital, 3 Nov 2026: 40 of 40,
-  // pinned): tracking waits, as a plain fact on the setup page, and starts
-  // when a website is found or a place opens. A chosen competitor whose
-  // website refuses the visit is the same kind of fact: tracking waits until
-  // a different competitor is chosen, and is asked again once a week. A client whose website is a
-  // page on another client's site (parentPage.ts) waits for a site of its
-  // own: RivalIQ would take that client's company as this one's.
+  // The confirmed set is read by Socialytics itself: the social-read function
+  // reads the client's and its competitors' public profiles every week, and
+  // the competitive report and feed are made from those reads. Until 1 Dec
+  // 2026 this step connected RivalIQ tracking (its plan was full, so most
+  // clients waited here). The key stays, since the API and the Claude
+  // connector read it: the step is done once a confirmed set exists.
   tracking: {
     policy: {},
     async inputs(db, client, rows) {
       const set = await currentSet(db, client.id);
       if (!set) return null;
-      // A set chosen from posts alone is identified again with the new website first, never tracked.
+      // A set chosen from posts alone is identified again with the new website first.
       if (await chosenFromPostsAgain(db, client, rows, set)) return null;
-      const { data, error } = await db.from("competitors").select("id, website_url, selected_rank").eq("set_id", set.id).eq("is_selected", true).order("selected_rank");
-      if (error) throw new Error(`Could not read the selected competitors: ${error.message}`);
-      const selection = textHash((data ?? []).map((c: { id: string; website_url: string | null; selected_rank: number | null }) => `${c.selected_rank}:${c.id}:${c.website_url}`).join("|"));
-      const key = `${set.id}|${set.rivaliq_landscape_id ?? "none"}|${set.tracking_check?.code ?? ""}|${selection}|${siteKey(client.website_url) ?? ""}`;
-      return (await parentPageFor(db, client)) ? `${key}|text_only` : key;
+      return `${set.id}|public_reads`;
     },
-    async run(db, client, { rows }) {
+    async run(db, client) {
       const set = await currentSet(db, client.id);
       if (!set) return { status: "waiting", reason: "competitor_set" };
-      if (await parentPageFor(db, client)) return { status: "waiting", reason: "own_site", result: { set_id: set.id } };
-      // RivalIQ follows companies by their website: nothing is asked of it until the client has one.
-      if (!siteKey(client.website_url) && !set.rivaliq_landscape_id) return { status: "waiting", reason: "client_website", result: { set_id: set.id } };
-      const key = deps.rivaliqKey();
-      if (!key) return { status: "failed", error: "The RivalIQ connection is not configured." };
-      const api = deps.rivalIqApi(key);
-      let landscape: string | null = str(set.rivaliq_landscape_id) || null;
-      const check = set.tracking_check as { code?: string; landscape_id?: string | null; gone?: unknown } | null;
-      // The only place a set loses its link. A link is hard to win back (the plan can be full), so it goes only when
-      // the selection decision recorded that this very landscape is gone: not in a readable, non-empty list of the
-      // account's landscapes (landscapeCheck.ts). A landscape that is there but does not cover the selection
-      // (SELECTION_NOT_COVERED), a record from another kind of check, and one about another landscape all keep it.
-      if (landscape && check?.code === LANDSCAPE_MISSING && check.gone === true && String(check.landscape_id ?? "") === landscape) {
-        await deps.resetTracking(db, set.id, landscape);
-        landscape = null;
-      }
-      if (!landscape) {
-        if (set.status === "analyzing") return { status: "waiting", reason: "analysis_running", recheckMinutes: 60 };
-        try {
-          const out = await deps.advanceSetupOnServer(db, set.id, api, { budgetMs: 90_000 });
-          if (out.state === "busy") return { status: "waiting", reason: "in_progress", recheckMinutes: 3 };
-          if (out.state === "pending") {
-            const age = out.since ? deps.now().getTime() - Date.parse(out.since) : 0;
-            return { status: "waiting", reason: "in_progress", recheckMinutes: age < 3_600_000 ? 5 : age < DAY ? 60 : 360, result: { set_id: set.id, phase: out.phase } };
-          }
-          landscape = out.landscape_id;
-        } catch (e) {
-          if (e instanceof SetupError && e.code === "selection") return { status: "waiting", reason: "selection", result: { set_id: set.id, detail: e.message } };
-          if (e instanceof SetupError && e.code === "busy") return { status: "waiting", reason: "analysis_running", recheckMinutes: 60 };
-          if (e instanceof SetupError && e.code === "changed") return { status: "failed", error: e.message, soonMinutes: 5 };
-          // RivalIQ has not yet listed one company for every website it follows (rivaliqSetup.ts, verify): it is
-          // still settling, so tracking waits, asked again hourly for a day and then every six hours (QA 22 Nov 2026,
-          // P39-01: this was a failure, retried weekly, while the screens showed tracking as not started).
-          if (e instanceof Error && /check status later/i.test(e.message)) {
-            const was = rows.get("tracking")?.result as Record<string, unknown> | null | undefined;
-            const since = typeof was?.verify_since === "string" ? was.verify_since : deps.now().toISOString();
-            const age = deps.now().getTime() - Date.parse(since);
-            return { status: "waiting", reason: "in_progress", recheckMinutes: age < DAY ? 60 : 360, result: { set_id: set.id, phase: "verify", verify_since: since } };
-          }
-          // The plan is full: tracking waits for a free place, looked at again daily.
-          if (e instanceof FollowFailure && e.planFull) return { status: "waiting", reason: "rivaliq_full", recheckDays: 1, result: { set_id: set.id } };
-          // A chosen website refused the visit: tracking waits on the selection instead of failing every two hours.
-          // A different competitor starts it again at once (the selection is part of this step's inputs), and it is
-          // asked again once a week, so a refusal that was only passing does not hold tracking for good. Only when
-          // every website that was not followed refused: any other reason is a fault with its usual retry.
-          if (e instanceof FollowFailure && e.refused.length && !e.others) {
-            return { status: "waiting", reason: "site_refused", recheckDays: SITE_REFUSED_RECHECK_DAYS, result: { set_id: set.id, refused: e.refused } };
-          }
-          throw e;
-        }
-      }
-      const before = rows.get("tracking")?.result as Record<string, unknown> | null | undefined;
-      if (before?.synced_landscape === landscape && before?.set_id === set.id) return { status: "done", result: before };
-      const synced = await deps.syncTrackedHandles(db, set.id, landscape!, client.website_url ?? null, api);
-      return { status: "done", result: { set_id: set.id, landscape_id: landscape, synced_landscape: landscape, client_company: synced.client, competitors_matched: synced.competitors, handles: synced.handles } };
+      return { status: "done", result: { set_id: set.id, source: "public_reads" } };
     },
   },
 

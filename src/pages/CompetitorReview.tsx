@@ -2,13 +2,13 @@
 //
 // Staff-only workspace for one client's competitor set. The client lifecycle
 // picks and confirms a set on its own (the three closest competitors with a
-// website) and connects RivalIQ tracking for it; a person may change it at
-// any time:
+// website), and its profiles are read every week (social-read); a person may
+// change it at any time:
 //   - "Re-identify" runs the AI proposal into a new draft, then profile lookup.
 //   - The draft list supports deselect/select, manual add, remove, and
 //     ranking the top 3.
 //   - "Confirm top 3" confirms three ranked competitors (confirm-competitor-set,
-//     the same rule the lifecycle confirms by), and tracking follows on its own.
+//     the same rule the lifecycle confirms by), and the profile reads follow on their own.
 //
 // Every change a person makes is sent again quietly when it does not get
 // through (src/lib/quietSend.ts); the page then shows what the database has,
@@ -17,9 +17,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CompetitiveSteps } from "@/components/competitive/CompetitiveSteps";
-import { describeAnalysis, describeProfiles, describeSelection, describeTracking, pickRunSelection, profileStatus, readsPublicly, stateLine, type SetRow } from "@/lib/competitiveFlow";
+import { describeProfiles, describeSelection, pickRunSelection, profileStatus, readsPublicly, stateLine, type SetRow } from "@/lib/competitiveFlow";
 import { useReadProfiles } from "@/hooks/useReadProfiles";
-import { useTrackingStep } from "@/hooks/useTrackingStep";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 
 import { classifyProfileUrl, isProfileUrlInput } from "@/lib/profileUrl";
@@ -46,9 +45,8 @@ import { PlatformBadge, prettyPlatformName } from "@/lib/platform-config";
 import { countOf, profileName } from "@/lib/display";
 import { portalUrl } from "@/utils/gosAuth";
 import { displayCompanyName } from "@/lib/companyName";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  Crosshair, Loader2, Plus, RefreshCw, Search, ShieldCheck, Trash2, Trophy, Play, Download,
+  Crosshair, Loader2, Plus, RefreshCw, Search, ShieldCheck, Trash2, Trophy, Play,
 } from "lucide-react";
 
 type CompetitorRow = {
@@ -109,52 +107,6 @@ type HandleRow = {
   display_name?: string | null;
 };
 
-/**
- * One importable landscape.
- *
- * The competitors are the headline, because they are what the import brings
- * in; the landscape's own name ("TIER 2 FIRMS") is the agency's filing label
- * in RivalIQ and means nothing to someone reading this screen, so it sits
- * underneath with the focus company.
- */
-function LandscapeRow({
-  landscape,
-  importingId,
-  onImport,
-}: {
-  landscape: any;
-  importingId: string | null;
-  onImport: (id: string) => void;
-}) {
-  const rivals = (landscape.companies || []).filter((c: any) => c.id !== landscape.client_company_id);
-  const empty = rivals.length === 0;
-  return (
-    <div className="glass-inner p-4 flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="t-body font-medium text-white">{landscape.name}</p>
-        <p className="t-secondary mt-0.5">
-          {empty ? "No competitors in this set" : rivals.map((c: any) => displayCompanyName(c.name)).join(", ")}
-        </p>
-        {!empty && rivals.length < 3 && (
-          <p className="t-secondary mt-1">
-            {rivals.length} of the three competitors a selection holds.
-          </p>
-        )}
-      </div>
-      <Button
-        size="sm"
-        onClick={() => onImport(landscape.id)}
-        disabled={!!importingId || empty || !landscape.is_match}
-        title={!landscape.is_match ? "This landscape does not uniquely track this client" : empty ? "This set has no competitors to import" : undefined}
-        className="shrink-0"
-      >
-        {importingId === landscape.id ? <Loader2 className="animate-spin" /> : <Download />}
-        Import {empty ? "" : rivals.length}
-      </Button>
-    </div>
-  );
-}
-
 export default function CompetitorReview() {
   const { id: clientId } = useParams();
   const navigate = useNavigate();
@@ -176,19 +128,10 @@ export default function CompetitorReview() {
   const [newHandle, setNewHandle] = useState("");
   const [manualName, setManualName] = useState("");
   const [manualUrl, setManualUrl] = useState("");
-  // RivalIQ import: the agency's landscapes are the curated competitor sets.
-  const [importOpen, setImportOpen] = useState(false);
-  const [landscapes, setLandscapes] = useState<any[] | null>(null);
-  const [landscapesUnavailable, setLandscapesUnavailable] = useState(false);
   /** A person's change that has not reached the database yet; the page keeps their input. */
   const [notSaved, setNotSaved] = useState<string | null>(null);
-  const [showOtherLandscapes, setShowOtherLandscapes] = useState(false);
-  const [importingId, setImportingId] = useState<string | null>(null);
   // Proposing competitors spends AI and web lookups, so it is asked first.
   const [confirmIdentify, setConfirmIdentify] = useState(false);
-  // Listing and importing landscapes each spend a RivalIQ request, so both are asked first.
-  const [confirmList, setConfirmList] = useState(false);
-  const [pendingImport, setPendingImport] = useState<{ id: string; name: string } | null>(null);
 
   const { data: client, isLoading: clientLoading, isError: clientFailed, error: clientError, refetch: refetchClient } = useQuery({
     queryKey: ["client", clientId],
@@ -234,17 +177,12 @@ export default function CompetitorReview() {
   const selectionState = describeSelection((sets || []) as SetRow[]);
   // The steps say what a report would use: the confirmed selection, which is
   // not the set on screen while a newer draft waits for review.
-  const trackingStep = useTrackingStep(clientId);
-  const trackingState = describeTracking(runnableSet ?? currentSet, trackingStep.data);
   const viewingDraftBesideRun = !!runnableSet && currentSet?.status === "draft";
-  // A confirmed set no RivalIQ landscape is linked to is read by Socialytics itself: its step is its profiles' reads,
-  // and its report runs from them once one of them is read.
+  // A confirmed set is read by Socialytics itself: its step is its profiles' reads, and its report runs from them.
   const publicSet = readsPublicly((runnableSet ?? null) as SetRow | null);
   const readProfiles = useReadProfiles(publicSet && clientId ? [clientId] : []);
   const profilesState = describeProfiles(readProfiles.data ?? []);
-  const analysisState = publicSet
-    ? (selectionState.ready && profilesState.ready ? { headline: "Ready to run", ready: false } : { headline: "", ready: false })
-    : describeAnalysis(selectionState, trackingState);
+  const analysisState = publicSet && selectionState.ready && profilesState.ready ? { headline: "Ready to run", ready: false } : { headline: "", ready: false };
   /** One handle's read, shown under it on the confirmed set Socialytics reads. */
   const readStatusOf = (competitorId: string, platform: string, handle: string | null) => {
     if (!publicSet || currentSet?.id !== runnableSet?.id) return "";
@@ -323,63 +261,6 @@ export default function CompetitorReview() {
   };
 
   // ── Actions ────────────────────────────────────────────────────────────────
-
-  const openImport = async () => {
-    setImportOpen(true);
-    setLandscapes(null);
-    setLandscapesUnavailable(false);
-    // A read: sent again quietly whenever it did not come back.
-    const { data, error } = await sendQuietly(() => supabase.functions.invoke("import-rivaliq-landscape", {
-      body: { client_id: clientId, mode: "list" },
-    }), { again: (e) => invokeResendable(e, { idempotent: true }) });
-    if (error || data?.error) {
-      setLandscapesUnavailable(true);
-      return;
-    }
-    setLandscapes(data?.landscapes || []);
-    setShowOtherLandscapes(false);
-  };
-
-  // Whose set is it? A landscape belongs to this client when RivalIQ has the
-  // client as its focus company; anything else is another client's work.
-  const landscapeMatches = (landscapes || []).filter((l: any) => l.is_match);
-  const landscapeOthers = (landscapes || []).filter((l: any) => !l.is_match);
-  /**
-   * Other clients' sets, gathered under the client they belong to.
-   *
-   * Flat, the list read as a jumble: two of the rows were Bader Law's and
-   * looked like a duplicate rather than two sets that client tracks, and
-   * nothing said who any of the others were for.
-   */
-  const landscapesByFocus = Object.entries(
-    landscapeOthers.reduce((acc: Record<string, any[]>, l: any) => {
-      const key = l.focus_company || "No focus company set";
-      (acc[key] ||= []).push(l);
-      return acc;
-    }, {}),
-  ).sort(([a], [b]) => a.localeCompare(b));
-
-  const importLandscape = async (landscapeId: string) => {
-    setImportingId(landscapeId);
-    track("competitive_landscape_import_started", { client_id: clientId, landscape_id: landscapeId });
-    setNotSaved(null);
-    // Each import makes a new draft, so it is sent again only when it never reached the server.
-    const { data, error } = await sendQuietly(() => supabase.functions.invoke("import-rivaliq-landscape", {
-      body: { client_id: clientId, mode: "import", landscape_id: landscapeId },
-    }));
-    setImportingId(null);
-    refreshAll();
-    if (error || data?.error) {
-      setNotSaved("That landscape has not been imported yet.");
-      return;
-    }
-    showNewestSet();
-    toast({
-      title: "Imported as a new draft",
-      description: `${countOf(data.competitors, "competitor")} and ${countOf(data.handles, "profile")} from RivalIQ, with the top ${data.preselected} selected.`,
-    });
-    setImportOpen(false);
-  };
 
   const identify = async () => {
     setIdentifying(true);
@@ -699,106 +580,18 @@ export default function CompetitorReview() {
 
   return (
     <AppLayout title={`Competitors: ${client.name}`} description="The three closest competitors, chosen automatically. Change them any time.">
-        <Dialog open={importOpen} onOpenChange={setImportOpen}>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Import competitors from RivalIQ</DialogTitle>
-              <DialogDescription>
-                A RivalIQ landscape is a set the agency already tracks. Importing one creates a new draft
-                for {client?.name || "this client"} with its companies and their handles; the top 3 are pre-selected
-                for you to adjust.
-              </DialogDescription>
-            </DialogHeader>
-            {/* QA 22 Nov 2026 (P20-3): said where the person is looking, not only on the page behind the dialog. */}
-            {notSaved && <p role="status" className="t-secondary">{notSaved}</p>}
-            {landscapesUnavailable ? (
-              <p className="t-secondary">The RivalIQ landscapes are not available right now.</p>
-            ) : landscapes === null ? (
-              <Loading label="Reading RivalIQ landscapes" />
-            ) : landscapes.length === 0 ? (
-              <p className="t-secondary">No landscapes on the RivalIQ account.</p>
-            ) : (
-              // Every landscape on the account used to be one flat list, so a
-              // client with none of their own was offered other clients' sets
-              // with no explanation. The client's own come first under their
-              // own heading; the rest are a deliberate second step.
-              <div className="space-y-4 max-h-[55vh] overflow-y-auto pr-1">
-                <div className="space-y-2">
-                  {landscapeMatches.length > 0 ? (
-                    <>
-                      <p className="t-subhead">
-                        Tracked for {client?.name || "this client"} · {landscapeMatches.length} set
-                        {landscapeMatches.length === 1 ? "" : "s"} in RivalIQ
-                      </p>
-                      {landscapeMatches.map((l: any) => (
-                        <LandscapeRow key={l.id} landscape={l} importingId={importingId} onImport={() => setPendingImport(l)} />
-                      ))}
-                    </>
-                  ) : (
-                    <div className="glass-inner p-4 space-y-3">
-                      <p className="t-body text-white">
-                        No RivalIQ landscape tracks {client?.name || "this client"} as its own company.
-                      </p>
-                      <p className="t-secondary">
-                        Tracking for the confirmed competitors is connected automatically.
-                      </p>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setImportOpen(false);
-                          setConfirmIdentify(true);
-                        }}
-                        disabled={identifying}
-                      >
-                        <Search /> Propose competitors instead
-                      </Button>
-                    </div>
-                  )}
-                </div>
-
-                {landscapeOthers.length > 0 && (
-                  <div className="space-y-2">
-                    {!showOtherLandscapes ? (
-                      <Button variant="ghost" size="sm" onClick={() => setShowOtherLandscapes(true)}>
-                        Show {landscapeOthers.length} set{landscapeOthers.length === 1 ? "" : "s"} tracked for other clients
-                      </Button>
-                    ) : (
-                      <div className="space-y-4">
-                        <p className="t-subhead">Tracked for other clients</p>
-                        {landscapesByFocus.map(([focus, sets]) => (
-                          <div key={focus} className="space-y-2">
-                            <p className="t-body font-medium text-white">
-                              {focus}
-                              <span className="t-label ml-2">
-                                {(sets as any[]).length} set{(sets as any[]).length === 1 ? "" : "s"} in RivalIQ
-                              </span>
-                            </p>
-                            {(sets as any[]).map((l: any) => (
-                              <LandscapeRow key={l.id} landscape={l} importingId={importingId} onImport={() => setPendingImport(l)} />
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
         {/* Where this client is in the four steps, before any control. */}
         <CompetitiveSteps
           current={selectionState.ready ? 1 : 0}
           steps={[
             { title: "Competitors", ...selectionState },
-            // A set Socialytics reads: how many of its profiles are read. A RivalIQ-linked set: connected by the
-            // lifecycle on its own; says since when, or that it has not started and what it waits for.
-            publicSet ? { title: "Profiles", ...profilesState } : { title: "Tracking", ...trackingState },
+            // How many of the confirmed set's profiles are read.
+            { title: "Profiles", ...profilesState },
             {
               title: "Analysis",
-              // An analysis runs only when the selection is tracked; until then the step says so and links nowhere.
+              // An analysis runs once the selection's profiles are read; until then the step links nowhere.
               ...analysisState,
-              href: selectionState.ready && (publicSet ? profilesState.ready : trackingState.ready) ? `/clients/${clientId}/competitive/run` : undefined,
+              href: selectionState.ready && publicSet && profilesState.ready ? `/clients/${clientId}/competitive/run` : undefined,
               linkLabel: "Open the run page",
             },
             {
@@ -823,21 +616,15 @@ export default function CompetitorReview() {
           description={stateLine(selectionState)}
           meta={
             <>
-              {/* Tracking is its own fact: a confirmed selection is not a
-                  connected one, and neither says anything about a report. */}
+              {/* The reads are their own fact: a confirmed selection is not a
+                  read one, and neither says anything about a report. */}
               {viewingDraftBesideRun ? (
                 <p>
-                  Reports use the confirmed selection
-                  {!publicSet && trackingState.ready ? ` (${trackingState.headline.toLowerCase()})` : ""}.
-                  {" "}This draft's profiles are read once it is confirmed.
+                  Reports use the confirmed selection. This draft's profiles are read once it is confirmed.
                 </p>
-              ) : publicSet ? profilesState.headline && (
+              ) : publicSet && profilesState.headline && (
                 <p>
                   <span className="font-medium text-white">Profiles:</span> {stateLine(profilesState)}
-                </p>
-              ) : trackingState.headline && (
-                <p>
-                  <span className="font-medium text-white">Tracking:</span> {stateLine(trackingState)}
                 </p>
               )}
               {notSaved && <p role="status">{notSaved}</p>}
@@ -853,9 +640,6 @@ export default function CompetitorReview() {
               <Button size="sm" onClick={() => setConfirmIdentify(true)} disabled={identifying || detecting}>
                 {identifying ? <Loader2 className="animate-spin" /> : <RefreshCw />}
                 {currentSet ? "Re-identify (new draft)" : "Identify competitors"}
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setConfirmList(true)} disabled={identifying || detecting}>
-                <Download /> Import from RivalIQ
               </Button>
             </>
           }
@@ -907,7 +691,7 @@ export default function CompetitorReview() {
               {isDraft && (
                 <Button
                   onClick={() => confirmSet.mutate()}
-                  // Three ranked competitors are the whole rule (the lifecycle's own); RivalIQ tracks them by website.
+                  // Three ranked competitors are the whole rule (the lifecycle's own); their profiles are read once confirmed.
                   disabled={selected.length !== 3 || confirmSet.isPending}
                 >
                   <ShieldCheck />
@@ -1150,44 +934,6 @@ export default function CompetitorReview() {
           </Section>
         )}
       <ConfirmDialog
-        open={confirmList}
-        onOpenChange={setConfirmList}
-        title="Read the RivalIQ landscapes?"
-        description={
-          <p>
-            This reads the agency's RivalIQ landscapes, which uses one request from the account's hourly allowance, and
-            lists the ones that track {client.name}. Nothing is imported until you choose one.
-          </p>
-        }
-        confirmLabel="Show landscapes"
-        destructive={false}
-        onConfirm={() => {
-          setConfirmList(false);
-          void openImport();
-        }}
-      />
-      <ConfirmDialog
-        open={!!pendingImport}
-        onOpenChange={(o) => !o && setPendingImport(null)}
-        title={`Import ${pendingImport?.name || "this landscape"}?`}
-        description={
-          <>
-            <p>
-              This reads RivalIQ once more (one request) and creates a new draft for {client.name} with the landscape's
-              competitors and their tracked profiles, with the top three pre-selected for you to adjust.
-            </p>
-            <p>Nothing is changed in RivalIQ. The confirmed selection, its tracking and past reports stay as they are.</p>
-          </>
-        }
-        confirmLabel="Import as a draft"
-        destructive={false}
-        onConfirm={() => {
-          const id = pendingImport?.id;
-          setPendingImport(null);
-          if (id) void importLandscape(id);
-        }}
-      />
-      <ConfirmDialog
         open={confirmIdentify}
         onOpenChange={setConfirmIdentify}
         title={currentSet ? "Propose a new set of competitors?" : "Propose competitors?"}
@@ -1197,7 +943,7 @@ export default function CompetitorReview() {
               This asks the AI to propose 8 to 12 likely competitors for {client.name} from the client profile, checks each
               website, then searches those websites for social profiles. Each run uses AI and web lookups.
             </p>
-            {currentSet && <p>The proposals go into a new draft. The confirmed selection, its tracking and past reports stay as they are.</p>}
+            {currentSet && <p>The proposals go into a new draft. The confirmed selection, its profile reads and past reports stay as they are.</p>}
           </>
         }
         confirmLabel="Propose competitors"

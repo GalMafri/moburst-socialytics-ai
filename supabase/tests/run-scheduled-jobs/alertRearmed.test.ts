@@ -7,10 +7,8 @@
 import { describe, it, expect } from "vitest";
 import { runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../../supabase/functions/run-scheduled-jobs/dispatch";
 import type { ScheduledJob } from "../../../supabase/functions/_shared/scheduled-jobs/types";
-import type { LandscapeCheck } from "../../../supabase/functions/_shared/competitive/landscapeCheck";
 
 const DUE = "2026-11-07T07:15:00.000Z";
-const TRACKED = { ok: true, linked: true, summary: { id: "ls", name: "x", focus_company: "C", is_match: true, client_company_id: "1", match_reason: "focus company", companies: [] }, landscape: { id: "ls", name: "x", focusCompanyId: 1, companies: [] } } as unknown as LandscapeCheck;
 
 function setup() {
   const schedule: ScheduleRow = { id: "s1", client_id: "c1", report_kind: "competitive", is_active: true, next_run_at: DUE, run_day_of_month: 7, frequency: "monthly", range_mode: "previous_month", created_by: null, pending_competitive_report_id: null };
@@ -39,7 +37,6 @@ describe("P60 alert re-armed after a tracking wait", () => {
     const deps: DispatchDeps = {
       store, now: () => clock, post: async () => ({ ok: true, status: 200 }),
       buildSocialPayload: async () => ({}), buildCompetitivePayload: async () => ({}),
-      checkLandscape: async () => TRACKED,
       saveJob: async (p) => { Object.assign(job, p); },
       // Tracking has come; every run now stops at once (no in-app pipeline can start).
       engine: async () => ({ engine: "app" as const, refused: "no pipeline" }),

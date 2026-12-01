@@ -32,7 +32,7 @@ describe("P60 transient error before the report exists", () => {
     const deps: DispatchDeps = {
       store, now: () => NOW, post: async () => ({ ok: true, status: 200 }),
       buildSocialPayload: async () => ({}), buildCompetitivePayload: async () => ({}),
-      checkLandscape: async () => ({ ok: true }) as never, saveJob: async () => {},
+      saveJob: async () => {},
       engine: async () => ({ engine: "app" as const, refused: "n/a" }),
     };
     const out = await runDispatch(job, deps);
@@ -63,7 +63,7 @@ describe("P60 transient error before the report exists", () => {
     const out = await runDispatch(job, {
       store, now: () => NOW, post: async () => ({ ok: true, status: 200 }),
       buildSocialPayload: async () => ({}), buildCompetitivePayload: async () => ({}),
-      checkLandscape: async () => ({ ok: true }) as never, saveJob: async () => {},
+      saveJob: async () => {},
       engine: async () => ({ engine: "n8n" as const }) as never,
     });
     expect(out).toMatchObject({ status: "blocked", reason: "n8n webhook URL not configured" });

@@ -24,7 +24,6 @@ export const ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY";
 export const APIFY_API_TOKEN = "APIFY_API_TOKEN";
 /** Gamma API key, sent as X-API-KEY to public-api.gamma.app/v1.0 (generation from the existing template, then its status). */
 export const GAMMA_API_KEY = "GAMMA_API_KEY";
-export const RIVALIQ_API_KEY = "RIVALIQ_API_KEY";
 export const SPROUT_CLIENT_ID = "SPROUT_CLIENT_ID";
 export const SPROUT_CLIENT_SECRET = "SPROUT_CLIENT_SECRET";
 
@@ -38,9 +37,7 @@ export const PIPELINE_SECRETS: Record<PipelineKind, SecretNeed[]> = {
     { name: GAMMA_API_KEY, set: true, why: "the report deck, generated from the existing Gamma template and polled until ready" },
   ],
   competitive: [
-    { name: RIVALIQ_API_KEY, set: true, why: "landscape status, companies, social posts and metrics" },
-    { name: ANTHROPIC_API_KEY, set: true, why: "the competitive analysis (n8n uses an OpenAI node for it)" },
-    { name: APIFY_API_TOKEN, set: true, why: "the LinkedIn company posts the analysis adds to RivalIQ's" },
+    { name: ANTHROPIC_API_KEY, set: true, why: "the competitive analysis; its posts and followers come from the profile reads already stored" },
   ],
   linkedin_source: [
     { name: APIFY_API_TOKEN, set: true, why: "the LinkedIn company-posts actor the n8n workflow runs" },

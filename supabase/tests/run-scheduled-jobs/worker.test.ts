@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { runFeedJob, FEED_RETRY_MINUTES, LINKEDIN_NOT_COLLECTED } from "../../functions/run-scheduled-jobs/feed";
+import { runFeedJob, FEED_RETRY_MINUTES } from "../../functions/run-scheduled-jobs/feed";
 import { repairsFor, summarize, workerTick, START_WINDOW_MS } from "../../functions/run-scheduled-jobs/worker";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
 
@@ -16,45 +16,27 @@ describe("runFeedJob", () => {
     const r = await runFeedJob(job("j"), { now: () => T0, refreshFeed: async () => ({ posts: 12, alerts: 2 }) });
     expect(r).toEqual({ status: "done", result: { posts: 12, alerts: 2 } });
   });
-  it("treats a client RivalIQ does not track as configuration, not failure", async () => {
-    const r = await runFeedJob(job("j"), { now: () => T0, refreshFeed: async () => { throw err("Client missing", 422, "RIVALIQ_CLIENT_NOT_TRACKED"); } });
+  it("treats a client with no confirmed competitors as configuration, not failure", async () => {
+    const r = await runFeedJob(job("j"), { now: () => T0, refreshFeed: async () => { throw err("No confirmed competitors", 422, "NO_COMPETITOR_SET"); } });
     expect(r.status).toBe("skipped");
-    expect(r.result).toEqual({ code: "RIVALIQ_CLIENT_NOT_TRACKED" });
-  });
-  it("fails at once when the linked landscape is missing, and the daily sweep lists it", async () => {
-    const r = await runFeedJob(job("j", { attempts: 1 }), { now: () => T0, refreshFeed: async () => { throw err("The linked landscape no longer exists.", 422, "RIVALIQ_LANDSCAPE_MISSING"); } });
-    expect(r.status).toBe("failed");
-    expect(r.result).toEqual({ code: "RIVALIQ_LANDSCAPE_MISSING" });
-    expect(summarize([{ ...job("j"), status: "failed", finished_at: T0.toISOString(), reason: r.reason ?? null }], T0).failed.map((j) => j.id)).toEqual(["j"]);
+    expect(r.result).toEqual({ code: "NO_COMPETITOR_SET" });
   });
   for (const status of [401, 403, 429, 500, 502]) {
-    it(`keeps a provider failure (${status}) a failure even when it carries the not-tracked code`, async () => {
-      const r = await runFeedJob(job("j", { attempts: 3 }), { now: () => T0, refreshFeed: async () => { throw err("Provider failed", status, "RIVALIQ_CLIENT_NOT_TRACKED"); } });
+    it(`keeps any other failure (${status}) a failure even when it carries the no-set code`, async () => {
+      const r = await runFeedJob(job("j", { attempts: 3 }), { now: () => T0, refreshFeed: async () => { throw err("Provider failed", status, "NO_COMPETITOR_SET"); } });
       expect(r.status).toBe("failed");
       expect(r.reason).toBe("Provider failed");
     });
   }
   it("retries a failure later until the attempts run out", async () => {
-    const boom = async () => { throw err("LinkedIn source collection failed [502]"); };
+    const boom = async () => { throw err("Could not save the refreshed feed."); };
     const first = await runFeedJob(job("j", { attempts: 1 }), { now: () => T0, refreshFeed: boom });
     expect(first.status).toBe("queued");
     expect(first.available_at).toBe(new Date(T0.getTime() + FEED_RETRY_MINUTES * 60000).toISOString());
     const last = await runFeedJob(job("j", { attempts: 3 }), { now: () => T0, refreshFeed: boom });
     expect(last.status).toBe("failed");
   });
-  it("refreshes again in 10 minutes, keeping what it saved, when the feed was saved without LinkedIn posts", async () => {
-    const saved = { posts: 1, alerts: 0, linkedin_not_collected: true };
-    const r = await runFeedJob(job("j", { attempts: 1 }), { now: () => T0, refreshFeed: async () => saved });
-    expect(r).toEqual({ status: "queued", reason: LINKEDIN_NOT_COLLECTED, available_at: new Date(T0.getTime() + FEED_RETRY_MINUTES * 60000).toISOString(), result: saved });
-    expect(LINKEDIN_NOT_COLLECTED).toBe("LinkedIn posts were not collected.");
-  });
-  it("ends failed on its last attempt when LinkedIn was still not collected, with the feed saved, and the daily sweep lists it", async () => {
-    const saved = { posts: 1, alerts: 0, linkedin_not_collected: true };
-    const r = await runFeedJob(job("j", { attempts: 3 }), { now: () => T0, refreshFeed: async () => saved });
-    expect(r).toEqual({ status: "failed", reason: LINKEDIN_NOT_COLLECTED, result: saved });
-    expect(summarize([{ ...job("j"), status: "failed", finished_at: T0.toISOString(), reason: r.reason ?? null }], T0).failed.map((j) => j.id)).toEqual(["j"]);
-  });
-  it("is done once a try collects LinkedIn", async () => {
+  it("is done once a try saves the feed", async () => {
     const r = await runFeedJob(job("j", { attempts: 2 }), { now: () => T0, refreshFeed: async () => ({ posts: 3, alerts: 1 }) });
     expect(r).toEqual({ status: "done", result: { posts: 3, alerts: 1 } });
   });

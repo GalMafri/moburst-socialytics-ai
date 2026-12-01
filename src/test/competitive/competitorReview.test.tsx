@@ -92,29 +92,6 @@ describe("Select and Confirm top 3", () => {
 });
 
 // P20-3: a refused import was reported only behind the still-open dialog.
-describe("Import from RivalIQ", () => {
-  it("tells the person in the import dialog that the landscape was not imported", async () => {
-    resetDb({
-      clients: [{ id: "client", name: "Client" }],
-      competitor_sets: [{ id: "s", client_id: "client", status: "confirmed", created_at: "2026-10-01", confirmed_at: "2026-10-01" }],
-      competitors: ["a", "b", "c"].map((id, i) => comp(id, "s", { is_selected: true, selected_rank: i + 1 })),
-      competitor_handles: ["a", "b", "c"].map(handle),
-    });
-    db.invoke = async (_name, body) => body.mode === "list"
-      ? { data: { landscapes: [{ id: "L1", name: "Mine", is_match: true, client_company_id: "cc", companies: [{ id: "cc", name: "Client" }, { id: "r1", name: "Rival" }] }] }, error: null }
-      : { data: null, error: { name: "FunctionsHttpError", message: "Edge Function returned a non-2xx status code", context: { status: 422 } } };
-    mountAt(CompetitorReview, "/clients/client/competitive");
-    fireEvent.click(await screen.findByRole("button", { name: /Import from RivalIQ/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Show landscapes" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Import 1/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Import as a draft" }));
-    await waitFor(() => expect(db.calls.filter((c) => c.mode === "import")).toHaveLength(1));
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(within(dialog).getByRole("button", { name: /Import 1/ })).toBeEnabled());
-    expect(within(dialog).queryByText(/not been imported/)).not.toBeNull();
-  });
-});
-
 // P20-4: a failed saved-profiles read said "Loading saved profiles…" for good.
 describe("a saved-profiles read that failed", () => {
   it("does not keep saying 'Loading saved profiles…', and reads again", async () => {
