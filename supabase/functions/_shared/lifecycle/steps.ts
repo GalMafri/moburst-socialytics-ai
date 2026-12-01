@@ -71,6 +71,7 @@ import { HASHTAG_PLATFORMS } from "../trends/types.ts";
 import { liveStrategyIO, readPending, savePending, saveStrategy, startStrategy, strategyEvidence, strategyPhase, type StrategyIO } from "../strategy/write.ts";
 import { advancePublicRead, POLL_MINUTES } from "../strategy/publicRead.ts";
 import { desiredProfiles, profileInputs, profilesKey, syncProfiles } from "../strategy/profiles.ts";
+import { teamNotNow, withTeamNotNow } from "../strategy/platforms.ts";
 import { apifyClient } from "../apify/client.ts";
 import type { StepOutcome, StepPolicy, StepRow } from "./policy.ts";
 import { NotInStorage, PictureError } from "../picture/client.ts";
@@ -365,11 +366,12 @@ async function listedDisplayNames(db: Db, client: ClientRow, profiles: SproutPro
   })));
 }
 
-/** The platforms the client's content strategy marks "not now". */
+/** The platforms the client's content strategy marks "not now", the team's not now list applied (strategy/platforms.ts withTeamNotNow). */
 async function notNowPlatforms(db: Db, clientId: string): Promise<string[]> {
-  const { data } = await db.from("content_strategies").select("platforms").eq("client_id", clientId).maybeSingle();
-  const list = Array.isArray(data?.platforms) ? data.platforms : [];
-  return [...new Set(list.filter((p: { state?: unknown }) => p?.state === "not_now").map((p: { platform?: unknown }) => String(p.platform ?? "")).filter(Boolean))].sort() as string[];
+  const { data } = await db.from("content_strategies").select("sections, platforms").eq("client_id", clientId).maybeSingle();
+  const { data: edits } = await db.from("content_strategy_edits").select("section_key, text, value").eq("client_id", clientId).eq("section_key", "not_now");
+  const list = withTeamNotNow<{ platform?: unknown; state?: unknown }>(data?.platforms, teamNotNow(edits ?? [], data?.sections));
+  return [...new Set(list.filter((p) => p?.state === "not_now").map((p) => String(p.platform ?? "")).filter(Boolean))].sort() as string[];
 }
 
 /** Steps in the order a new client goes through them. */

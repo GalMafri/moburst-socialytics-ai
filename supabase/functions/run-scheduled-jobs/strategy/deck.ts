@@ -20,7 +20,7 @@ import { bodyLines, cardTextWidth, DECK_LAYOUT } from "./deckLayout.ts";
 import { mixChart, startChart, type RankedRow } from "./charts.ts";
 import { publicWindowLine, type PlatformFigures } from "../../_shared/strategy/basis.ts";
 import { avoidSourceWords, dayWords, editShown, targetLine, type Goal } from "../../_shared/strategy/sections.ts";
-import { pillarSectionKey, platformSectionKey, type Cadence } from "../../_shared/strategy/platforms.ts";
+import { notNowKeys, pillarSectionKey, platformSectionKey, teamNotNow, withoutNotNow, withTeamNotNow, type Cadence } from "../../_shared/strategy/platforms.ts";
 import type { CompanyFigures } from "../../_shared/strategy/publicRead.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -145,9 +145,14 @@ function figureLine(p: DeckInput["platforms"][number]): string {
 }
 
 /** Every slide of the deck, in order, with its text and charts. */
-export function planDeck(input: DeckInput, measure: Measure): DeckPlan {
+export function planDeck(stored: DeckInput, measure: Measure): DeckPlan {
+  // The team's not now list wins over the written states, as on the page (strategy/platforms.ts withTeamNotNow).
+  const input: DeckInput = { ...stored, platforms: withTeamNotNow<DeckInput["platforms"][number]>(stored.platforms, teamNotNow(stored.edits, stored.sections)) };
+  const notNow = notNowKeys(input.platforms);
   const L = DECK_LAYOUT;
-  const shown = shownOf(input);
+  // Goals on a not now platform, and a not now platform in the audience's where, are left out (platforms.ts withoutNotNow).
+  const shownAsStored = shownOf(input);
+  const shown = (key: string) => withoutNotNow(key, shownAsStored(key), notNow);
   const slides: PlannedSlide[] = [];
   const charts: DeckPlan["charts"] = {};
   const over: string[] = [];

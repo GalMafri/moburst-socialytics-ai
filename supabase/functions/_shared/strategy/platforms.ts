@@ -18,10 +18,20 @@
 // otherwise the same fallbacks it uses: the tracked competitors' median, then
 // every tracked company's. Free of Deno and network imports so it can be
 // tested, and so the screens can read the same keys.
+//
+// The team's not now list (the person's version of the not_now section) wins
+// over the data, for every client and in every reader (Lital, 1 Dec 2026:
+// Moburst's X account is connected but not used): a platform on it is not
+// now, with the team's reason, everywhere the strategy is read (the writer,
+// the weekly plan, the page, the deck, the connector), and one the team took
+// off the list is new. teamNotNow, notNowReasons, withTeamNotNow and
+// teamCalls are that one rule.
 
 import { median, platformName, SETTLE_HOURS, OWN_DAYS, type OwnPost, type RhythmLine, type RhythmSource, type StrategyPlatformPlan } from "../calendar/evidence.ts";
+import { editShown, sectionLines } from "./sections.ts";
 
-export type PlatformState = "posting" | "new" | "candidate";
+/** not_now comes only from the team's not now list (teamCalls); data alone never makes a platform not now. */
+export type PlatformState = "posting" | "new" | "candidate" | "not_now";
 /** A platform's state once the strategy is written: a candidate has become new or not now. */
 export type WrittenState = "posting" | "new" | "not_now";
 
@@ -54,6 +64,8 @@ export interface StrategyPlatform {
   cadence: Cadence | null;
   /** Posting platforms only. */
   baseline: Baseline | null;
+  /** A platform on the team's not now list: the team's reason. */
+  reason?: string | null;
 }
 
 /** A platform once the strategy is written, with the code's numbers, as content_strategies.platforms stores it. */
@@ -81,6 +93,8 @@ export interface PlatformInput {
   rhythm: RhythmLine[];
   /** The rhythm's fallbacks: posts per week among the tracked competitors, and across every tracked company (null until read). */
   rates: { competitors: Record<string, number>; allTracked: Record<string, number> | null };
+  /** The team's calls on the platforms (teamCalls); absent or null when the team never edited its not now list. */
+  team?: TeamCalls | null;
 }
 
 const DAY = 86_400_000;
@@ -171,9 +185,14 @@ export function platformStates(i: PlatformInput): { platforms: StrategyPlatform[
     seen.add(name);
     order.push([name, state]);
   };
+  const team = i.team ?? null;
   for (const name of posting) add(name, "posting");
-  for (const name of [...chosen, ...accountPlatforms]) add(name, "new");
+  // A platform the team took off its not now list is new, as the weekly plan plans it (plannedPlatforms).
+  for (const name of [...chosen, ...accountPlatforms, ...(team?.backOn ?? [])]) add(name, "new");
   for (const name of profile.keys()) add(name, "candidate");
+  for (const name of team?.notNow.keys() ?? []) add(name, "not_now");
+  // The team's not now list wins over the data: a platform on it is not now wherever the data put it.
+  for (const entry of order) if (team?.notNow.has(entry[0])) entry[1] = "not_now";
 
   let needsAllTracked = false;
   const cadenceOf = (name: string): Cadence | null => {
@@ -193,43 +212,140 @@ export function platformStates(i: PlatformInput): { platforms: StrategyPlatform[
     state,
     handle: handles.get(name) ?? null,
     profile_reason: profile.get(name) || null,
-    cadence: cadenceOf(name),
+    // A not now platform plans no posts, so it has no cadence to read.
+    cadence: state === "not_now" ? null : cadenceOf(name),
     baseline: state === "posting" ? baselineOf(i.own, name, i.now) : null,
+    ...(state === "not_now" ? { reason: team?.notNow.get(name) || null } : {}),
   }));
   return { platforms, needsAllTracked };
 }
 
+/**
+ * The platforms a not now section names, each with its reason: its items as
+ * fields, or its lines ("YouTube: reason") as text. A line with no reason
+ * gives "".
+ */
+export function notNowReasons(section: unknown): Map<string, string> {
+  const pairs: Array<[string, string]> = typeof section === "string"
+    ? section.split("\n").map((line): [string, string] => {
+      const at = line.indexOf(":");
+      const name = (at < 0 ? line : line.slice(0, at)).replace(/^[-*\s]+/, "").trim();
+      return [name, at < 0 ? "" : line.slice(at + 1).trim()];
+    })
+    : Array.isArray((section as { items?: unknown } | null)?.items)
+      ? ((section as { items: Array<{ platform?: unknown; reason?: unknown }> }).items).map((i): [string, string] => [String(i?.platform ?? "").trim(), String(i?.reason ?? "").trim()])
+      : [];
+  const out = new Map<string, string>();
+  for (const [raw, reason] of pairs) {
+    const name = raw ? platformName(raw) : "";
+    if (name && !out.has(name)) out.set(name, reason);
+  }
+  return out;
+}
+
 /** The platforms a not now section names: its items as fields, or its lines ("YouTube: reason") as text. */
 export function notNowPlatforms(section: unknown): string[] {
-  const names = typeof section === "string"
-    ? section.split("\n").map((line) => line.split(":")[0].replace(/^[-*\s]+/, "").trim())
-    : Array.isArray((section as { items?: unknown } | null)?.items)
-      ? ((section as { items: Array<{ platform?: unknown }> }).items).map((i) => String(i?.platform ?? "").trim())
-      : [];
-  return [...new Set(names.filter(Boolean).map((n) => platformName(n)).filter(Boolean))];
+  return [...notNowReasons(section).keys()];
+}
+
+/**
+ * The team's not now list: the person's version of the not_now section as
+ * every reader shows it (editShown, over the latest write's), or null when
+ * nobody edited it. A version with no lines stands for nothing, as everywhere
+ * a person's version is read.
+ */
+export function teamNotNow(edits: ReadonlyArray<{ section_key: string; text?: string | null; value?: unknown }> | null | undefined, sections: Record<string, unknown> | null | undefined): unknown {
+  const edit = (edits ?? []).find((e) => e?.section_key === "not_now");
+  if (!edit) return null;
+  const shown = editShown("not_now", edit, sections?.not_now);
+  return shown !== null && sectionLines("not_now", shown) ? shown : null;
+}
+
+/** The team's calls on the platforms, for the writer (platformStates): its not now list with reasons, and the platforms it took off the list. */
+export interface TeamCalls {
+  notNow: Map<string, string>;
+  /** Platforms the latest write marked not now that the team's list leaves out: new. */
+  backOn: string[];
+}
+
+type PlatformRow = { platform?: unknown; state?: unknown };
+const rowsOf = <T,>(stored: unknown): T[] => (Array.isArray(stored) ? stored : []).filter((r) => r && typeof r === "object") as T[];
+
+/** The team's calls from its not now list (teamNotNow) and the latest write's platforms; null when the team never edited the list. */
+export function teamCalls(team: unknown, written: unknown): TeamCalls | null {
+  if (team === null || team === undefined) return null;
+  const notNow = notNowReasons(team);
+  const backOn: string[] = [];
+  for (const r of rowsOf<PlatformRow>(written)) {
+    const name = platformName(r.platform);
+    if (name && r.state === "not_now" && !notNow.has(name) && !backOn.includes(name)) backOn.push(name);
+  }
+  return { notNow, backOn };
+}
+
+/**
+ * The stored platforms (content_strategies.platforms) as the team decided
+ * them, so a change to the not now list takes effect as it is saved, with no
+ * new write: a platform on the team's list is not now with the team's reason
+ * (its platform section is no longer an active platform's), one the latest
+ * write marked not now that the list leaves out is new, and one the list
+ * names that the write has no row for is added as not now. team is
+ * teamNotNow's answer; null leaves the stored platforms as they are.
+ */
+export function withTeamNotNow<T extends PlatformRow>(stored: unknown, team: unknown): T[] {
+  const rows = rowsOf<T>(stored);
+  if (team === null || team === undefined) return rows;
+  const reasons = notNowReasons(team);
+  const out = rows.map((r): T => {
+    const name = platformName(r.platform);
+    if (reasons.has(name)) return { ...r, state: "not_now", reason: reasons.get(name) || (r as { reason?: unknown }).reason || null };
+    return r.state === "not_now" ? { ...r, state: "new" } : r;
+  });
+  for (const [platform, reason] of reasons) {
+    if (!rows.some((r) => platformName(r.platform) === platform)) {
+      out.push({ platform, key: platformKey(platform), state: "not_now", reason: reason || null, handle: null, cadence: null } as unknown as T);
+    }
+  }
+  return out;
+}
+
+/** The keys (platformKey) of the platforms that are not now in a list withTeamNotNow gave: a goal on one of them is not shown. */
+export function notNowKeys(platforms: ReadonlyArray<PlatformRow>): Set<string> {
+  return new Set(platforms.filter((p) => p?.state === "not_now").map((p) => platformKey(String(p.platform ?? ""))).filter(Boolean));
+}
+
+/**
+ * A section's fields as they are shown with the not now platforms (notNowKeys)
+ * left out of where the strategy would plan on them: the goals on one, and
+ * the audience's where. For showing only: a person's version is saved as they
+ * wrote it. Anything else, or a section with nothing to leave out, is itself.
+ */
+export function withoutNotNow(key: string, value: unknown, notNow: ReadonlySet<string> | null | undefined): unknown {
+  if (!notNow?.size || !value || typeof value !== "object") return value;
+  const v = value as Record<string, unknown>;
+  const kept = (p: unknown) => !notNow.has(platformKey(String(p ?? "")));
+  const list = key === "goals" ? "items" : key === "audience" ? "where" : null;
+  if (!list || !Array.isArray(v[list])) return value;
+  const all = v[list] as unknown[];
+  const left = all.filter((x) => kept(list === "items" ? (x as { platform?: unknown } | null)?.platform : x));
+  return left.length === all.length ? value : { ...v, [list]: left };
 }
 
 /**
  * The strategy's platforms as the weekly plan follows them (Lital, 1 Dec
  * 2026: plans follow each client's content strategy). The written state and
- * cadence of each platform, with the team's own not now list where the team
- * edited it (content_strategy_edits, section not_now, read as editShown reads
- * it): a platform the team lists there is not now; one the writer left out
- * that the team took off the list is new, at the strategy's cadence for it.
- * teamNotNow is null when the team never edited the section.
+ * cadence of each platform, with the team's own not now list applied
+ * (withTeamNotNow): a platform the team lists there is not now; one the
+ * writer left out that the team took off the list is new, at the strategy's
+ * cadence for it. team is teamNotNow's answer: null when the team never edited the section.
  */
-export function plannedPlatforms(stored: unknown, teamNotNow: unknown): StrategyPlatformPlan[] {
-  const rows = (Array.isArray(stored) ? stored : []) as Array<{ platform?: unknown; state?: unknown; cadence?: { per_week?: unknown } | null }>;
-  const team = teamNotNow === null || teamNotNow === undefined ? null : new Set(notNowPlatforms(teamNotNow));
+export function plannedPlatforms(stored: unknown, team: unknown): StrategyPlatformPlan[] {
   const out: StrategyPlatformPlan[] = [];
-  for (const r of rows) {
+  for (const r of withTeamNotNow<PlatformRow & { cadence?: { per_week?: unknown } | null }>(stored, team)) {
     const platform = platformName(r?.platform);
     if (!platform || out.some((p) => p.platform === platform)) continue;
-    const written = String(r?.state ?? "");
-    const state = team === null ? written : team.has(platform) ? "not_now" : written === "not_now" ? "new" : written;
     const n = Number(r?.cadence?.per_week);
-    out.push({ platform, state, perWeek: Number.isFinite(n) && n > 0 ? n : null });
+    out.push({ platform, state: String(r?.state ?? ""), perWeek: Number.isFinite(n) && n > 0 ? n : null });
   }
-  for (const platform of team ?? []) if (!out.some((p) => p.platform === platform)) out.push({ platform, state: "not_now", perWeek: null });
   return out;
 }

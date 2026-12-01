@@ -22,6 +22,14 @@ const stored = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("the strategy block", () => {
+  // Lital, 1 Dec 2026: a platform on the team's not now list is never given to the planner as a place it posts.
+  it("leaves out a platform posting now that the team put on the not now list", () => {
+    const block = strategyBlock(stored(), [{ section_key: "not_now", text: "Instagram: We pause it this quarter." }]);
+    expect(block).not.toContain("The home base: carousels and reels.");
+    expect(block).not.toContain("Platforms it posts on now");
+    expect(strategyBlock(stored(), [])).toContain("- Instagram: The home base: carousels and reels.");
+  });
+
   it("gives goals, audience, positioning, pillars, the platforms posting now and what to avoid", () => {
     const block = strategyBlock(stored(), []);
     for (const part of ["Grow saves on Instagram.", "Rec league captains.", "Built around the captain's week.", "- Beer League Truths: Carousels of league truths.", "- Captain Life: Checklists and reminders.", "- Instagram: The home base: carousels and reels.", "Office photos."]) {

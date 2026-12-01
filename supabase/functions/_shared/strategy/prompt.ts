@@ -11,7 +11,7 @@
 // writer and people's versions use (sections.ts), under the same cap.
 
 import { clip } from "../trends/text.ts";
-import { pillarSectionKey, plannedPlatforms, platformSectionKey } from "./platforms.ts";
+import { pillarSectionKey, plannedPlatforms, platformSectionKey, teamNotNow, withTeamNotNow } from "./platforms.ts";
 import type { StrategyPlatformPlan } from "../calendar/evidence.ts";
 import { editShown, sectionLines } from "./sections.ts";
 
@@ -44,7 +44,9 @@ export function strategyBlock(s: StoredStrategy, edits: Array<{ section_key: str
   const oneLine = (t: string) => t.replace(/\s*\n+\s*/g, " ");
   const part = (title: string, body: string) => (body ? `${title}:\n${body}` : "");
   const pillars = (s.pillars ?? []).map((p) => ({ name: p.name, text: text(pillarSectionKey(p.name)) })).filter((p) => p.text);
-  const posting = (s.platforms ?? []).filter((p) => p.state === "posting").map((p) => ({ name: p.platform, text: text(platformSectionKey(p.platform, "posting")) })).filter((p) => p.text);
+  // The team's not now list wins over the written states (platforms.ts withTeamNotNow).
+  const platforms = withTeamNotNow<{ platform: string; state: string }>(s.platforms, teamNotNow(edits, s.sections));
+  const posting = platforms.filter((p) => p.state === "posting").map((p) => ({ name: p.platform, text: text(platformSectionKey(p.platform, "posting")) })).filter((p) => p.text);
   const block = [
     "The client's content strategy, as the team keeps it:",
     part("Goals", text("goals")),
@@ -79,10 +81,7 @@ export async function strategyPlatforms(db: Db, clientId: string): Promise<Strat
   if (!s?.written_at || !Array.isArray(s.platforms) || !s.platforms.length) return null;
   const { data: edits, error: editsError } = await db.from("content_strategy_edits").select("section_key, text, value").eq("client_id", clientId).eq("section_key", "not_now");
   if (editsError) throw new Error(`Could not read the team's versions of the strategy: ${editsError.message}`);
-  const edit = ((edits ?? []) as Array<{ section_key: string; text: string; value: unknown }>).find((e) => e.section_key === "not_now") ?? null;
-  // A version with no lines stands for nothing, as everywhere a person's version is read (strategyBlock).
-  const shown = edit ? editShown("not_now", edit, s.sections?.not_now) : null;
-  const planned = plannedPlatforms(s.platforms, shown !== null && sectionLines("not_now", shown) ? shown : null);
+  const planned = plannedPlatforms(s.platforms, teamNotNow(edits, s.sections));
   return planned.length ? planned : null;
 }
 

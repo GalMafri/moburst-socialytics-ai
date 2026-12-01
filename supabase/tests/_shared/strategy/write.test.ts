@@ -10,7 +10,7 @@
 import { roomFor } from "../../../functions/_shared/anthropicReply";
 import { describe, expect, it } from "vitest";
 import {
-  CHECK_MAX_TOKENS, CHECK_MODEL, parseStrategy, RELATIVE_DATE, pillarShares, PILLAR_SHARE_MIN_POSTS, platformFigures, readPending, savePending, saveStrategy, startStrategy, STRATEGY_MAX_TOKENS, STRATEGY_MODEL, strategyEvidence,
+  assemble, CHECK_MAX_TOKENS, CHECK_MODEL, parseStrategy, RELATIVE_DATE, pillarShares, PILLAR_SHARE_MIN_POSTS, platformFigures, readPending, savePending, saveStrategy, startStrategy, STRATEGY_MAX_TOKENS, STRATEGY_MODEL, strategyEvidence,
   strategyPhase, strategyProblems, strategyRequest, type PendingStrategy, type PhaseOutcome, type StrategyEvidence, type StrategyIO,
 } from "../../../functions/_shared/strategy/write";
 import type { StrategyPlatform } from "../../../functions/_shared/strategy/platforms";
@@ -537,6 +537,24 @@ describe("the evidence a strategy is written from", () => {
     expect(e.edits.goals).toBe("- Grow Instagram (Instagram median engagement per post: 42 today, above it by Feb 1, 2027). Why: w\n- LinkedIn my way (LinkedIn followers: 900 today, above it by Feb 1, 2027). Why: Mine.");
   });
 
+  // Lital, 1 Dec 2026: Moburst's X account is connected in Sprout but the team put X on its not now list.
+  it("makes a platform on the team's not now list not now whatever the data says, and brings back one the team took off", async () => {
+    const db = fakeDb(tables({
+      sprout_profiles: [{ client_id: "c1", network_type: "tiktok", native_name: "paythepyper", is_active: true }, { client_id: "c1", network_type: "twitter", native_name: "paythepyper", is_active: true }],
+      content_strategies: [{ client_id: "c1", sections: {}, platforms: [{ platform: "X", key: "x", state: "new" }, { platform: "YouTube", key: "youtube", state: "not_now", reason: "Costly." }] }],
+      content_strategy_edits: [
+        { client_id: "c1", section_key: "not_now", text: "X: Pay The Pyper does not use X." },
+        { client_id: "c1", section_key: "platform:x:new", text: "Our X launch." },
+      ],
+    }));
+    const e = (await strategyEvidence(db, client(), NOW, io()))!;
+    expect(e.platforms.map((p) => [p.platform, p.state])).toEqual([["Instagram", "posting"], ["TikTok", "new"], ["X", "not_now"], ["YouTube", "new"], ["Pinterest", "candidate"]]);
+    expect(e.platforms.find((p) => p.platform === "X")).toMatchObject({ state: "not_now", reason: "Pay The Pyper does not use X.", handle: "paythepyper", cadence: null });
+    // X's old launch plan is no longer a section in play; the team's list is.
+    expect(e.edits).not.toHaveProperty("platform:x:new");
+    expect(e.edits.not_now).toBe("X: Pay The Pyper does not use X.");
+  });
+
   it("waits for the trend profile", async () => {
     expect(await strategyEvidence(fakeDb({}), client(), NOW, io())).toBeNull();
   });
@@ -774,5 +792,52 @@ describe("keeping a write between runs, and saving it", () => {
     expect(texts.avoid).toBe("- Office photos with no captain in them\n- Job ads");
     expect(texts["pillar:Captain Life"]).toBe(sectionLines("pillar:Captain Life", db.tables.content_strategies[0].sections["pillar:Captain Life"]));
     expect(db.tables.content_strategy_edits).toEqual([{ client_id: "c1", section_key: "goals", text: "Ours." }]);
+  });
+});
+
+// Lital, 1 Dec 2026: a platform the team puts on the strategy's not now list stays not now in every rewrite.
+describe("the team's not now list in the writer", () => {
+  const X = platform("X", "not_now", { handle: "paythepyper", cadence: null, reason: "Pay The Pyper does not use X." });
+  const E2: StrategyEvidence = { ...E, platforms: [...E.platforms, X] };
+  const problems = (over: Record<string, unknown>) => {
+    const parsed = parseStrategy(JSON.stringify(draft(over)), E2);
+    return "error" in parsed ? parsed.error : "";
+  };
+
+  it("tells the writer the platform is the team's call and gets no section, goal or place in where", () => {
+    const body = strategyRequest(E2) as { system: string; messages: Array<{ content: string }> };
+    expect(body.messages[0].content).toContain("Not now (the team's call, whatever the data shows; never a place to post):\n- X: Pay The Pyper does not use X.");
+    expect(body.system).toContain("A platform listed as not now is the team's call and stands: it gets no platform section, no goal, no place in the audience's where and no candidate entry");
+    // Not among the platforms to write for.
+    expect(body.messages[0].content).not.toMatch(/- X \(/);
+  });
+
+  it("accepts a draft that leaves X out", () => {
+    expect(problems({})).toBe("");
+  });
+
+  it("refuses a goal on it, a place in where, a section, and a field that names it as a place to post", () => {
+    expect(problems({ goals: [draft().goals[0], { ...draft().goals[1], platform: "X" }] })).toMatch(/Goal 2 is on X, which the team put on the not now list, so it gets no goal/);
+    expect(problems({ audience: { ...draft().audience, where: ["Instagram", "X"] } })).toMatch(/X is on the team's not now list, so it is not in the audience's where/);
+    expect(problems({ platforms: [...draft().platforms, { ...draft().platforms[1], platform: "X" }] })).toMatch(/X is on the team's not now list, so it gets no platform section/);
+    const post = (item: string) => ({ platforms: [{ ...draft().platforms[0], post: ["Checklists", "League truths", item] }, ...draft().platforms.slice(1)] });
+    expect(problems(post("Cross-post reminders to X"))).toMatch(/Instagram's post item 3 names X, which the team put on the not now list/);
+    expect(problems(post("Reminders we also put on Twitter"))).toMatch(/names X/);
+  });
+
+  it("leaves words that only look like it alone", () => {
+    expect(problems({ audience: { ...draft().audience, who: "Gen X captains who run the money." } })).toBe("");
+    expect(problems({ goals: goals("Grow saves 2x with X-ray style checklists") })).toBe("");
+    // A point about a competitor may say where the competitor posts.
+    expect(problems({ positioning: { ...draft().positioning, points: [{ vs: "BenchApp", point: "BenchApp argues on X; we post checklists." }] } })).toBe("");
+  });
+
+  it("stores it as not now with the team's reason, with no platform section, in the not now list", () => {
+    const parsed = parseStrategy(JSON.stringify(draft()), E2);
+    if ("error" in parsed) throw new Error(parsed.error);
+    const written = assemble(parsed.value, E2);
+    expect(written.platforms.find((p) => p.platform === "X")).toMatchObject({ state: "not_now", reason: "Pay The Pyper does not use X.", suggested: false });
+    expect(Object.keys(written.sections).filter((k) => k.startsWith("platform:x"))).toEqual([]);
+    expect((written.sections.not_now as { items: Array<{ platform: string; reason: string }> }).items).toContainEqual({ platform: "X", reason: "Pay The Pyper does not use X." });
   });
 });

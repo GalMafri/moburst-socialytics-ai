@@ -7,6 +7,7 @@
 import { PlatformBadge } from "@/lib/platform-config";
 import { textLines } from "@/lib/strategyView";
 import type { AudienceValue, PositioningValue } from "../../../supabase/functions/_shared/strategy/sections";
+import { withoutNotNow } from "../../../supabase/functions/_shared/strategy/platforms";
 import { EditButton, EditedChip, useSectionEdit, type SectionEditor, type SectionProps } from "./StrategySection";
 import { EditSheet } from "./EditSheet";
 
@@ -24,7 +25,8 @@ const asText = (v: unknown) => (typeof v === "string" ? textLines(v) : null);
 export function AudienceCard(props: SectionProps) {
   const e = useSectionEdit(props);
   const text = asText(e.shown);
-  const v = (e.shown ?? {}) as Partial<AudienceValue>;
+  // A platform that is not now is not shown as where they are; the sheet keeps it as written.
+  const v = (withoutNotNow("audience", e.shown, props.notNow) ?? {}) as Partial<AudienceValue>;
   return (
     <article className="glass p-card space-y-4 min-w-0 break-inside-avoid" data-testid="strategy-audience">
       <CardHead title="Who we write for" e={e} />

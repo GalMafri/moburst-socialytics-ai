@@ -22,7 +22,7 @@ import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { newestEdit, shownValue, type PageStrategy, type StrategyEdit } from "@/lib/strategyView";
+import { newestEdit, shownValue, type PagePlatform, type PageStrategy, type StrategyEdit } from "@/lib/strategyView";
 import { StrategyHeader } from "@/components/strategy/StrategyHeader";
 import { GoalCards, PlanTiles } from "@/components/strategy/GoalCards";
 import { Measures, PlatformStart, useCompetitorSites } from "@/components/strategy/Baseline";
@@ -31,7 +31,7 @@ import { MixChart, PillarCard } from "@/components/strategy/PillarMix";
 import { NotNow, PlatformCard } from "@/components/strategy/PlatformCard";
 import { AvoidList } from "@/components/strategy/AvoidList";
 import { StrategyExports } from "@/components/strategy/StrategyExports";
-import { pillarSectionKey, platformSectionKey } from "../../supabase/functions/_shared/strategy/platforms";
+import { notNowKeys, pillarSectionKey, platformSectionKey, teamNotNow, withTeamNotNow } from "../../supabase/functions/_shared/strategy/platforms";
 import { pillarShares, calendarShareWindow } from "../../supabase/functions/_shared/strategy/pillarShares";
 import type { Goal } from "../../supabase/functions/_shared/strategy/sections";
 
@@ -75,8 +75,10 @@ export function StrategyBody({ clientId, client, logo, strategy, edits, posts, o
 }) {
   const byKey = new Map(edits.map((e) => [e.section_key, e]));
   const sections = strategy.sections ?? {};
-  const section = (key: string) => ({ clientId, sectionKey: key, product: sections[key] ?? "", edit: byKey.get(key), onSaved });
-  const platforms = Array.isArray(strategy.platforms) ? strategy.platforms : [];
+  // The team's not now list wins over the written states as soon as it is saved (platforms.ts withTeamNotNow).
+  const platforms = withTeamNotNow<PagePlatform>(strategy.platforms, teamNotNow(edits, sections));
+  const notNow = notNowKeys(platforms);
+  const section = (key: string) => ({ clientId, sectionKey: key, product: sections[key] ?? "", edit: byKey.get(key), onSaved, notNow });
   const live = platforms.filter((p) => p.state !== "not_now");
   const stored = Array.isArray(strategy.pillars) ? strategy.pillars : [];
   const shares = pillarShares(stored.map((p) => p.name), posts);

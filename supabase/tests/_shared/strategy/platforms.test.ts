@@ -5,7 +5,7 @@
 // profile; cadence from the calendar's own rhythm and its fallbacks; and the
 // baselines a strategy's targets are stated against.
 import { describe, expect, it } from "vitest";
-import { baselineOf, notNowPlatforms, plannedPlatforms, platformKey, platformSectionKey, platformStates, type PlatformInput } from "../../../functions/_shared/strategy/platforms";
+import { baselineOf, notNowKeys, notNowPlatforms, notNowReasons, plannedPlatforms, platformKey, platformSectionKey, platformStates, teamCalls, teamNotNow, withoutNotNow, withTeamNotNow, type PlatformInput } from "../../../functions/_shared/strategy/platforms";
 import type { OwnPost, RhythmLine } from "../../../functions/_shared/calendar/evidence";
 
 const NOW = new Date("2026-11-02T10:00:00.000Z");
@@ -150,5 +150,93 @@ describe("the platforms a written strategy plans", () => {
     expect(notNowPlatforms({ items: [{ platform: "youtube", reason: "Costly." }, { platform: "" }] })).toEqual(["YouTube"]);
     expect(notNowPlatforms("YouTube: costly.\n- Pinterest: later")).toEqual(["YouTube", "Pinterest"]);
     expect(notNowPlatforms(null)).toEqual([]);
+  });
+});
+
+// Lital, 1 Dec 2026: Moburst has an X account connected in Sprout but does not use X. The team's not now list wins over the data, for every reader.
+describe("the team's not now list", () => {
+  const MOBURST_TEAM = "TikTok: We put short video into LinkedIn and YouTube first, where our expert and webinar content already lives.\nX: Moburst does not use X.";
+  const written = [
+    { platform: "LinkedIn", key: "linkedin", state: "posting", reason: null, cadence: { per_week: 3, source: "published_8w" } },
+    { platform: "X", key: "x", state: "new", reason: null, cadence: { per_week: 2, source: "competitors" } },
+    { platform: "Pinterest", key: "pinterest", state: "not_now", reason: "Not where buyers are.", cadence: null },
+  ];
+
+  it("reads each platform with its reason, as fields or as text", () => {
+    expect([...notNowReasons(MOBURST_TEAM)]).toEqual([
+      ["TikTok", "We put short video into LinkedIn and YouTube first, where our expert and webinar content already lives."],
+      ["X", "Moburst does not use X."],
+    ]);
+    expect([...notNowReasons({ items: [{ platform: "twitter", reason: "Not used." }, { platform: "" }] })]).toEqual([["X", "Not used."]]);
+    expect([...notNowReasons("- YouTube")]).toEqual([["YouTube", ""]]);
+  });
+
+  it("is the person's version as every reader shows it, or null when nobody edited it or it has no lines", () => {
+    expect(teamNotNow([{ section_key: "not_now", text: MOBURST_TEAM, value: null }], {})).toBe(MOBURST_TEAM);
+    const fields = { items: [{ platform: "X", reason: "Not used." }] };
+    expect(teamNotNow([{ section_key: "goals", text: "x" }, { section_key: "not_now", text: "ignored", value: fields }], { not_now: { items: [] } })).toEqual(fields);
+    expect(teamNotNow([{ section_key: "goals", text: "x" }], {})).toBeNull();
+    expect(teamNotNow([{ section_key: "not_now", text: "  ", value: null }], {})).toBeNull();
+    expect(teamNotNow(null, null)).toBeNull();
+  });
+
+  it("makes a stored platform the team lists not now with the team's reason, brings back one it took off, and adds one only it names", () => {
+    const shown = withTeamNotNow<typeof written[number]>(written, MOBURST_TEAM);
+    expect(shown.map((p) => [p.platform, p.state, p.reason])).toEqual([
+      ["LinkedIn", "posting", null],
+      ["X", "not_now", "Moburst does not use X."],
+      ["Pinterest", "new", "Not where buyers are."],
+      ["TikTok", "not_now", "We put short video into LinkedIn and YouTube first, where our expert and webinar content already lives."],
+    ]);
+    expect(shown[3]).toMatchObject({ key: "tiktok", handle: null, cadence: null });
+    expect([...notNowKeys(shown)]).toEqual(["x", "tiktok"]);
+    // Without a team list the stored states stand.
+    expect(withTeamNotNow(written, null)).toEqual(written);
+  });
+
+  it("brings X back as new the moment the team takes it off the list", () => {
+    const shown = withTeamNotNow<typeof written[number]>(written, "TikTok: Later.");
+    expect(shown.find((p) => p.platform === "X")).toMatchObject({ state: "new" });
+  });
+
+  it("gives the writer the team's calls: its list with reasons, and the written not now platforms it took off", () => {
+    const calls = teamCalls(MOBURST_TEAM, written)!;
+    expect([...calls.notNow.keys()]).toEqual(["TikTok", "X"]);
+    expect(calls.backOn).toEqual(["Pinterest"]);
+    expect(teamCalls(null, written)).toBeNull();
+  });
+
+  it("wins over the data in the platforms a strategy is written for: an active account the team lists is not now, with its reason and no cadence", () => {
+    const team = teamCalls(MOBURST_TEAM, written);
+    const { platforms } = platformStates(input({
+      own: [post("LinkedIn", 4)],
+      accounts: [{ network_type: "linkedin_company", native_name: "moburst" }, { network_type: "twitter", native_name: "moburst" }],
+      profile: [{ platform: "TikTok", reason: "Short video." }, { platform: "Pinterest", reason: "Boards." }],
+      rates: { competitors: { X: 2, TikTok: 3 }, allTracked: {} },
+      team,
+    }));
+    expect(platforms.map((p) => [p.platform, p.state])).toEqual([["LinkedIn", "posting"], ["X", "not_now"], ["Pinterest", "new"], ["TikTok", "not_now"]]);
+    const x = platforms.find((p) => p.platform === "X")!;
+    expect(x).toMatchObject({ handle: "moburst", reason: "Moburst does not use X.", cadence: null, baseline: null });
+    // With no team list, X is new from its quiet account, as before.
+    const before = platformStates(input({ accounts: [{ network_type: "twitter", native_name: "moburst" }], rates: { competitors: { X: 2 }, allTracked: {} } }));
+    expect(before.platforms.map((p) => [p.platform, p.state])).toEqual([["X", "new"]]);
+    expect(before.platforms[0]).not.toHaveProperty("reason");
+  });
+
+  it("leaves goals on a not now platform and a not now platform in the audience's where out of what is shown", () => {
+    const notNow = new Set(["x"]);
+    const goals = { items: [{ title: "Grow LinkedIn", platform: "LinkedIn" }, { title: "Launch X", platform: "X" }] };
+    expect(withoutNotNow("goals", goals, notNow)).toEqual({ items: [{ title: "Grow LinkedIn", platform: "LinkedIn" }] });
+    expect(withoutNotNow("audience", { who: "Founders", where: ["LinkedIn", "X"] }, notNow)).toEqual({ who: "Founders", where: ["LinkedIn"] });
+    // Nothing to leave out, or no list: the value itself.
+    const audience = { who: "Founders", where: ["LinkedIn"] };
+    expect(withoutNotNow("audience", audience, notNow)).toBe(audience);
+    expect(withoutNotNow("audience", audience, null)).toBe(audience);
+    expect(withoutNotNow("positioning", "text", notNow)).toBe("text");
+  });
+
+  it("plans the weekly calendar by the same rule", () => {
+    expect(plannedPlatforms(written, MOBURST_TEAM).map((p) => [p.platform, p.state])).toEqual([["LinkedIn", "posting"], ["X", "not_now"], ["Pinterest", "new"], ["TikTok", "not_now"]]);
   });
 });

@@ -596,3 +596,43 @@ describe('the strategy page: labels, bars and states', () => {
     expect(document.body.textContent).not.toMatch(/trend profile/i);
   });
 });
+
+// Lital, 1 Dec 2026: Moburst's X account is connected in Sprout, so the writer made X new, but the team put X on its
+// not now list. The page follows the team's list as soon as it is saved, without a new write.
+describe("the team's not now list on the page", () => {
+  const TEAM = 'YouTube: Long video is costly to make.\nX: Pay The Pyper does not use X.';
+  beforeEach(() => {
+    f.strategy.platforms.push({ platform: 'X', key: 'x', state: 'new', handle: 'paythepyper', reason: null, cadence: { per_week: 2, source: 'competitors' }, figures: fig('X', { basis: 'none', posts: 0, posts_per_week: 0, median_engagement: null, followers: null }), competitors: [] });
+    f.strategy.sections['platform:x:new'] = { role: 'Launch the brand on X.', post: ['Threads', 'Polls', 'Replies'], worked: [], first_30: ['Set up', 'Post', 'Reply', 'Review'], checks: { day_30: 'Replies', day_90: 'Follows' } };
+    f.strategy.sections.goals.items.push({ title: 'Start a steady pace on X', why: 'Captains argue there.', platform: 'X', metric: 'posts_per_week', direction: 'above', baseline: 0, by: '2027-02-01' });
+    f.strategy.sections.audience.where.push('X');
+    // The audience as written, so its where list shows.
+    f.edits = f.edits.filter((e) => e.section_key !== 'audience');
+  });
+  const notNowEdit = (text: string) => ({ section_key: 'not_now', text, value: null, editor_name: 'Lital', edited_at: '2026-12-01T09:00:00Z' });
+
+  it('shows a platform the team lists as not now, with the team\'s reason, and no card, goal or place in where for it', async () => {
+    f.edits.push(notNowEdit(TEAM));
+    mount();
+    const notNow = await screen.findByTestId('strategy-not-now');
+    expect(notNow).toHaveTextContent('Pay The Pyper does not use X.');
+    expect(screen.queryByTestId('strategy-platform-x')).toBeNull();
+    expect(screen.queryByTestId('strategy-start-x')).toBeNull();
+    expect(screen.queryByText('Start a steady pace on X')).toBeNull();
+    expect(screen.queryByText('Launch the brand on X.')).toBeNull();
+    expect(within(screen.getByTestId('strategy-audience')).queryByText('X')).toBeNull();
+    // Instagram, TikTok and LinkedIn: X is not counted among the platforms.
+    expect(within(section('strategy-plan')).getByText('Platforms').closest('div')!.parentElement).toHaveTextContent('3');
+  });
+
+  it('brings X back as a new platform once the team takes it off the list', async () => {
+    f.edits.push(notNowEdit('YouTube: Long video is costly to make.'));
+    mount();
+    const card = await screen.findByTestId('strategy-platform-x');
+    expect(within(card).getByText('New')).toBeInTheDocument();
+    expect(within(card).getByText('Launch the brand on X.')).toBeInTheDocument();
+    expect(screen.getByText('Start a steady pace on X')).toBeInTheDocument();
+    expect(within(screen.getByTestId('strategy-audience')).getByText('X')).toBeInTheDocument();
+    expect(screen.getByTestId('strategy-not-now')).not.toHaveTextContent('does not use X');
+  });
+});
