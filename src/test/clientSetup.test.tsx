@@ -134,12 +134,13 @@ it("says where each schedule stands in plain words, never the scheduler's own no
   expect(screen.queryByText(/triggered social report|at Lital's request|Latest:/)).toBeNull();
 });
 
-it('promises no report date to a strategy-only client: each schedule says what starts it', async () => {
+it('promises no social report date to a strategy-only client, and keeps the competitive schedule as it is', async () => {
   f.strategyOnly = ['c1'];
   mount('schedule');
-  expect(await screen.findAllByText("Starts once the client's social accounts are connected in Sprout.")).toHaveLength(2);
+  // The social report waits for a connected account; the competitive analysis runs from the public profiles.
+  expect(await screen.findAllByText("Starts once the client's social accounts are connected in Sprout.")).toHaveLength(1);
   expect(screen.queryByText(/The next one runs on/)).toBeNull();
-  expect(screen.queryByText(/Last report:/)).toBeNull();
+  expect(screen.getByText('Paused.')).toBeInTheDocument();
 });
 
 it('names the monthly run in the header, and keeps the data vendor out of the Sprout Social tab', async () => {

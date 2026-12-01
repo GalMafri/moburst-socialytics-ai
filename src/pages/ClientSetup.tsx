@@ -885,7 +885,8 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
     { kind: "competitive", noun: "competitive" as const, label: "Monthly competitive analysis", description: "The client and its tracked competitors for last month. Runs first." },
   ] as const;
 
-  // A strategy-only client (no active account in Sprout) gets no reports: no run date is promised until an account is connected.
+  // A strategy-only client (no active account in Sprout) gets no social report: no run date is promised for it until an account is
+  // connected. The competitive analysis runs from the public profiles, so it keeps its dates.
   const strategyOnly = useStrategyOnlyClients();
   const closed = strategyOnly.has(clientId);
 
@@ -932,7 +933,7 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
           const row = (data?.schedules || []).find((s) => (s.report_kind || "social") === kind);
           const active = !!row?.is_active;
           const latest = data?.latest[kind];
-          const lines = closed ? ["Starts once the client's social accounts are connected in Sprout."] : scheduleLines({
+          const lines = closed && kind === "social" ? ["Starts once the client's social accounts are connected in Sprout."] : scheduleLines({
             kind: noun, active, nextRunAt: row?.next_run_at,
             latest: latest ? { start: latest.date_range_start, end: latest.date_range_end, ranAt: latest.created_at } : null,
             timeZone,
