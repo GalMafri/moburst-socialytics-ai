@@ -27,6 +27,8 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{
   let data:any=table==='clients'?{id:'client',name:'Fixture',social_keywords:['test'],timezone:f.zone}
    :table==='competitor_sets'?[{id:'set',status:'confirmed',created_at:'2026-09-01',confirmed_at:'2026-09-01',confirmed_by:null,rivaliq_landscape_id:'612909',tracked_since:'2026-09-02T00:00:00Z'}]
    :table==='sprout_profiles'?[{id:'profile'}]
+   // The confirmed set's profiles, read by Socialytics (every set since 1 Dec 2026).
+   :table==='social_profiles'?[{client_id:'client',competitor_id:null,platform:'instagram',handle:'fixture',active:true,confirmed:true,last_read_at:'2026-09-16T06:00:00Z',last_read_status:'done'},{client_id:'client',competitor_id:'0',platform:'instagram',handle:'one',active:true,confirmed:true,last_read_at:'2026-09-16T06:00:00Z',last_read_status:'done'}]
    :table==='competitors'?['One','Two','Three'].map((name,i)=>({id:String(i),name,selected_rank:i+1,competitor_handles:f.profiles==='missing'&&i===0?[]:[{is_active:true,source:f.profiles==='weak'&&i===0?'auto':'rivaliq',detection_confidence:0.4}]}))
    :table==='reports'&&!one?f.past
    :one?(filters.status==='running'?(f.running?report:null):null):[];
@@ -43,7 +45,7 @@ afterEach(()=>{cleanup();clients.splice(0).forEach(c=>c.clear());vi.useRealTimer
 for(const kind of ['social','competitive']) describe(kind+' run screen',()=>{
  const noun=kind==='social'?'Analysis':'Competitive analysis';
  it('shows the run from the request until its report exists, and never a retry',async()=>{
-  f.request=request();mount(kind);await tick();
+  f.request=request();mount(kind);await tick();await tick();
   expect(screen.getByText(`Starting the ${noun.toLowerCase()}`)).toBeInTheDocument();
   f.running=true;f.request=request({report_id:'existing'});await tick(8000);
   expect(screen.getByText(`${noun} in progress`)).toBeInTheDocument();
@@ -55,7 +57,7 @@ for(const kind of ['social','competitive']) describe(kind+' run screen',()=>{
   expect(screen.getByText('Elapsed: 16 minutes. This page updates when the report is ready.')).toBeInTheDocument();
  });
  it('says when a run that did not finish runs again on its own',async()=>{
-  f.request=request({runs:1,next_at:new Date(Date.now()+30*60000).toISOString()});mount(kind);await tick();
+  f.request=request({runs:1,next_at:new Date(Date.now()+30*60000).toISOString()});mount(kind);await tick();await tick();
   expect(screen.getByText(`${noun} runs again on its own`)).toBeInTheDocument();expect(screen.queryByText(/failed|error/i)).toBeNull();
  });
  it('says the run is complete once the report it watched exists',async()=>{
@@ -79,11 +81,10 @@ it('asks for the monthly report with no trend switch: trends come from the store
  expect(f.invokes).toHaveBeenCalledWith('run-report',{body:{client_id:'client',kind:'social',date_range_start:'2026-08-01',date_range_end:'2026-08-31'}});
 });
 
-for (const state of ['missing','weak']) it(`runs a confirmed competitive selection whose profiles are ${state}: tracking reads RivalIQ by website`,async()=>{
+for (const state of ['missing','weak']) it(`runs a confirmed competitive selection whose saved handles are ${state}: the run reads the profiles Socialytics has read`,async()=>{
  f.profiles=state;f.invokes.mockResolvedValue({data:{job_id:'job',queued:true},error:null});mount('competitive');await tick();await tick();
  const button=screen.getByRole('button',{name:'Run competitive analysis'});expect(button).toBeEnabled();
- expect(screen.queryByText(/needs a verified|no active social profiles|Review profiles/)).toBeNull();
- expect(screen.getByText(/Tracked since Sep 2, 2026/)).toBeInTheDocument();
+ expect(screen.queryByText(/needs a verified|no active social profiles|Review profiles|RivalIQ|Tracked since/)).toBeNull();
 });
 it('distinguishes a failed selection request from having no confirmed selection',async()=>{
  f.setsError=true;mount('competitive');await tick();await tick();expect(screen.getByText(/Loading the competitor selection/)).toBeInTheDocument();expect(screen.queryByRole('alert')).toBeNull();expect(screen.queryByRole('button',{name:'Run competitive analysis'})).toBeNull();expect(f.invokes).not.toHaveBeenCalled();
