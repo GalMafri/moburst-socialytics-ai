@@ -119,6 +119,11 @@ type PostVisualProps = {
   maxHeight?: string;
 };
 
+function KindIcon({ kind }: { kind: MediaKind }) {
+  const cls = "h-3 w-3";
+  return kind === "video" ? <Play className={cls} aria-hidden /> : kind === "carousel" ? <Layers className={cls} aria-hidden /> : kind === "document" ? <FileText className={cls} aria-hidden /> : kind === "link" ? <LinkIcon className={cls} aria-hidden /> : <ImageIcon className={cls} aria-hidden />;
+}
+
 /**
  * Thumbnail tile in a fixed frame, linking to the original post. The creative
  * keeps its own format inside the frame; a labelled placeholder takes the
@@ -246,13 +251,23 @@ export function PostVisual({ url, image, preview, mediaType, platform, className
       {/* Which creative this post used, on every tile. A compact tile shows
           the type alone; a full one names the platform beside it. Without it
           a list of thumbnails says nothing about what was actually posted. */}
-      <div className={`absolute top-1.5 left-1.5 right-1.5 flex items-center ${compact ? "justify-end" : "justify-between"} gap-2 t-label font-medium`}>
-        {!compact && (plat ? <span className="px-2 py-0.5 rounded-full bg-black/60 text-white backdrop-blur-sm">{platformLabel(plat)}</span> : <span />)}
-        <span className="px-2 py-0.5 rounded-full bg-black/60 text-white backdrop-blur-sm inline-flex items-center gap-1">
-            {kind === "video" ? <Play className="h-3 w-3" /> : kind === "carousel" ? <Layers className="h-3 w-3" /> : kind === "document" ? <FileText className="h-3 w-3" /> : kind === "link" ? <LinkIcon className="h-3 w-3" /> : <ImageIcon className="h-3 w-3" />}
-          {mediaLabel(kind)}
-        </span>
-      </div>
+      {compact ? (
+        // A small side thumbnail: a picture says it is an image, so only another kind gets a mark, as an icon in the corner with its name for screen readers.
+        kind !== "image" && (
+          <span className="absolute bottom-1.5 right-1.5 h-6 w-6 rounded-full bg-black/60 text-white backdrop-blur-sm flex items-center justify-center" title={mediaLabel(kind)}>
+            <KindIcon kind={kind} />
+            <span className="sr-only">{mediaLabel(kind)}</span>
+          </span>
+        )
+      ) : (
+        <div className="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between gap-2 t-label font-medium">
+          {plat ? <span className="px-2 py-0.5 rounded-full bg-black/60 text-white backdrop-blur-sm">{platformLabel(plat)}</span> : <span />}
+          <span className="px-2 py-0.5 rounded-full bg-black/60 text-white backdrop-blur-sm inline-flex items-center gap-1">
+            <KindIcon kind={kind} />
+            {mediaLabel(kind)}
+          </span>
+        </div>
+      )}
       {url && !compact && (
         <span className="absolute bottom-2 right-2 h-7 w-7 rounded-full bg-black/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
           <ExternalLink className="h-3.5 w-3.5" />

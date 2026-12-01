@@ -15,6 +15,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 // when Google is not connected yet; staff only.
 
 const f = vi.hoisted(() => ({
+  competitorSites: [] as Array<{ name: string; website_url: string }>,
   role: 'staff' as 'staff' | 'client',
   strategy: null as any,
   edits: [] as any[],
@@ -66,6 +67,8 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
       if (table === 'content_strategies') return { data: f.strategy ? [f.strategy] : [], error: null };
       if (table === 'content_strategy_edits') { f.reads.edits++; return { data: f.edits, error: null }; }
       if (table === 'calendar_posts') return { data: f.calendar, error: null };
+      if (table === 'competitor_sets') return { data: f.competitorSites.length ? [{ id: 'set1' }] : [], error: null };
+      if (table === 'competitors') return { data: f.competitorSites, error: null };
       if (table === 'content_strategy_exports') return { data: f.exports, error: null };
       if (table === 'clients') return { data: [{ id: 'c1', name: 'Pay The Pyper', logo_url: f.logo, hub_company_name: null }, { id: 'c2', name: 'Bader Law', logo_url: null, hub_company_name: null }], error: null };
       return { data: [], error: null };
@@ -152,7 +155,7 @@ beforeEach(() => {
   f.exports = [];
   f.calendar = posts(5, 5);
   f.google = { ready: true, connected: true, account_email: 'ai@moburst.com', connected_at: '2026-11-01T00:00:00Z' };
-  f.rpcs = []; f.rpcErrors = []; f.reads.edits = 0; f.logo = null;
+  f.rpcs = []; f.rpcErrors = []; f.reads.edits = 0; f.logo = null; f.competitorSites = [];
   vi.mocked(sendQuietly).mockClear();
 });
 afterEach(() => { cleanup(); clients.forEach((c) => c.clear()); clients.length = 0; });
@@ -524,7 +527,19 @@ describe('the strategy page: labels, bars and states', () => {
     expect(bars.queryByText('reyeslaw.com')).toBeNull();
     expect(bars.getAllByText('Reyes Law').length).toBeGreaterThan(0);
     expect(bars.getAllByText('Hero Cosmetics (Mighty Patch)')[0]).toHaveAttribute('title', 'Hero Cosmetics (Mighty Patch)');
-    expect(bars.getByText('Competitor figures cover their latest public posts.')).toBeInTheDocument();
+    expect(bars.queryByText(/Competitor figures cover/)).toBeNull();
+  });
+
+  it("puts each chosen competitor's site icon and the client's logo beside their bars", async () => {
+    f.logo = 'https://cdn.example.com/pyper.png';
+    f.competitorSites = [{ name: 'BenchApp', website_url: 'https://www.benchapp.com' }];
+    edit((s) => {
+      s.platforms[0].competitors = [{ company: 'BenchApp', platform: 'Instagram', posts: 60, posts_per_week: 4.67, median_engagement: 18, followers: 9100 }];
+    });
+    mount();
+    const bars = within(await screen.findByTestId('strategy-compare-instagram'));
+    await waitFor(() => expect(bars.getAllByText('BenchApp')[0].previousElementSibling).toHaveAttribute('src', 'https://www.google.com/s2/favicons?domain=benchapp.com&sz=32'));
+    expect(bars.getAllByText('Pay The Pyper')[0].previousElementSibling).toHaveAttribute('src', 'https://cdn.example.com/pyper.png');
   });
 
   it('keeps the competitor minimum the same as the one the writer uses', () => {

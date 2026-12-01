@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { sendQuietly, writeResendable } from "@/lib/quietSend";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -42,7 +43,16 @@ interface ReportActionsProps {
 }
 
 /** The one "Open presentation" link every report screen uses; the presentation opens without access back to this page. */
-export function OpenPresentationButton({ url, variant = "outline" }: { url: string; variant?: "outline" | "default" }) {
+export function OpenPresentationButton({ url, variant = "outline", iconOnly = false }: { url: string; variant?: "outline" | "default"; /** A square icon button, for a table row. */ iconOnly?: boolean }) {
+  if (iconOnly) {
+    return (
+      <Hint text="Open presentation">
+        <Button asChild size="icon-sm" variant="ghost">
+          <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Open presentation"><ExternalLink aria-hidden /></a>
+        </Button>
+      </Hint>
+    );
+  }
   return (
     <Button asChild size="sm" variant={variant}>
       <a href={url} target="_blank" rel="noopener noreferrer"><ExternalLink /> Open presentation</a>

@@ -617,7 +617,7 @@ export default function Analytics() {
 
                 {/* Performance over time — Per-metric line charts */}
                 {chartData.length >= 1 && chartData.some((d) => d.impressions > 0 || d.reactions > 0) && (
-                  <Section id="over-time" title="Performance over time" meta={`${filtered.length} report${filtered.length !== 1 ? "s" : ""}`} description={chartData.length === 1 ? "The figures from the latest report." : "One point for each report. Hover over a point for its exact value."}>
+                  <Section id="over-time" title="Performance over time" meta={`${filtered.length} report${filtered.length !== 1 ? "s" : ""}`}>
                   <Card>
                     <CardContent className="pt-5 space-y-6">
                       {/* Impressions chart (separate — it dominates if combined) */}
@@ -837,7 +837,7 @@ export default function Analytics() {
 
                 {/* Report history: part of Performance, and only when the window holds a report. */}
                 {filtered.length > 0 && (
-                <Section id="history" title="Report history" meta={countOf(filtered.length, "report")} description="Every report in the selected period, each with its full detail.">
+                <Section id="history" title="Report history" meta={countOf(filtered.length, "report")}>
                 <Card>
                   <CardContent>
                     <div className="space-y-2">
@@ -1100,7 +1100,7 @@ function LiveSproutSection({
       )}
 
       {posts.length > 0 && (
-        <Section id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by reach`} description="Totals to date for each post.">
+        <Section id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by reach`}>
         <Card>
           <CardContent>
             <div className="grid gap-inner md:grid-cols-2">
