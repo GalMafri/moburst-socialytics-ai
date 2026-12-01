@@ -95,7 +95,7 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
         className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       />
       {/* What the card shows lies over the button and lets clicks through; only a chip that is a button takes them
-          (PostStatusChip). A reason pill takes the hover for its tooltip, and a click on it opens the post. */}
+          (PostStatusChip). A reason pill takes the hover (and focus) for its tooltip, the only place its words are, and a click on it opens the post. */}
       <div className="relative pointer-events-none flex flex-col space-y-3">
       {/* Thumbnail / empty state / generating overlay, in the shape the post is seen in on its platform. */}
       <div data-testid="post-card-media" className={`relative w-full rounded-[12px] overflow-hidden ${thumb ? aspect : "h-16"}`}>
@@ -193,12 +193,12 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
             const pill = (
               <span
                 data-testid="post-reason-pill"
+                tabIndex={words ? 0 : undefined}
                 onClick={onOpen}
                 className="pointer-events-auto cursor-pointer shrink-0 inline-flex items-center gap-1 h-6 px-2 rounded-full border border-white/10 bg-[rgba(255,255,255,0.03)] t-badge text-[#b1b7c1] hover:text-white hover:border-white/20 transition-colors"
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden />
                 <span>{name}</span>
-                {words && <span className="sr-only">: {words}</span>}
               </span>
             );
             return words ? <Hint key={`${r.type}:${i}`} text={words}>{pill}</Hint> : <span key={`${r.type}:${i}`}>{pill}</span>;

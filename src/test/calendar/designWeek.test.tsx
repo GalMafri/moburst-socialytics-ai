@@ -2,6 +2,7 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { tooltipOf } from '../tooltipText';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { buttonLabel, doneLine, filmingLine, previewLine, progressLine, waitingLine, weekMinutes } from '@/lib/designWeek';
 import { typicalMinutes } from '@/lib/designRequests';
@@ -113,9 +114,14 @@ describe('the band', () => {
   it('shows staff what a press designs, and presses with the estimate shown', async () => {
     f.preview = { client_name: 'Pay The Pyper', week_start: WEEK, counts: counts({ single: 6, carousel: 2, video: 1, filming: 1 }), credits: 100, credits_per_clip: 100, run_id: null, credits_used: null };
     band();
-    expect(await screen.findByText('9 posts this week have no design yet: 6 designs, 2 carousels, 1 video. About 100 video credits and 45 minutes.')).toBeInTheDocument();
-    expect(screen.getByText("1 video is filmed, so it isn't included.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Design 9 posts' }));
+    // What a press designs is the button's tooltip, and only there.
+    const button = await screen.findByRole('button', { name: 'Design 9 posts' });
+    const tip = await tooltipOf(button);
+    expect(tip).toContain('9 posts this week have no design yet: 6 designs, 2 carousels, 1 video. About 100 video credits and 45 minutes.');
+    expect(tip).toContain("1 video is filmed, so it isn't included.");
+    expect(screen.queryByText(/have no design yet/)).toBeNull();
+    expect(button).not.toHaveAttribute('aria-describedby');
+    fireEvent.click(button);
     await waitFor(() => expect(f.invokes.find((i) => i.action === 'week_start')).toBeTruthy());
     expect(f.invokes.find((i) => i.action === 'week_start')).toEqual({ name: 'design-request', action: 'week_start', client_id: 'c1', week_start: WEEK, estimate: { posts: 9, single: 6, story: 0, carousel: 2, video: 1, credits: 100, credits_per_clip: 100, minutes: 45 } });
   });
@@ -123,7 +129,7 @@ describe('the band', () => {
   it('counts the week\'s Stories in what a press designs', async () => {
     f.preview = { client_name: 'Pay The Pyper', week_start: WEEK, counts: counts({ single: 2, story: 2 }), credits: 0, credits_per_clip: 100, run_id: null, credits_used: null };
     band();
-    expect(await screen.findByText('4 posts this week have no design yet: 2 designs and 2 Stories. About 15 minutes.')).toBeInTheDocument();
+    expect(await tooltipOf(await screen.findByRole('button', { name: 'Design 4 posts' }))).toBe('4 posts this week have no design yet: 2 designs and 2 Stories. About 15 minutes.');
     fireEvent.click(screen.getByRole('button', { name: 'Design 4 posts' }));
     await waitFor(() => expect(f.invokes.find((i) => i.action === 'week_start')).toBeTruthy());
     expect(f.invokes.find((i) => i.action === 'week_start').estimate).toEqual({ posts: 4, single: 2, story: 2, carousel: 0, video: 0, credits: 0, credits_per_clip: 100, minutes: 15 });
@@ -135,7 +141,7 @@ describe('the band', () => {
     f.started = { run: { id: 'run-new' }, added: ['a', 'b'], left_out_no_price: 1 };
     band();
     // The videos are not part of what this press designs: the count, the kinds and the minutes leave them out.
-    expect(await screen.findByText('2 posts this week have no design yet: 2 designs. About 10 minutes.')).toBeInTheDocument();
+    expect(await tooltipOf(await screen.findByRole('button', { name: 'Design 2 posts' }))).toBe('2 posts this week have no design yet: 2 designs. About 10 minutes.');
     expect(screen.queryByText(/unavailable|left out/i)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Design 2 posts' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Designing this week's posts", { description: 'Each post shows where it stands on its card.' }));
