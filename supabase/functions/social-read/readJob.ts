@@ -13,7 +13,10 @@
 //   2. The posts run reads the profile's posts since the window's first
 //      day: 90 days on the first read, 14 days after that, so each post is
 //      read in its first week and again once its engagement has settled.
-//   3. Posts, their counts and the profile's followers are stored.
+//   3. Where the reader has one, a reels run reads Instagram's reels tab,
+//      which shows reels the posts grid leaves out; a post in both runs is
+//      stored once.
+//   4. Posts, their counts and the profile's followers are stored.
 //
 // A run that fails is started again, at most RUN_RETRIES times; after that
 // the read is recorded as failed and never as "no posts". Without an Apify
@@ -49,8 +52,10 @@ export const RUN_RETRIES = 2;
 const DAY = 86_400_000;
 const TEXT_CHARS = 2000;
 
+export type ReadStage = "profile" | "posts" | "reels";
+
 export interface RunRecord {
-  stage: "profile" | "posts";
+  stage: ReadStage;
   actor: string;
   run_id: string;
   status: string;
@@ -60,13 +65,17 @@ export interface RunRecord {
 /** What the job carries between looks (scheduled_jobs.payload.state). */
 export interface ReadState {
   read_id: string;
-  stage: "profile" | "posts";
+  stage: ReadStage;
   run_id: string;
   run_started_at: string;
   tries: number;
   window: { start: string; end: string; max: number };
   runs: RunRecord[];
   record?: ProfileRecord | null;
+  /** The posts the posts run stored, while the reels run goes: the read's post count is the two runs' posts, each once. */
+  post_keys?: string[];
+  /** A run of this read brought back as many posts as it asked for, so the read covers only back to its oldest post. */
+  capped?: boolean;
 }
 
 export interface ReadPayload {
@@ -217,27 +226,45 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
   }
 
   if (!items) return await again(db, profile, reader, apify, { ...state, runs }, now, status);
-  const posts = reader.posts(items, { handle: profile.handle, url: profile.url }).filter((p) => p.publishedAt.slice(0, 10) >= state.window.start);
+  const answered = reader.posts(items, { handle: profile.handle, url: profile.url });
+  const posts = answered.filter((p) => p.publishedAt.slice(0, 10) >= state.window.start);
   await storePosts(db, profile, state.read_id, posts, now);
+  const capped = !!state.capped || answered.length >= state.window.max;
+  const keys = [...new Set([...(state.post_keys ?? []), ...posts.map((p) => p.key)])];
   const followers = state.record?.followers ?? posts.map((p) => p.followers).find((f) => f !== null) ?? null;
+  if (state.stage === "posts" && reader.reelsActor && reader.reelsInput) {
+    const reelsRun = await apify.startRun(reader.reelsActor.id, reader.reelsInput({ handle: profile.handle, url: profile.url }, state.window.start, state.window.max), { timeoutSecs: reader.reelsActor.timeoutSecs, memoryMbytes: reader.reelsActor.memoryMbytes });
+    const next: ReadState = {
+      ...state, stage: "reels", run_id: reelsRun.id, run_started_at: now.toISOString(), tries: 0, post_keys: keys, capped,
+      runs: [...runs, { stage: "reels", actor: reader.reelsActor.name, run_id: reelsRun.id, status: reelsRun.status, usd: null }],
+    };
+    await saveRuns(db, next);
+    return waitAgain(profile, next, now);
+  }
   if (followers !== null) await snapshot(db, profile.id, followers, state.read_id, now);
-  await finishRead(db, state.read_id, { status: "done", runs, posts: posts.length, followers }, now);
+  // "post_cap": the posts and reels together can pass the cap, so the count alone no longer says a run reached it (publicSources.ts readCover).
+  await finishRead(db, state.read_id, { status: "done", ...(capped ? { reason: "post_cap" } : {}), runs, posts: keys.length, followers }, now);
   must(await db.from("social_profiles").update({
     last_read_at: now.toISOString(), last_read_status: "done", ...(followers !== null ? { followers } : {}), updated_at: now.toISOString(),
   }).eq("id", profile.id), "record the read on the profile");
   return {
-    status: "done", reason: `Read ${posts.length} posts.`, result: { read_id: state.read_id, posts: posts.length, followers, usd: totalUsd(runs) },
+    status: "done", reason: `Read ${keys.length} posts.`, result: { read_id: state.read_id, posts: keys.length, followers, usd: totalUsd(runs) },
     payload: { profile_id: profile.id, state: null },
   };
+}
+
+/** The actor and input of a run of this stage. */
+function stageRun(reader: SocialReader, profile: ProfileRow, state: ReadState): { actor: SocialReader["profileActor"]; input: Record<string, unknown> } {
+  const p = { handle: profile.handle, url: profile.url };
+  if (state.stage === "profile") return { actor: reader.profileActor, input: reader.profileInput(p) };
+  if (state.stage === "reels" && reader.reelsActor && reader.reelsInput) return { actor: reader.reelsActor, input: reader.reelsInput(p, state.window.start, state.window.max) };
+  return { actor: reader.postsActor, input: reader.postsInput(p, state.window.start, state.window.max) };
 }
 
 /** A run that did not give its answer: started again while tries remain, else the read failed. */
 async function again(db: Db, profile: ProfileRow, reader: SocialReader, apify: ApifyClient, state: ReadState, now: Date, status: string): Promise<JobOutcome> {
   if (state.tries < RUN_RETRIES) {
-    const actor = state.stage === "profile" ? reader.profileActor : reader.postsActor;
-    const input = state.stage === "profile"
-      ? reader.profileInput({ handle: profile.handle, url: profile.url })
-      : reader.postsInput({ handle: profile.handle, url: profile.url }, state.window.start, state.window.max);
+    const { actor, input } = stageRun(reader, profile, state);
     const run = await apify.startRun(actor.id, input, { timeoutSecs: actor.timeoutSecs, memoryMbytes: actor.memoryMbytes });
     const next: ReadState = {
       ...state, run_id: run.id, run_started_at: now.toISOString(), tries: state.tries + 1,

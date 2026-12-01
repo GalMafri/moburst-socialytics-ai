@@ -105,6 +105,8 @@ function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "a
   const deps = (j: ScheduledJob): DispatchDeps => ({
     store: w.store,
     now: () => w.tables.clock,
+    // The RivalIQ path until it is removed: a set linked to a landscape takes it, as before 1 Dec 2026.
+    readsFromProfiles: (s) => !String(s.rivaliq_landscape_id ?? "").trim(),
     async post(url) {
       posts.push(url); order.push("post");
       if (transport === "throw") throw new Error("Fixture network failure");

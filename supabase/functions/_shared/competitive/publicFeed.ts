@@ -28,13 +28,14 @@ export const clientCompanyKey = (clientId: string) => `client:${clientId}`;
 const CHANNEL: Record<string, string> = { instagram: "instagram", facebook: "facebook", tiktok: "tiktok", linkedin: "linkedin" };
 const CHUNK = 200;
 
-/** Whether the client's competitor set is read by Socialytics itself: a confirmed set with no RivalIQ landscape linked. */
-export const readsPublicly = (set: { rivaliq_landscape_id?: string | null; tracking_check?: unknown } | null | undefined) => {
-  if (!set || String(set.rivaliq_landscape_id ?? "").trim()) return false;
-  // A set RivalIQ tracks through a recorded check, with no link (selectionTracking.ts recordedTracking), stays on RivalIQ.
-  const check = set.tracking_check as { code?: unknown; found_landscape_id?: unknown } | null | undefined;
-  return !(check?.code === "ok" && !!check.found_landscape_id);
-};
+/**
+ * Whether the client's competitor set is read by Socialytics itself: every
+ * set is, since 1 Dec 2026. Bader Law and Pay The Pyper, the two sets linked
+ * to a RivalIQ landscape, moved to the public reads that day (Lital: "the goal
+ * was to not need it in the tool at all"); a linked landscape no longer
+ * decides anything.
+ */
+export const readsPublicly = (set: { rivaliq_landscape_id?: string | null; tracking_check?: unknown } | null | undefined) => !!set;
 
 /**
  * Whether a report can be made from the client's public reads: at least one of

@@ -70,7 +70,7 @@ const snapshot = (db: ReturnType<typeof admin>) => {
   return { ...row, payload: rest };
 };
 
-const ENV = { rivaliqKey: "rq", by: { actor: "system" as const }, secret: "fixture-secret" };
+const ENV = { rivaliqKey: "rq", by: { actor: "system" as const }, secret: "fixture-secret", rivaliqPathForTests: true };
 /** The in-app LinkedIn run with no pause between its looks at Apify. */
 const NO_PAUSE = { ...ENV, linkedinInline: { sleep: async () => {} } };
 const APP = [...DEFAULTS, { kind: "linkedin_source", client_id: MOBURST, engine: "app" }];

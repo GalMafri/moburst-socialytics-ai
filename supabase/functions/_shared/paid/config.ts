@@ -74,6 +74,7 @@ export const APIFY_ACTORS: ApifyActors = {
     { name: "apify/instagram-post-scraper", id: "nH2AHrwxeTRJoN5hX", note: "competitor reads: Instagram posts" },
     { name: "apify/facebook-pages-scraper", id: "4Hv5RhChiaDk6iwad", note: "competitor reads: Facebook page check" },
     { name: "clockworks/tiktok-profile-scraper", id: "0FXVyOXXEmdGcV88a", note: "competitor reads: TikTok profile and posts" },
+    { name: "apify/instagram-reel-scraper", id: "xMc5Ga1oCONPmWJIa", note: "competitor reads: Instagram reels tab (1 Dec 2026)" },
   ],
   // Generic actors another Moburst tool on the account may run (the same list as AdVisor's).
   shared: [

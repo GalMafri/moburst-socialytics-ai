@@ -69,6 +69,8 @@ export interface FeedRefreshEnv {
    * leaves this out of account and the whole refresh runs.
    */
   topicsSnapshotId?: string | null;
+  /** Tests of the RivalIQ feed path, kept until that path is removed: a set linked to a landscape takes it, as before 1 Dec 2026. */
+  rivaliqPathForTests?: boolean;
 }
 
 const RIVALIQ = "https://api.rivaliq.com/v3";
@@ -450,6 +452,13 @@ async function refreshPublicFeed(admin: any, client: any, env: FeedRefreshEnv): 
   };
 }
 
+/** The rule before 1 Dec 2026, for the tests of the RivalIQ feed path only: a set linked to a landscape, or tracked on record, took RivalIQ. */
+function readPubliclyBefore(set: { rivaliq_landscape_id?: string | null; tracking_check?: unknown } | null | undefined): boolean {
+  if (!set || String(set.rivaliq_landscape_id ?? "").trim()) return false;
+  const check = set.tracking_check as { code?: unknown; found_landscape_id?: unknown } | null | undefined;
+  return !(check?.code === "ok" && !!check.found_landscape_id);
+}
+
 export async function refreshCompetitorFeed(admin: any, clientId: string, env: FeedRefreshEnv): Promise<FeedRefreshResult> {
   const { data: client } = await admin.from("clients").select("id, name, website_url, sprout_customer_id").eq("id", clientId).maybeSingle();
   if (!client) throw new FeedRefreshError("Client not found", 404);
@@ -480,8 +489,8 @@ export async function refreshCompetitorFeed(admin: any, clientId: string, env: F
     .order("confirmed_at", { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
-  // A confirmed set with no RivalIQ landscape linked is read by Socialytics itself.
-  if (readsPublicly(set)) return refreshPublicFeed(admin, client, env);
+  // Every confirmed set is read by Socialytics itself (publicFeed.ts readsPublicly).
+  if (env.rivaliqPathForTests ? readPubliclyBefore(set) : readsPublicly(set)) return refreshPublicFeed(admin, client, env);
   const key = env.rivaliqKey;
   if (!key) throw new FeedRefreshError("RIVALIQ_API_KEY is not configured", 500);
   // An explicit ID is a selection, not proof of client identity. Validate

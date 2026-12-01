@@ -78,6 +78,14 @@ export interface SocialReader {
   profile(items: unknown[], p: ReaderProfile): ProfileRecord | null;
   /** The posts run's input: posts since a day (YYYY-MM-DD), at most max. */
   postsInput(p: ReaderProfile, since: string, max: number): Record<string, unknown>;
-  /** The profile's own posts in the posts run's answer. */
+  /** The profile's own posts in the posts run's answer (and in the reels run's, where the reader has one). */
   posts(items: unknown[], p: ReaderProfile): ReadPost[];
+  /**
+   * A second posts run, after the first: Instagram's reels tab, which shows
+   * reels the posts grid leaves out (QA 1 Dec 2026: 6 of TopDog Law's 19
+   * November reels were missing from the posts run). Its answer is read with
+   * posts(); a post in both runs is stored once.
+   */
+  reelsActor?: ReaderActor;
+  reelsInput?(p: ReaderProfile, since: string, max: number): Record<string, unknown>;
 }

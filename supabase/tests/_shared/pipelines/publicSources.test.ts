@@ -186,4 +186,12 @@ describe("helpers", () => {
     const cover = readCover([{ id: "r", profile_id: "p", window_start: "2026-08-31", window_end: "2026-11-29", posts: 150 }], new Map([["r", "2026-10-20"]]));
     expect(cover).toEqual([{ profile_id: "p", start: "2026-10-20", end: "2026-11-29" }]);
   });
+
+  it("readCover: a read marked post_cap is capped whatever its count (posts and reels together pass the cap)", () => {
+    const reads = [{ id: "r", profile_id: "p", window_start: "2026-11-15", window_end: "2026-11-29", posts: 61, reason: "post_cap" }, { id: "s", profile_id: "q", window_start: "2026-11-15", window_end: "2026-11-29", posts: 61, reason: null }];
+    expect(readCover(reads, new Map([["r", "2026-11-20"], ["s", "2026-11-20"]]))).toEqual([
+      { profile_id: "p", start: "2026-11-20", end: "2026-11-29" },
+      { profile_id: "q", start: "2026-11-15", end: "2026-11-29" },
+    ]);
+  });
 });

@@ -187,11 +187,11 @@ export function buildPublicSources(i: SourcesInput) {
   };
 }
 
-/** The days a profile's done reads cover: each read's window, or from its oldest post when it reached its post cap. */
-export function readCover(reads: Array<{ id: string; profile_id: string; window_start: string | null; window_end: string | null; posts: number | null }>, oldestOfRead: Map<string, string>): ReadWindow[] {
+/** The days a profile's done reads cover: each read's window, or from its oldest post when it reached its post cap (reason post_cap; before 1 Dec 2026, a count equal to a cap). */
+export function readCover(reads: Array<{ id: string; profile_id: string; window_start: string | null; window_end: string | null; posts: number | null; reason?: string | null }>, oldestOfRead: Map<string, string>): ReadWindow[] {
   return reads.flatMap((r) => {
     if (!r.window_start || !r.window_end) return [];
-    const capped = r.posts != null && READ_CAPS.includes(r.posts);
+    const capped = r.reason === "post_cap" || (r.posts != null && READ_CAPS.includes(r.posts));
     const start = capped ? (oldestOfRead.get(r.id) ?? r.window_end) : r.window_start;
     return [{ profile_id: r.profile_id, start: start > r.window_start ? start : r.window_start, end: r.window_end }];
   });
@@ -215,7 +215,7 @@ export async function loadPublicSources(db: Db, cfg: RunConfig): Promise<Sources
   if (!ids.length) return { cfg, client, companies, cover: [], posts: [], counts: new Map(), snapshots: [] };
   const previous = previousPeriodOf(cfg);
   const until = new Date(Date.parse(`${cfg.range_end}T00:00:00Z`) + DAY).toISOString();
-  const reads = (must(await db.from("social_reads").select("id, profile_id, window_start, window_end, posts").in("profile_id", ids).eq("status", "done"), "the profile reads") ?? []) as Any[];
+  const reads = (must(await db.from("social_reads").select("id, profile_id, window_start, window_end, posts, reason").in("profile_id", ids).eq("status", "done"), "the profile reads") ?? []) as Any[];
   const posts = (must(await db.from("social_posts").select("id, profile_id, platform, post_key, published_at, url, text, format, paid, media_url")
     .in("profile_id", ids).gte("published_at", `${previous.start}T00:00:00Z`).lt("published_at", until), "the read posts") ?? []) as StoredPost[];
   const counts = new Map<string, PostCounts & { read_at: string }>();

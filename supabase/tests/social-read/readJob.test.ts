@@ -68,15 +68,16 @@ describe("runSocialRead", () => {
       "apify~instagram-post-scraper": [{ status: "SUCCEEDED", items: [post("a", "2026-11-20T10:00:00.000Z"), post("b", "2026-10-01T10:00:00.000Z", -1), post("old", "2026-08-01T10:00:00.000Z")], usd: 0.004 }],
     });
     const outcomes = await drive(m.db, client);
-    expect(outcomes.map((o) => o.status)).toEqual(["queued", "queued", "done"]);
-    expect(outcomes.slice(0, 2).every((o) => o.deferred)).toBe(true);
-    expect(started.map((s) => s.actor)).toEqual(["apify~instagram-profile-scraper", "apify~instagram-post-scraper"]);
+    expect(outcomes.map((o) => o.status)).toEqual(["queued", "queued", "queued", "done"]);
+    expect(outcomes.slice(0, 3).every((o) => o.deferred)).toBe(true);
+    expect(started.map((s) => s.actor)).toEqual(["apify~instagram-profile-scraper", "apify~instagram-post-scraper", "apify~instagram-reel-scraper"]);
+    expect(started[2].input).toMatchObject({ username: ["brand"], resultsLimit: 150 });
     const since = new Date(NOW.getTime() - FIRST_READ_DAYS * 86_400_000).toISOString().slice(0, 10);
     expect(started[1].input).toMatchObject({ onlyPostsNewerThan: since, resultsLimit: 150 });
     expect(m.rows("social_posts").map((p) => p.post_key).sort()).toEqual(["a", "b"]);
     expect(m.rows("social_post_metrics").map((x) => x.engagement).sort()).toEqual([12, null]);
     const read = m.rows("social_reads")[0];
-    expect(read).toMatchObject({ status: "done", posts: 2, followers: 1500, usd: 0.006 });
+    expect(read).toMatchObject({ status: "done", reason: null, posts: 2, followers: 1500, usd: 0.016 });
     expect(m.rows("social_profiles")[0]).toMatchObject({ confirmed: true, confirmed_reason: "links_brand_site", followers: 1500, last_read_status: "done", display_name: "Brand Co" });
     expect(m.rows("social_profile_snapshots")).toEqual([expect.objectContaining({ profile_id: "p1", day: "2026-11-26", followers: 1500 })]);
   });
@@ -144,5 +145,45 @@ describe("runSocialRead", () => {
   it("engagement is unknown when likes are hidden", () => {
     expect(engagementOf({ likes: null, comments: 4, shares: null })).toBeNull();
     expect(engagementOf({ likes: 3, comments: 4, shares: null })).toBe(7);
+  });
+  it("reads the reels tab after the posts: a reel only there is stored, a post in both once", async () => {
+    const m = setup({ confirmed: true, handle_source: "manual" });
+    const reel = (id: string, at: string, likes: number) => ({ ...post(id, at, likes), type: "Video", productType: "clips", url: `https://www.instagram.com/reel/${id}/`, videoPlayCount: 900 });
+    const { client } = fakeApify({
+      "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }],
+      "apify~instagram-post-scraper": [{ status: "SUCCEEDED", items: [post("a", "2026-11-20T10:00:00.000Z"), reel("r1", "2026-11-21T10:00:00.000Z", 40)] }],
+      "apify~instagram-reel-scraper": [{ status: "SUCCEEDED", items: [reel("r1", "2026-11-21T10:00:00.000Z", 45), reel("r2", "2026-11-22T10:00:00.000Z", 70), { ...reel("x", "2026-11-22T10:00:00.000Z", 5), ownerUsername: "someone_else" }] }],
+    });
+    const outcomes = await drive(m.db, client);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 3 } });
+    expect(m.rows("social_posts").map((p) => p.post_key).sort()).toEqual(["a", "r1", "r2"]);
+    expect(m.rows("social_posts").find((p) => p.post_key === "r2")).toMatchObject({ format: "reel", url: "https://www.instagram.com/reel/r2/" });
+    expect(m.rows("social_reads")[0]).toMatchObject({ status: "done", posts: 3 });
+  });
+
+  it("starts a failed reels run again, then records the read as failed with the posts kept", async () => {
+    const m = setup({ confirmed: true, handle_source: "manual" });
+    const { client, started } = fakeApify({
+      "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }],
+      "apify~instagram-post-scraper": [{ status: "SUCCEEDED", items: [post("a", "2026-11-20T10:00:00.000Z")] }],
+      "apify~instagram-reel-scraper": Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })),
+    });
+    const outcomes = await drive(m.db, client);
+    expect(started.filter((s) => s.actor === "apify~instagram-reel-scraper")).toHaveLength(RUN_RETRIES + 1);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "reels_run_failed" } });
+    expect(m.rows("social_reads")[0]).toMatchObject({ status: "failed", reason: "reels_run_failed" });
+    expect(m.rows("social_posts").map((p) => p.post_key)).toEqual(["a"]);
+  });
+
+  it("marks a read whose run brought back as many posts as it asked for", async () => {
+    const m = setup({ confirmed: true, handle_source: "manual" }, { social_reads: [{ id: "r0", profile_id: "p1", client_id: "c1", status: "done" }] });
+    const many = Array.from({ length: 60 }, (_, i) => post(`p${i}`, new Date(NOW.getTime() - (i + 1) * 3_600_000).toISOString()));
+    const { client } = fakeApify({
+      "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }],
+      "apify~instagram-post-scraper": [{ status: "SUCCEEDED", items: many }],
+      "apify~instagram-reel-scraper": [{ status: "SUCCEEDED", items: [{ ...post("extra", "2026-11-25T10:00:00.000Z"), type: "Video", productType: "clips" }] }],
+    });
+    await drive(m.db, client);
+    expect(m.rows("social_reads").find((r) => r.id !== "r0")).toMatchObject({ status: "done", reason: "post_cap", posts: 61 });
   });
 });
