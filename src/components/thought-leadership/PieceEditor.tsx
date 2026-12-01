@@ -31,20 +31,31 @@ export function PieceImage({ piece, alt, className }: { piece: TlPiece; alt: str
   return url ? <img src={url} alt={alt} className={cn("w-full rounded-[8px] object-cover", className)} /> : null;
 }
 
-/** A card's picture: the piece's image, the image being made, or a quiet placeholder. */
+/**
+ * A card's picture: the piece's image in a fixed-height frame, or, without
+ * one, a short lime-on-dark band with the piece's kind. A spinner shows only
+ * while an image is being made.
+ */
 export function PieceThumb({ piece, className }: { piece: TlPiece; className?: string }) {
   const url = tlImageUrl(piece.image_path);
   const Icon = piece.kind === "article" ? FileText : ImageIcon;
+  const making = piece.image_source === "pending";
+  if (!url) {
+    return (
+      <div
+        className={cn("relative flex h-24 w-full items-center justify-center overflow-hidden rounded-[8px] border border-primary/15 bg-[linear-gradient(135deg,rgba(185,224,69,0.16)_0%,rgba(185,224,69,0.04)_45%,rgba(11,12,16,0.55)_100%)]", className)}
+        data-testid="piece-thumb-empty"
+      >
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25">
+          {making ? <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden /> : <Icon className="h-5 w-5 text-primary/80" aria-hidden />}
+        </span>
+      </div>
+    );
+  }
   return (
-    <div className={cn("relative aspect-[16/10] w-full overflow-hidden rounded-[8px] bg-black", className)}>
-      {url ? (
-        <img src={url} alt="" className="h-full w-full object-cover" data-testid="piece-thumb" />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center rounded-[8px] border border-dashed border-white/10 bg-[rgba(255,255,255,0.03)]" data-testid="piece-thumb-empty">
-          <Icon className="h-6 w-6 text-white/25" aria-hidden />
-        </div>
-      )}
-      {piece.image_source === "pending" && (
+    <div className={cn("relative h-40 w-full overflow-hidden rounded-[8px] bg-black", className)}>
+      <img src={url} alt="" className="h-full w-full object-cover" data-testid="piece-thumb" />
+      {making && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/60">
           <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
         </div>

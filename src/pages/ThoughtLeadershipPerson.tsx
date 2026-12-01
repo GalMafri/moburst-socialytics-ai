@@ -70,8 +70,8 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
           <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>
         </div>
         <span className="w-full min-w-0 space-y-0.5">
-          <span className="t-h4 line-clamp-1 block" title={title}>{title}</span>
-          {piece.topic && <span className="t-label block truncate">{piece.topic}</span>}
+          <span className="t-h4 line-clamp-2 block min-h-[44px]" title={title}>{title}</span>
+          <span className="t-label block min-h-[18px] truncate" title={piece.topic ?? undefined}>{piece.topic}</span>
         </span>
       </button>
     </li>
@@ -87,7 +87,8 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
   return [...weeks].sort(([a], [b]) => (a || "9999").localeCompare(b || "9999"));
 }
 
-const GRID = "grid gap-inner sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
+/** A week's cards share the full width: as many 240px columns as fit, stretched to fill the row. */
+const GRID = "grid gap-inner grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]";
 
 export default function ThoughtLeadershipPerson() {
   const { id, personId } = useParams();
@@ -202,7 +203,7 @@ export default function ThoughtLeadershipPerson() {
                     <li key={x.id} className="glass-inner flex min-w-0 flex-col gap-3 p-3">
                       <PieceThumb piece={x} />
                       <span className="t-label">{formatDate(x.published_at, { year: false })}</span>
-                      <span className="t-h4 line-clamp-1" title={pieceTitle(x)}>{pieceTitle(x)}</span>
+                      <span className="t-h4 line-clamp-2 min-h-[44px]" title={pieceTitle(x)}>{pieceTitle(x)}</span>
                       {x.published_url && (
                         <a href={x.published_url} target="_blank" rel="noopener noreferrer" className="t-link mt-auto inline-flex items-center gap-1">
                           Open on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden />

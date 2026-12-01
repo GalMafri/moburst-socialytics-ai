@@ -88,9 +88,9 @@ describe('the words', () => {
 
   it('counts the week as it goes, and when it is done', () => {
     expect(progressLine({ total: 9, ready: 3 })).toBe("Designing this week's posts: 3 of 9 ready.");
-    expect(doneLine(9, null)).toBe('9 posts designed.');
-    expect(doneLine(1, 145)).toBe('1 post designed. 145 video credits used.');
-    expect(doneLine(2, 0)).toBe('2 posts designed.');
+    expect(doneLine(9, null)).toBe('9 posts designed');
+    expect(doneLine(1, 145)).toBe('1 post designed, 145 video credits used');
+    expect(doneLine(2, 0)).toBe('2 posts designed');
   });
 
   it('names no vendor and no press in the lines staff read', () => {
@@ -207,7 +207,7 @@ describe('the band', () => {
     f.runs = [run({ status: 'done', finished_at: '2026-11-03T12:00:00Z', posts: [runPost('a', { state: 'started', request_id: 'r1' }), runPost('b', { state: 'started', request_id: 'r2' })] })];
     f.requests = [request('r1', { status: 'ready', batch_id: 'run-1' }), request('r2', { status: 'ready', batch_id: 'run-1' })];
     band();
-    expect(await screen.findByText('2 posts designed. 145 video credits used.')).toBeInTheDocument();
+    expect(await screen.findByText('2 posts designed, 145 video credits used')).toBeInTheDocument();
   });
 });
 
