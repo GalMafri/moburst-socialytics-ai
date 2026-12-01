@@ -47,13 +47,14 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const LINE = "Its analytics and reports open once its social accounts are connected in Sprout.";
-const REPORT_NAMES = ["Run monthly report", "Run competitive analysis", "Monthly reports", "Competitive analyses", "Analytics"];
+const LINE = "Its analytics and monthly social report open once its social accounts are connected in Sprout.";
+const REPORT_NAMES = ["Run monthly report", "Monthly reports", "Analytics"];
+const COMPETITIVE_NAMES = ["Run competitive analysis", "Competitive analyses"];
 
 describe("the staff dashboard's client card", () => {
   it("for a strategy-only client: the sentence and the way to its strategy and its calendar, in place of performance and report links", async () => {
     mount(<AdminDashboard />, "/?client=only");
-    expect(await screen.findByText("Harbor Lane is set up for strategy only")).toBeInTheDocument();
+    expect(await screen.findByText("Harbor Lane has no social accounts connected yet")).toBeInTheDocument();
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the strategy" })).toHaveAttribute("href", "/clients/only/strategy");
     // Its calendar and designs are open (1 Dec 2026).
@@ -62,6 +63,8 @@ describe("the staff dashboard's client card", () => {
     expect(screen.queryByRole("link", { name: "Client setup" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Client setup" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit competitors" })).toBeInTheDocument();
+    // Its competitive report is open (1 Dec 2026).
+    for (const name of COMPETITIVE_NAMES) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     // What is closed.
     expect(screen.queryByText("Overview of only")).not.toBeInTheDocument();
     for (const name of REPORT_NAMES) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
@@ -73,7 +76,7 @@ describe("the staff dashboard's client card", () => {
     expect(await screen.findByText("Overview of in")).toBeInTheDocument();
     for (const name of REPORT_NAMES) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.getByText(/Last report/)).toBeInTheDocument();
-    expect(screen.queryByText(/strategy only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open the strategy" })).not.toBeInTheDocument();
   });
 
@@ -99,8 +102,8 @@ describe("a client user's dashboard", () => {
   it("for a strategy-only client: the same sentence, with the way to its calendar only and without the word Sprout, in place of the overview and the report cards", async () => {
     w.clients = [w.clients[0]];
     mount(<ClientDashboard />);
-    expect(await screen.findByText("Harbor Lane is set up for strategy only")).toBeInTheDocument();
-    expect(screen.getByText("Its analytics and reports open once its social accounts are connected.")).toBeInTheDocument();
+    expect(await screen.findByText("Harbor Lane has no social accounts connected yet")).toBeInTheDocument();
+    expect(screen.getByText("Its analytics and monthly social report open once its social accounts are connected.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Sprout/);
     expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/clients/only/calendar"]);
     expect(screen.queryByText("Overview of only")).not.toBeInTheDocument();
@@ -114,6 +117,6 @@ describe("a client user's dashboard", () => {
     mount(<ClientDashboard />);
     expect(await screen.findByText("Overview of in")).toBeInTheDocument();
     for (const name of ["Open report history", "Open competitive analyses", "Open analytics"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
-    expect(screen.queryByText(/strategy only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
   });
 });

@@ -2,9 +2,10 @@
  * What a strategy-only client's closed screens show (18 Nov 2026): one calm
  * sentence in place of the content, with the way to its calendar and, for
  * staff, its strategy and its setup. A client with no active account in
- * Sprout gets its strategy, its calendar and its designs like any client
- * (1 Dec 2026); its analytics and reports open by themselves once an account
- * is connected (src/lib/strategyOnly.ts).
+ * Sprout gets its strategy, its calendar, its designs and its competitive
+ * report like any client (1 Dec 2026); its analytics and monthly social
+ * report open by themselves once an account is connected
+ * (src/lib/strategyOnly.ts).
  *
  * The Strategy page and the setup page are staff pages, so their links are
  * shown to staff only. A client's own user reads the same sentence without
@@ -67,8 +68,8 @@ export function StrategyOnlyNotice({ clientId, clientName, compact = false, setu
 }
 
 /**
- * Around a client's Analytics and Reports pages: the page for a client in
- * Sprout, the sentence for a strategy-only one. The page is mounted
+ * Around a client's Analytics and monthly report pages: the page for a
+ * client in Sprout, the sentence for a strategy-only one. The page is mounted
  * from the start, so its own reads run as they always did, and is only shown
  * once the client's state is known; for a strategy-only client it is taken
  * away and the sentence stands in its place. A state that cannot be read

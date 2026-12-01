@@ -43,30 +43,33 @@ describe("strategyOnlyClients", () => {
 
 describe("what is said", () => {
   it("is one calm sentence with the client's name, in two halves a screen can set as heading and line", () => {
-    expect(strategyOnlyLead("Harbor Lane")).toBe("Harbor Lane is set up for strategy only");
-    expect(STRATEGY_ONLY_OPENS).toBe("Its analytics and reports open once its social accounts are connected.");
-    expect(strategyOnlySentence("Harbor Lane")).toBe("Harbor Lane is set up for strategy only. Its analytics and reports open once its social accounts are connected.");
-    expect(strategyOnlySentence("  ")).toBe("This client is set up for strategy only. Its analytics and reports open once its social accounts are connected.");
-    expect(strategyOnlySentence(null)).toMatch(/^This client is set up/);
+    expect(strategyOnlyLead("Harbor Lane")).toBe("Harbor Lane has no social accounts connected yet");
+    expect(STRATEGY_ONLY_OPENS).toBe("Its analytics and monthly social report open once its social accounts are connected.");
+    expect(strategyOnlySentence("Harbor Lane")).toBe("Harbor Lane has no social accounts connected yet. Its analytics and monthly social report open once its social accounts are connected.");
+    expect(strategyOnlySentence("  ")).toBe("This client has no social accounts connected yet. Its analytics and monthly social report open once its social accounts are connected.");
+    expect(strategyOnlySentence(null)).toMatch(/^This client has no social accounts connected yet/);
   });
 
   it("has a short form for a card or a row", () => {
-    expect(STRATEGY_ONLY_SHORT).toBe("Analytics and reports open once its social accounts are connected.");
+    expect(STRATEGY_ONLY_SHORT).toBe("Analytics and the monthly social report open once its social accounts are connected.");
   });
 
   it("names Sprout to staff only: every server answer and a client user's wording leave it out", () => {
-    expect(STRATEGY_ONLY_OPENS_STAFF).toBe("Its analytics and reports open once its social accounts are connected in Sprout.");
-    expect(STRATEGY_ONLY_SHORT_STAFF).toBe("Analytics and reports open once its social accounts are connected in Sprout.");
+    expect(STRATEGY_ONLY_OPENS_STAFF).toBe("Its analytics and monthly social report open once its social accounts are connected in Sprout.");
+    expect(STRATEGY_ONLY_SHORT_STAFF).toBe("Analytics and the monthly social report open once its social accounts are connected in Sprout.");
     expect(strategyOnlyOpens(true)).toBe(STRATEGY_ONLY_OPENS_STAFF);
     expect(strategyOnlyShort(true)).toBe(STRATEGY_ONLY_SHORT_STAFF);
     for (const text of [strategyOnlyOpens(false), strategyOnlyShort(false), strategyOnlySentence("Harbor Lane"), STRATEGY_ONLY_OPENS, STRATEGY_ONLY_SHORT]) expect(text).not.toMatch(/Sprout/);
   });
 
-  it("names only what still needs Sprout: analytics and reports, never the calendar or designs (1 Dec 2026)", () => {
+  it("names only what still needs Sprout: analytics and the monthly social report, never the calendar, designs or competitive report (1 Dec 2026)", () => {
     for (const text of [STRATEGY_ONLY_OPENS, STRATEGY_ONLY_OPENS_STAFF, STRATEGY_ONLY_SHORT, STRATEGY_ONLY_SHORT_STAFF, STRATEGY_ONLY_JOB_REASON]) {
-      expect(text).not.toMatch(/calendar|design|video|trend/i);
+      expect(text).not.toMatch(/calendar|design|video|trend|competit/i);
+      expect(text).toMatch(/monthly social report/);
     }
-    expect(STRATEGY_ONLY_JOB_REASON).toBe("The client is set up for strategy only: its monthly report waits until its social accounts are connected in Sprout.");
+    // The heading says what is missing; "strategy only" is no longer said on any screen.
+    for (const text of [strategyOnlyLead("Harbor Lane"), strategyOnlySentence(null), STRATEGY_ONLY_JOB_REASON]) expect(text).not.toMatch(/strategy only/i);
+    expect(STRATEGY_ONLY_JOB_REASON).toBe("The client has no social accounts connected in Sprout yet, so its monthly social report waits until they are.");
   });
 
   it("reads as a fact, never as an error, a dash or a developer's word", () => {

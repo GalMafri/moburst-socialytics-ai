@@ -148,14 +148,14 @@ describe(`${FILE}, as text`, () => {
 
   it("restates each function from its latest definition: no migration between those and this one defines them", () => {
     const files = (name: string) => readdirSync(migrations).filter((f) => f.endsWith(".sql") && new RegExp(`create (or replace )?function +(public\\.)?${name} *\\(`, "i").test(readFileSync(join(migrations, f), "utf8"))).sort();
-    // 20261201100000 opens the calendar and trends again and restates four of them from this file
+    // 20261201100000 opens the calendar, trends and competitive report again and restates five of them from this file
     // (supabase/tests/migrations/strategyOnlyCalendarOpen.test.ts holds it to that).
     const OPEN = "20261201100000_strategy_only_calendar_open.sql";
     expect(files("calendar_request_week").slice(-3)).toEqual(["20261110100000_calendar_plan_cancel.sql", FILE, OPEN]);
     expect(files("calendar_request_revision").slice(-3)).toEqual(["20261118110000_calendar_replan.sql", FILE, OPEN]);
     expect(files("enqueue_scheduled_report_jobs").slice(-3)).toEqual(["20261019190000_calendar_self_serve.sql", FILE, OPEN]);
     expect(files("enqueue_trend_refresh_jobs").slice(-3)).toEqual(["20261113101501_trend_past_weeks_close.sql", FILE, OPEN]);
-    expect(files("scheduled_report_gaps")).toEqual(["20261006150000_scheduled_report_queue.sql", FILE]);
+    expect(files("scheduled_report_gaps")).toEqual(["20261006150000_scheduled_report_queue.sql", FILE, OPEN]);
   });
 });
 

@@ -1,8 +1,9 @@
 // @vitest-environment node
 // 20261201100000_strategy_only_calendar_open.sql. A strategy-only client (no
-// active account in Sprout) gets its weekly calendar and trends like any
-// client (Lital, 1 Dec 2026). Its monthly social report still waits for an
-// account: no dispatch, no first report, and a due schedule is not a gap.
+// active account in Sprout) gets its weekly calendar, trends and competitive
+// report like any client (Lital, 1 Dec 2026). Its monthly social report still
+// waits for an account: no social dispatch, no first report, and a due social
+// schedule is not a gap.
 //
 // Read as text: each function restated from its latest definition with only
 // the strategy-only condition changed. Then applied to PGlite after
@@ -27,12 +28,13 @@ const definition = (text: string, name: string) => {
 };
 const earlier = (file: string, name: string) => definition(flat(readFileSync(join(migrations, file), "utf8")), name);
 const GATE = " and not public.client_strategy_only(c.id)";
+const SOCIAL_GATE = " and (s.report_kind = 'competitive' or not public.client_strategy_only(c.id))";
 
 describe(`${FILE}, as text`, () => {
-  it("restates five functions and adds nothing else: no table, column, policy, trigger or row", () => {
+  it("restates six functions and adds nothing else: no table, column, policy, trigger or row", () => {
     expect(sql).not.toMatch(/\bdrop\b|\btruncate\b|\balter\b|create table|create (unique )?index|create trigger|create policy|create (or replace )?view|enable row level security|\bupdate public\.clients\b/i);
     expect(sql.match(/create or replace function public\.([a-z_]+)\(/gi)?.map((m) => m.replace(/^.*public\./i, "").replace("(", ""))).toEqual([
-      "calendar_request_week", "calendar_request_revision", "enqueue_scheduled_report_jobs", "enqueue_trend_refresh_jobs", "lifecycle_first_output",
+      "calendar_request_week", "calendar_request_revision", "enqueue_scheduled_report_jobs", "scheduled_report_gaps", "enqueue_trend_refresh_jobs", "lifecycle_first_output",
     ]);
     expect(sql).not.toMatch(/create function/i);
   });
@@ -63,16 +65,28 @@ describe(`${FILE}, as text`, () => {
     expect(sql).toContain("grant execute on function public.calendar_request_revision(uuid, text, uuid, text) to service_role;");
   });
 
-  it("keeps the condition in the daily run on the due report schedules only", () => {
+  it("keeps the condition in the daily run on the due monthly social schedules only", () => {
     const was = earlier(BEFORE, "enqueue_scheduled_report_jobs");
     const now = definition(sql, "enqueue_scheduled_report_jobs");
     expect(now.args).toBe(was.args);
     expect(now.head).toBe(was.head);
-    expect(now.body.split(GATE)).toHaveLength(2);
-    expect(now.body).toContain(`where s.is_active and s.next_run_at <= p_now and c.archived_at is null${GATE} )`);
+    expect(now.body).not.toContain(GATE);
+    expect(now.body.split(SOCIAL_GATE)).toHaveLength(2);
+    expect(now.body).toContain(`where s.is_active and s.next_run_at <= p_now and c.archived_at is null${SOCIAL_GATE} )`);
     // Everything else is the definition before the strategy-only migration.
-    expect(now.body.replace(GATE, "")).toBe(earlier("20261019190000_calendar_self_serve.sql", "enqueue_scheduled_report_jobs").body);
+    expect(now.body.replace(SOCIAL_GATE, "")).toBe(earlier("20261019190000_calendar_self_serve.sql", "enqueue_scheduled_report_jobs").body);
     expect(sql).toContain("grant execute on function public.enqueue_scheduled_report_jobs(timestamptz, boolean) to service_role;");
+  });
+
+  it("counts a due competitive schedule with no job as a gap, and a due social schedule only once the client is in Sprout", () => {
+    const was = earlier(BEFORE, "scheduled_report_gaps");
+    const now = definition(sql, "scheduled_report_gaps");
+    expect(now.args).toBe(was.args);
+    expect(now.head).toBe(was.head);
+    expect(now.body).toBe(was.body.replace(GATE, SOCIAL_GATE));
+    expect(now.body.replace(SOCIAL_GATE, "")).toBe(earlier("20261006150000_scheduled_report_queue.sql", "scheduled_report_gaps").body);
+    expect(sql).toContain("revoke all on function public.scheduled_report_gaps(timestamptz) from public, anon, authenticated;");
+    expect(sql).toContain("grant execute on function public.scheduled_report_gaps(timestamptz) to service_role;");
   });
 
   it("takes the condition out of the weekly trends enqueue", () => {
@@ -102,7 +116,7 @@ describe(`${FILE}, as text`, () => {
 
   it("is the latest definition of each function it restates", () => {
     const files = (name: string) => readdirSync(migrations).filter((f) => f.endsWith(".sql") && new RegExp(`create (or replace )?function +(public\\.)?${name} *\\(`, "i").test(readFileSync(join(migrations, f), "utf8"))).sort();
-    for (const name of ["calendar_request_week", "calendar_request_revision", "enqueue_scheduled_report_jobs", "enqueue_trend_refresh_jobs", "lifecycle_first_output"]) {
+    for (const name of ["calendar_request_week", "calendar_request_revision", "enqueue_scheduled_report_jobs", "scheduled_report_gaps", "enqueue_trend_refresh_jobs", "lifecycle_first_output"]) {
       expect(files(name).at(-1)).toBe(FILE);
     }
     expect(files("lifecycle_first_output")).toEqual(["20261019220000_lifecycle_steps.sql", FILE]);
@@ -222,25 +236,27 @@ describe("the daily run", () => {
     expect(await calendarJobs(OFF)).toEqual([`week_plan ${NEXT_WEEK}`]);
   });
 
-  it("queues no report dispatch for a strategy-only client, and both for a client in Sprout", async () => {
+  it("queues a strategy-only client's competitive dispatch and not its social one; both for a client in Sprout", async () => {
     await standing();
     const result = await enqueue();
-    expect(result.enqueued.filter((x) => x.client_id === IN && x.kind === "dispatch").map((x) => x.detail).sort()).toEqual(["competitive", "social"]);
-    expect(result.enqueued.filter((x) => x.client_id === ONLY).map((x) => x.kind).sort()).toEqual(["feed_refresh", "lifecycle"]);
-    expect(await kinds(ONLY)).not.toContain("dispatch");
-    // Its schedules are untouched and stay due, so they are queued on the first run after it gets an account.
+    const dispatched = (r: typeof result, c: string) => r.enqueued.filter((x) => x.client_id === c && x.kind === "dispatch").map((x) => x.detail).sort();
+    expect(dispatched(result, IN)).toEqual(["competitive", "social"]);
+    expect(dispatched(result, ONLY)).toEqual(["competitive"]);
+    expect(result.enqueued.filter((x) => x.client_id === ONLY).map((x) => x.kind).sort()).toEqual(["dispatch", "feed_refresh", "lifecycle"]);
+    // Its social schedule is untouched and stays due, so it is queued on the first run after it gets an account.
     await account(ONLY, 202);
     const next = await enqueue();
-    expect(next.enqueued.filter((x) => x.client_id === ONLY && x.kind === "dispatch").map((x) => x.detail).sort()).toEqual(["competitive", "social"]);
+    expect(dispatched(next, ONLY)).toEqual(["social"]);
   });
 
-  it("does not count a strategy-only client's due schedule as a gap", async () => {
+  it("counts a strategy-only client's due competitive schedule as a gap, and its due social schedule not", async () => {
     await standing();
+    const gaps = async () => (await db.query<{ client_id: string; report_kind: string }>("select client_id, report_kind from public.scheduled_report_gaps($1::timestamptz) order by 1, 2", [NOW])).rows.map((r) => `${r.client_id === IN ? "in" : "only"} ${r.report_kind}`);
+    expect(await gaps()).toEqual(["in competitive", "in social", "only competitive"]);
     await enqueue();
-    const gaps = async () => (await db.query<{ client_id: string }>("select client_id from public.scheduled_report_gaps($1::timestamptz) order by 1", [NOW])).rows.map((r) => r.client_id);
     expect(await gaps()).toEqual([]);
-    await db.query("delete from public.scheduled_jobs where client_id = $1 and kind = 'dispatch'", [IN]);
-    expect(await gaps()).toEqual([IN, IN]);
+    await account(ONLY, 203);
+    expect(await gaps()).toEqual(["only social"]);
   });
 });
 

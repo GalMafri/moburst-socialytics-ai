@@ -237,7 +237,7 @@ Deno.serve(async (req) => {
       // A report still not made a day after its first try: one message to #ai-products-issues.
       // Without the webhook secret nothing is posted, and the report keeps running again.
       alert: (text) => postIssue(Deno.env.get(ISSUES_WEBHOOK_ENV), text),
-      // A strategy-only client (no active account in Sprout) gets no report: its dispatch ends before anything is made (dispatch.ts).
+      // A strategy-only client (no active account in Sprout) gets no monthly social report: that dispatch ends before anything is made (dispatch.ts).
       strategyOnly: (clientId) => isStrategyOnly(db, clientId),
       // A set with no RivalIQ landscape is reported from the public profile reads (publicReadsReady).
       profilesRead: (clientId) => publicReadsReady(db, clientId),

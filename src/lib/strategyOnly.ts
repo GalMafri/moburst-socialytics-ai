@@ -1,8 +1,8 @@
 /**
  * Strategy-only clients, for the screens (18 Nov 2026). A client with no
- * active account in Sprout gets its strategy, its calendar and its designs
- * like any client (1 Dec 2026). Its analytics and reports, and the post
- * panel's Schedule tab, are closed until an account is connected, and open
+ * active account in Sprout gets its strategy, its calendar, its designs and
+ * its competitive report like any client (1 Dec 2026). Its analytics, its
+ * monthly social report and the post panel's Schedule tab are closed until an account is connected, and open
  * by themselves when one is. The state is never stored: the database works
  * it out from the client's accounts (strategy_only_clients, the one
  * definition the server's jobs and actions read too;

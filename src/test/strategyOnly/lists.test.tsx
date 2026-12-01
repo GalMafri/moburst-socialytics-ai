@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const SHORT = "Analytics and reports open once its social accounts are connected in Sprout.";
+const SHORT = "Analytics and the monthly social report open once its social accounts are connected in Sprout.";
 
 describe("the all-clients Calendar", () => {
   it("shows a strategy-only client's posts on the week like any client's, with no line about it", async () => {
@@ -102,7 +102,7 @@ describe("the all-clients Calendar", () => {
 describe("the all-clients Analytics", () => {
   it("says strategy only on that client's card in place of View analytics, and leaves the other card as it was", async () => {
     mount(<AnalyticsIndex />);
-    const closed = await screen.findByRole("button", { name: "Harbor Lane: strategy only" });
+    const closed = await screen.findByRole("button", { name: "Harbor Lane: no social accounts connected yet" });
     expect(closed).toHaveTextContent(SHORT);
     expect(closed).not.toHaveTextContent("View analytics");
     expect(screen.getByRole("button", { name: "View analytics for Pine Street Labs" })).toHaveTextContent("View analytics");
@@ -113,24 +113,24 @@ describe("the Analytics tab for a client's own user", () => {
   it("says strategy only on that client's card without the word Sprout", async () => {
     who.client = true;
     mount(<AnalyticsIndex />);
-    const closed = await screen.findByRole("button", { name: "Harbor Lane: strategy only" });
-    expect(closed).toHaveTextContent("Analytics and reports open once its social accounts are connected.");
+    const closed = await screen.findByRole("button", { name: "Harbor Lane: no social accounts connected yet" });
+    expect(closed).toHaveTextContent("Analytics and the monthly social report open once its social accounts are connected.");
     expect(document.body.textContent).not.toMatch(/Sprout/);
   });
 });
 
 describe("the all-clients Reports", () => {
-  it("leaves a strategy-only client's reports out of both lists, in the query, and lists the others", async () => {
+  it("leaves a strategy-only client's monthly reports out of that list, in the query, and lists its competitive analyses", async () => {
     mount(<AllReports />);
-    // One row in each list (monthly reports and competitive analyses) for the client in Sprout, none for the other.
-    expect((await screen.findAllByRole("cell", { name: "Pine Street Labs" })).length).toBeGreaterThan(0);
-    expect(screen.queryAllByRole("cell", { name: "Harbor Lane" })).toEqual([]);
+    // Both lists have the client in Sprout; the strategy-only client is in the competitive list only.
+    await waitFor(() => expect(screen.getAllByRole("cell", { name: "Pine Street Labs" })).toHaveLength(2));
+    expect(screen.getAllByRole("cell", { name: "Harbor Lane" })).toHaveLength(1);
     await waitFor(() => expect(w.reads.some((r) => r.table === "competitive_reports")).toBe(true));
-    for (const table of ["reports", "competitive_reports"]) {
-      const reads = w.reads.filter((r) => r.table === table);
-      expect(reads.length).toBeGreaterThan(0);
-      for (const r of reads) expect(r.not).toEqual([["client_id", "in", "(c2)"]]);
-    }
+    const reads = (table: string) => w.reads.filter((r) => r.table === table);
+    expect(reads("reports").length).toBeGreaterThan(0);
+    for (const r of reads("reports")) expect(r.not).toEqual([["client_id", "in", "(c2)"]]);
+    // The competitive list is read for every client (1 Dec 2026).
+    for (const r of reads("competitive_reports")) expect(r.not).toEqual([]);
     // Stored as before.
     expect(w.tables.reports).toHaveLength(2);
   });
@@ -145,12 +145,12 @@ describe("the all-clients Reports", () => {
 });
 
 describe("the Competitive analysis page", () => {
-  it("keeps a strategy-only client's competitors and feed, and says strategy only where its reports would be", async () => {
+  it("shows a strategy-only client its competitors and its competitive reports like any client (1 Dec 2026)", async () => {
     mount(<CompetitiveIndex />, "/competitive?client=c2");
     expect(await screen.findByRole("button", { name: "Edit competitors" })).toBeInTheDocument();
-    expect(screen.getByText(SHORT)).toBeInTheDocument();
-    for (const name of ["Latest report", "Run competitive analysis", "All runs"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(screen.queryByText("Last report")).not.toBeInTheDocument();
+    for (const name of ["Latest report", "Run competitive analysis", "All runs"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByText("Last report")).toBeInTheDocument();
+    expect(screen.queryByText(SHORT)).not.toBeInTheDocument();
   });
 
   it("shows a client with an account its reports as before", async () => {

@@ -48,13 +48,13 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const LINE = "Its analytics and reports open once its social accounts are connected in Sprout.";
-const CLIENT_LINE = "Its analytics and reports open once its social accounts are connected.";
+const LINE = "Its analytics and monthly social report open once its social accounts are connected in Sprout.";
+const CLIENT_LINE = "Its analytics and monthly social report open once its social accounts are connected.";
 
 describe("a strategy-only client's page", () => {
   it("shows the one sentence in place of the content, under the page's own title", async () => {
     mount();
-    expect(await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" })).toBeInTheDocument();
     expect(screen.getByText(LINE)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Analytics");
     expect(screen.queryByText("Planned posts and figures")).not.toBeInTheDocument();
@@ -70,7 +70,7 @@ describe("a strategy-only client's page", () => {
   it("says the same sentence to the client's own user, with the way to its calendar only and without the word Sprout", async () => {
     w.auth = { isMoburstStaff: false, isClient: true, user: { _id: "client-user-1" } };
     mount();
-    const heading = await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" });
+    const heading = await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" });
     expect(screen.getByText(CLIENT_LINE)).toBeInTheDocument();
     // The name of the tool the team connects accounts in is for staff only.
     expect(heading.closest("main")!.textContent).not.toMatch(/Sprout/);
@@ -79,7 +79,7 @@ describe("a strategy-only client's page", () => {
 
   it("reads as a fact: no error, no button to press, no developer's word", async () => {
     mount();
-    const heading = await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" });
+    const heading = await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" });
     const text = heading.closest("main")!.textContent ?? "";
     expect(text).not.toMatch(/error|failed|blocked|not allowed|sprout_profiles|flag|[—–]/i);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -92,7 +92,7 @@ describe("any other client's page", () => {
     w.answer = async () => ({ data: ["another-client"], error: null });
     mount();
     await waitFor(() => expect(screen.getByText("Planned posts and figures")).toBeVisible());
-    expect(screen.queryByText(/strategy only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
     // The page's own layout is the only one on screen.
     expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
   });
@@ -117,7 +117,7 @@ describe("any other client's page", () => {
     await waitFor(() => expect(w.mounted).toBeGreaterThan(0));
     expect(screen.getByText("Planned posts and figures")).not.toBeVisible();
     settle({ data: ["c1"], error: null });
-    expect(await screen.findByRole("heading", { name: "Harbor Lane is set up for strategy only" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Harbor Lane has no social accounts connected yet" })).toBeInTheDocument();
     expect(screen.queryByText("Planned posts and figures")).not.toBeInTheDocument();
   });
 
@@ -125,12 +125,12 @@ describe("any other client's page", () => {
     w.answer = async () => ({ data: null, error: { message: "no answer" } });
     mount();
     await waitFor(() => expect(screen.getByText("Planned posts and figures")).toBeVisible());
-    expect(screen.queryByText(/strategy only/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
   });
 });
 
 describe("which of a client's pages the gate stands in front of (src/App.tsx)", () => {
-  it("is the Analytics and Reports pages, never the Calendar (1 Dec 2026)", async () => {
+  it("is the Analytics and monthly report pages, never the Calendar or the competitive reports (1 Dec 2026)", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const app = readFileSync(join(process.cwd(), "src", "App.tsx"), "utf8");
@@ -138,5 +138,9 @@ describe("which of a client's pages the gate stands in front of (src/App.tsx)", 
     expect(route("calendar")).toContain("element={<ClientCalendar />}");
     expect(route("calendar")).not.toContain("StrategyOnlyGate");
     for (const path of ["analytics", "reports", "reports/:reportId", "analyze"]) expect(route(path)).toContain("StrategyOnlyGate");
+    for (const path of ["competitive/run", "competitive/reports", "competitive/reports/:reportId"]) {
+      expect(route(path)).not.toBe("");
+      expect(route(path)).not.toContain("StrategyOnlyGate");
+    }
   });
 });

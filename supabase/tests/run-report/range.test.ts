@@ -119,15 +119,23 @@ describe("run-report period", () => {
     expect((await res.json()).error).toBe("Moburst is archived.");
   });
 
-  // A strategy-only client (no active account in Sprout) gets no report.
-  it.each(["social", "competitive"] as const)("answers a %s run for a strategy-only client with the one sentence, and queues nothing", async (kind) => {
+  // A strategy-only client (no active account in Sprout) gets no monthly social report; its competitive report runs (1 Dec 2026).
+  it("answers a social run for a strategy-only client with the one sentence, and queues nothing", async () => {
     db.answers.clients = { id: "c1", name: "Harbor Lane", archived_at: null };
     db.strategyOnly = true;
     const h = await load();
-    const res = await ask(h, { client_id: "c1", kind, date_range_start: "2026-10-01", date_range_end: "2026-10-31" });
+    const res = await ask(h, { client_id: "c1", kind: "social", date_range_start: "2026-10-01", date_range_end: "2026-10-31" });
     expect(res.status).toBe(422);
-    expect((await res.json()).error).toBe("Harbor Lane is set up for strategy only. Its analytics and reports open once its social accounts are connected.");
+    expect((await res.json()).error).toBe("Harbor Lane has no social accounts connected yet. Its analytics and monthly social report open once its social accounts are connected.");
     expect(db.inserts).toEqual([]);
+  });
+
+  it("never answers a competitive run for a strategy-only client with that sentence", async () => {
+    db.answers.clients = { id: "c1", name: "Harbor Lane", archived_at: null };
+    db.strategyOnly = true;
+    const h = await load();
+    const res = await ask(h, { client_id: "c1", kind: "competitive", date_range_start: "2026-10-01", date_range_end: "2026-10-31" });
+    expect(JSON.stringify(await res.json())).not.toMatch(/social accounts|strategy only/);
   });
 
   it("queues the same client's run once it has an account in Sprout", async () => {

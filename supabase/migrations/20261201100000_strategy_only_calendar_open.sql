@@ -1,14 +1,16 @@
--- Strategy-only clients get their calendar, trends and designs (1 Dec 2026).
+-- Strategy-only clients get their calendar, trends, designs and competitive
+-- report (1 Dec 2026).
 --
 -- A strategy-only client has no active account in Sprout
 -- (client_strategy_only, 20261118140000_strategy_only_clients.sql). Until
 -- today its calendar, designs, analytics and reports were closed. The owner
 -- decided (Lital, 1 Dec 2026, as agreed in the 12 Nov spec, sections 4.2 and
--- 4.7) that its weekly calendar, its weekly trends and its designs and videos
--- open now, exactly as for a client in Sprout. Since PR #65 such a client
--- with public profiles has a design library and a learned look from its own
--- public posts. What needs Sprout stays closed: analytics, the monthly social
--- report, and sending posts to Sprout.
+-- 4.7) that its weekly calendar, its weekly trends, its designs and videos
+-- and its competitive report open now, exactly as for a client in Sprout.
+-- Since PR #65 such a client with public profiles has a design library and a
+-- learned look from its own public posts, and its competitors are read from
+-- the public profiles. What needs Sprout stays closed: analytics, the monthly
+-- social report, and sending posts to Sprout.
 --
 -- Each function is restated from its latest definition, with only the
 -- strategy-only condition changed:
@@ -21,10 +23,13 @@
 --       the refusal is gone: "Revise this week", the daily fill of empty
 --       copy, the client notes' rewrite and the lifecycle's re-plan revise it.
 --   enqueue_scheduled_report_jobs  (20261118140000_strategy_only_clients.sql)
---       the condition stays on the due report schedules only, so no report
---       dispatch is queued for such a client. The Monday plans, the plan and
---       revision retries and the copy fills are queued for it as for any
---       client.
+--       the condition stays on the due monthly social schedules only, so no
+--       social report dispatch is queued for such a client. Its competitive
+--       schedule, the Monday plans, the plan and revision retries and the
+--       copy fills are queued for it as for any client.
+--   scheduled_report_gaps          (20261118140000_strategy_only_clients.sql)
+--       the same: a strategy-only client's due competitive schedule with no
+--       job is a gap, its due social schedule is not.
 --   enqueue_trend_refresh_jobs     (20261118140000_strategy_only_clients.sql)
 --       the condition is gone: its weekly trends are collected.
 --   lifecycle_first_output         (20261019220000_lifecycle_steps.sql)
@@ -34,8 +39,7 @@
 --       alone, and the daily run queues its report on the first day it is in
 --       Sprout.
 --
--- Unchanged: scheduled_report_gaps keeps leaving out a strategy-only client's
--- due schedules, and client_in_sprout, client_strategy_only,
+-- Unchanged: client_in_sprout, client_strategy_only,
 -- strategy_only_clients and voice_profile_request stay as they are. No table,
 -- column, policy or trigger is added, and no row is changed. Every function
 -- is made with create or replace: safe to run twice.
@@ -183,7 +187,7 @@ begin
       from public.report_schedules s
       join public.clients c on c.id = s.client_id
      where s.is_active and s.next_run_at <= p_now and c.archived_at is null
-       and not public.client_strategy_only(c.id)
+       and (s.report_kind = 'competitive' or not public.client_strategy_only(c.id))
   ), current_sets as (
     select distinct on (cs.client_id) cs.client_id, cs.rivaliq_landscape_id
       from public.competitor_sets cs
@@ -336,6 +340,23 @@ $$;
 
 revoke all on function public.enqueue_scheduled_report_jobs(timestamptz, boolean) from public, anon, authenticated;
 grant execute on function public.enqueue_scheduled_report_jobs(timestamptz, boolean) to service_role;
+
+-- ── Due schedules with no job ───────────────────────────────────────────────
+
+create or replace function public.scheduled_report_gaps(p_now timestamptz default now())
+returns table (schedule_id uuid, client_id uuid, client_name text, report_kind text, next_run_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.client_id, c.name, s.report_kind, s.next_run_at
+    from public.report_schedules s
+    join public.clients c on c.id = s.client_id
+   where s.is_active and c.archived_at is null
+     and (s.report_kind = 'competitive' or not public.client_strategy_only(c.id))
+     and s.next_run_at < p_now - interval '1 hour'
+     and not exists (select 1 from public.scheduled_jobs j where j.schedule_id = s.id and j.occurrence = s.next_run_at)
+$$;
+
+revoke all on function public.scheduled_report_gaps(timestamptz) from public, anon, authenticated;
+grant execute on function public.scheduled_report_gaps(timestamptz) to service_role;
 
 -- ── The weekly trends collection ────────────────────────────────────────────
 

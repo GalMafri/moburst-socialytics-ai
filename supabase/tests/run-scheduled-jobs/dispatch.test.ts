@@ -1213,15 +1213,16 @@ describe("one Slack alert for a report still not made after a day", () => {
   });
 });
 
-// A strategy-only client (no active account in Sprout) gets no report: a
-// dispatch that is in the queue anyway makes nothing. A client can read as
+// A strategy-only client (no active account in Sprout) gets no monthly
+// social report: a social dispatch that is in the queue anyway makes nothing.
+// Its competitive report is dispatched as any client's (1 Dec 2026). A client can read as
 // strategy-only for a moment while its accounts change, so the job looks
 // again a few minutes later and only its last attempt ends it.
-describe("a strategy-only client gets no report", () => {
-  const REASON = "The client is set up for strategy only: its monthly report waits until its social accounts are connected in Sprout.";
+describe("a strategy-only client gets no monthly social report", () => {
+  const REASON = "The client has no social accounts connected in Sprout yet, so its monthly social report waits until they are.";
   const LAST = { attempts: 3, max_attempts: 3 };
 
-  for (const kind of ["social", "competitive"] as const) {
+  for (const kind of ["social"] as const) {
     it(`a ${kind} dispatch looks again a few minutes later first: nothing is made and the schedule is not touched`, async () => {
       const w = world({ kinds: [kind] });
       const h = harness(w, "accept", { strategyOnly: () => true });
@@ -1251,6 +1252,21 @@ describe("a strategy-only client gets no report", () => {
       expect(alert).not.toHaveBeenCalled();
     });
   }
+
+  it("a competitive dispatch for a strategy-only client runs exactly as for a client in Sprout, without asking", async () => {
+    const plain = world({ kinds: ["competitive"] });
+    const before = harness(plain);
+    const expected = await before.run(jobFor("competitive"));
+    const w = world({ kinds: ["competitive"] });
+    const asked = vi.fn(() => true);
+    const h = harness(w, "accept", { strategyOnly: asked });
+    const out = await h.run(jobFor("competitive"));
+    expect(out.status).toBe(expected.status);
+    expect(out.reason).not.toBe(REASON);
+    expect(h.posts).toEqual(before.posts);
+    expect(w.writes).toEqual(plain.writes);
+    expect(asked).not.toHaveBeenCalled();
+  });
 
   it("a client that read as strategy-only for a moment keeps its report: the next look makes it", async () => {
     const w = world({ kinds: ["social"] });
