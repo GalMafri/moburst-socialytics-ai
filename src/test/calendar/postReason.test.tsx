@@ -1,8 +1,14 @@
 import React from "react";
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import { PostReason } from "@/components/calendar/PostReason";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render as rtlRender, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { PostReason, reasonTiles } from "@/components/calendar/PostReason";
 import type { PostReason as Reason } from "@/lib/calendarPosts";
+
+// The source post's thumbnail is looked up through post-preview; here it answers with no preview.
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { functions: { invoke: async () => ({ data: { previews: {} }, error: null }) } } }));
+
+const render = (ui: React.ReactElement) => rtlRender(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
 
 afterEach(cleanup);
 
@@ -91,5 +97,30 @@ describe("PostReason", () => {
     expect(screen.getByText("From the competitor feed: playoff reminders")).toBeInTheDocument();
     cleanup();
     expect(render(<PostReason reasons={[]} />).container).toBeEmptyDOMElement();
+  });
+
+  it("shows the evidence's figures as small tiles, the source post's thumbnail, and the quotes behind Details", () => {
+    const reason: Reason = { type: "competitor", label: "Old", fit: "Captains live this every week.", evidence: [evidence], test: false };
+    render(<PostReason reasons={[reason]} />);
+    const tiles = screen.getByTestId("reason-tiles");
+    expect(within(tiles).getByText("4x")).toBeInTheDocument();
+    expect(within(tiles).getByText("engagement per follower")).toBeInTheDocument();
+    expect(within(tiles).getByText("Oct 14")).toBeInTheDocument();
+    expect(within(tiles).getByText("9")).toBeInTheDocument();
+    // The thumbnail opens the source post.
+    expect(screen.getByRole("link", { name: "Open the original post" })).toHaveAttribute("href", "https://c/1");
+    // The evidence rows sit in a closed Details disclosure.
+    const details = screen.getByText("Details").closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(within(details).getByText('"Captain meme"')).toBeInTheDocument();
+  });
+
+  it("words a moment's tiles as its date and last year's result, with no post thumbnail", () => {
+    expect(reasonTiles({ id: "M1", kind: "moment", text: "Halloween", date: "2026-10-31", metric: "engagement", multiple: 2.3, companies: 2 })).toEqual([
+      { label: "Last year, engagement", value: "2.3x" },
+      { label: "Date", value: "Oct 31" },
+      { label: "Competitors", value: "2" },
+    ]);
+    expect(reasonTiles(undefined)).toEqual([]);
   });
 });
