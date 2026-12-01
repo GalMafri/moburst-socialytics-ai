@@ -95,6 +95,23 @@ describe("planReadRound", () => {
     expect(m.rows("scheduled_jobs")).toHaveLength(4);
   });
 
+  it("reads in full, this week still, an Instagram profile whose reads never ran the reels tab; once it has, weekly", async () => {
+    const m = db();
+    await planReadRound(m.db, NOW, { dryRun: false });
+    const insta = m.rows("social_profiles").find((p) => p.handle === "brand_real")!;
+    const tok = m.rows("social_profiles").find((p) => p.handle === "brandtok")!;
+    m.rows("social_reads").push({ id: "old-i", profile_id: insta.id, status: "done", runs: [{ stage: "posts" }] }, { id: "old-t", profile_id: tok.id, status: "done", runs: [{ stage: "posts" }] });
+    const later = new Date(NOW.getTime() + 86_400_000);
+    const round = await planReadRound(m.db, later, { dryRun: false });
+    expect(round.reads.find((r) => r.handle === "brand_real")).toMatchObject({ first: true, refill: true });
+    expect(round.reads.find((r) => r.handle === "brandtok")).toMatchObject({ first: false });
+    expect(round.reads.find((r) => r.handle === "brandtok")).not.toHaveProperty("refill");
+    expect(round.queued).toBe(1);
+    expect(m.rows("scheduled_jobs").map((j) => j.dedupe_key)).toContain(`social_read:${insta.id}:${isoWeek(later)}:full`);
+    m.rows("social_reads").push({ id: "full-i", profile_id: insta.id, status: "done", runs: [{ stage: "reels" }] });
+    expect((await planReadRound(m.db, later, { dryRun: true })).reads.find((r) => r.handle === "brand_real")).toMatchObject({ first: false });
+  });
+
   it("leaves a known unconfirmed profile out", async () => {
     const m = db();
     await planReadRound(m.db, NOW, { dryRun: false });

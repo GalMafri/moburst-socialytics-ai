@@ -5,7 +5,7 @@
 // means no read.
 import { describe, expect, it } from "vitest";
 import { ApifyTokenMissing, type ApifyClient, type ApifyRun } from "../../functions/_shared/apify/client";
-import { engagementOf, FIRST_READ_DAYS, runSocialRead, RUN_RETRIES, WEEKLY_READ_DAYS } from "../../functions/social-read/readJob";
+import { engagementOf, FIRST_READ_DAYS, fullReadDone, runSocialRead, RUN_RETRIES, WEEKLY_READ_DAYS } from "../../functions/social-read/readJob";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
 import { memDb } from "./memDb";
 
@@ -83,7 +83,7 @@ describe("runSocialRead", () => {
   });
 
   it("reads 14 days once the profile has a read, and adds a second counts row to a post read before", async () => {
-    const m = setup({ confirmed: true }, { social_reads: [{ id: "r0", profile_id: "p1", client_id: "c1", status: "done" }] });
+    const m = setup({ confirmed: true }, { social_reads: [{ id: "r0", profile_id: "p1", client_id: "c1", status: "done", runs: [{ stage: "reels" }] }] });
     const { client, started } = fakeApify({
       "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }, { status: "SUCCEEDED", items: [profileItem] }],
       "apify~instagram-post-scraper": [{ status: "SUCCEEDED", items: [post("a", "2026-11-20T10:00:00.000Z", 10)] }, { status: "SUCCEEDED", items: [post("a", "2026-11-20T10:00:00.000Z", 30)] }],
@@ -176,7 +176,7 @@ describe("runSocialRead", () => {
   });
 
   it("marks a read whose run brought back as many posts as it asked for", async () => {
-    const m = setup({ confirmed: true, handle_source: "manual" }, { social_reads: [{ id: "r0", profile_id: "p1", client_id: "c1", status: "done" }] });
+    const m = setup({ confirmed: true, handle_source: "manual" }, { social_reads: [{ id: "r0", profile_id: "p1", client_id: "c1", status: "done", runs: [{ stage: "reels" }] }] });
     const many = Array.from({ length: 60 }, (_, i) => post(`p${i}`, new Date(NOW.getTime() - (i + 1) * 3_600_000).toISOString()));
     const { client } = fakeApify({
       "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }],
@@ -185,5 +185,21 @@ describe("runSocialRead", () => {
     });
     await drive(m.db, client);
     expect(m.rows("social_reads").find((r) => r.id !== "r0")).toMatchObject({ status: "done", reason: "post_cap", posts: 61 });
+  });
+  it("reads an Instagram profile over 90 days once more when its earlier reads never ran the reels tab", async () => {
+    const m = setup({ confirmed: true, handle_source: "manual" }, { social_reads: [{ id: "r0", profile_id: "p1", client_id: "c1", status: "done", runs: [{ stage: "profile" }, { stage: "posts" }] }] });
+    const { client, started } = fakeApify({ "apify~instagram-profile-scraper": [{ status: "SUCCEEDED", items: [profileItem] }] });
+    await drive(m.db, client);
+    const since = new Date(NOW.getTime() - FIRST_READ_DAYS * 86_400_000).toISOString().slice(0, 10);
+    expect(started.map((x) => x.actor)).toEqual(["apify~instagram-profile-scraper", "apify~instagram-post-scraper", "apify~instagram-reel-scraper"]);
+    expect(started[1].input).toMatchObject({ onlyPostsNewerThan: since, resultsLimit: 150 });
+    expect(started[2].input).toMatchObject({ onlyPostsNewerThan: since, resultsLimit: 150 });
+  });
+
+  it("fullReadDone: any done read on a platform with no reels run; a read that ran the reels tab on Instagram", () => {
+    expect(fullReadDone("tiktok", [{ runs: [{ stage: "posts" }] }])).toBe(true);
+    expect(fullReadDone("tiktok", [])).toBe(false);
+    expect(fullReadDone("instagram", [{ runs: [{ stage: "posts" }] }, { runs: null }])).toBe(false);
+    expect(fullReadDone("instagram", [{ runs: [{ stage: "posts" }] }, { runs: [{ stage: "reels" }] }])).toBe(true);
   });
 });

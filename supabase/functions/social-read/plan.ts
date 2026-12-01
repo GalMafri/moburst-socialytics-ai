@@ -17,7 +17,7 @@
 import { READABLE_SET_STATUSES } from "../_shared/strategy/competitorSet.ts";
 import { type StoredProfile, syncSocialProfiles } from "./profiles.ts";
 import type { SocialPlatform } from "./readers/index.ts";
-import { FIRST_READ_DAYS, FIRST_READ_MAX_POSTS, WEEKLY_READ_DAYS, WEEKLY_READ_MAX_POSTS } from "./readJob.ts";
+import { FIRST_READ_DAYS, FIRST_READ_MAX_POSTS, fullReadDone, WEEKLY_READ_DAYS, WEEKLY_READ_MAX_POSTS } from "./readJob.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -47,6 +47,8 @@ export interface PlannedRead {
   handle: string;
   first: boolean;
   usd: number;
+  /** A profile read before, but never in full: its full read has its own key, so this week's weekly read does not hold it back. */
+  refill?: boolean;
 }
 
 export interface ReadRound {
@@ -105,27 +107,29 @@ export async function planReadRound(db: Db, now: Date, o: { dryRun: boolean; cli
     ];
     const deactivated = new Set(o.dryRun ? changes.update.filter((u) => u.patch.active === false).map((u) => u.id) : []);
     const ids = planned.map((p) => p.id).filter((id) => !id.startsWith("new-"));
-    const done = new Set<string>();
+    const doneReads = new Map<string, Array<{ runs?: unknown }>>();
     if (ids.length) {
-      const { data, error } = await db.from("social_reads").select("profile_id").in("profile_id", ids).eq("status", "done");
+      const { data, error } = await db.from("social_reads").select("profile_id, runs").in("profile_id", ids).eq("status", "done");
       if (error) throw new Error(`Could not read the earlier reads: ${error.message}`);
-      for (const r of (data ?? []) as Array<{ profile_id: string }>) done.add(r.profile_id);
+      for (const r of (data ?? []) as Array<{ profile_id: string; runs?: unknown }>) doneReads.set(r.profile_id, [...(doneReads.get(r.profile_id) ?? []), r]);
     }
     for (const p of planned) {
       if (deactivated.has(p.id)) continue;
       if (p.active && p.confirmed === false) { unconfirmed++; continue; }
       if (!toRead([p]).length) continue;
-      const first = !done.has(p.id);
+      const earlier = doneReads.get(p.id) ?? [];
+      const first = !fullReadDone(p.platform, earlier);
       const e = readEstimate(p.platform, first);
       if (e.unpricedCheck) unpriced++;
-      reads.push({ client_id: clientId, profile_id: p.id, platform: p.platform, handle: p.handle, first, usd: Math.round(e.usd * 10_000) / 10_000 });
+      // A profile read before, but never in full (its reels run came later), gets its full read this week even after its weekly one.
+      reads.push({ client_id: clientId, profile_id: p.id, platform: p.platform, handle: p.handle, first, usd: Math.round(e.usd * 10_000) / 10_000, ...(first && earlier.length ? { refill: true } : {}) });
     }
   }
   let queued = 0;
   if (!o.dryRun && reads.length) {
     const week = isoWeek(now);
     const rows = reads.map((r, i) => ({
-      kind: "social_read", client_id: r.client_id, dedupe_key: `social_read:${r.profile_id}:${week}`, priority: 60,
+      kind: "social_read", client_id: r.client_id, dedupe_key: `social_read:${r.profile_id}:${week}${r.refill ? ":full" : ""}`, priority: 60,
       // Spread over a few minutes so one tick does not start every run at once.
       available_at: new Date(now.getTime() + Math.floor(i / 4) * 60_000).toISOString(), payload: { profile_id: r.profile_id },
     }));
