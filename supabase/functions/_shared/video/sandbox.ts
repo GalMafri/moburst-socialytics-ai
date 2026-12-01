@@ -117,26 +117,64 @@ export async function startScript(cost: CostContext, script: string, title: stri
 
 export type ScriptState = { state: "running" } | { state: "finished"; reply: string } | { state: "failed"; reason: string };
 
-/** Whether the session has finished, and what it replied. */
+/** The session's events, oldest first: every page, up to a bound a one-script session never comes near. */
+async function readEvents(cost: CostContext, sessionId: string): Promise<any[]> {
+  const out: any[] = [];
+  let page: string | null = null;
+  for (let i = 0; i < 10; i++) {
+    const res: any = await call(cost, "GET", `/v1/sessions/${sessionId}/events?limit=200${page ? `&page=${encodeURIComponent(page)}` : ""}`);
+    out.push(...(res.data ?? []));
+    page = typeof res.next_page === "string" && res.next_page ? res.next_page : null;
+    if (!page) break;
+  }
+  return out;
+}
+
+/** What a session.error event says, in a few words. */
+function errorText(e: any): string {
+  const err = e?.error && typeof e.error === "object" ? e.error : e;
+  const text = [err?.message, err?.type, e?.message].find((x) => typeof x === "string" && x.trim());
+  return typeof text === "string" ? text.trim().slice(0, 200) : "";
+}
+
+/**
+ * Whether the session has finished, and what it replied.
+ *
+ * The session object has no stop reason: its `status` is only idle, running,
+ * rescheduling or terminated. Why a session went idle is on its newest
+ * `session.status_idle` event (`stop_reason.type`: end_turn, requires_action,
+ * retries_exhausted or budget_reached). A session is idle before it picks up
+ * the script too, so only events after the script count. QA 22 Nov 2026,
+ * P53-04: a session that ended its turn without a word was read as running on
+ * every check, and the join waited on it until the job's time limit.
+ */
 export async function checkScript(cost: CostContext, sessionId: string): Promise<ScriptState> {
   const session: any = await call(cost, "GET", `/v1/sessions/${sessionId}`);
   if (session.status === "running" || session.status === "rescheduling") return { state: "running" };
-  const events: any = await call(cost, "GET", `/v1/sessions/${sessionId}/events?limit=200`);
-  const replies = (events.data ?? []).filter((e: any) => e.type === "agent.message")
-    .map((e: any) => (e.content ?? []).map((c: any) => c.text ?? "").join(" ").trim()).filter(Boolean);
-  // A session that has not answered yet is still starting its container,
-  // unless its turn has ended: then no answer is coming (QA 22 Nov 2026,
-  // P53-04: one that ended its turn without a word was read as running on
-  // every check, and the join waited on it until the request's limit).
-  if (session.status === "idle" && !replies.length) {
-    const stop = session.stop_reason?.type;
-    if (stop === "end_turn") return { state: "failed", reason: "The sandbox ended its turn without an answer." };
-    if (stop) return { state: "failed", reason: `The sandbox stopped: ${stop}` };
-    return { state: "running" };
-  }
+  const events = await readEvents(cost, sessionId);
+  const sent = events.map((e: any) => e?.type).lastIndexOf("user.message");
+  const turn = sent >= 0 ? events.slice(sent + 1) : events;
+  const replies = turn.filter((e: any) => e?.type === "agent.message")
+    .map((e: any) => (e.content ?? []).map((c: any) => c?.text ?? "").join(" ").trim()).filter(Boolean);
   const reply = replies[replies.length - 1] ?? "";
-  if (session.status === "terminated" && !reply) return { state: "failed", reason: "The sandbox ended without an answer." };
-  return { state: "finished", reply };
+  const error = turn.filter((e: any) => e?.type === "session.error").map(errorText).filter(Boolean).pop();
+  const because = error ? `: ${error}` : ".";
+
+  if (session.status === "terminated" || turn.some((e: any) => e?.type === "session.status_terminated")) {
+    return reply ? { state: "finished", reply } : { state: "failed", reason: `The sandbox ended without an answer${because}` };
+  }
+  const idle = turn.filter((e: any) => e?.type === "session.status_idle").pop();
+  const stop = typeof idle?.stop_reason?.type === "string" ? idle.stop_reason.type : "";
+  // Idle with no idle event since the script: it has not picked the script up yet (its container is starting).
+  if (!stop) return { state: "running" };
+  if (stop === "end_turn") {
+    return reply ? { state: "finished", reply } : { state: "failed", reason: `The sandbox ended its turn without an answer${because}` };
+  }
+  if (stop === "retries_exhausted") return { state: "failed", reason: `The sandbox gave up after repeated errors${because}` };
+  if (stop === "budget_reached") return { state: "failed", reason: `The sandbox reached its spending cap of $${Number(SESSION_CAP_CENTS) / 100} before it finished.` };
+  // Every tool is always allowed, so nothing will ever answer what a session waiting on an action waits for.
+  if (stop === "requires_action") return { state: "failed", reason: `The sandbox stopped to wait for an approval it should never need${because}` };
+  return { state: "failed", reason: `The sandbox stopped (${stop})${because}` };
 }
 
 /** Sessions are not kept once read. */
