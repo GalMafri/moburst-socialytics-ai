@@ -347,7 +347,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
 
       {changed && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => save.mutate()} disabled={busy}>
+          <Button type="button" onClick={() => save.mutate()} disabled={busy || shown.length < MAX_CHOSEN}>
             {save.isPending && <Loader2 className="animate-spin" />}
             Save competitors
           </Button>

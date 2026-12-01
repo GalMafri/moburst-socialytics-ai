@@ -120,6 +120,8 @@ it("adds a typed company when fewer than three are chosen, and looks up its prof
   mountEditor();
   fireEvent.click(await screen.findByRole("button", { name: "Remove Square" }));
   expect(chosenNames()).toEqual(["Toast", "ChowNow"]);
+  // Reports compare three: two chosen is never saved.
+  expect(screen.getByRole("button", { name: "Save competitors" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Olo Rival" } });
   fireEvent.change(screen.getByLabelText("Website"), { target: { value: "rival.com" } });
