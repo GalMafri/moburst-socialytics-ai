@@ -58,3 +58,13 @@ it('separates unverified suggestions and prevents selecting them without a verif
  fireEvent.click(screen.getByRole('button',{name:'Hide unverified suggestions'}));
  expect(screen.queryByText('Company b')).toBeNull();expect(f.writes).toHaveLength(0);
 });
+
+it("shows the candidates' figures, each company's site icon, and the reason on one line",async()=>{
+ mount();
+ const proposed=(await screen.findByText('Proposed')).closest('div')!.parentElement!;
+ expect(proposed.textContent).toBe('Proposed3');
+ expect(screen.getByText('Selected').closest('div')!.parentElement!.textContent).toBe('Selected0of 3');
+ await waitFor(()=>expect(screen.getByText('Profiles read').closest('div')!.parentElement!.textContent).toBe('Profiles read0of 1'));
+ const card=screen.getAllByText('Company a').map(e=>e.closest('.glass-inner')).find(c=>c?.querySelector('img'))!;
+ expect(card.querySelector('img')).toHaveAttribute('src','https://www.google.com/s2/favicons?domain=a.example&sz=32');
+});

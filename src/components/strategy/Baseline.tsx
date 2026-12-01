@@ -7,7 +7,10 @@
  * behind a disclosure, which the PDF opens.
  */
 
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { Badge } from "@/components/ui/badge";
+import { Favicon } from "@/components/ui/favicon";
 import { RankedBars } from "@/components/ui/bars";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -16,7 +19,48 @@ import { displayCompanyName } from "@/lib/companyName";
 import { basisChip, COMPARABLE_MIN_POSTS, figure, percentOf, rateLabel, type PagePlatform } from "@/lib/strategyView";
 import { metricWords, type Goal } from "../../../supabase/functions/_shared/strategy/sections";
 import type { PlatformFigures } from "../../../supabase/functions/_shared/strategy/basis";
+import { latestCompetitorSet, selectedCompetitors } from "../../../supabase/functions/_shared/strategy/competitorSet";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
+
+const nameKey = (name: string) => displayCompanyName(name).trim().toLowerCase();
+
+/**
+ * The websites of the client's chosen competitors, by display name, so their
+ * bars carry the site's icon. Empty when the set cannot be read: the bars
+ * then show the names alone.
+ */
+export function useCompetitorSites(clientId: string): Map<string, string> {
+  const q = useQuery({
+    queryKey: ["strategy-competitor-sites", clientId],
+    enabled: !!clientId,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const sites = new Map<string, string>();
+      try {
+        const { data: set, error } = await latestCompetitorSet(supabase, clientId);
+        if (error || !set) return sites;
+        const { data } = await selectedCompetitors(supabase, (set as { id: string }).id, "name, website_url");
+        for (const c of (data ?? []) as unknown as Array<{ name: string | null; website_url: string | null }>) {
+          if (c.name && c.website_url) sites.set(nameKey(c.name), c.website_url);
+        }
+      } catch {
+        // The bars show the names alone.
+      }
+      return sites;
+    },
+  });
+  return q.data ?? new Map();
+}
+
+/** A bar's name, with the company's icon or the client's logo before it when there is one. */
+function BarName({ name, icon }: { name: string; icon?: { site?: string; logo?: string | null } }) {
+  return (
+    <>
+      {icon?.logo ? <img src={icon.logo} alt="" className="h-5 w-5 shrink-0 rounded-[8px] object-contain bg-white/10" /> : icon?.site ? <Favicon url={icon.site} /> : null}
+      <span title={name} className="min-w-0">{name}</span>
+    </>
+  );
+}
 import { EditSheet } from "./EditSheet";
 
 /** A platform's figures; a strategy written on 2 Nov has only its 90-day baseline. */
@@ -29,14 +73,14 @@ export function figuresOf(p: PagePlatform): (PlatformFigures & { known: boolean 
   };
 }
 
-function Comparison({ client, p, f }: { client: string; p: PagePlatform; f: PlatformFigures }) {
+function Comparison({ client, p, f, sites, logo }: { client: string; p: PagePlatform; f: PlatformFigures; sites?: Map<string, string>; logo?: string | null }) {
   // A competitor read on a handful of posts says nothing about its pace, so it has no bar.
   const comps = (p.competitors ?? []).filter((c) => (c.posts ?? 0) >= COMPARABLE_MIN_POSTS);
   if (!comps.length || f.basis === "none") return null;
   const bars = (title: string, mine: number | null, theirs: (c: (typeof comps)[number]) => number | null, legend: boolean) => {
     const rows = [
-      ...(mine === null ? [] : [{ key: "brand", label: client, name: client, value: mine, emphasized: true }]),
-      ...comps.flatMap((c) => { const v = theirs(c); return v === null ? [] : [{ key: c.company, label: displayCompanyName(c.company), name: displayCompanyName(c.company), value: v }]; }),
+      ...(mine === null ? [] : [{ key: "brand", label: <BarName name={client} icon={{ logo }} />, name: client, value: mine, emphasized: true }]),
+      ...comps.flatMap((c) => { const v = theirs(c); const name = displayCompanyName(c.company); return v === null ? [] : [{ key: c.company, label: <BarName name={name} icon={{ site: sites?.get(nameKey(c.company)) }} />, name, value: v }]; }),
     ];
     if (rows.length < 2) return null;
     return (
@@ -53,12 +97,11 @@ function Comparison({ client, p, f }: { client: string; p: PagePlatform; f: Plat
     <div className="space-y-5" data-testid={`strategy-compare-${p.key}`}>
       {posts}
       {engagement}
-      {(posts || engagement) && <p className="t-label">Competitor figures cover their latest public posts.</p>}
     </div>
   );
 }
 
-export function PlatformStart({ client, p }: { client: string; p: PagePlatform }) {
+export function PlatformStart({ client, p, sites, logo }: { client: string; p: PagePlatform; sites?: Map<string, string>; logo?: string | null }) {
   const f = figuresOf(p);
   if (!f) return null;
   return (
@@ -74,7 +117,7 @@ export function PlatformStart({ client, p }: { client: string; p: PagePlatform }
         {(f.basis === "thin" || f.median_engagement !== null) && <StatCard size="compact" label="Engagement" value={f.basis === "thin" ? "Not enough posts yet" : figure(f.median_engagement)} sub="median per post" />}
         {f.rate_kind && f.rate !== null && <StatCard size="compact" label="Rate" value={percentOf(f.rate)} sub={rateLabel(f.rate_kind)} />}
       </StatGrid>
-      <Comparison client={client} p={p} f={f} />
+      <Comparison client={client} p={p} f={f} sites={sites} logo={logo} />
     </article>
   );
 }
