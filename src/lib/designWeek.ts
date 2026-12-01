@@ -168,10 +168,10 @@ export function progressLine(p: { total: number; ready: number }): string {
   return `Designing this week's posts: ${p.ready} of ${p.total} ready.`;
 }
 
-/** "9 posts designed." For staff, with the video credits the week's clips used. */
+/** "9 posts designed", a badge with no full stop. For staff, with the video credits the week's clips used. */
 export function doneLine(ready: number, creditsUsed: number | null | undefined): string {
-  const base = `${plural(ready, "post", "posts")} designed.`;
-  return creditsUsed && creditsUsed > 0 ? `${base} ${Math.round(creditsUsed)} video credits used.` : base;
+  const base = `${plural(ready, "post", "posts")} designed`;
+  return creditsUsed && creditsUsed > 0 ? `${base}, ${Math.round(creditsUsed)} video credits used` : base;
 }
 
 /**

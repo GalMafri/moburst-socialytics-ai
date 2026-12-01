@@ -122,6 +122,23 @@ describe("a person's page", () => {
     expect(within(plan.getByText("The case against vanity retention metrics").closest("button")!).getByText("Idea").closest("div")!.className).toMatch(/text-info/);
   });
 
+  it("spreads a week's cards across the full width, keeps titles to two lines with the whole title kept, and gives a piece without an image a short placeholder", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces[1].image_source = "pending";
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
+    expect(plan.getAllByRole("list")[0].className).toMatch(/auto-fit/);
+    const title = plan.getByText("The case against vanity retention metrics");
+    expect(title.className).toMatch(/line-clamp-2/);
+    expect(title).toHaveAttribute("title", "The case against vanity retention metrics");
+    const idea = within(title.closest("button")!).getByTestId("piece-thumb-empty");
+    expect(idea.className).toMatch(/h-24/);
+    expect(idea.querySelector(".animate-spin")).toBeNull();
+    const making = within(plan.getByText("What 40k support tickets taught us").closest("button")!).getByTestId("piece-thumb-empty");
+    expect(making.querySelector(".animate-spin")).not.toBeNull();
+  });
+
   it("opens a piece in its editor from its card", async () => {
     who.auth = staff;
     open();
