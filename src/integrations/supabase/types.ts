@@ -1586,12 +1586,16 @@ export type Database = {
           is_selected: boolean
           name: string
           profile_detection: Json | null
+          profile_searched_at: string | null
           rationale: string | null
+          replaced_by: string | null
+          replaces: string | null
           rivaliq_company_id: string | null
           selected_rank: number | null
           set_id: string
           similarity_score: number | null
           source: string
+          swapped_out_at: string | null
           website_url: string | null
         }
         ComputedFields: never
@@ -1602,12 +1606,16 @@ export type Database = {
           is_selected?: boolean
           name: string
           profile_detection?: Json | null
+          profile_searched_at?: string | null
           rationale?: string | null
+          replaced_by?: string | null
+          replaces?: string | null
           rivaliq_company_id?: string | null
           selected_rank?: number | null
           set_id: string
           similarity_score?: number | null
           source?: string
+          swapped_out_at?: string | null
           website_url?: string | null
         }
         Update: {
@@ -1617,12 +1625,16 @@ export type Database = {
           is_selected?: boolean
           name?: string
           profile_detection?: Json | null
+          profile_searched_at?: string | null
           rationale?: string | null
+          replaced_by?: string | null
+          replaces?: string | null
           rivaliq_company_id?: string | null
           selected_rank?: number | null
           set_id?: string
           similarity_score?: number | null
           source?: string
+          swapped_out_at?: string | null
           website_url?: string | null
         }
         Relationships: [
@@ -1631,6 +1643,20 @@ export type Database = {
             columns: ["client_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competitors_replaced_by_fkey"
+            columns: ["replaced_by"]
+            isOneToOne: false
+            referencedRelation: "competitors"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "competitors_replaces_fkey"
+            columns: ["replaces"]
+            isOneToOne: false
+            referencedRelation: "competitors"
             referencedColumns: ["id"]
           },
           {
@@ -4630,6 +4656,7 @@ export type Database = {
           last_read_at: string | null
           last_read_status: string | null
           platform: string
+          searched_at: string | null
           updated_at: string
           url: string
         }
@@ -4651,6 +4678,7 @@ export type Database = {
           last_read_at?: string | null
           last_read_status?: string | null
           platform: string
+          searched_at?: string | null
           updated_at?: string
           url: string
         }
@@ -4671,6 +4699,7 @@ export type Database = {
           last_read_at?: string | null
           last_read_status?: string | null
           platform?: string
+          searched_at?: string | null
           updated_at?: string
           url?: string
         }
