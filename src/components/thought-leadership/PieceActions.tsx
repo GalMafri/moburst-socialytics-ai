@@ -4,15 +4,18 @@
  * linked person alone, approve it, and mark it as posted. Approval follows
  * the exact version, so the buttons read the piece as the server has it, and
  * waits for an image being made. Paid work shows only while spend is on;
- * Send is only for a person linked to an account.
+ * Send is only for a person linked to an account. One action leads (Write
+ * the draft, Approve, Send or Mark as posted); the rest sit under More.
  */
 
 import { useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, ImagePlus, Loader2, PenLine, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import { CheckCircle2, ImagePlus, Link2, Loader2, PenLine, Send, Sparkles, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { useClientSweep, useTlAction } from "@/hooks/useThoughtLeadership";
@@ -27,25 +30,6 @@ const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
-/** Put an idea or a draft aside, after one question. It leaves the plan and the drafts. */
-function DiscardButton({ pieceId, disabled, run }: { pieceId: string; disabled: boolean; run: ReturnType<typeof useTlAction>["run"] }) {
-  const [asking, setAsking] = useState(false);
-  return (
-    <>
-      <Button size="sm" variant="ghost" onClick={() => setAsking(true)} disabled={disabled}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Discard</Button>
-      <ConfirmDialog
-        open={asking}
-        onOpenChange={setAsking}
-        title="Discard this piece?"
-        description="It leaves the plan and the drafts."
-        confirmLabel="Discard the piece"
-        destructive={false}
-        onConfirm={async () => { await run("piece.discard", { piece_id: pieceId }); setAsking(false); }}
-      />
-    </>
-  );
-}
-
 export function PieceActions({ piece, person, viewer, markPosted = true, onQueued, children }: {
   piece: TlPiece; person: TlPerson; viewer: TlViewer;
   /** False where the editor has its own field for the live link (articles). */
@@ -56,7 +40,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
 }) {
   const { run, busy } = useTlAction();
   const { spend } = useClientSweep(piece.client_id);
-  const [ask, setAsk] = useState<"copy" | "posted" | null>(null);
+  const [ask, setAsk] = useState<"copy" | "posted" | "discard" | null>(null);
   const [note, setNote] = useState("");
   const [link, setLink] = useState("");
   const file = useRef<HTMLInputElement>(null);
@@ -74,39 +58,66 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
     await run("piece.upload_image", { ...ids, image: await readAsDataUrl(f) });
   };
 
+  const discard = (
+    <DropdownMenuItem className="text-destructive" onSelect={() => setAsk("discard")} disabled={!!busy}>
+      <Trash2 className="h-4 w-4 mr-2" aria-hidden />Discard
+    </DropdownMenuItem>
+  );
+  const discardDialog = (
+    <ConfirmDialog
+      open={ask === "discard"}
+      onOpenChange={(o) => { if (!o) setAsk(null); }}
+      title="Discard this piece?"
+      description="It leaves the plan and the drafts."
+      confirmLabel="Discard the piece"
+      destructive={false}
+      onConfirm={async () => { await run("piece.discard", ids); setAsk(null); }}
+    />
+  );
+
   if (piece.status === "idea") {
     return (
-      <div className="flex flex-wrap gap-2">
-        {spend && <Button size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy}><Sparkles className="h-3.5 w-3.5 mr-1.5" aria-hidden />Write the draft</Button>}
-        <DiscardButton pieceId={piece.id} disabled={!!busy} run={run} />
+      <div className="flex flex-wrap items-center gap-2">
+        {spend && <Button size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy}><Sparkles aria-hidden />Write the draft</Button>}
+        <MoreMenu label="More actions for this piece" disabled={!!busy}>{discard}</MoreMenu>
+        {discardDialog}
       </div>
     );
   }
   if (!WORKING.includes(piece.status)) return null;
 
+  const approve = canApprove(piece, person, viewer);
+  const send = !approve && !!person.user_id && person.user_id !== viewer.id && piece.status === "draft";
+  const posted = markPosted && canMarkPosted(piece, person, viewer);
+  const postedLeads = posted && !approve && !send;
+
   return (
-    <div className="flex flex-wrap gap-2">
-      {children}
-      {spend && <Button size="sm" variant="outline" onClick={() => setAsk("copy")} disabled={!!busy}><PenLine className="h-3.5 w-3.5 mr-1.5" aria-hidden />New copy</Button>}
-      {spend && <Button size="sm" variant="outline" onClick={() => void queue("piece.new_image")} disabled={!!busy}><ImagePlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />New image</Button>}
-      <Button size="sm" variant="outline" onClick={() => file.current?.click()} disabled={!!busy}><Upload className="h-3.5 w-3.5 mr-1.5" aria-hidden />Upload image</Button>
-      <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Image to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
-      {canApprove(piece, person, viewer) ? (
-        <Button size="sm" onClick={() => void run("piece.approve", ids)} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Approve</Button>
-      ) : person.user_id && person.user_id !== viewer.id && piece.status === "draft" ? (
-        <Button size="sm" onClick={() => void run("piece.send", ids)} disabled={!!busy}><Send className="h-3.5 w-3.5 mr-1.5" aria-hidden />Send to {first}</Button>
+    <div className="flex flex-wrap items-center gap-2">
+      {approve ? (
+        <Button size="sm" onClick={() => void run("piece.approve", ids)} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 aria-hidden />Approve</Button>
+      ) : send ? (
+        <Button size="sm" onClick={() => void run("piece.send", ids)} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
+      ) : postedLeads ? (
+        <Button size="sm" onClick={() => setAsk("posted")} disabled={!!busy}><Link2 aria-hidden />Mark as posted</Button>
       ) : null}
-      {markPosted && canMarkPosted(piece, person, viewer) && (
-        <Button size="sm" variant="outline" onClick={() => setAsk("posted")} disabled={!!busy}>Mark as posted</Button>
-      )}
-      <DiscardButton pieceId={piece.id} disabled={!!busy} run={run} />
-      {busy && <Loader2 className="h-4 w-4 animate-spin self-center text-[#b1b7c1]" aria-hidden />}
+      {children}
+      <MoreMenu label="More actions for this piece" disabled={!!busy}>
+        {spend && <DropdownMenuItem onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>}
+        {spend && <DropdownMenuItem onSelect={() => void queue("piece.new_image")}><ImagePlus className="h-4 w-4 mr-2" aria-hidden />New image</DropdownMenuItem>}
+        <DropdownMenuItem onSelect={() => file.current?.click()}><Upload className="h-4 w-4 mr-2" aria-hidden />Upload image</DropdownMenuItem>
+        {posted && !postedLeads && <DropdownMenuItem onSelect={() => setAsk("posted")}><Link2 className="h-4 w-4 mr-2" aria-hidden />Mark as posted</DropdownMenuItem>}
+        <DropdownMenuSeparator />
+        {discard}
+      </MoreMenu>
+      <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Image to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+      {busy && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
+      {discardDialog}
 
       <Dialog open={ask === "copy"} onOpenChange={(o) => { if (!o && !busy) setAsk(null); }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>New copy</DialogTitle>
-            <DialogDescription>The piece is written again. Say what should change, or leave it empty.</DialogDescription>
+            <DialogDescription>Say what should change, or leave it empty.</DialogDescription>
           </DialogHeader>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={2000} aria-label="What should change" placeholder="For example: shorter, and open with the number" />
           <DialogFooter>
@@ -120,7 +131,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Mark as posted</DialogTitle>
-            <DialogDescription>Paste the post's link on LinkedIn. The piece moves to Published.</DialogDescription>
+            <DialogDescription>Paste the post's link on LinkedIn.</DialogDescription>
           </DialogHeader>
           <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.linkedin.com/feed/update/..." aria-label="The post's link on LinkedIn" />
           <DialogFooter>

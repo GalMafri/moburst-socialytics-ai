@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
 
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 const who = vi.hoisted(() => ({ db: null as unknown as FakeState, toasts: [] as any[] }));
 vi.mock("@/integrations/supabase/client", async () => {
   const { makeSupabase } = await import("./fakeDb");
@@ -35,6 +36,12 @@ function show(props: Partial<{ piece: any; person: any; proof: any; viewer: { id
 }
 
 beforeEach(() => { who.db = fakeState(); who.toasts = []; });
+
+/** Opens the piece's More menu and returns it. */
+async function openMore() {
+  fireEvent.keyDown(await screen.findByRole("button", { name: "More actions for this piece" }), { key: "Enter" });
+  return screen.findByRole("menu");
+}
 
 describe("the piece editor", () => {
   it("offers Approve only to the linked person", () => {
@@ -84,7 +91,8 @@ describe("the piece editor", () => {
       error: { name: "FunctionsHttpError", message: "Edge Function returned a non-2xx status code", context: { status: 429, clone: () => ({ json: async () => ({ error: "New copy can be asked for 5 times a day for each piece. Try again tomorrow." }) }) } },
     });
     show({ piece: { ...piece, status: "draft" } });
-    fireEvent.click(await screen.findByRole("button", { name: "New copy" }));
+    await openMore();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New copy" }));
     fireEvent.click(await screen.findByRole("button", { name: "Write new copy" }));
     await waitFor(() => expect(who.toasts.map((t) => t.title)).toContain("New copy can be asked for 5 times a day for each piece. Try again tomorrow."));
     expect(who.toasts.every((t) => t.variant !== "destructive")).toBe(true);
@@ -93,10 +101,12 @@ describe("the piece editor", () => {
 
   it("offers Discard on ideas and drafts, and discards after a confirm", async () => {
     show({ piece: { ...piece, status: "idea", hook: null, body: null } });
-    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+    await openMore();
+    expect(screen.getByRole("menuitem", { name: "Discard" })).toBeInTheDocument();
     cleanup();
     show({ piece: { ...piece, status: "draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Discard" }));
     expect(who.db.invoked.some((c) => c.body.action === "piece.discard")).toBe(false);
     fireEvent.click(await screen.findByRole("button", { name: "Discard the piece" }));
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.discard", piece_id: "pc1" } }));
@@ -104,8 +114,11 @@ describe("the piece editor", () => {
 
   it("offers New copy and New image while spend is on", async () => {
     show({ piece: { ...piece, status: "draft" } });
-    expect(await screen.findByRole("button", { name: "New copy" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New image" })).toBeInTheDocument();
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    await openMore();
+    expect(screen.getByRole("menuitem", { name: "New copy" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "New image" })).toBeInTheDocument();
   });
 
   it("hides the paid buttons quietly while spend is off, and keeps the rest", async () => {
@@ -113,16 +126,18 @@ describe("the piece editor", () => {
     show({ piece: { ...piece, status: "draft" } });
     await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.queryByRole("button", { name: "New copy" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "New image" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Upload image" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send to Dana" })).toBeInTheDocument();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "New copy" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "New image" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Upload image" })).toBeInTheDocument();
     expect(pageText()).not.toMatch(TOOL_STATE);
     cleanup();
     show({ piece: { ...piece, status: "idea", hook: null, body: null } });
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByRole("button", { name: "Write the draft" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+    await openMore();
+    expect(screen.getByRole("menuitem", { name: "Discard" })).toBeInTheDocument();
   });
 
   it("offers Write the draft on an idea while spend is on", async () => {
@@ -142,7 +157,52 @@ describe("the piece editor", () => {
 
   it("has no Discard on a posted piece", () => {
     show({ piece: { ...piece, status: "published", published_url: "https://www.linkedin.com/feed/update/1" } });
-    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More actions for this piece" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "Discard" })).toBeNull();
+  });
+
+  it("leads with one action and keeps the rest in the More menu, Discard styled as destructive", async () => {
+    show({ piece: { ...piece, status: "draft" } });
+    expect(screen.getByRole("button", { name: "Send to Dana" })).toBeInTheDocument();
+    for (const name of ["New copy", "New image", "Upload image", "Discard"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    const menu = await openMore();
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["New copy", "New image", "Upload image", "Discard"]);
+    expect(within(menu).getByRole("menuitem", { name: "Discard" }).className).toMatch(/text-destructive/);
+  });
+
+  it("leads with Mark as posted when nothing else does", async () => {
+    show({ person: { ...person, user_id: null }, piece: { ...piece, status: "draft" } });
+    expect(screen.getByRole("button", { name: "Mark as posted" })).toBeInTheDocument();
+    cleanup();
+    show({ viewer: { id: "u-dana", staff: false }, person: { ...person }, piece: { ...piece, status: "approved", approved_version_id: "v2" } });
+    expect(screen.getByRole("button", { name: "Mark as posted" })).toBeInTheDocument();
+  });
+
+  it("shows the image above the copy, with the person's avatar", () => {
+    show();
+    const preview = screen.getByRole("article", { name: "LinkedIn preview" });
+    const img = within(preview).getByRole("img", { name: "Image for Dana Levi's post" });
+    expect(img).toHaveAttribute("src", "https://media.example/c1/tl/pc1-1.png");
+    const hook = within(preview).getByText("We stopped A/B testing onboarding.");
+    expect(img.compareDocumentPosition(hook) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(preview).getByText("DL")).toBeInTheDocument();
+  });
+
+  it("folds a long body behind Show more", () => {
+    show({ piece: { ...piece, body: "A line that goes on. ".repeat(30) } });
+    const body = screen.getByText(/A line that goes on\./);
+    expect(body.className).toMatch(/line-clamp-6/);
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(body.className).not.toMatch(/line-clamp/);
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows the angle and why now on one line each, with the full text kept", () => {
+    show({ piece: { ...piece, why_now: "The Q4 planning season starts and budgets are set for the year ahead" } });
+    expect(screen.getByText("Retention is a pricing problem").className).toMatch(/truncate/);
+    expect(screen.getByText(/The Q4 planning season starts/).className).toMatch(/truncate/);
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", () => {

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -32,6 +32,13 @@ function open() {
       </Routes>
     </MemoryRouter></QueryClientProvider>,
   );
+}
+
+/** Opens the person's More menu and returns it. */
+async function openMore() {
+  const more = await screen.findByRole("button", { name: "More actions for Dana Levi" });
+  fireEvent.keyDown(more, { key: "Enter" });
+  return screen.findByRole("menu");
 }
 
 beforeEach(() => {
@@ -72,7 +79,55 @@ describe("a person's page", () => {
     who.auth = staff;
     open();
     expect(await screen.findByRole("button", { name: "Extend the plan" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Read posts again" })).toBeInTheDocument();
+    await openMore();
+    expect(screen.getByRole("menuitem", { name: "Read posts again" })).toBeInTheDocument();
+  });
+
+  it("leads with Extend the plan and keeps the other person actions in the More menu, Delete styled as destructive", async () => {
+    who.auth = { ...staff, isAdmin: true };
+    open();
+    const extend = await screen.findByRole("button", { name: "Extend the plan" });
+    for (const name of ["Read posts again", "Link to an account", "Archive", "Delete person"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(extend).toBeEnabled();
+    const menu = await openMore();
+    const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
+    expect(items).toEqual(["Read posts again", "Link to an account", "Archive", "Delete person"]);
+    expect(within(menu).getByRole("menuitem", { name: "Delete person" }).className).toMatch(/text-destructive/);
+  });
+
+  it("shows the person's figures above the tabs", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces.push({ id: "pc6", person_id: "p1", client_id: "c1", kind: "post", status: "published", planned_for: "2026-12-01", hook: "Posted this month", published_url: "https://www.linkedin.com/feed/update/2", published_at: new Date().toISOString(), hashtags: [] });
+    open();
+    const figures = await screen.findByRole("region", { name: "Figures" });
+    const figure = async (label: string) => within(figures).getByText(label).closest("div")!.parentElement!.textContent;
+    expect(await figure("Planned")).toMatch(/Planned3/);
+    expect(await figure("Drafts")).toMatch(/Drafts2/);
+    expect(await figure("Waiting for approval")).toMatch(/Waiting for approval2/);
+    expect(await figure("Published this month")).toMatch(/Published this month1/);
+  });
+
+  it("shows the plan as cards with the piece's image when it has one, a placeholder when not, and a coloured state", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces[0].image_path = "c1/tl/pc1-1.png";
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
+    const card = plan.getByText("Why we stopped A/B testing onboarding").closest("button")!;
+    expect(within(card).getByTestId("piece-thumb")).toHaveAttribute("src", "https://media.example/c1/tl/pc1-1.png");
+    expect(within(card).getByText("Waiting").closest("div")!.className).toMatch(/text-warning/);
+    const other = plan.getByText("What 40k support tickets taught us").closest("button")!;
+    expect(within(other).queryByTestId("piece-thumb")).toBeNull();
+    expect(within(other).getByTestId("piece-thumb-empty")).toBeInTheDocument();
+    expect(within(plan.getByText("The case against vanity retention metrics").closest("button")!).getByText("Idea").closest("div")!.className).toMatch(/text-info/);
+  });
+
+  it("opens a piece in its editor from its card", async () => {
+    who.auth = staff;
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    fireEvent.click(within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("Why we stopped A/B testing onboarding").closest("button")!);
+    expect(await screen.findByRole("article", { name: "LinkedIn preview" })).toBeInTheDocument();
   });
 
   it("hides the paid buttons quietly while spend is off, and keeps the rest", async () => {
@@ -83,8 +138,9 @@ describe("a person's page", () => {
     await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByRole("button", { name: "Extend the plan" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Read posts again" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "Read posts again" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Archive" })).toBeInTheDocument();
     expect(pageText()).not.toMatch(TOOL_STATE);
   });
 
@@ -121,7 +177,8 @@ describe("a person's page", () => {
   it("offers the link dialog to staff, with the accounts the function lists", async () => {
     who.auth = staff;
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Link to an account" }));
+    await openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Link to an account" }));
     expect(await screen.findByText(/dana@acme\.com/)).toBeInTheDocument();
     expect(who.db.invoked.some((c) => c.body.action === "person.linkable_users" && c.body.person_id === "p1")).toBe(true);
   });
@@ -133,7 +190,8 @@ describe("a person's page", () => {
       ? { data: { users: [...many, { user_id: "u-dana", name: "Dana Levi", email: "dana@acme.com", staff: false }] }, error: null }
       : { data: { ok: true }, error: null };
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Link to an account" }));
+    await openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Link to an account" }));
     await screen.findByText(/dana@acme\.com/);
     const list = screen.getByRole("group", { name: "Account" });
     expect(list.className).toMatch(/overflow-y-auto/);
@@ -152,6 +210,8 @@ describe("a person's page", () => {
     who.db.userId = "u-dana";
     open();
     await screen.findByRole("heading", { name: /Dana Levi/ });
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "Link to an account" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Link to an account" })).toBeNull();
   });
 
@@ -169,7 +229,8 @@ describe("a person's page", () => {
   it("offers an admin Delete person, which asks first, names the person, deletes and returns to the people list", async () => {
     who.auth = { ...staff, isAdmin: true };
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Delete person" }));
+    await openMore();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete person" }));
     expect(await screen.findByText(/Dana Levi/, { selector: "h2" })).toBeInTheDocument();
     expect(screen.getByText(/posts, drafts and images/)).toBeInTheDocument();
     expect(who.db.invoked.some((c) => c.body.action === "person.delete")).toBe(false);
@@ -182,13 +243,15 @@ describe("a person's page", () => {
     who.auth = staff;
     open();
     await screen.findByRole("heading", { name: /Dana Levi/ });
-    expect(screen.queryByRole("button", { name: "Delete person" })).toBeNull();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "Delete person" })).toBeNull();
     cleanup();
     who.auth = client;
     who.db.userId = "u-dana";
     open();
     await screen.findByRole("heading", { name: /Dana Levi/ });
-    expect(screen.queryByRole("button", { name: "Delete person" })).toBeNull();
+    await openMore();
+    expect(screen.queryByRole("menuitem", { name: "Delete person" })).toBeNull();
   });
 
   it("leaves discarded pieces out of the plan and the drafts", async () => {
