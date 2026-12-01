@@ -41,6 +41,41 @@ export function pieceStatusLabel(status: string, first: string): string {
   }
 }
 
+type Tone = "neutral" | "info" | "warning" | "success" | "accent" | "destructive";
+
+/** A piece's state in one word, for a card's pill. */
+export function pieceStatusShort(status: string): string {
+  switch (status) {
+    case "idea": return "Idea";
+    case "drafting": return "Writing";
+    case "waiting_approval": return "Waiting";
+    case "approved": return "Approved";
+    case "published": return "Published";
+    case "discarded": return "Put aside";
+    default: return "Draft";
+  }
+}
+
+/** The colour of a piece's state: ideas blue, waiting amber, approved lime, published green. */
+export function pieceStatusTone(status: string): Tone {
+  switch (status) {
+    case "idea": case "drafting": return "info";
+    case "waiting_approval": return "warning";
+    case "approved": return "accent";
+    case "published": return "success";
+    default: return "neutral";
+  }
+}
+
+export function personStatusTone(status: string): Tone {
+  switch (status) {
+    case "reading": return "info";
+    case "ready": return "success";
+    case "read_failed": return "warning";
+    default: return "neutral";
+  }
+}
+
 /** Pieces with copy that can change hands: written and not yet posted. */
 export const WORKING = ["draft", "waiting_approval", "approved"];
 

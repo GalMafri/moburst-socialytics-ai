@@ -9,15 +9,15 @@
 
 import { useState } from "react";
 import { Copy, Download, ExternalLink, Loader2, Pencil } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { tlImageUrl, useTlAction } from "@/hooks/useThoughtLeadership";
 import {
-  articleHtml, articlePlain, blocksOf, canMarkPosted, coverFileName, firstName, LINKEDIN_ARTICLE_EDITOR, pieceStatusLabel, sectionsOf,
+  articleHtml, articlePlain, blocksOf, canMarkPosted, coverFileName, firstName, LINKEDIN_ARTICLE_EDITOR, pieceStatusLabel, pieceStatusTone, sectionsOf,
   type Inline, type Section, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { PieceActions } from "./PieceActions";
@@ -134,12 +134,11 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
           </>
         )}
       </article>
-      <div className="space-y-section">
-        <Badge variant="secondary">{pieceStatusLabel(piece.status, firstName(person.full_name))}</Badge>
-        <PieceContext piece={piece} proof={proof} />
+      <div className="min-w-0 space-y-section">
+        <StatusBadge tone={pieceStatusTone(piece.status)}>{pieceStatusLabel(piece.status, firstName(person.full_name))}</StatusBadge>
         {piece.status !== "idea" && piece.status !== "drafting" && (
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={copy}><Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden />Copy article</Button>
+            <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden />Copy article</Button>
             {cover && <Button size="sm" variant="outline" onClick={() => void downloadCover(cover, piece.title)}><Download className="h-3.5 w-3.5 mr-1.5" aria-hidden />Download cover</Button>}
             <Button asChild size="sm" variant="outline">
               <a href={LINKEDIN_ARTICLE_EDITOR} target="_blank" rel="noopener noreferrer">Open LinkedIn's editor<ExternalLink className="h-3 w-3 ml-1.5" aria-hidden /></a>
@@ -161,6 +160,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
         {piece.published_url && (
           <a href={piece.published_url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex items-center gap-1">Open the article on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden /></a>
         )}
+        <PieceContext piece={piece} proof={proof} />
       </div>
     </div>
   );
