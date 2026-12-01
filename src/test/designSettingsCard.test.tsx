@@ -159,7 +159,9 @@ it("replaces the second file without making the row the team's, and brings back 
   expect(f.writes).toEqual([]);
   await waitFor(() => expect(tileOf('Logo on dark pictures').src).toBe(`https://x/${path}`));
   expect(tileOf('Logo on dark pictures').text).toContain('Set by your team');
-  expect(screen.getByText(/^Worked out automatically on Oct 19, 2026/)).toBeInTheDocument();
+  // The row stays the lifecycle's: its badge still says so.
+  expect(screen.getByText('Worked out automatically')).toBeInTheDocument();
+  expect(await tooltipOf(screen.getByTestId('design-settings-origin'))).toMatch(/^Worked out automatically on Oct 19, 2026/);
   expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
 
   // Remove: one call with no path, and the tile shows what the set holds again.

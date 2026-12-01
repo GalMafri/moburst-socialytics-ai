@@ -118,18 +118,18 @@ it('says a time zone from the agency is the one most of the agency\'s clients us
 
 it('says why tracking waits as a plain fact', async () => {
   mount('competitors');
-  expect(await screen.findByText("RivalIQ follows companies by their website, so tracking starts once the client's website is found.")).toBeInTheDocument();
+  expect(await infoOf('the competitors')).toBe("RivalIQ follows companies by their website, so tracking starts once the client's website is found.");
 });
 
 it('says how many posts with text the brief waits for, and when the time zone is not known yet', async () => {
   f.client = { ...f.client, brief_text: '', content_pillars: [], timezone: 'UTC', location: null, field_sources: {} };
   f.steps = f.steps.map((s) => (s.step === 'brief_pillars' ? { step: 'brief_pillars', status: 'waiting', done_at: null, result: { waiting_for: 'posts', text_posts: 3 } } : s));
   mount();
-  expect(await screen.findByText("Not known yet: no address or location in the client's profiles or posts. Calendar times show in UTC until then.")).toBeInTheDocument();
+  expect(await infoOf('the time zone')).toBe("Not known yet: no address or location in the client's profiles or posts. Calendar times show in UTC until then.");
   cleanup();
   mount('strategy');
-  // Under the pillars, and under the brief.
-  expect((await screen.findAllByText('Written once the client has 5 posts with text. It has 3.')).length).toBeGreaterThan(0);
+  // Beside the pillars, in their info icon.
+  expect(await infoOf('the pillars')).toBe('Written once the client has 5 posts with text. It has 3.');
 });
 
 it('uses no developer words, no em dashes and American spelling in any line it adds', async () => {
