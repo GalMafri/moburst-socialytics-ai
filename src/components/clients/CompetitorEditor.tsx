@@ -24,7 +24,7 @@ import { useReadProfiles } from "@/hooks/useReadProfiles";
 import { sendQuietly, invokeResendable } from "@/lib/quietSend";
 import { cn } from "@/lib/utils";
 import {
-  addSlot, candidatesFor, clearHandle, detectHandles, editTarget, MAX_CHOSEN, moveSlot, newSlot, profileStates, readTypedHandle,
+  addSlot, candidatesFor, chosenAfterSave, clearHandle, detectHandles, editTarget, MAX_CHOSEN, moveSlot, newSlot, profileStates, readTypedHandle,
   removeSlot, replaceSlot, saveCompetitorEdits, saveHandle, slotsDiffer, slotsFrom,
   type EditRow, type HandleLike, type ProfileState, type Slot,
 } from "@/lib/competitorEdit";
@@ -179,7 +179,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
   const change = (next: Slot[]) => { setSlots(next); setPanel(null); setTypedName(""); setTypedSite(""); };
   const choose = (slot: Slot) => {
     if (!panel) return;
-    change(panel.kind === "replace" ? replaceSlot(shown, panel.index, slot) : addSlot(shown, slot));
+    change(panel.kind === "replace" ? replaceSlot(shown, panel.index, slot, rows) : addSlot(shown, slot, rows));
   };
   const candidates = candidatesFor(rows, shown);
   const typed = newSlot(typedName, typedSite);
@@ -347,7 +347,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
 
       {changed && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => save.mutate()} disabled={busy || shown.length < MAX_CHOSEN}>
+          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN}>
             {save.isPending && <Loader2 className="animate-spin" />}
             Save competitors
           </Button>

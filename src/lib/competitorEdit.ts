@@ -62,9 +62,25 @@ export function slotsFrom(rows: EditRow[]): Slot[] {
     .map((r) => ({ kind: "existing" as const, id: r.id }));
 }
 
+/** Two typed companies are the same one when they share a name or a website. */
+const sameTyped = (a: Extract<Slot, { kind: "new" }>, b: Extract<Slot, { kind: "new" }>) =>
+  a.name.trim().toLowerCase() === b.name.trim().toLowerCase() || (!!hostOf(a.website_url) && hostOf(a.website_url) === hostOf(b.website_url));
+
 const sameSlot = (a: Slot, b: Slot) =>
   a.kind === "existing" && b.kind === "existing" ? a.id === b.id
-    : a.kind === "new" && b.kind === "new" && a.name.toLowerCase() === b.name.toLowerCase();
+    : a.kind === "new" && b.kind === "new" && sameTyped(a, b);
+
+/**
+ * A typed company that is already in the set (the same name or website) is
+ * that competitor. QA 1 Dec 2026: typing a company already among the three
+ * showed three cards, but the save mapped both onto the one competitor and
+ * left the set with two.
+ */
+export function resolveSlot(rows: EditRow[], slot: Slot): Slot {
+  if (slot.kind !== "new") return slot;
+  const row = matchingRow(rows, slot);
+  return row ? { kind: "existing", id: row.id } : slot;
+}
 
 export function moveSlot(slots: Slot[], index: number, delta: -1 | 1): Slot[] {
   const to = index + delta;
@@ -78,8 +94,9 @@ export function removeSlot(slots: Slot[], index: number): Slot[] {
   return slots.filter((_, i) => i !== index);
 }
 
-/** Put `slot` at `index`. One already among the three swaps places with it. */
-export function replaceSlot(slots: Slot[], index: number, slot: Slot): Slot[] {
+/** Put `slot` at `index`. One already among the three (a typed company matched against `rows` too) swaps places with it. */
+export function replaceSlot(slots: Slot[], index: number, chosen: Slot, rows: EditRow[] = []): Slot[] {
+  const slot = resolveSlot(rows, chosen);
   const next = [...slots];
   const at = next.findIndex((s) => sameSlot(s, slot));
   if (at === index) return slots;
@@ -88,8 +105,9 @@ export function replaceSlot(slots: Slot[], index: number, slot: Slot): Slot[] {
   return next;
 }
 
-/** Add `slot` at the end, while fewer than three are chosen and it is not chosen already. */
-export function addSlot(slots: Slot[], slot: Slot): Slot[] {
+/** Add `slot` at the end, while fewer than three are chosen and it is not chosen already (a typed company matched against `rows` too). */
+export function addSlot(slots: Slot[], chosen: Slot, rows: EditRow[] = []): Slot[] {
+  const slot = resolveSlot(rows, chosen);
   if (slots.length >= MAX_CHOSEN || slots.some((s) => sameSlot(s, slot))) return slots;
   return [...slots, slot];
 }
@@ -140,18 +158,30 @@ export type SavePlan = {
   insert: Array<{ name: string; website_url: string | null; rank: number }>;
 };
 
-/** What a save writes to turn the saved selection into `slots`. */
-export function planSave(rows: EditRow[], slots: Slot[]): SavePlan {
+/** The competitors `slots` come to: set rows by id with their rank, and typed companies new to the set. One company counts once. */
+function chosenCompanies(rows: EditRow[], slots: Slot[]): { want: Map<string, number>; insert: SavePlan["insert"] } {
   const want = new Map<string, number>();
   const insert: SavePlan["insert"] = [];
   slots.slice(0, MAX_CHOSEN).forEach((slot, i) => {
     const id = slot.kind === "existing" ? slot.id : matchingRow(rows, slot)?.id;
     if (id) {
       if (!want.has(id)) want.set(id, i + 1);
-    } else if (slot.kind === "new") {
+    } else if (slot.kind === "new" && !insert.some((c) => sameTyped({ kind: "new", ...c }, slot))) {
       insert.push({ name: slot.name, website_url: slot.website_url, rank: i + 1 });
     }
   });
+  return { want, insert };
+}
+
+/** How many distinct competitors a save of `slots` leaves chosen. Save is offered only when this is three. */
+export function chosenAfterSave(rows: EditRow[], slots: Slot[]): number {
+  const { want, insert } = chosenCompanies(rows, slots);
+  return want.size + insert.length;
+}
+
+/** What a save writes to turn the saved selection into `slots`. */
+export function planSave(rows: EditRow[], slots: Slot[]): SavePlan {
+  const { want, insert } = chosenCompanies(rows, slots);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const clear = rows.filter((r) => (r.is_selected || r.selected_rank != null) && (want.get(r.id) !== r.selected_rank || !r.is_selected)).map((r) => r.id);
   const rank = [...want].filter(([id, n]) => {
@@ -196,6 +226,8 @@ async function claim(db: Db, set: SetRef, userId: string, now: Date, opts: SendO
 export async function saveCompetitorEdits(db: Db, args: {
   set: SetRef | null; clientId: string; userId: string; now: Date; rows: EditRow[]; slots: Slot[];
 } & SendOpts): Promise<{ saved: boolean; setId: string | null; newIds: string[] }> {
+  // Two slots that are one company would save fewer competitors than shown: nothing is written.
+  if (chosenAfterSave(args.rows, args.slots) < Math.min(args.slots.length, MAX_CHOSEN)) return { saved: false, setId: args.set?.id ?? null, newIds: [] };
   const plan = planSave(args.rows, args.slots);
   let set = args.set;
   if (!set) {

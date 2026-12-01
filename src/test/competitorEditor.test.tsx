@@ -131,6 +131,20 @@ it("adds a typed company when fewer than three are chosen, and looks up its prof
   expect(f.writes.find((w) => w.verb === "insert")).toMatchObject({ table: "competitors", payload: [expect.objectContaining({ name: "Olo Rival", website_url: "https://rival.com", source: "manual", selected_rank: 3 })] });
 });
 
+// QA 1 Dec 2026 (D02): a typed company already among the three is that competitor, so the set keeps three.
+it("takes a typed company already chosen as that competitor, swapping places, and saves three", async () => {
+  mountEditor();
+  fireEvent.click(await screen.findByRole("button", { name: "Replace Square" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "toast" } });
+  fireEvent.click(screen.getByRole("button", { name: "Use" }));
+  expect(chosenNames()).toEqual(["Square", "ChowNow", "Toast"]);
+  fireEvent.click(screen.getByRole("button", { name: "Save competitors" }));
+  await waitFor(() => expect(f.writes.some((w) => w.table === "competitors" && w.payload?.selected_rank === 3)).toBe(true));
+  expect(f.writes.some((w) => w.verb === "insert")).toBe(false);
+  expect(f.writes.find((w) => w.payload?.selected_rank === 3)?.filters).toContainEqual(["id", "c-toast"]);
+  expect(f.writes.find((w) => w.payload?.selected_rank === 1)?.filters).toContainEqual(["id", "c-square"]);
+});
+
 it("saves a handle a person types as manual, after marking the set as theirs", async () => {
   mountEditor();
   fireEvent.click(await screen.findByRole("button", { name: "Toast on Facebook: not found" }));

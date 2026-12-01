@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- A recording double of the database client. */
 import { describe, expect, it } from "vitest";
 import {
-  addSlot, candidatesFor, clearHandle, editTarget, moveSlot, newSlot, ownershipPatch, planSave, profileStates,
+  addSlot, candidatesFor, chosenAfterSave, clearHandle, editTarget, moveSlot, newSlot, ownershipPatch, planSave, profileStates,
   readTypedHandle, removeSlot, replaceSlot, saveCompetitorEdits, saveHandle, slotsFrom, slotsDiffer, type EditRow, type Slot,
 } from "@/lib/competitorEdit";
 
@@ -217,5 +217,60 @@ describe("a competitor's profiles", () => {
     const busy = fakeDb({ "competitor_sets.update": { data: [], error: null } });
     expect(await saveHandle(busy.db, { set: { id: "s1", status: "complete" }, clientId: "c1", userId: "person-1", now: NOW, competitorId: "toast", platform: "tiktok", raw: "toast", ...noWait })).toBe(false);
     expect(busy.calls.filter((c) => c.table === "competitor_handles")).toEqual([]);
+  });
+});
+
+// QA 1 Dec 2026 (D02): typing a company already among the three (same name or
+// same website) showed three cards and Save was on, but the save mapped both
+// onto the one competitor and left the set with two. A typed company that is
+// in the set is that competitor in the slot, and Save is offered only when the
+// save leaves three distinct competitors.
+describe("a typed company that is already in the set", () => {
+  const brand = (id: string, name: string, site: string, rank: number | null): EditRow => ({
+    id, name, website_url: site, similarity_score: 0.8, is_selected: rank != null, selected_rank: rank, source: "ai",
+  });
+  const SHOES: EditRow[] = [
+    brand("nike", "Nike", "https://www.nike.com", 1),
+    brand("adidas", "Adidas", "https://adidas.com", 2),
+    brand("puma", "Puma", "https://puma.com", 3),
+    brand("asics", "ASICS", "https://www.asics.com", null),
+  ];
+  const typedNike: Slot = { kind: "new", name: "Nike", website_url: "https://nike.com" };
+
+  it("is the chosen competitor: replacing #3 with it swaps places, and three are saved", async () => {
+    const shown = replaceSlot(slotsFrom(SHOES), 2, typedNike, SHOES);
+    expect(shown).toEqual([ex("puma"), ex("adidas"), ex("nike")]);
+    expect(chosenAfterSave(SHOES, shown)).toBe(3);
+    const { db, calls } = fakeDb();
+    const out = await saveCompetitorEdits(db, { set: { id: "s1", status: "complete" }, clientId: "c1", userId: "person-1", now: NOW, rows: SHOES, slots: shown, ...noWait });
+    expect(out.saved).toBe(true);
+    expect(calls.some((c) => c.verb === "insert")).toBe(false);
+    const ranks = calls.filter((c) => c.payload?.is_selected === true).map((c) => [c.filters.find((f) => f[1] === "id")?.[2], c.payload.selected_rank]);
+    expect(ranks).toEqual([["puma", 1], ["nike", 3]]);
+  });
+
+  it("matches by website alone, and a set competitor not chosen takes the slot as itself", () => {
+    expect(replaceSlot(slotsFrom(SHOES), 1, { kind: "new", name: "Nike Inc", website_url: "nike.com" }, SHOES)).toEqual([ex("adidas"), ex("nike"), ex("puma")]);
+    expect(replaceSlot(slotsFrom(SHOES), 2, { kind: "new", name: "asics", website_url: null }, SHOES)).toEqual([ex("nike"), ex("adidas"), ex("asics")]);
+    // Adding one already chosen adds nothing.
+    expect(addSlot([ex("nike"), ex("adidas")], typedNike, SHOES)).toEqual([ex("nike"), ex("adidas")]);
+  });
+
+  it("leaves Save off and writes nothing when the slots come to fewer than three competitors", async () => {
+    // Slots made before the rows were known: a typed Nike next to the chosen one.
+    const shown = replaceSlot(slotsFrom(SHOES), 2, typedNike);
+    expect(shown).toHaveLength(3);
+    expect(chosenAfterSave(SHOES, shown)).toBe(2);
+    const { db, calls } = fakeDb();
+    const out = await saveCompetitorEdits(db, { set: { id: "s1", status: "complete" }, clientId: "c1", userId: "person-1", now: NOW, rows: SHOES, slots: shown, ...noWait });
+    expect(out).toEqual({ saved: false, setId: "s1", newIds: [] });
+    expect(calls).toEqual([]);
+  });
+
+  it("counts two typed companies with the same website once", () => {
+    const twice: Slot[] = [ex("nike"), { kind: "new", name: "On", website_url: "https://on.com" }, { kind: "new", name: "On Running", website_url: "https://www.on.com" }];
+    expect(chosenAfterSave(SHOES, twice)).toBe(2);
+    expect(addSlot([ex("nike"), { kind: "new", name: "On", website_url: "https://on.com" }], { kind: "new", name: "On Running", website_url: "on.com" })).toHaveLength(2);
+    expect(chosenAfterSave(SHOES, [ex("nike"), ex("adidas"), { kind: "new", name: "On", website_url: "https://on.com" }])).toBe(3);
   });
 });
