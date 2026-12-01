@@ -7,6 +7,7 @@
 // apify/instagram-reel-scraper. A like count the profile hides is
 // unknown (null), never 0. Instagram shows no share count.
 
+import { PROFILE_ADDRESS } from "../../_shared/competitive/profileAddress.ts";
 import type { ProfileRecord, ReaderProfile, ReadPost, SocialReader } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -23,17 +24,12 @@ const iso = (v: unknown): string | null => {
   const d = typeof v === "number" ? new Date(v < 1e12 ? v * 1000 : v) : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
-const RESERVED = new Set(["p", "reel", "reels", "tv", "stories", "explore", "accounts"]);
 
 export const instagramReader: SocialReader = {
   platform: "instagram",
   profileActor: { id: "apify~instagram-profile-scraper", name: "apify/instagram-profile-scraper", timeoutSecs: 120 },
   postsActor: { id: "apify~instagram-post-scraper", name: "apify/instagram-post-scraper", timeoutSecs: 600 },
-  profileUrl(handle, url) {
-    const h = (str(url).match(/instagram\.com\/([a-z0-9._]+)/i)?.[1] ?? str(handle)).replace(/^@/, "").toLowerCase();
-    return /^[a-z0-9._]{1,30}$/.test(h) && !RESERVED.has(h) ? `https://www.instagram.com/${h}/` : "";
-  },
-  handleOf: (url) => (url.match(/instagram\.com\/([a-z0-9._]+)/i)?.[1] ?? "").toLowerCase(),
+  ...PROFILE_ADDRESS.instagram,
   profileInput: (p) => ({ usernames: [instagramReader.handleOf(p.url)] }),
   profile(items, p): ProfileRecord | null {
     const handle = instagramReader.handleOf(p.url);

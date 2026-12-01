@@ -7,6 +7,7 @@
 // checks: the page's own post or a collaboration it shows, never a repost.
 // LinkedIn shows no views and no paid label.
 
+import { linkedinPage as page, PROFILE_ADDRESS } from "../../_shared/competitive/profileAddress.ts";
 import type { ProfileRecord, ReaderProfile, ReadPost, SocialReader } from "./types.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -23,19 +24,13 @@ const iso = (v: unknown): string | null => {
   const d = typeof v === "number" ? new Date(v < 1e12 ? v * 1000 : v) : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
-/** A company page's address in one form, or "" when the value is not one. */
-const page = (v: unknown) => {
-  const m = str(v).match(/^https:\/\/(?:[a-z]{2,3}\.)?linkedin\.com\/company\/([a-z0-9_-]+)(?:\/|\?|$)/i);
-  return m ? `https://www.linkedin.com/company/${m[1].toLowerCase()}` : "";
-};
 const hashtagsOf = (text: string) => [...text.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((m) => m[1]);
 
 export const linkedinReader: SocialReader = {
   platform: "linkedin",
   profileActor: { id: "harvestapi~linkedin-company", name: "harvestapi/linkedin-company", timeoutSecs: 120 },
   postsActor: { id: "WI0tj4Ieb5Kq458gB", name: "harvestapi/linkedin-company-posts", timeoutSecs: 600, memoryMbytes: 512 },
-  profileUrl: (handle, url) => page(url) || (/^[a-z0-9_-]+$/i.test(str(handle)) ? page(`https://www.linkedin.com/company/${str(handle)}`) : ""),
-  handleOf: (url) => (page(url).match(/\/company\/([a-z0-9_-]+)/)?.[1] ?? ""),
+  ...PROFILE_ADDRESS.linkedin,
   profileInput: (p) => ({ companies: [p.url] }),
   profile(items, p): ProfileRecord | null {
     const wanted = linkedinReader.handleOf(p.url);
