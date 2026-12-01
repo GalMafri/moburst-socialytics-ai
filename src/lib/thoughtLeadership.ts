@@ -149,3 +149,11 @@ export function postPlain(piece: Pick<TlPiece, "hook" | "body" | "hashtags">): s
 }
 
 export const LINKEDIN_ARTICLE_EDITOR = "https://www.linkedin.com/article/new/";
+
+const IMAGE_EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+
+/** The saved cover's file name: the article's title in plain words, with the extension of the image's type. */
+export function coverFileName(title: string | null | undefined, type: string): string {
+  const words = (title ?? "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-+|-+$/g, "");
+  return `${words || "article"}-cover.${IMAGE_EXT[type.split(";")[0].trim()] ?? "jpg"}`;
+}

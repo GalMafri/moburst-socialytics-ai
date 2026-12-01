@@ -160,11 +160,52 @@ describe("discoverPages", () => {
     expect(body.url).toBe("https://acme.com");
     expect(pages).toEqual([
       "https://acme.com/case-studies/northwind",
-      "https://news.acme.com/stories/launch",
       "https://acme.com/Customers/contoso",
+      "https://news.acme.com/stories/launch",
       "https://acme.com/press/leader-2026",
     ]);
     expect(rows.every((r) => r.feature === PROOF_FEATURE && r.client_id === "c1")).toBe(true);
+  });
+
+  it("matches whole words, skips API, feed, category, tag and author pages and section indexes, and puts case studies first", async () => {
+    useTestMeter(async () => new Response(JSON.stringify({
+      success: true,
+      links: [
+        "https://acme.com/blog/how-to-choose",
+        "https://acme.com/wp-json/wp/v2/case_study",
+        "https://acme.com/category/company-news",
+        "https://acme.com/tag/press",
+        "https://acme.com/author/dana",
+        "https://acme.com/blog/feed",
+        "https://acme.com/services/product/web-design/wordpress",
+        "https://acme.com/services/organic/app-store-optimization",
+        "https://acme.com/history",
+        "https://acme.com/blog",
+        "https://acme.com/case-studies",
+        "https://acme.com/our-story",
+        "https://acme.com/blog-immersive-commerce",
+        "https://acme.com/press/award-2026",
+        "https://acme.com/case_study/how-northwind-cut-cpi",
+        "https://acme.com/en/customers/contoso",
+      ],
+    }), { status: 200 }));
+    const pages = await discoverPages("https://acme.com", cost);
+    expect(pages).toEqual([
+      "https://acme.com/case_study/how-northwind-cut-cpi",
+      "https://acme.com/en/customers/contoso",
+      "https://acme.com/our-story",
+      "https://acme.com/press/award-2026",
+      "https://acme.com/blog/how-to-choose",
+      "https://acme.com/blog-immersive-commerce",
+    ]);
+  });
+
+  it("keeps the case studies when a site has more blog posts than the cap", async () => {
+    const blog = Array.from({ length: 40 }, (_, i) => `https://acme.com/blog/post-${i}`);
+    useTestMeter(async () => new Response(JSON.stringify({ success: true, links: [...blog, "https://acme.com/case-studies/northwind"] }), { status: 200 }));
+    const pages = await discoverPages("acme.com", cost);
+    expect(pages).toHaveLength(25);
+    expect(pages[0]).toBe("https://acme.com/case-studies/northwind");
   });
 
   it("keeps at most 25 pages", async () => {
@@ -310,6 +351,8 @@ describe("runTlProof", () => {
     const added = m.rows("tl_proof").filter((r) => r.status === "pending");
     expect(added.map((r) => r.url)).toEqual(["https://acme.com/customers/contoso", "https://blog.acme.com/news/launch"]);
     for (const r of added) expect(r).toMatchObject({ client_id: "c1", kind: "site_page", person_id: null, outside_domain: false });
+    // Pages are read oldest first, so each added page is a millisecond after the one before it: the map's order (case studies first) is the reading order.
+    expect(added.map((r) => r.created_at)).toEqual([NOW.toISOString(), new Date(NOW.getTime() + 1).toISOString()]);
   });
 
   it("tries a failed map again while attempts remain, then reads the pending rows anyway", async () => {

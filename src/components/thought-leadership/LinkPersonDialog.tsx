@@ -2,13 +2,15 @@
  * Link a person to the account that approves as them (spec 7, staff only).
  * The function lists who may be linked: the company's own client users, and
  * for an admin also Moburst's people. A change sends the person's approved
- * and waiting pieces back to draft.
+ * and waiting pieces back to draft. A long list (Moburst has many people)
+ * scrolls in its own box with a search, so Save always stays on screen.
  */
 
 import { useState } from "react";
 import { Link2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { useTlAction } from "@/hooks/useThoughtLeadership";
 import { firstName, type TlPerson } from "@/lib/thoughtLeadership";
 
@@ -19,16 +21,20 @@ export function LinkPersonDialog({ person }: { person: TlPerson }) {
   const [open, setOpen] = useState(false);
   const [users, setUsers] = useState<Linkable[] | null>(null);
   const [chosen, setChosen] = useState<string>(person.user_id ?? NOBODY);
+  const [find, setFind] = useState("");
   const { run, busy } = useTlAction();
   const first = firstName(person.full_name);
 
   const show = async () => {
     setOpen(true);
     setChosen(person.user_id ?? NOBODY);
+    setFind("");
     setUsers(null);
     const answer = await run("person.linkable_users", { person_id: person.id });
     setUsers(Array.isArray(answer?.users) ? (answer.users as Linkable[]) : []);
   };
+  const words = find.trim().toLowerCase();
+  const shown = (users ?? []).filter((u) => !words || `${u.name ?? ""} ${u.email ?? ""}`.toLowerCase().includes(words));
   const save = async () => {
     if (await run("person.link", { person_id: person.id, user_id: chosen || null })) setOpen(false);
   };
@@ -45,15 +51,18 @@ export function LinkPersonDialog({ person }: { person: TlPerson }) {
           {users === null ? (
             <p className="t-secondary inline-flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Loading the accounts</p>
           ) : (
-            <fieldset className="space-y-2">
+            <div className="space-y-2">
+              {users.length > 8 && <Input aria-label="Find an account" placeholder="Find by name or email" value={find} onChange={(e) => setFind(e.target.value)} />}
+              <fieldset className="space-y-2 max-h-[45vh] overflow-y-auto pr-1">
               <legend className="sr-only">Account</legend>
-              {[{ user_id: NOBODY, name: "Nobody yet", email: null, staff: false }, ...users].map((u) => (
+              {[{ user_id: NOBODY, name: "Nobody yet", email: null, staff: false }, ...shown].map((u) => (
                 <label key={u.user_id || "nobody"} className="glass-inner flex items-center gap-3 p-inner cursor-pointer">
                   <input type="radio" name={`link-${person.id}`} value={u.user_id} checked={chosen === u.user_id} onChange={() => setChosen(u.user_id)} />
                   <span className="t-body">{[u.name, u.email].filter(Boolean).join(" · ")}{u.staff ? " (Moburst)" : ""}</span>
                 </label>
               ))}
-            </fieldset>
+              </fieldset>
+            </div>
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={!!busy}>Cancel</Button>

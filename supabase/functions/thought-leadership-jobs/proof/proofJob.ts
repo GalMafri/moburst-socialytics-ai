@@ -80,7 +80,8 @@ async function siteStage(db: Db, job: ScheduledJob, deps: TlProofDeps, cost: Cos
     const key = url ? pageKey(url) : null;
     if (!url || !key || known.has(key)) continue;
     known.add(key);
-    rows.push({ client_id: job.client_id, person_id: null, kind: "site_page", status: "pending", url, outside_domain: !ownDomain(url, site), created_at: now.toISOString() });
+    // A millisecond apart, so the oldest-first read keeps the map's order (case studies first).
+    rows.push({ client_id: job.client_id, person_id: null, kind: "site_page", status: "pending", url, outside_domain: !ownDomain(url, site), created_at: new Date(now.getTime() + rows.length).toISOString() });
   }
   if (rows.length) must(await db.from("tl_proof").insert(rows), "add the site's pages");
   return moveOn(base, `The site map found ${pages.length} page(s), ${rows.length} new.`, now);
