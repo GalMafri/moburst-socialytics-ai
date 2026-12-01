@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   getPlaybookEntry,
   renderPlaybookSection,
-} from "../../../supabase/functions/_shared/design-prompts/platformPlaybook";
+} from "../../../supabase/functions/generate-post-image/design-prompts/platformPlaybook";
 
 describe("platformPlaybook", () => {
   it("returns Reel entry for Instagram + Reel", () => {

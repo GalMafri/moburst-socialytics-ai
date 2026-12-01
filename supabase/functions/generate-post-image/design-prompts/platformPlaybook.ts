@@ -1,4 +1,4 @@
-// supabase/functions/_shared/design-prompts/platformPlaybook.ts
+// supabase/functions/generate-post-image/design-prompts/platformPlaybook.ts
 // Per-platform/format design best-practices that get injected into generation
 // prompts. Edit here to change guidance globally without redeploying edge
 // functions individually.

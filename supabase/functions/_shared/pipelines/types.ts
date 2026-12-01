@@ -188,7 +188,7 @@ export type StepResult<S extends Record<string, unknown> = Record<string, unknow
      * token that is not set or is refused). That is a state of the run: in a
      * queued run no try is spent, and neither the poll limit nor the run's
      * hours run while it lasts, up to the pipeline's waitHorizon. An inline run
-     * (inline.ts) stops at once, since it has only the request's time.
+     * stops at once, since it has only the request's time.
      */
     waitingFor?: string;
     state?: S;

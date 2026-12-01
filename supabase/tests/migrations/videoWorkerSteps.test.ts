@@ -7,10 +7,17 @@ import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
-import { VIDEO_STEPS } from "../../functions/_shared/video/stepNames";
 import { OLD_STEPS } from "../../functions/_shared/video/clip";
 
 const migration = readFileSync(join(functionsDir, "..", "migrations", "20261111130100_video_worker_steps.sql"), "utf8");
+
+// Every step the video worker owns, in the order of a video: a video job's steps,
+// then a style job's (video-worker/video/steps.ts runVideoStep and runStyleStep).
+const VIDEO_STEPS = [
+  "kit", "kit_wait", "title", "title_check", "frame", "frame_check", "clip", "clip_wait",
+  "assemble", "assemble_wait", "transcribe", "transcribe_wait", "style_cut", "style_wait", "style_read",
+];
+const workerSteps = readFileSync(join(functionsDir, "video-worker", "video", "steps.ts"), "utf8");
 
 // pg_cron as far as this migration needs it: the job table and its two calls.
 const SETUP = `
@@ -50,6 +57,9 @@ describe("the video worker's timer", () => {
     expect(command).toContain("/functions/v1/video-worker");
     expect(command).toContain("input->>'kind' = 'video'");
     expect(stepList(command)).toEqual([...VIDEO_STEPS]);
+  });
+  it("names only steps the video worker runs", () => {
+    for (const step of VIDEO_STEPS) expect(workerSteps, step).toContain(`"${step}"`);
   });
   it("names no step from before the video update", () => {
     for (const old of OLD_STEPS) expect(stepList(migration)).not.toContain(old);

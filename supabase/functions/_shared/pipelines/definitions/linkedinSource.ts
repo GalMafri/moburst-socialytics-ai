@@ -7,13 +7,12 @@
 //            (150 posts a page, from the period's first day, no comments,
 //            reactions or reposts, quote posts kept; 240 s, 512 MB), keeps
 //            the raw dataset, checks every row (Verify Source Posts) and
-//            writes the answer n8n's webhook gives, which
-//            _shared/competitive/linkedinSource.ts reads.
+//            writes the answer n8n's webhook gives.
 //
 // Shadow: the answer goes to shadow_linkedin_sources, next to what n8n
-// answered (kept with the run as real.output). App: the competitor feed
-// refresh runs this pipeline in-process (inline.ts) and uses the answer; the
-// answer is also kept with the run.
+// answered (kept with the run as real.output). App: the answer is kept with
+// the run. The competitor feed refresh no longer runs this pipeline in-process:
+// its LinkedIn collection was taken out with RivalIQ on 1 Dec 2026.
 //
 // While APIFY_API_TOKEN is not set the step waits quietly (apifyStep.ts).
 

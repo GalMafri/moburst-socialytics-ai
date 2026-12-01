@@ -71,8 +71,6 @@ const SMALL_LIMITS: Record<string, string> = {
   "_shared/competitive/identify.ts": "3,000, then 6,000 once when the first reply was cut off: its own second try, and a reply that is not JSON fails the run",
   "_shared/competitive/refreshFeed.ts": "Claude Sonnet 4.6, which thinks only when a request asks it to",
   "_shared/design-prompts/feedback.ts": "Claude Haiku 4.5, which thinks only when a request asks it to",
-  "_shared/design-prompts/measureLogo.ts": "Claude Sonnet 4.6, which thinks only when a request asks it to",
-  "_shared/design-prompts/referenceTemplate.ts": "Claude Sonnet 4.6, and a reply that stopped at its limit is refused there",
   "advance-creative-plan/design-prompts/validateImage.ts": "6,000 with effort set to medium for a verdict of a few fields (1,000 on Claude Sonnet 4.6), ended at 45 seconds, and a verdict that did not finish is a review that was skipped",
   "_shared/pipelines/social/analysis.ts": "the brief at 8,000 with effort set to low, the most an inline pipeline step may ask for; the pipeline checks the answer and asks once more",
   "_shared/reports/insights.ts": "8,000 with effort set to medium and a reply held to a schema: a cut-off reply does not parse, is asked for once more, and the figures' own words stand otherwise",
