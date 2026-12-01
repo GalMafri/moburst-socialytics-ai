@@ -1,12 +1,12 @@
 // supabase/functions/generate-post-image/design-prompts/buildImagePrompt.ts
 
 import { flattenSynthesis, type DesignStyleSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
-import { headlineFrom } from "../../_shared/design-prompts/headline.ts";
+import { headlineFrom } from "./headline.ts";
 import { pictureBrief } from "./pictureBrief.ts";
 import {
   getPlaybookEntry,
   renderPlaybookSection,
-} from "../../_shared/design-prompts/platformPlaybook.ts";
+} from "./platformPlaybook.ts";
 
 export interface BuildImagePromptInput {
   basePrompt: string;

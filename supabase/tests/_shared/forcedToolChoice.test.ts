@@ -38,8 +38,6 @@ const root = join(functionsDir, "..", "..");
  */
 const FORCED_CALLS: Record<string, string> = {
   "supabase/functions/build-design-system/index.ts": "claude-sonnet-4-6",
-  "supabase/functions/_shared/design-prompts/measureLogo.ts": "claude-sonnet-4-6",
-  "supabase/functions/_shared/design-prompts/referenceTemplate.ts": "claude-sonnet-4-6",
 };
 /** The models that accept a forced tool choice, of those a listed call may name. Claude Opus 5.5, Claude Sonnet 5.5, Claude Fable 5.1 and 5.2 and Claude Mythos 5.1 and 5.2 refuse one. */
 const ACCEPTS_FORCED = new Set(["claude-sonnet-4-6"]);

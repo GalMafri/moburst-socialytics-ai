@@ -1,4 +1,4 @@
-// supabase/functions/_shared/design-prompts/headline.ts
+// supabase/functions/generate-post-image/design-prompts/headline.ts
 //
 // The words a design carries: the first clause of the post's copy, short
 // enough to set large. Used for the video seed, where the headline has to be

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { headlineFrom } from "../../../supabase/functions/_shared/design-prompts/headline";
+import { headlineFrom } from "../../../supabase/functions/generate-post-image/design-prompts/headline";
 
 describe("headlineFrom", () => {
   it("stops before a list colon", () => {
@@ -21,7 +21,7 @@ describe("headlineFrom", () => {
 
 describe("headlineFrom keeps the question", () => {
   it("keeps a question mark and drops a full stop", async () => {
-    const { headlineFrom } = await import("../../../supabase/functions/_shared/design-prompts/headline");
+    const { headlineFrom } = await import("../../../supabase/functions/generate-post-image/design-prompts/headline");
     expect(headlineFrom("Where does mobile growth stall first?\n\nUsually, not in budget.")).toBe("Where does mobile growth stall first?");
   });
 });

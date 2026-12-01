@@ -178,7 +178,7 @@ export function verifyLinkedInRows(items: Any[], plan: { range_start: string; ra
   return { posts, metrics };
 }
 
-/** The answer the feed refresh gets, as the n8n workflow's webhook answers it (_shared/competitive/linkedinSource.ts reads it). */
+/** The answer the feed refresh gets, as the n8n workflow's webhook answers it. */
 export function linkedInSourceAnswer(plan: LinkedInPlan, verified: VerifiedLinkedIn) {
   return { socialPosts: verified.posts, additional_metrics: verified.metrics, linkedin_sources: plan.sources, linkedin_posts: verified.posts.length };
 }

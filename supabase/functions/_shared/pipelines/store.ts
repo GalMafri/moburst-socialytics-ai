@@ -285,9 +285,7 @@ export function makeShadowOutput(db: Db, run: PipelineRun, payloads: PayloadStor
  *
  *   competitive      the report and its RivalIQ snapshots, through the
  *                    writer update-competitive-report uses (writers.ts).
- *   linkedin_source  the answer, kept with the run: the feed refresh that
- *                    runs it in-process (inline.ts) uses it, as it used the
- *                    n8n workflow's answer, and saves the feed itself.
+ *   linkedin_source  the answer, kept with the run.
  *   social           the report, through the writer update-report uses
  *                    (writers.ts).
  */
@@ -339,7 +337,7 @@ export interface StartRun {
 }
 
 /**
- * Makes the row of a run a caller takes in-process (inline.ts): no job is
+ * Makes the row of a run a caller takes in-process: no job is
  * queued for it, its caller runs the steps. Mode app only.
  */
 export async function createInlineRun(db: Db, row: Record<string, unknown>): Promise<PipelineRun> {
