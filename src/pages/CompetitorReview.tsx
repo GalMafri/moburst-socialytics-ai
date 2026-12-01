@@ -21,7 +21,7 @@ import { describeProfiles, describeSelection, pickRunSelection, profileStatus, r
 import { useReadProfiles } from "@/hooks/useReadProfiles";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 
-import { classifyProfileUrl, isProfileUrlInput } from "@/lib/profileUrl";
+import { readTypedHandle } from "@/lib/competitorEdit";
 import { isReviewReadyHandle } from "../../supabase/functions/_shared/competitive/extractSocialHandles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -84,17 +84,6 @@ function readProfileCheck(value: unknown): CompetitorRow["profile_detection"] {
     discovery_version: typeof record.discovery_version === "number" ? record.discovery_version : undefined,
     detail: typeof record.detail === "string" ? record.detail : undefined,
     checked_at: typeof record.checked_at === "string" ? record.checked_at : undefined };
-}
-
-/** A typed handle or a pasted profile address, read; null when it is not a profile (a post, a page, another site). */
-function readTypedHandle(raw: string, platform: string) {
-  const text = raw.trim();
-  if (!text) return null;
-  // A pasted profile URL is read for its handle; anything else is taken as the handle itself.
-  const fromUrl = classifyProfileUrl(text);
-  if (isProfileUrlInput(text) && !fromUrl) return null;
-  const handle = (fromUrl?.handle || text).replace(/^@/, "").trim();
-  return handle ? { platform: fromUrl?.platform || platform, handle, fromUrl } : null;
 }
 
 type HandleRow = {

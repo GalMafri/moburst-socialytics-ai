@@ -35,7 +35,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
         return { data: single ? f.steps.find((s) => s.step === filters.step) ?? null : [], error: null };
       }
       if (table === 'competitor_sets') return f.setsDown ? { data: null, error: { message: 'down' } } : { data: f.sets, error: null };
-      if (table === 'competitors') return { data: f.competitors.filter((c) => c.set_id === filters.set_id && c.is_selected === filters.is_selected).sort((a, b) => a.selected_rank - b.selected_rank), error: null };
+      if (table === 'competitors') return { data: f.competitors.filter((c) => c.set_id === filters.set_id && (filters.is_selected === undefined || c.is_selected === filters.is_selected)).map((c, i) => ({ id: `${c.set_id}-${i}`, ...c })), error: null };
       return { data: single ? null : [], error: null };
     };
     const q: any = {
@@ -151,14 +151,13 @@ it('shows the competitors the set reports use, in their chosen order, once the s
   expect(screen.queryByText(/Not chosen|Open draft only/)).toBeNull();
 });
 
-it('shows no chosen competitors while no set can run yet', async () => {
+it('offers the automatic pick or adding by hand while no set can run yet, and shows no confirmed names', async () => {
   f.sets = [f.sets[0]];
   mount('competitors');
   expect(await screen.findByText('Competitor notes')).toBeInTheDocument();
-  // The page now opens once the client is read, with the onboarding steps in:
-  // the tracking line can stand under "Competitors chosen", but no names do.
-  await new Promise((r) => setTimeout(r, 50));
-  expect(screen.queryByText(/Toast|ChowNow|Square|Open draft only/)).toBeNull();
+  expect(await screen.findByRole('button', { name: /Pick automatically/ })).toBeInTheDocument();
+  // The draft's own choice can be changed and saved here; the other set's names never show.
+  expect(screen.queryByText(/Toast|ChowNow|Square/)).toBeNull();
 });
 
 it('keeps loading the chosen competitors when the read does not answer, with no failure on screen', async () => {

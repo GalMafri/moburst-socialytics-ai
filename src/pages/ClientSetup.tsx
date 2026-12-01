@@ -41,7 +41,6 @@ import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend"
 import { useLifecycleStep } from "@/hooks/useLifecycleStep";
 import { type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
 import { newestReadyReport } from "../../supabase/functions/_shared/competitive/reportEvidence";
-import { pickRunSelection, type SetRow } from "@/lib/competitiveFlow";
 import { PostingRhythmField } from "@/components/onboarding/PostingRhythmField";
 import { StrategyDocUpload } from "@/components/onboarding/StrategyDocUpload";
 import { BrandBookUpload } from "@/components/onboarding/BrandBookUpload";
@@ -56,6 +55,7 @@ import { ClientOrigin } from "@/components/clients/ClientOrigin";
 import { ClientNotes } from "@/components/onboarding/ClientNotes";
 import { ClaudeProject } from "@/components/onboarding/ClaudeProject";
 import { PublicProfiles } from "@/components/clients/PublicProfiles";
+import { CompetitorEditor } from "@/components/clients/CompetitorEditor";
 import { ThoughtLeadershipSwitch } from "@/components/thought-leadership/ThoughtLeadershipSwitch";
 
 const PLATFORMS = ["Instagram", "TikTok", "Facebook", "LinkedIn", "Twitter/X", "YouTube"];
@@ -243,21 +243,6 @@ export default function ClientSetup() {
     enabled: !!clientId,
   });
 
-  // The competitors reports use: the selected ones of the set a report would run on, in the order they were chosen.
-  const { data: chosenCompetitors, isError: chosenFailed, error: chosenError, refetch: refetchChosen } = useQuery({
-    queryKey: ["setup-chosen-competitors", clientId],
-    queryFn: async () => {
-      const { data: sets, error } = await supabase.from("competitor_sets").select("id, status, created_at, confirmed_at, confirmed_by").eq("client_id", clientId);
-      if (error) throw error;
-      const { runnable } = pickRunSelection((sets || []) as SetRow[]);
-      if (!runnable) return [] as string[];
-      const { data, error: rowsError } = await supabase.from("competitors").select("name, selected_rank").eq("set_id", runnable.id).eq("is_selected", true).order("selected_rank", { ascending: true });
-      if (rowsError) throw rowsError;
-      return (data || []).map((c) => String(c.name));
-    },
-    enabled: !!clientId,
-  });
-
   // The rhythm the latest week's plan worked out, per platform, and where it came from.
   const { data: planRhythm } = useQuery({
     queryKey: ["plan-rhythm", id],
@@ -411,7 +396,6 @@ export default function ClientSetup() {
 
   const location = (client?.location ?? null) as { source?: string | null; via?: string | null; locality?: string | null } | null;
   const facts = onboardingFacts(client, onboardingSteps);
-  const competitorNames = chosenCompetitors ?? [];
   const brandReadOn = formatDate(brandStep.row?.done_at);
   const pillarsOn = formatDate(client?.pillars_derived_at);
   const zones = form.timezone && !TIME_ZONES.includes(form.timezone) ? [form.timezone, ...TIME_ZONES] : TIME_ZONES;
@@ -746,6 +730,15 @@ export default function ClientSetup() {
                 </Button>
               ) : undefined}
             >
+                {/* The chosen three, changed in place by staff (src/lib/competitorEdit.ts). */}
+                {clientId && (
+                  <CompetitorEditor
+                    clientId={clientId}
+                    clientName={form.name}
+                    canEdit={canManageClients}
+                    info={facts.competitors.tracking ? <Origin about="the competitors">{facts.competitors.tracking}</Origin> : undefined}
+                  />
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="competitor-notes">Competitor notes</Label>
                   <Textarea id="competitor-notes" rows={5}
@@ -754,19 +747,6 @@ export default function ClientSetup() {
                     onChange={(e) => set("competitor_seed_notes", e.target.value)}
                   />
                 </div>
-                {chosenFailed && <LoadRetry context="chosen competitors" error={chosenError} label="Loading the competitors chosen" onRetry={() => refetchChosen()} />}
-                {!chosenFailed && (competitorNames.length > 0 || facts.competitors.tracking) && (
-                  <div className="space-y-2">
-                    <FieldHead label="Competitors chosen">
-                      {facts.competitors.tracking && <Origin about="the competitors">{facts.competitors.tracking}</Origin>}
-                    </FieldHead>
-                    {competitorNames.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {competitorNames.map((n) => <StatusPill key={n}>{n}</StatusPill>)}
-                      </div>
-                    )}
-                  </div>
-                )}
             </SetupSection>
           </TabsContent>
 
@@ -905,7 +885,8 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
     { kind: "competitive", noun: "competitive" as const, label: "Monthly competitive analysis", description: "The client and its tracked competitors for last month. Runs first." },
   ] as const;
 
-  // A strategy-only client (no active account in Sprout) gets no reports: no run date is promised until an account is connected.
+  // A strategy-only client (no active account in Sprout) gets no social report: no run date is promised for it until an account is
+  // connected. The competitive analysis runs from the public profiles, so it keeps its dates.
   const strategyOnly = useStrategyOnlyClients();
   const closed = strategyOnly.has(clientId);
 
@@ -952,7 +933,7 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
           const row = (data?.schedules || []).find((s) => (s.report_kind || "social") === kind);
           const active = !!row?.is_active;
           const latest = data?.latest[kind];
-          const lines = closed ? ["Starts once the client's social accounts are connected in Sprout."] : scheduleLines({
+          const lines = closed && kind === "social" ? ["Starts once the client's social accounts are connected in Sprout."] : scheduleLines({
             kind: noun, active, nextRunAt: row?.next_run_at,
             latest: latest ? { start: latest.date_range_start, end: latest.date_range_end, ranAt: latest.created_at } : null,
             timeZone,
