@@ -94,7 +94,9 @@ async function run(o: { mode: "shadow" | "app"; env?: (n: string) => string | un
     competitive_insight_feedback: [],
     competitive_learnings: [{ client_id: FX.report.client_id, kind: "prefer", text: "Lead with LinkedIn ideas.", created_at: "2026-10-01T00:00:00Z" }],
   }, clock.now);
-  const request = await buildCompetitivePayload({ supabase: db, client: FX.client, reportId, attemptStartedAt: createdAt, set: FX.set, range: { start: "2026-09-01", end: "2026-09-30" }, ...(o.staggerSeconds ? { staggerSeconds: o.staggerSeconds } : {}) });
+  const built = await buildCompetitivePayload({ supabase: db, client: FX.client, reportId, attemptStartedAt: createdAt, set: FX.set, range: { start: "2026-09-01", end: "2026-09-30" }, ...(o.staggerSeconds ? { staggerSeconds: o.staggerSeconds } : {}) });
+  // The RivalIQ steps, until they are removed: every set has been read publicly since 1 Dec 2026, so the request says so by hand.
+  const request = { ...built, source: "rivaliq" };
   const calls = { rivaliq: [] as string[], apify: [] as string[], sprout: 0 };
   const requests: Any[] = [];
   const pipeline = competitivePipeline({

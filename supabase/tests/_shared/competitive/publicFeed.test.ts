@@ -91,8 +91,9 @@ describe("the feed of a set Socialytics reads itself", () => {
     expect(Date.parse(out.available_at!)).toBe(NOW.getTime() + 15 * 60_000);
   });
 
-  it("a set linked to a RivalIQ landscape is not read publicly", () => {
-    expect(readsPublicly({ rivaliq_landscape_id: "587615" })).toBe(false);
+  it("every set is read publicly, a set linked to a RivalIQ landscape too (1 Dec 2026)", () => {
+    expect(readsPublicly({ rivaliq_landscape_id: "587615" })).toBe(true);
+    expect(readsPublicly({ rivaliq_landscape_id: null, tracking_check: { code: "ok", found_landscape_id: "587615" } })).toBe(true);
     expect(readsPublicly({ rivaliq_landscape_id: " " })).toBe(true);
     expect(readsPublicly(null)).toBe(false);
   });

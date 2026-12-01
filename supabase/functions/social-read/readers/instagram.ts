@@ -3,7 +3,8 @@
 // Instagram: the profile's record with apify/instagram-profile-scraper (the
 // bio reader's actor, about USD 0.002 a profile) and its posts with
 // apify/instagram-post-scraper at its basic data level (USD 0.0013 a post at
-// Moburst's tier, read 25 Nov 2026). A like count the profile hides is
+// Moburst's tier, read 25 Nov 2026), then its reels tab with
+// apify/instagram-reel-scraper. A like count the profile hides is
 // unknown (null), never 0. Instagram shows no share count.
 
 import type { ProfileRecord, ReaderProfile, ReadPost, SocialReader } from "./types.ts";
@@ -52,6 +53,12 @@ export const instagramReader: SocialReader = {
   },
   postsInput: (p, since, max) => ({
     username: [instagramReader.handleOf(p.url)], resultsLimit: max, onlyPostsNewerThan: since, dataDetailLevel: "basicData", skipPinnedPosts: false,
+  }),
+  // The reels tab, with apify/instagram-reel-scraper (USD 0.0014 a reel and 0.001 a run at Moburst's tier, read 1 Dec 2026):
+  // reels a brand did not share to its grid are only there. Its items have the post scraper's fields.
+  reelsActor: { id: "apify~instagram-reel-scraper", name: "apify/instagram-reel-scraper", timeoutSecs: 600 },
+  reelsInput: (p, since, max) => ({
+    username: [instagramReader.handleOf(p.url)], resultsLimit: max, onlyPostsNewerThan: since, skipPinnedPosts: false,
   }),
   posts(items, p: ReaderProfile): ReadPost[] {
     const handle = instagramReader.handleOf(p.url);

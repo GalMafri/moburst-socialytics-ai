@@ -177,13 +177,12 @@ export function competitiveRecovery(data: any, staff = true, madeAt?: string | n
 }
 
 /**
- * Whether a confirmed set is read by Socialytics itself: no RivalIQ landscape
- * is linked to it, so its competitors' public profiles are read every week
- * (plan of 25 Nov 2026, step 3; the social-read function). A set linked to a
- * landscape keeps RivalIQ tracking until the cut-over.
+ * Whether a confirmed set is read by Socialytics itself: its competitors'
+ * public profiles are read every week (the social-read function). Every
+ * confirmed set is, since 1 Dec 2026, a set linked to a RivalIQ landscape too.
  */
 export function readsPublicly(set: SetRow | null): boolean {
-  return !!set && RUNNABLE_SET_STATUSES.includes(set.status) && !String(set.rivaliq_landscape_id ?? "").trim();
+  return !!set && RUNNABLE_SET_STATUSES.includes(set.status);
 }
 
 /** A public profile the weekly reads cover (social_profiles, staff read only). */

@@ -33,7 +33,8 @@ export const PLANNING_POSTS_PER_MONTH = 30;
  * TikTok's one-post run); null where none was, counted apart.
  */
 export const UNIT_PRICES: Record<SocialPlatform, { post: number; run: number; check: number | null }> = {
-  instagram: { post: 0.0013, run: 0, check: 0.002 },
+  // The posts run, plus the reels run (USD 0.0014 a reel and 0.001 a run, read 1 Dec 2026), taken as reading every post a second time: an upper bound.
+  instagram: { post: 0.0013 + 0.0014, run: 0.001, check: 0.002 },
   facebook: { post: 0.0025 + 0.0008, run: 0.001, check: null },
   tiktok: { post: 0.0023, run: 0, check: 0.0023 },
   linkedin: { post: 0.00175, run: 0, check: null },

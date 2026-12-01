@@ -161,6 +161,8 @@ function harness(w: ReturnType<typeof world>, transport: Transport = "accept", o
     store: w.store,
     now: () => w.tables.clock,
     dryRun: opts.dryRun,
+    // The RivalIQ path until it is removed: a set linked to a landscape takes it, as before 1 Dec 2026.
+    readsFromProfiles: (s) => !String(s.rivaliq_landscape_id ?? "").trim(),
     async post(url, body) {
       posts.push({ url, body: body as Record<string, unknown> });
       if (mode === "throw") throw new Error("Fixture network failure");

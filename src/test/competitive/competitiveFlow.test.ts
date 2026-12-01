@@ -220,7 +220,8 @@ describe("a set Socialytics reads itself", () => {
   const p = (o: Partial<ReadProfile>): ReadProfile => ({ competitor_id: "k", platform: "instagram", handle: "h", confirmed: null, confirmed_reason: null, last_read_at: null, last_read_status: null, ...o });
   it("is a confirmed set with no RivalIQ landscape", () => {
     expect(readsPublicly(set({ id: "a", status: "complete", created_at: "2026-11-01", rivaliq_landscape_id: null }))).toBe(true);
-    expect(readsPublicly(set({ id: "a", status: "confirmed", created_at: "2026-11-01", rivaliq_landscape_id: "587615" }))).toBe(false);
+    // A set linked to a RivalIQ landscape is read publicly too since 1 Dec 2026.
+    expect(readsPublicly(set({ id: "a", status: "confirmed", created_at: "2026-11-01", rivaliq_landscape_id: "587615" }))).toBe(true);
     expect(readsPublicly(set({ id: "a", status: "draft", created_at: "2026-11-01" }))).toBe(false);
     expect(readsPublicly(null)).toBe(false);
   });
