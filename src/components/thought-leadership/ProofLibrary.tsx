@@ -10,6 +10,7 @@ import { useState } from "react";
 import { ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Favicon, SiteHost } from "@/components/ui/favicon";
 import { Input } from "@/components/ui/input";
 import { Section } from "@/components/ui/section";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
@@ -20,20 +21,6 @@ const STATE: Record<string, [string, StatusTone]> = { pending: ["Being read", "i
 
 export function OutsideSource() {
   return <Badge variant="outline" className="t-label">outside source</Badge>;
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
-
-/** The site's small icon, from its host. */
-export function Favicon({ url, className = "h-5 w-5" }: { url: string; className?: string }) {
-  const host = hostOf(url);
-  return <img src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32`} alt="" loading="lazy" className={`${className} shrink-0 rounded-[8px] bg-white/10`} />;
 }
 
 export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlProof[] }) {
@@ -72,7 +59,7 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
                     <a href={p.url} target="_blank" rel="noopener noreferrer" className="t-h4 line-clamp-2 hover:text-primary" title={p.title || p.url}>
                       {p.title || p.url}
                     </a>
-                    <span className="t-label inline-flex max-w-full items-center gap-1"><span className="truncate">{hostOf(p.url)}</span><ExternalLink className="h-3 w-3 shrink-0" aria-hidden /></span>
+                    <span className="t-label inline-flex max-w-full items-center gap-1"><SiteHost url={p.url} /><ExternalLink className="h-3 w-3 shrink-0" aria-hidden /></span>
                   </div>
                   <Button variant="ghost" size="icon-sm" className="-mr-1 -mt-1" aria-label={`Remove ${p.title || p.url}`} onClick={() => void run("proof.remove", { proof_id: p.id })} disabled={!!busy}>
                     <X aria-hidden />
