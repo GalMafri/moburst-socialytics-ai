@@ -17,10 +17,11 @@
 // list shows the true state and a plain line says the change is not saved yet.
 
 import { useState } from "react";
+import { InfoTip } from "@/components/ui/hint";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, TrendingUp, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Section } from "@/components/ui/section";
+import { SetupSection } from "@/components/onboarding/SetupSection";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
@@ -162,8 +163,10 @@ function TermGroup({ spec, terms, rewrites, onAdd, onRemove, onRestore }: {
 
   return (
     <div role="group" aria-label={spec.heading} className="space-y-2">
-      <Label>{spec.heading}</Label>
-      {spec.help && <p className="t-secondary">{spec.help}</p>}
+      <div className="flex items-center gap-2">
+        <Label>{spec.heading}</Label>
+        {spec.help && <InfoTip label={`About ${spec.heading.toLowerCase()}`} text={spec.help} />}
+      </div>
       {terms.length > 0 && (
         <ul className="space-y-2">
           {terms.map((t) => (
@@ -260,11 +263,10 @@ export function TrendsWeTrack({ clientId }: { clientId: string }) {
 
   const terms = data?.terms ?? [];
   return (
-    <Section
-      layout="split"
+    <SetupSection
       eyebrow="Trends"
       title="Trends we track"
-      description="What the weekly trends collection searches for and leaves out, and the hashtags suggested for the calendar."
+      description="What weekly trends search for and leave out, and the calendar's hashtags."
     >
       {!data ? (
         // A list that did not answer says nothing about the client's trends: keep loading, quietly, and fill in when a try answers.
@@ -287,6 +289,6 @@ export function TrendsWeTrack({ clientId }: { clientId: string }) {
         ))
       )}
       {notSaved && <p role="status" className="t-label">That change is not saved yet.</p>}
-    </Section>
+    </SetupSection>
   );
 }

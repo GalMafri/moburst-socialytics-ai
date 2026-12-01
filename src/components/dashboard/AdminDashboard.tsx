@@ -46,6 +46,22 @@ import { StrategyOnlyNotice } from "@/components/clients/StrategyOnly";
 import { NOT_YET, NotYet } from "@/components/ui/not-yet";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 
+/** A way to one of the client's pages: an icon tile, quieter than the card's one primary action. */
+function PageTile({ icon: Icon, label, onClick }: { icon: typeof Settings; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="glass-inner hover-lift press-effect flex items-center gap-2.5 p-3 text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <span className="h-8 w-8 shrink-0 rounded-full bg-[rgba(255,255,255,0.06)] flex items-center justify-center" aria-hidden>
+        <Icon className="h-4 w-4 text-[#b1b7c1]" />
+      </span>
+      <span className="t-label !text-white font-medium truncate">{label}</span>
+    </button>
+  );
+}
+
 export function AdminDashboard() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -350,15 +366,19 @@ export function AdminDashboard() {
                       ))}
                     </span>
                   </div>
-                  {/* Straight to this client's work, as one even row of
-                      equal buttons rather than a ragged wrap of seven. */}
-                  <nav aria-label={`${client.name} pages`} className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/setup`)}><Settings /> Client setup</Button>
-                    {canRunAnalysis && !client.archived_at && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive`)}><Crosshair /> Edit competitors</Button>}
-                    {canRunAnalysis && !client.archived_at && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive/run`)}><Play /> Run competitive analysis</Button>}
-                    {!closed && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/reports`)}><FileText /> Monthly reports</Button>}
-                    <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/competitive/reports`)}><Crosshair /> Competitive analyses</Button>
-                    {!closed && <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${client.id}/analytics`)}><BarChart3 /> Analytics</Button>}
+                  {/* Straight to this client's work: one primary action, and the
+                      client's pages as a row of icon tiles. */}
+                  <nav aria-label={`${client.name} pages`} className="space-y-3">
+                    {canRunAnalysis && !client.archived_at && (
+                      <Button size="sm" onClick={() => navigate(`/clients/${client.id}/competitive/run`)}><Play /> Run competitive analysis</Button>
+                    )}
+                    <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+                      <PageTile icon={Settings} label="Client setup" onClick={() => navigate(`/clients/${client.id}/setup`)} />
+                      {canRunAnalysis && !client.archived_at && <PageTile icon={Crosshair} label="Edit competitors" onClick={() => navigate(`/clients/${client.id}/competitive`)} />}
+                      {!closed && <PageTile icon={FileText} label="Monthly reports" onClick={() => navigate(`/clients/${client.id}/reports`)} />}
+                      <PageTile icon={Crosshair} label="Competitive analyses" onClick={() => navigate(`/clients/${client.id}/competitive/reports`)} />
+                      {!closed && <PageTile icon={BarChart3} label="Analytics" onClick={() => navigate(`/clients/${client.id}/analytics`)} />}
+                    </div>
                   </nav>
                 </CardContent>
               </Card>

@@ -64,7 +64,8 @@ it('keeps the logo, placement and background only: the posts designs follow refr
   expect(screen.queryByText(/posts designs are built from/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Use all' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Leave this post out|Use this post/ })).toBeNull();
-  expect(screen.getByText("The client's posts they follow refresh on their own, under Brand references from social posts.")).toBeInTheDocument();
+  // No sentence about how the tool refreshes itself (owner rule: no notes about the tool's own state).
+  expect(screen.queryByText(/refresh on their own/)).toBeNull();
 });
 
 

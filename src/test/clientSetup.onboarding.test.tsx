@@ -144,7 +144,9 @@ it('uses no developer words, no em dashes and American spelling in any line it a
 it('shows the competitors the set reports use, in their chosen order, once the step finished with an existing set', async () => {
   mount('competitors');
   expect(await screen.findByText('Competitors chosen')).toBeInTheDocument();
-  expect(await screen.findByText('Toast, ChowNow, Square')).toBeInTheDocument();
+  // One badge per competitor, in the chosen order.
+  const names = await screen.findAllByText(/^(Toast|ChowNow|Square)$/);
+  expect(names.map((n) => n.textContent)).toEqual(['Toast', 'ChowNow', 'Square']);
   expect(screen.queryByText(/Not chosen|Open draft only/)).toBeNull();
 });
 

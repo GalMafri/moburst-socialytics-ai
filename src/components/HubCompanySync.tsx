@@ -2,7 +2,10 @@ import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getHubToken } from "@/utils/hubAuth";
-import { fetchActiveClients } from "@/lib/activeClients";
+import { LOGO_SURFACE_SELECT, fetchActiveClients } from "@/lib/activeClients";
+import { ClientLogo } from "@/components/clients/ClientLogo";
+import { InfoTip, StatusPill } from "@/components/ui/hint";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Section } from "@/components/ui/section";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
@@ -44,7 +47,7 @@ export function HubCompanySync() {
     queryKey: ["clients-hub-sync"],
     queryFn: async () => {
       // Active clients only, the one shared definition.
-      return fetchActiveClients<{ id: string; name: string; hub_company_name: string | null }>("id, name, hub_company_name");
+      return fetchActiveClients<{ id: string; name: string; hub_company_name: string | null; logo_url: string | null; design_brand_settings?: { logo_path?: string | null; background?: string | null } | null }>(`id, name, hub_company_name, logo_url, ${LOGO_SURFACE_SELECT}`);
     },
   });
 
@@ -110,6 +113,8 @@ export function HubCompanySync() {
     [toolCompanyNames, hubCompanies, hubCompanySet],
   );
 
+  const mapped = (clients || []).filter((c) => !!c.hub_company_name?.trim()).length;
+
   const handleCopyMissing = async () => {
     await navigator.clipboard.writeText(missingInHub.join("\n"));
     setCopied(true);
@@ -120,8 +125,7 @@ export function HubCompanySync() {
     <Section
       layout="split"
       eyebrow="Portal access"
-      title="Hub company mapping"
-      description="moburst.ai matches client users by company slug, set for every client automatically. tools.moburst matches them by the Hub company name below: a client without one is linked by its own name the first time one of its users signs in there."
+      title={<>Hub company mapping <InfoTip label="About Hub company mapping" text="moburst.ai matches client users by company slug, set for every client. tools.moburst matches them by the Hub company name. A client without one is linked by its own name at its first sign-in." /></>}
       action={
         <Button variant="outline" size="sm" onClick={() => refetchHub()} disabled={!hubToken || hubLoading}>
           <RefreshCw className={hubLoading ? "animate-spin" : ""} />
@@ -129,6 +133,14 @@ export function HubCompanySync() {
         </Button>
       }
     >
+        {!clientsLoading && (clients?.length ?? 0) > 0 && (
+          <StatGrid min={140}>
+            <StatCard size="compact" label="Mapped" value={<span data-testid="hub-mapped">{mapped} of {clients!.length}</span>} />
+            {hubCompanies && <StatCard size="compact" label="Hub companies" value={hubCompanies.length} />}
+            {missingInHub.length > 0 && hubCompanies && <StatCard size="compact" label="Not in the Hub" value={missingInHub.length} />}
+          </StatGrid>
+        )}
+
         {/* ── Hub companies side ── */}
         <div className="space-y-2">
           <div className="flex items-center gap-2">
@@ -138,9 +150,9 @@ export function HubCompanySync() {
             </Badge>
           </div>
           {!hubToken ? (
-            <p className="t-secondary">The portal's company list shows here when Socialytics is opened from the Moburst portal.</p>
+            <p className="t-label">Shown when opened from the Moburst portal.</p>
           ) : hub?.adminOnly ? (
-            <p className="t-secondary">The portal's company list is open to portal admins only.</p>
+            <p className="t-label">Portal admins only.</p>
           ) : hubFailed ? (
             <LoadRetry context="hub companies" error={hubError} label="Loading from the Hub" onRetry={() => refetchHub()} />
           ) : hubLoading ? (
@@ -177,9 +189,7 @@ export function HubCompanySync() {
                 {copied ? "Copied" : "Copy list"}
               </Button>
             </div>
-            <p className="t-secondary">
-              Create these in the Hub admin so Client users are matched to them automatically:
-            </p>
+            <p className="t-label">Add these in the Hub admin.</p>
             <div className="flex flex-wrap gap-1.5">
               {missingInHub.map((n) => (
                 <span key={n} className="px-2.5 py-0.5 rounded-full t-label bg-[rgba(245,158,11,0.1)] border border-[rgba(245,158,11,0.3)]">
@@ -202,8 +212,11 @@ export function HubCompanySync() {
                   c.hub_company_name &&
                   hubCompanySet.has(c.hub_company_name.toLowerCase());
                 return (
-                  <div key={c.id} className="grid gap-x-4 gap-y-2 px-inner py-3 sm:grid-cols-2 sm:items-center">
-                    <p className="t-body font-medium text-white truncate">{c.name}</p>
+                  <div key={c.id} data-hub-row={c.name} className="grid gap-x-4 gap-y-2 px-inner py-3 sm:grid-cols-2 sm:items-center">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ClientLogo client={c} size="compact" />
+                      <p className="t-body font-medium text-white truncate">{c.name}</p>
+                    </div>
                     <div className="min-w-0">
                       {editingId === c.id ? (
                         <div className="flex flex-wrap items-center gap-2">
@@ -246,13 +259,11 @@ export function HubCompanySync() {
                               <AlertCircle className="h-3.5 w-3.5 text-warning shrink-0" aria-label="Not found in the Hub" />
                             ) : null
                           ) : null}
-                          <span
-                            className={`t-body ${
-                              c.hub_company_name ? "text-white" : "text-white/70"
-                            } truncate`}
-                          >
-                            {c.hub_company_name || "Not set"}
-                          </span>
+                          {c.hub_company_name ? (
+                            <span className="t-body text-white truncate">{c.hub_company_name}</span>
+                          ) : (
+                            <StatusPill tone="warning">Not set</StatusPill>
+                          )}
                           <Button
                             size="icon-sm"
                             variant="ghost"

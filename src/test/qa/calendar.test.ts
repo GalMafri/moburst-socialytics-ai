@@ -53,7 +53,7 @@ describe("Persistent calendar copy", () => {
 it.each([
   ["/clients/a/competitive/reports/b", "/competitive"], ["/clients/a/competitive/feed", "/competitive"],
   ["/clients/a/analytics", "/analytics"], ["/clients/a/reports/b", "/reports"],
-  ["/clients/a/analyze", "/reports"], ["/clients/a/setup", "/"], ["/usage", "/usage"],
+  ["/clients/a/analyze", "/reports"], ["/clients/a/setup", ""], ["/clients/new/setup", ""], ["/usage", "/usage"],
 ])("keeps navigation context for %s", (route, section) => expect(activeNavigationSection(route)).toBe(section));
 
 describe("A planned post's date and time in the scheduling dialog", () => {

@@ -104,7 +104,7 @@ it('asks the lifecycle to read the website again, quietly, and says so while it 
 
 it('keeps the matched Sprout accounts, and removes only the one a person takes off', async () => {
   mount('sprout');
-  expect(await screen.findByText(/Matched automatically from Sprout's brand names/)).toBeInTheDocument();
+  expect(await screen.findByText(/Matched daily from Sprout's brand names/)).toBeInTheDocument();
   const remove = await screen.findByRole('checkbox', { name: 'Assign Bader FB' });
   fireEvent.click(remove);
   fireEvent.click(screen.getByRole('button', { name: /Save/ }));
@@ -154,7 +154,8 @@ it('never calls the app "the product" on any setup tab', async () => {
   }
 });
 
-it('says what the competitor choice weighs in two plain sentences', async () => {
+it('says what the competitor choice weighs in two short sentences, in the section info icon', async () => {
   mount('competitors');
-  expect(await screen.findByText('The three closest competitors with a website are chosen automatically. Notes from the account team are weighed heavily in that choice.')).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'About Competitive context' })).toBeInTheDocument();
+  expect(screen.getByText('The three closest competitors are chosen automatically. Your notes weigh heavily.')).toBeInTheDocument();
 });

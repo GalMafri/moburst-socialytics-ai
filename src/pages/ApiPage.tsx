@@ -5,6 +5,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { TokensCard } from "@/components/api/TokensCard";
+import { InfoTip } from "@/components/ui/hint";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +16,7 @@ export const CONNECTOR_URL = `${PROJECT}/functions/v1/mcp`;
 
 type Tab = "docs" | "tokens";
 
-function CopyChip({ label, value }: { label: string; value: string }) {
+function CopyChip({ label, value, tip }: { label: string; value: string; tip?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -27,7 +28,10 @@ function CopyChip({ label, value }: { label: string; value: string }) {
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="t-label w-[130px] shrink-0">{label}</span>
+      <span className="t-label w-[150px] shrink-0 inline-flex items-center gap-1">
+        {label}
+        {tip && <InfoTip text={tip} label={`About ${label}`} />}
+      </span>
       <code className="input-glass min-w-0 flex-1 break-all rounded-lg px-3 py-1.5 font-mono t-label text-primary">{value}</code>
       <Button size="sm" variant="outline" onClick={copy} aria-label={`Copy ${label}`}>
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
@@ -58,11 +62,8 @@ function Docs() {
   return (
     <Card>
       <CardContent className="space-y-4">
-        <p className="t-secondary">Use the Socialytics API to do from code what you do here in the app. Every call is limited to the companies on the token.</p>
-        <CopyChip label="Base URL" value={API_BASE} />
-        <p className="t-label">Paste a token from the Tokens tab into Authentication to try calls.</p>
-        <CopyChip label="Claude connector" value={CONNECTOR_URL} />
-        <p className="t-label">Add it in Claude: Settings &gt; Connectors &gt; Add custom connector.</p>
+        <CopyChip label="Base URL" value={API_BASE} tip="Calls reach only the companies on the token." />
+        <CopyChip label="Claude connector" value={CONNECTOR_URL} tip="In Claude: Settings > Connectors > Add custom connector." />
         <div className="flex flex-wrap gap-2 pt-1">
           <Button asChild>
             <Link to="/api-access/reference">Open API reference</Link>

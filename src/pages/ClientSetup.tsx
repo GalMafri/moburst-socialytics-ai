@@ -13,13 +13,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoadRetry } from "@/components/ui/load-error";
-import { Loader2, Play, Plus, RefreshCw, Save, X, CalendarClock, Users } from "lucide-react";
+import { CheckCircle2, Loader2, Play, Plus, RefreshCw, Save, X, CalendarClock, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Section } from "@/components/ui/section";
+import { SetupSection } from "@/components/onboarding/SetupSection";
+import { InfoTip, StatusPill } from "@/components/ui/hint";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,9 +125,25 @@ const PILLAR_SOURCES: Record<string, string> = {
 type Row = Record<string, any>;
 interface SproutProfile { id: string | number; name?: string; native_name?: string; network_type?: string; network_display?: string; native_link?: string; missing?: boolean; declined?: { brand?: string; declined_at?: string } | null }
 
-/** A plain line saying where a value came from; nothing when nobody set it yet. */
+/** Where a value came from, in an info icon beside its label (and read out with it); nothing when nobody set it yet. */
 function Origin({ children }: { children: React.ReactNode }) {
-  return children ? <p className="t-label">{children}</p> : null;
+  if (!children) return null;
+  return (
+    <span className="inline-flex items-center">
+      <InfoTip text={children} label="Where this comes from" />
+      <span className="sr-only">{children}</span>
+    </span>
+  );
+}
+
+/** A field's label with its badges and info icon on the same line. */
+function FieldHead({ htmlFor, label, children }: { htmlFor?: string; label: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      {children}
+    </div>
+  );
 }
 
 /** A quiet "Refresh" for one lifecycle step, with a plain line while it runs. */
@@ -410,8 +427,8 @@ export default function ClientSetup() {
     <AppLayout
       title={isNew ? "New client" : `${form.name || "Client"} setup`}
       description={isNew
-        ? "A name and a website are all a new client needs. The rest is read from the website once the client is created, and every value can be changed here."
-        : "Client details, social profiles, brand assets, competitors and report schedules."}
+        ? "A name and a website are all you need."
+        : "Details, profiles, brand, competitors and schedules."}
       meta={notSaved || notRelearned || clientOriginLine(client?.origin) ? (
         <>
           {/* A client the weekly Sprout onboarding added says so under its name. */}
@@ -455,27 +472,41 @@ export default function ClientSetup() {
           </TabsList>
 
           <TabsContent value="info" className="space-y-section mt-section">
-            <Section layout="split" eyebrow="Client" title="Basic information" description="The brand, logo, location, time zone and language are read from the website and the client's social profiles.">
+            <SetupSection eyebrow="Client" title="Basic information">
                 <div className="space-y-2">
                   <Label htmlFor="client-name">Client name *</Label>
                   <Input id="client-name" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g., Acme Corp" />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="client-website">Website URL</Label>
+                  <FieldHead htmlFor="client-website" label="Website URL">
+                    {clientId && brandReadOn && (
+                      <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />}>Read {brandReadOn}</StatusPill>
+                    )}
+                    <Origin>
+                      {clientId && brandReadOn
+                        ? `The brand, logo, location, time zone and language are read from the website, last on ${brandReadOn}, and again whenever it changes.`
+                        : "The brand, logo, location, time zone and language are read from the website."}
+                    </Origin>
+                    {facts.website && <Origin>{facts.website}</Origin>}
+                  </FieldHead>
                   <div className="flex gap-2 items-start flex-wrap sm:flex-nowrap">
                     <Input id="client-website" value={form.website_url} onChange={(e) => set("website_url", e.target.value)} placeholder="https://example.com" />
                     {clientId && <StepRefresh step={brandStep} working="Reading the website" />}
                   </div>
-                  <Origin>
-                    {clientId && brandReadOn
-                      ? `The brand, logo, location, time zone and language are read from the website, last on ${brandReadOn}, and again whenever it changes.`
-                      : "The brand, logo, location, time zone and language are read from the website."}
-                  </Origin>
-                  {facts.website && <Origin>{facts.website}</Origin>}
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="client-timezone">Client time zone</Label>
+                  <FieldHead htmlFor="client-timezone" label="Client time zone">
+                    <Origin>
+                      {by("timezone") === "person"
+                        ? "Set by your team. Socialytics keeps it as it is."
+                        : facts.timezone
+                          ? facts.timezone
+                          : by("timezone") === "lifecycle" && locationOrigin(location)
+                            ? `Worked out from ${locationOrigin(location)}. You can change it here.`
+                            : "Used for posting times on the calendar."}
+                    </Origin>
+                  </FieldHead>
                   <Select value={form.timezone || undefined} onValueChange={(value) => set("timezone", value)}>
                     <SelectTrigger id="client-timezone" className="w-full">
                       <SelectValue placeholder="Worked out from the website, profiles and posts" />
@@ -484,21 +515,11 @@ export default function ClientSetup() {
                       {zones.map((z) => <SelectItem key={z} value={z}>{timeZoneName(z)}</SelectItem>)}
                     </SelectContent>
                   </Select>
-                  <Origin>
-                    {by("timezone") === "person"
-                      ? "Set by your team. Socialytics keeps it as it is."
-                      : facts.timezone
-                        ? facts.timezone
-                        : by("timezone") === "lifecycle" && locationOrigin(location)
-                          ? `Worked out from ${locationOrigin(location)}. You can change it here.`
-                          : "Used for posting times on the calendar."}
-                  </Origin>
                 </div>
 
-            </Section>
+            </SetupSection>
                 {form.brand_identity && (
-                  <Section
-                    layout="split"
+                  <SetupSection
                     eyebrow="Brand"
                     title="Brand identity"
                     description={
@@ -534,19 +555,20 @@ export default function ClientSetup() {
                         <Input id={`brand-${key}`} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder={placeholder} />
                       </div>
                     ))}
-                  </Section>
+                  </SetupSection>
                 )}
 
-            <Section layout="split" eyebrow="Audience" title="Platforms, regions and languages" description="What the content recommendations and calendar posts are written for.">
+            <SetupSection eyebrow="Audience" title="Platforms, regions and languages">
                 <div className="space-y-2">
-                  <Label>Primary platforms</Label>
-                  <Origin>
-                    {by("primary_platforms") === "person"
-                      ? "Set by your team. These platforms get content recommendations and calendar posts."
-                      : by("primary_platforms") === "lifecycle"
-                        ? "Taken from the client's Sprout accounts. These platforms get content recommendations and calendar posts."
-                        : "These platforms get content recommendations and calendar posts."}
-                  </Origin>
+                  <FieldHead label="Primary platforms">
+                    <Origin>
+                      {by("primary_platforms") === "person"
+                        ? "Set by your team. These platforms get content recommendations and calendar posts."
+                        : by("primary_platforms") === "lifecycle"
+                          ? "Taken from the client's Sprout accounts. These platforms get content recommendations and calendar posts."
+                          : "These platforms get content recommendations and calendar posts."}
+                    </Origin>
+                  </FieldHead>
                   <div className="flex flex-wrap gap-2">
                     {PLATFORMS.map((p) => {
                       const active = form.primary_platforms.includes(p);
@@ -560,8 +582,9 @@ export default function ClientSetup() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Geographic focus (select any)</Label>
-                  <Origin>{by("geo") === "lifecycle" ? `${facts.regions || "Read from the website."} You can change it here.` : ""}</Origin>
+                  <FieldHead label="Geographic focus">
+                    <Origin>{by("geo") === "lifecycle" ? `${facts.regions || "Read from the website."} You can change it here.` : ""}</Origin>
+                  </FieldHead>
                   <div className="flex flex-wrap gap-2">
                     {geoOptions.map((g) => {
                       const active = form.geo.includes(g.value);
@@ -575,7 +598,9 @@ export default function ClientSetup() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <Label>Content languages (select any)</Label>
+                  <FieldHead label="Content languages">
+                    <Origin>{`${by("language") === "lifecycle" ? `${facts.languages || "Read from the website."} ` : ""}Copy is written in these languages, and trends include posts in any of them.`}</Origin>
+                  </FieldHead>
                   <div className="flex flex-wrap gap-2">
                     {languageOptions.map((l) => {
                       const active = form.language.includes(l.value);
@@ -587,19 +612,15 @@ export default function ClientSetup() {
                       );
                     })}
                   </div>
-                  <p className="t-secondary">
-                    {by("language") === "lifecycle" ? `${facts.languages || "Read from the website."} ` : ""}AI-generated copy targets these languages, and trends include posts in any of them.
-                  </p>
                 </div>
-            </Section>
+            </SetupSection>
           </TabsContent>
 
           <TabsContent value="sprout" className="space-y-section mt-section">
-            <Section
-              layout="split"
+            <SetupSection
               eyebrow="Accounts"
               title="Sprout Social profiles"
-              description="Matched automatically from Sprout's brand names and the profiles the client's website links to, and looked at again every day. Add or remove any here; a profile you remove stays removed."
+              description="Matched daily from Sprout's brand names and the client's website. A profile you remove stays removed."
             >
                 {clientId ? (
                   <SproutProfileSelector
@@ -609,27 +630,25 @@ export default function ClientSetup() {
                     onChange={setSelectedProfiles}
                   />
                 ) : (
-                  <p className="t-secondary">The client's accounts are matched once it is created.</p>
+                  <p className="t-label">Matched after the client is created.</p>
                 )}
-            </Section>
+            </SetupSection>
             {clientId && (
-              <Section
-                layout="split"
+              <SetupSection
                 eyebrow="Accounts"
                 title="Public profiles"
-                description="The client's own public profiles, read for its strategy and its competitor reports. Add or change any here, and a profile you remove stays removed."
+                description="Read for the strategy and competitor reports. A profile you remove stays removed."
               >
                 <PublicProfiles clientId={clientId} />
-              </Section>
+              </SetupSection>
             )}
           </TabsContent>
 
           <TabsContent value="strategy" className="space-y-section mt-section">
-            <Section
-              layout="split"
+            <SetupSection
               eyebrow="Strategy"
               title="Strategy sources"
-              description="The strategy document, the content pillars, the keywords that describe the brand's space, and how often the client posts. The client's content strategy is written from these."
+              description="The content strategy is written from these."
               action={clientId ? (
                 <Button variant="outline" size="sm" onClick={() => navigate(`/clients/${id}/strategy`)}>
                   Open the content strategy
@@ -644,7 +663,7 @@ export default function ClientSetup() {
                 />
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <Label>Content pillars</Label>
                       <Origin>
                         {by("content_pillars") === "person"
@@ -687,11 +706,9 @@ export default function ClientSetup() {
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Social keywords</Label>
-                  <p className="t-secondary">
-                    Phrases that describe the brand's space, used for competitor matching and reports.
-                    {by("social_keywords") === "lifecycle" ? " Read with the pillars; you can change any of them here." : ""}
-                  </p>
+                  <FieldHead label="Social keywords">
+                    <Origin>{`Phrases for the brand's space, used for competitor matching and reports.${by("social_keywords") === "lifecycle" ? " Read with the pillars; you can change any of them here." : ""}`}</Origin>
+                  </FieldHead>
                   <div className="flex flex-wrap gap-2 mb-2">
                     {form.social_keywords.map((k) => (
                       <Badge key={k} variant="outline" className="gap-1.5 pr-1 t-body py-1">
@@ -718,17 +735,16 @@ export default function ClientSetup() {
                   sources={planRhythm?.sources ?? null}
                   onChange={(posting_rhythm) => set("posting_rhythm", posting_rhythm)}
                 />
-            </Section>
+            </SetupSection>
 
             {clientId && <TrendsWeTrack clientId={clientId} />}
           </TabsContent>
 
           <TabsContent value="competitors" className="space-y-section mt-section">
-            <Section
-              layout="split"
+            <SetupSection
               eyebrow="Competitors"
               title="Competitive context"
-              description="The three closest competitors with a website are chosen automatically. Notes from the account team are weighed heavily in that choice."
+              description="The three closest competitors are chosen automatically. Your notes weigh heavily."
               action={clientId ? (
                 <Button variant="outline" size="sm" onClick={() => navigate(`/clients/${id}/competitive`)}>
                   Open competitors
@@ -746,19 +762,23 @@ export default function ClientSetup() {
                 {chosenFailed && <LoadRetry context="chosen competitors" error={chosenError} label="Loading the competitors chosen" onRetry={() => refetchChosen()} />}
                 {!chosenFailed && (competitorNames.length > 0 || facts.competitors.tracking) && (
                   <div className="space-y-2">
-                    <Label>Competitors chosen</Label>
-                    {competitorNames.length > 0 && <p className="t-body">{competitorNames.join(", ")}</p>}
-                    {facts.competitors.tracking && <Origin>{facts.competitors.tracking}</Origin>}
+                    <FieldHead label="Competitors chosen">
+                      {facts.competitors.tracking && <Origin>{facts.competitors.tracking}</Origin>}
+                    </FieldHead>
+                    {competitorNames.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {competitorNames.map((n) => <StatusPill key={n}>{n}</StatusPill>)}
+                      </div>
+                    )}
                   </div>
                 )}
-            </Section>
+            </SetupSection>
           </TabsContent>
 
           <TabsContent value="brief" className="space-y-section mt-section">
-            <Section layout="split" eyebrow="Brief" title="Client brief" description="Brand voice, target audience, campaign objectives and content restrictions.">
+            <SetupSection eyebrow="Brief" title="Client brief">
                 <div className="space-y-2">
                   <Label>Brand voice preset</Label>
-                  <p className="t-secondary">The tone that best matches this client's brand voice.</p>
                   <div className="flex flex-wrap gap-2">
                     {BRAND_VOICE_PRESETS.map((preset) => (
                       <button key={preset} type="button" aria-pressed={form.brand_voice_preset === preset} onClick={() => set("brand_voice_preset", form.brand_voice_preset === preset ? "" : preset)}
@@ -773,8 +793,10 @@ export default function ClientSetup() {
                   <Textarea id="brand-notes" value={form.brand_notes} onChange={(e) => set("brand_notes", e.target.value)} placeholder="Brand voice, positioning, key messaging..." rows={3} />
                 </div>
                 <LogoFileField clientId={clientId} clientName={form.name} logoUrl={form.logo_url} onChange={(url) => set("logo_url", url)} />
-                <Origin>{facts.logo || (by("logo_url") === "lifecycle" ? "The logo on file was taken from the client's website." : "")}</Origin>
-                <details className="space-y-3"><summary className="cursor-pointer t-secondary">Optional brand documents and additional references</summary>
+                {(facts.logo || by("logo_url") === "lifecycle") && (
+                  <div className="flex items-center gap-2 t-label">Logo source <Origin>{facts.logo || "The logo on file was taken from the client's website."}</Origin></div>
+                )}
+                <details className="space-y-3"><summary className="cursor-pointer t-secondary">Brand documents and references</summary>
                   <BrandBookUpload
                     clientId={clientId}
                     clientName={form.name}
@@ -793,27 +815,27 @@ export default function ClientSetup() {
                   <DesignSynthesisCard existingSynthesis={client?.design_style_synthesis ?? null} />
                 </details>
                 <div className="space-y-2">
-                  <Label htmlFor="brief-text">Brief text</Label>
-                  <Origin>
-                    {by("brief_text") === "lifecycle"
-                      ? `${facts.brief || `Written by Socialytics from ${client?.strategy_doc_file_path ? "the strategy document" : "the website"}.`} You can rewrite it; Socialytics never replaces your version.`
-                      : by("brief_text") === "person" ? "" : facts.brief}
-                  </Origin>
+                  <FieldHead htmlFor="brief-text" label="Brief text">
+                    <Origin>
+                      {by("brief_text") === "lifecycle"
+                        ? `${facts.brief || `Written by Socialytics from ${client?.strategy_doc_file_path ? "the strategy document" : "the website"}.`} You can rewrite it; Socialytics never replaces your version.`
+                        : by("brief_text") === "person" ? "" : facts.brief}
+                    </Origin>
+                  </FieldHead>
                   <Textarea id="brief-text" value={form.brief_text} onChange={(e) => set("brief_text", e.target.value)} rows={10}
                     placeholder={`Brand voice: Professional yet approachable\nTarget audience: B2B SaaS decision-makers\nCampaign objectives: Increase brand awareness and thought leadership\nContent restrictions: No competitor mentions\nCompetitive positioning: Market leader in AI-powered analytics`}
                   />
                 </div>
-            </Section>
+            </SetupSection>
 
             {/* What the client told the team: every post follows it, before the learned preferences. */}
             {clientId && <ClientNotes clientId={clientId} clientName={form.name} brandNotes={client?.brand_notes ?? null} timeZone={client?.timezone ?? null} />}
 
             {voiceLearnings && voiceLearnings.length > 0 && (
-              <Section
-                layout="split"
+              <SetupSection
                 eyebrow="Voice"
                 title="Learned writing preferences"
-                description={'Learned from copy edits, notes left on Regenerate and "Revise this week" notes. Every post written for this client follows these first, then the voice of its own published posts.'}
+                description="Learned from copy edits and notes. Every post follows these first."
               >
                   <div className="space-y-3">
                     {voiceLearnings.map((learning) => (
@@ -840,7 +862,7 @@ export default function ClientSetup() {
                       </div>
                     ))}
                   </div>
-              </Section>
+              </SetupSection>
             )}
 
             {/* The client's Claude project instruction and one-time prompt, staff only. */}
@@ -864,7 +886,7 @@ export default function ClientSetup() {
               <EmptyState
                 icon={CalendarClock}
                 title="Scheduled once the client is created"
-                description="Both monthly reports are scheduled for the 7th of each month when the client is created."
+                description="Both reports run on the 7th of each month."
               />
             )}
           </TabsContent>
@@ -884,8 +906,8 @@ function nextSeventh(): string {
 function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZone?: string }) {
   const queryClient = useQueryClient();
   const KINDS = [
-    { kind: "social", noun: "monthly" as const, label: "Monthly social report", description: "Sprout performance and trends for the previous calendar month. Its findings feed the weekly calendar plans." },
-    { kind: "competitive", noun: "competitive" as const, label: "Monthly competitive analysis", description: "The client and its tracked competitors for the previous calendar month. It runs first, so the social report can use it." },
+    { kind: "social", noun: "monthly" as const, label: "Monthly social report", description: "Sprout performance and trends for last month. Feeds the weekly plans." },
+    { kind: "competitive", noun: "competitive" as const, label: "Monthly competitive analysis", description: "The client and its tracked competitors for last month. Runs first." },
   ] as const;
 
   // A strategy-only client (no active account in Sprout) gets no reports: no run date is promised until an account is connected.
@@ -926,11 +948,10 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
   if (isLoading || strategyOnly.isLoading) return <Loading label="Loading schedules" />;
 
   return (
-    <Section
-      layout="split"
+    <SetupSection
       eyebrow="Schedule"
       title={<><CalendarClock className="h-4 w-4 text-[#b9e045]" aria-hidden /> Monthly schedules</>}
-      description="Both reports run on the 7th of each month and cover the previous calendar month."
+      description="Both run on the 7th and cover the previous month."
     >
         {KINDS.map(({ kind, noun, label, description }) => {
           const row = (data?.schedules || []).find((s) => (s.report_kind || "social") === kind);
@@ -947,14 +968,14 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
             <div key={kind} className="flex items-start gap-4 glass-inner p-inner">
               <Switch className="mt-0.5" checked={active} disabled={toggle.isPending} onCheckedChange={(v) => toggle.mutate({ kind, active: v })} aria-label={`${label} on or off`} />
               <div className="space-y-1 min-w-0">
-                <p className="t-h4">{label}</p>
-                <p className="t-secondary">{description}</p>
+                <p className="t-h4 flex items-center gap-2">{label} <InfoTip text={description} label={`About the ${label.toLowerCase()}`} /></p>
+                <span className="sr-only">{description}</span>
                 {lines.map((line) => <p key={line} className="t-label">{line}</p>)}
               </div>
             </div>
           );
         })}
-    </Section>
+    </SetupSection>
   );
 }
 

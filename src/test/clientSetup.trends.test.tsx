@@ -133,7 +133,7 @@ describe('Trends we track on the Content strategy tab', () => {
     mount();
     const heading = await screen.findByRole('heading', { name: 'Trends we track' });
     expect(screen.getByText('Social keywords').compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByText(/Phrases that describe the brand's space, used for competitor matching and reports\./)).toBeInTheDocument();
+    expect(screen.getByText(/Phrases for the brand's space, used for competitor matching and reports\./)).toBeInTheDocument();
     expect(screen.queryByText(/TikTok and Instagram trend search/)).toBeNull();
     expect(screen.queryByText(/keywords trends are searched for/)).toBeNull();
   });
@@ -368,7 +368,7 @@ describe('Trends we track on the Content strategy tab', () => {
     mount();
     const heading = await screen.findByRole('heading', { name: 'Trends we track' });
     const section = within(heading.closest('section') as HTMLElement);
-    expect(section.getByText("What the weekly trends collection searches for and leaves out, and the hashtags suggested for the calendar.")).toBeInTheDocument();
+    expect(section.getByRole('button', { name: 'About Trends we track' })).toBeInTheDocument();
     const helps: Array<[string, string]> = [
       ['Topics', "Searched every week on each platform except Instagram."],
       ['Instagram hashtags', "Searched every week on Instagram."],
@@ -376,7 +376,13 @@ describe('Trends we track on the Content strategy tab', () => {
       ['LinkedIn hashtags', 'Suggested for LinkedIn posts in the weekly calendar.'],
       ['Exclusions', 'Posts about these are left out.'],
     ];
-    for (const [name, help] of helps) expect((await group(name)).getByText(help)).toBeInTheDocument();
+    // Each group's use is in an info icon beside its name.
+    for (const [name, help] of helps) {
+      const info = (await group(name)).getByRole('button', { name: `About ${name.toLowerCase()}` });
+      fireEvent.focus(info);
+      expect((await screen.findAllByText(help)).length).toBeGreaterThan(0);
+      fireEvent.blur(info);
+    }
     // The old wording is gone.
     expect(section.queryByText(/Instagram searches its hashtags instead|What the weekly trend search looks for/)).toBeNull();
   });
@@ -399,7 +405,7 @@ describe('Trends we track on the Content strategy tab', () => {
     const section = heading.closest('section') as HTMLElement;
     expect(section.textContent).not.toMatch(/[—–]| - /);
     expect(section.textContent).not.toMatch(/trend_terms|trend_profiles|trend_term_|lifecycle|dismissal|undefined|null/i);
-    expect(within(section).getByText(/Posts about these are left out\./)).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: 'About exclusions' })).toBeInTheDocument();
   });
 
   describe('searches a coverage rewrite gave a platform', () => {

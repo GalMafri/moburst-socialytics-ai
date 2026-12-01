@@ -73,6 +73,42 @@ export function platformLines(platforms: Record<string, PlatformLine> | null | u
   });
 }
 
+/** One small tile per platform: how many designed posts it has toward its own rules, and the sentence for its tooltip. */
+export interface PlatformTile { platform: string; count: number; target: number; ready: boolean; line: string }
+
+/** The per-platform design tiles ("Instagram 4/4" in green, "X 0/4" in grey), most posts first. */
+export function platformTiles(platforms: Record<string, PlatformLine> | null | undefined): PlatformTile[] {
+  const lines = platformLines(platforms);
+  return Object.entries(platforms ?? {})
+    .map(([platform, l], i) => ({ platform, count: Math.min(l.posts, DESIGN_MIN_POSTS), target: DESIGN_MIN_POSTS, ready: l.own_rules, line: lines[i] }))
+    .sort((a, b) => Number(b.ready) - Number(a.ready) || b.count - a.count);
+}
+
+/** The per-platform copy tiles: a platform whose copy still follows the overall voice, and how far it is from its own. */
+export function copyTiles(socialVoice: unknown): PlatformTile[] {
+  const v = obj(socialVoice);
+  if (!v.overall) return [];
+  const lines = copyLines(socialVoice);
+  return Object.entries(obj(v.thin)).filter(([, n]) => typeof n === "number" && n > 0)
+    .map(([platform, n], i) => ({ platform, count: Math.min(n as number, COPY_MIN_POSTS), target: COPY_MIN_POSTS, ready: false, line: lines[i] }));
+}
+
+/** The check's state as short badges: when the posts were checked, when the look was learned, and what it waits for. */
+export function checkBadges(step: RefsStep | null, synthesis: unknown, references: number): Array<{ tone: "neutral" | "success" | "warning" | "accent"; text: string; busy?: boolean }> {
+  if (!step) return [];
+  if (checking(step)) return [{ tone: "accent", text: "Checking posts", busy: true }];
+  const waitingFor = step.status === "waiting" ? String(obj(step.result).waiting_for ?? "") : "";
+  if (waitingFor === "social_accounts") return [{ tone: "warning", text: "No social accounts" }];
+  const checkedAt = step.status === "failed" ? step.done_at : step.attempted_at ?? step.done_at;
+  const s = obj(synthesis);
+  const from = typeof s.source_count === "number" ? s.source_count : references;
+  const out: Array<{ tone: "neutral" | "success" | "warning" | "accent"; text: string }> = [];
+  if (checkedAt) out.push({ tone: "neutral", text: `Checked ${formatDate(checkedAt, { year: false })}` });
+  if (typeof s.synthesized_at === "string") out.push({ tone: "success", text: `Look learned ${formatDate(s.synthesized_at, { year: false })}, ${plural(from, "post", "posts")}` });
+  if (waitingFor === "designed_posts") out.push({ tone: "warning", text: "Under 3 designed posts" });
+  return out;
+}
+
 /** "TikTok: 3 posts. TikTok copy follows the brand's overall voice until there are 5." */
 export function copyLines(socialVoice: unknown): string[] {
   const v = obj(socialVoice);

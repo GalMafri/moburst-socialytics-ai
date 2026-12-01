@@ -10,7 +10,7 @@
 import { useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { Section } from "@/components/ui/section";
+import { SetupSection } from "@/components/onboarding/SetupSection";
 import { Button } from "@/components/ui/button";
 import { knowledgePrompt, projectInstruction } from "@/lib/claudeProject";
 
@@ -54,14 +54,13 @@ export function ClaudeProject({ clientId, clientName }: { clientId: string; clie
   if (!isMoburstStaff || !clientId) return null;
   const client = { id: clientId, name: clientName.trim() || "this client" };
   return (
-    <Section
-      layout="split"
+    <SetupSection
       eyebrow="Claude"
       title="Claude project"
-      description={`With these in ${client.name}'s Claude project, Claude reads this client's notes, strategy and calendar from Socialytics and saves notes, approved copy, strategy edits and finished decks back here.`}
+      description={`Paste these into ${client.name}'s Claude project so Claude can read and save this client's work.`}
     >
       <CopyText id="claude-project-instruction" label="Project instruction" hint="Paste into the project's instructions in Claude." text={projectInstruction(client)} />
       <CopyText id="claude-knowledge-prompt" label="Send this project's knowledge" hint="Send once in a chat in the project. Sending it again adds nothing already saved." text={knowledgePrompt(client)} />
-    </Section>
+    </SetupSection>
   );
 }

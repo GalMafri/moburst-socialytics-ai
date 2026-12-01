@@ -369,7 +369,8 @@ describe('staff only', () => {
   it('keeps the sidebar on Strategy on both pages', () => {
     expect(activeNavigationSection('/strategy')).toBe('/strategy');
     expect(activeNavigationSection('/clients/c1/strategy')).toBe('/strategy');
-    expect(activeNavigationSection('/clients/c1/setup')).toBe('/');
+    // No sidebar item stands for a client's setup, so none is highlighted there.
+    expect(activeNavigationSection('/clients/c1/setup')).toBe('');
   });
 
   it('lists the active clients, each opening its strategy', async () => {

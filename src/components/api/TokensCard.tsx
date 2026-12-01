@@ -20,6 +20,7 @@ import { KEY_SCOPES } from "@/lib/api-scopes";
 import { formatDate } from "@/lib/display";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { cn } from "@/lib/utils";
+import { StatCard } from "@/components/ui/stat-card";
 
 /**
  * The Tokens tab of the API page: one card, one table, one Create token
@@ -314,7 +315,12 @@ export function TokensCard() {
     return [...own, ...toolRows].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [mine.data, tools.data, isAdmin, me]);
   const loaded = !mine.isLoading && !mine.isError;
-  const active = (mine.data ?? []).filter((k) => !k.revoked_at && !(k.expires_at && new Date(k.expires_at).getTime() <= Date.now())).length;
+  // Counted from the table's own rows and status, so the tiles always agree with the Active badges below.
+  // The limit is on a person's own keys; an admin's tool keys are counted on their own tile (they used to be
+  // listed as Active under a header that counted only personal keys, "0 of 10 active" over three Active rows).
+  const now = Date.now();
+  const active = rows.filter((r) => !r.tool && statusOf(r, now) === "active").length;
+  const toolActive = rows.filter((r) => r.tool && statusOf(r, now) === "active").length;
 
   const confirmRevoke = async (r: Row) => {
     setToRevoke(null);
@@ -335,7 +341,7 @@ export function TokensCard() {
       <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
         <div className="space-y-1">
           <CardTitle>Tokens</CardTitle>
-          <p className="t-secondary">Each key sees what you see here, is read only unless you choose read and write, and lasts up to 90 days.{loaded ? ` ${active} of ${ACTIVE_LIMIT} active.` : ""}</p>
+          <p className="t-label">Read only or read and write, up to {LIFETIME_DAYS} days.</p>
         </div>
         <Button onClick={() => { setNotice(null); setCreating(true); }}>
           <Plus aria-hidden />
@@ -343,6 +349,12 @@ export function TokensCard() {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
+        {loaded && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <StatCard size="compact" label="Your active keys" value={<span data-testid="tokens-mine">{active} of {ACTIVE_LIMIT}</span>} />
+            {isAdmin && !tools.isLoading && <StatCard size="compact" label="Active tool keys" value={<span data-testid="tokens-tool">{toolActive}</span>} />}
+          </div>
+        )}
         {notice && <p role="status" className="t-secondary">{notice}</p>}
         {mine.isLoading ? (
           <Loading label="Loading your keys" />
@@ -350,7 +362,7 @@ export function TokensCard() {
           // Not the same as having no keys: it keeps loading and tries again on its own.
           <LoadRetry context="api keys" error={mine.error} label="Loading your keys" onRetry={() => mine.refetch()} />
         ) : rows.length === 0 ? (
-          <div className="space-y-1"><p className="t-h4">No keys yet</p><p className="t-secondary">Create one to use Socialytics from your own tools, scripts and agents.</p></div>
+          <div className="space-y-1"><p className="t-h4">No keys yet</p><p className="t-secondary">Create one for your tools, scripts and agents.</p></div>
         ) : (
           <Table>
             <TableHeader>

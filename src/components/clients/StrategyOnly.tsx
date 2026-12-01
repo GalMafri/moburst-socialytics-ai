@@ -15,13 +15,14 @@
 import type { ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, Compass, Settings } from "lucide-react";
+import { CalendarDays, Compass, Plug, Settings } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
+import { Hint, StatusPill } from "@/components/ui/hint";
 import { strategyOnlyLead, strategyOnlyOpens, useStrategyOnlyClients } from "@/lib/strategyOnly";
 
 /** The way to the client's calendar, which is open for every client. */
@@ -30,10 +31,10 @@ function CalendarLink({ clientId, primary }: { clientId: string; primary: boolea
 }
 
 /** The links a notice carries, for staff: the client's strategy, its calendar, then its setup (left out where the screen already offers it). */
-export function StrategyOnlyLinks({ clientId, setup = true }: { clientId: string; setup?: boolean }) {
+export function StrategyOnlyLinks({ clientId, setup = true, quiet = false }: { clientId: string; setup?: boolean; quiet?: boolean }) {
   return (
     <>
-      <Button asChild size="sm"><Link to={`/clients/${clientId}/strategy`}><Compass /> Open the strategy</Link></Button>
+      <Button asChild size="sm" variant={quiet ? "outline" : "default"}><Link to={`/clients/${clientId}/strategy`}><Compass /> Open the strategy</Link></Button>
       <CalendarLink clientId={clientId} primary={false} />
       {setup && <Button asChild size="sm" variant="outline"><Link to={`/clients/${clientId}/setup`}><Settings /> Client setup</Link></Button>}
     </>
@@ -56,12 +57,30 @@ export function StrategyOnlyNotice({ clientId, clientName, compact = false, setu
       return (data?.name as string | null | undefined) ?? null;
     },
   });
+  const lead = strategyOnlyLead(clientName ?? named.data);
+  const opens = strategyOnlyOpens(!!isMoburstStaff);
+  if (compact) {
+    // Inside a card: an amber badge, the sentence in its tooltip (and read out with it), and the notice's own two links.
+    return (
+      <div data-testid="strategy-only-notice" className="rounded-[12px] border border-warning/25 bg-warning/5 p-inner flex flex-wrap items-center gap-2">
+        <Hint text={<span className="block space-y-1"><span className="block font-semibold">{lead}</span><span className="block">{opens}</span></span>}>
+          <span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <StatusPill tone="warning" icon={<Plug aria-hidden />}>No social accounts</StatusPill>
+          </span>
+        </Hint>
+        <span className="sr-only"><span>{lead}</span> <span>{opens}</span></span>
+        <div className="flex flex-wrap gap-2 sm:ml-auto">
+          {isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} quiet /> : <CalendarLink clientId={clientId} primary={false} />}
+        </div>
+      </div>
+    );
+  }
   return (
     <EmptyState
       icon={Compass}
       compact={compact}
-      title={strategyOnlyLead(clientName ?? named.data)}
-      description={strategyOnlyOpens(!!isMoburstStaff)}
+      title={lead}
+      description={opens}
       action={isMoburstStaff ? <StrategyOnlyLinks clientId={clientId} setup={setupLink} /> : <CalendarLink clientId={clientId} primary />}
     />
   );

@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeading } from '@/components/ui/card';
-import { Check } from 'lucide-react';
+import { Check, Loader2, Sparkles, Users } from 'lucide-react';
+import { Hint, InfoTip, StatusPill } from '@/components/ui/hint';
+import { PlatformIcon } from '@/lib/platform-config';
 import { platformLabel } from '@/lib/platform';
-import { formatDate } from '@/lib/display';
+import { formatDate, platformName } from '@/lib/display';
 import { sendQuietly, writeResendable } from '@/lib/quietSend';
-import { checkedLine, checking, chosenLine, copyLines, lookLine, OCCASION_WORDS, ownerLine, platformLines, type PlatformLine, type RefsStep } from '@/lib/designReferences';
+import { checkBadges, checkedLine, checking, chosenLine, copyTiles, lookLine, OCCASION_WORDS, ownerLine, platformTiles, type PlatformLine, type PlatformTile, type RefsStep } from '@/lib/designReferences';
 
 /**
  * The references a client's designs build on, and the look learned from
@@ -206,8 +208,9 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const platforms = (step?.result as any)?.platforms as Record<string, PlatformLine> | undefined;
   const status = checkedLine(step, synthesis, library.length);
-  const designLines = platformLines(platforms);
-  const voiceLines = copyLines(voice);
+  const designTiles = platformTiles(platforms);
+  const voiceTiles = copyTiles(voice);
+  const badges = checkBadges(step, synthesis, library.length);
   const look = lookLine(synthesis);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const owner = (step?.result as any)?.owner as unknown;
@@ -215,7 +218,7 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
   // What the team has chosen so far: its uploads not left out, and the posts it kept. It moves with a click.
   const chosen = uploaded.filter((p) => choices[p] !== 'left_out').length + Object.entries(choices).filter(([p, c]) => c === 'kept' && !uploaded.includes(p)).length;
   // A library the team chose is not picked per platform, so those lines are not shown for it.
-  const showDesignLines = designLines.length > 0 && owner !== 'person';
+  const showDesignLines = designTiles.length > 0 && owner !== 'person';
   const whose = ownerLine(step);
   const progress = chosenLine(owner, chosen);
 
@@ -225,23 +228,26 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
 
   return <Card>
     <CardHeading
-      title="Brand references from social posts"
-      description="The references this client's designs build on, and the look learned from them. Everyday posts from the client's own accounts are picked every week; posts made for a holiday, an awareness day, an event, a named person or a contest are left out. When your team chooses 3 or more references, designs use only those."
+      title={<>Brand references <InfoTip label="About brand references" text="Everyday posts from the client's accounts, picked every week. Posts made for an occasion are left out. With 3 or more team picks, designs use only those." /></>}
     />
-    <CardContent className="space-y-3">
-      {status && (busy ? <p role="status" className="t-secondary">{status}</p> : <p className="t-label">{status}</p>)}
-      {whose && <p className="t-secondary">{whose}</p>}
-      {progress && <p className="t-secondary">{progress}</p>}
-      {look && <p className="t-secondary">{look}</p>}
-      {(showDesignLines || voiceLines.length > 0) && <div className="grid gap-3 sm:grid-cols-2">
-        {showDesignLines && <div className="space-y-1">
-          <p className="t-label">Designs</p>
-          {designLines.map((line) => <p key={line} className="t-secondary">{line}</p>)}
-        </div>}
-        {voiceLines.length > 0 && <div className="space-y-1">
-          <p className="t-label">Copy</p>
-          {voiceLines.map((line) => <p key={line} className="t-secondary">{line}</p>)}
-        </div>}
+    <CardContent className="space-y-4">
+      {/* Where the check stands, as badges; the full sentence is read out once. */}
+      {(badges.length > 0 || whose || progress || look) && <div className="flex flex-wrap items-center gap-2">
+        {status && <span role={busy ? 'status' : undefined} className="sr-only">{status}</span>}
+        {badges.map((b) => <StatusPill key={b.text} tone={b.tone} icon={b.busy ? <Loader2 className="animate-spin" aria-hidden /> : undefined}><span aria-hidden>{b.text}</span></StatusPill>)}
+        {whose && <Hint text={whose}><span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <StatusPill icon={<Users aria-hidden />}>{owner === 'person' ? 'Team picks only' : 'Everyday posts'}<span className="sr-only">{whose}</span></StatusPill>
+        </span></Hint>}
+        {progress && <Hint text={progress}><span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <StatusPill tone="accent">{chosen} of 3 picked<span className="sr-only">{progress}</span></StatusPill>
+        </span></Hint>}
+        {look && <Hint text={look}><span tabIndex={0} className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <StatusPill tone="accent" icon={<Sparkles aria-hidden />}>New look<span className="sr-only">{look}</span></StatusPill>
+        </span></Hint>}
+      </div>}
+      {(showDesignLines || voiceTiles.length > 0) && <div className="flex flex-wrap gap-x-6 gap-y-3">
+        {showDesignLines && <TileRow label="Designs" tiles={designTiles} />}
+        {voiceTiles.length > 0 && <TileRow label="Copy" tiles={voiceTiles} />}
       </div>}
       {notSaved && <p role="status" className="t-secondary">That choice is not saved yet.</p>}
       {shown.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">{shown.map((e) => {
@@ -284,4 +290,22 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
       </details>}
     </CardContent>
   </Card>;
+}
+
+/** A row of per-platform tiles: the platform's icon and how many posts it has toward its own rules, green once it has them. */
+function TileRow({ label, tiles }: { label: string; tiles: PlatformTile[] }) {
+  return <div className="space-y-1.5">
+    <p className="t-label">{label}</p>
+    <ul className="flex flex-wrap gap-2">
+      {tiles.map((t) => <li key={t.platform}>
+        <Hint text={t.line}>
+          <span tabIndex={0} data-platform-tile={t.platform} data-ready={t.ready ? 'true' : 'false'} className={`inline-flex items-center gap-2 rounded-[12px] border px-2.5 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${t.ready ? 'border-success/25 bg-success/10 text-success' : 'border-white/[0.08] bg-[rgba(255,255,255,0.03)] text-muted-foreground'}`}>
+            <PlatformIcon platform={t.platform} className="h-4 w-4" />
+            <span aria-hidden className="t-badge">{`${platformName(t.platform)} ${t.count}/${t.target}`}</span>
+            <span className="sr-only">{t.line}</span>
+          </span>
+        </Hint>
+      </li>)}
+    </ul>
+  </div>;
 }

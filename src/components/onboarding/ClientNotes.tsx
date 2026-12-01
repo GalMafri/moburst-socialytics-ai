@@ -13,10 +13,11 @@
 // Staff only; the tables and the bucket allow staff with write access.
 
 import { useCallback, useRef, useState } from "react";
+import { InfoTip } from "@/components/ui/hint";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Loader2, Upload, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { Section } from "@/components/ui/section";
+import { SetupSection } from "@/components/onboarding/SetupSection";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { Badge } from "@/components/ui/badge";
@@ -207,11 +208,10 @@ export function ClientNotes({ clientId, clientName, brandNotes, timeZone }: {
   const pointsOf = (noteId: string) => (data?.points ?? []).filter((p) => p.note_id === noteId);
 
   return (
-    <Section
-      layout="split"
+    <SetupSection
       eyebrow="Notes"
       title="Client notes"
-      description={`Meeting notes, feedback and files from ${clientName || "the client"}. Every post written for them follows what these say, the newest first.`}
+      description={`Notes and files from ${clientName || "the client"}. Every post follows them, newest first.`}
     >
       <div className="space-y-2">
         <Label htmlFor="client-note-text">Add a note</Label>
@@ -234,8 +234,9 @@ export function ClientNotes({ clientId, clientName, brandNotes, timeZone }: {
         onDrop={drop}
         className={`glass-inner p-inner space-y-2 border border-dashed ${dragging ? "border-primary" : "border-white/10"}`}
       >
-        <p className="t-secondary">
-          Drop files or a folder here: PDF, Word, Excel, CSV, text, Markdown, or PNG and JPG screenshots, up to 20 MB each and {NOTE_FILES_AT_ONCE} at a time. Each file becomes its own note.
+        <p className="t-secondary flex items-center gap-2">
+          Drop files or a folder here
+          <InfoTip label="About note files" text={`PDF, Word, Excel, CSV, text, Markdown, PNG or JPG. Up to 20 MB each, ${NOTE_FILES_AT_ONCE} at a time. Each file is its own note.`} />
         </p>
         <label className="inline-flex">
           <input type="file" multiple accept={ACCEPT} className="sr-only" onChange={choose} disabled={!!uploading} />
@@ -372,6 +373,6 @@ export function ClientNotes({ clientId, clientName, brandNotes, timeZone }: {
           if (note) await send({ action: "remove_note", note_id: note.id });
         }}
       />
-    </Section>
+    </SetupSection>
   );
 }

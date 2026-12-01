@@ -318,6 +318,24 @@ describe('whose library it is', () => {
 
   it('says in the card what is picked, what is left out, and when the team owns the library', async () => {
     mount();
-    expect(await screen.findByText("The references this client's designs build on, and the look learned from them. Everyday posts from the client's own accounts are picked every week; posts made for a holiday, an awareness day, an event, a named person or a contest are left out. When your team chooses 3 or more references, designs use only those.")).toBeInTheDocument();
+    // The rule is in the info icon beside the title, not a paragraph.
+    const info = await screen.findByRole('button', { name: 'About brand references' });
+    fireEvent.focus(info);
+    expect((await screen.findAllByText("Everyday posts from the client's accounts, picked every week. Posts made for an occasion are left out. With 3 or more team picks, designs use only those.")).length).toBeGreaterThan(0);
+  });
+
+  it('shows each platform as a small tile, green once it has its own design rules', async () => {
+    mount();
+    await screen.findByText(/Checked for new posts/);
+    const tile = (p: string) => document.querySelector(`[data-platform-tile="${p}"]`) as HTMLElement;
+    expect(tile('Instagram').dataset.ready).toBe('true');
+    expect(tile('Instagram').textContent).toContain('Instagram 4/4');
+    expect(tile('Instagram').className).toContain('text-success');
+    expect(tile('TikTok').dataset.ready).toBe('false');
+    expect(tile('TikTok').textContent).toContain('TikTok 0/4');
+    expect(tile('LinkedIn').textContent).toContain('LinkedIn 2/4');
+    // The check's state is badges: when the posts were checked and when the look was learned.
+    expect(screen.getByText('Checked Nov 2')).toBeInTheDocument();
+    expect(screen.getByText('Look learned Oct 28, 11 posts')).toBeInTheDocument();
   });
 });
