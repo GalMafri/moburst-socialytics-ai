@@ -160,6 +160,11 @@ describe('the week band', () => {
     render(<QueryClientProvider client={qc}><WeekPlanBand plan={p} today={TODAY} canAct={canAct} hasPosts={false} onChanged={onChanged} /></QueryClientProvider>);
     return onChanged;
   };
+  /** The week's More menu holds Revise this week and Remove this week's plan. */
+  const openMore = async () => {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More week actions' }), { key: 'Enter' });
+    return screen.findByRole('menu');
+  };
 
   it('shows the planning with its progress, and stops it after a question', async () => {
     f.stopAnswer = { data: { plan: plan({ status: 'canceled', canceled_at: '2026-11-03T12:00:00Z' }) }, error: null };
@@ -187,13 +192,25 @@ describe('the week band', () => {
     f.stopAnswer = { data: { plan: plan({ status: 'canceled', ready_at: '2026-11-03T09:10:00Z' }) }, error: null };
     const onChanged = band(plan({ status: 'ready', ready_at: '2026-11-03T09:10:00Z' }));
     expect(screen.getByText('Planned')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Revise this week' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: "Remove this week's plan" }));
+    // The week's other actions sit in its More menu, Remove styled as destructive.
+    expect(screen.queryByRole('button', { name: 'Revise this week' })).toBeNull();
+    const menu = await openMore();
+    expect(within(menu).getByRole('menuitem', { name: 'Revise this week' })).toBeTruthy();
+    const remove = within(menu).getByRole('menuitem', { name: "Remove this week's plan" });
+    expect(remove.className).toMatch(/text-destructive/);
+    fireEvent.click(remove);
     expect(await screen.findByText("Remove this week's plan?")).toBeTruthy();
     expect(screen.getByText(/Posts nobody has edited, designed or scheduled leave the calendar\. Posts someone worked on stay/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove the plan' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ status: 'canceled' })));
     expect(f.invokes).toEqual([{ name: 'calendar-posts', action: 'stop_plan', plan_id: 'plan-9' }]);
+  });
+
+  it('opens the revise dialog from the More menu', async () => {
+    band(plan({ status: 'ready', ready_at: '2026-11-03T09:10:00Z' }));
+    fireEvent.click(within(await openMore()).getByRole('menuitem', { name: 'Revise this week' }));
+    expect(await screen.findByLabelText('What should change')).toBeTruthy();
+    expect(screen.getByText('Revise the week of Nov 9')).toBeTruthy();
   });
 
   it('shows a revision with its note and no stop', () => {
@@ -235,7 +252,7 @@ describe('the week band', () => {
 
   it("says the plan is not removed yet when the server turns the removal down", async () => {
     band(plan({ status: 'ready', ready_at: '2026-11-03T09:10:00Z' }));
-    fireEvent.click(screen.getByRole('button', { name: "Remove this week's plan" }));
+    fireEvent.click(within(await openMore()).getByRole('menuitem', { name: "Remove this week's plan" }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove the plan' }));
     expect(await screen.findByText('Not removed yet.')).toBeTruthy();
   });

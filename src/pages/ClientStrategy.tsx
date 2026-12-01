@@ -25,7 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { newestEdit, shownValue, type PageStrategy, type StrategyEdit } from "@/lib/strategyView";
 import { StrategyHeader } from "@/components/strategy/StrategyHeader";
 import { GoalCards, PlanTiles } from "@/components/strategy/GoalCards";
-import { Measures, PlatformStart } from "@/components/strategy/Baseline";
+import { Measures, PlatformStart, useCompetitorSites } from "@/components/strategy/Baseline";
 import { AudienceCard, PositioningCard } from "@/components/strategy/AudiencePosition";
 import { MixChart, PillarCard } from "@/components/strategy/PillarMix";
 import { NotNow, PlatformCard } from "@/components/strategy/PlatformCard";
@@ -61,8 +61,10 @@ function ClientSwitcher({ value }: { value: string }) {
 }
 
 /** The strategy's six sections, from the stored strategy and people's versions. */
-export function StrategyBody({ clientId, client, logo, strategy, edits, posts, onSaved }: {
+export function StrategyBody({ clientId, client, logo, strategy, edits, posts, onSaved, sites }: {
   clientId: string;
+  /** The chosen competitors' websites by name, for the icons on their bars. */
+  sites?: Map<string, string>;
   client: string;
   logo: string | null;
   strategy: PageStrategy;
@@ -94,7 +96,7 @@ export function StrategyBody({ clientId, client, logo, strategy, edits, posts, o
 
       <Section index={2} id="strategy-start" title="Where we start">
         <div className="grid gap-inner lg:grid-cols-2">
-          {live.map((p) => <PlatformStart key={p.key} client={client} p={p} />)}
+          {live.map((p) => <PlatformStart key={p.key} client={client} p={p} sites={sites} logo={logo} />)}
         </div>
         <Measures {...section("measures")} platforms={platforms} goals={goals} />
       </Section>
@@ -134,6 +136,7 @@ export default function ClientStrategy() {
   const { id } = useParams();
   const navigate = useNavigate();
   const contentRef = useRef<HTMLDivElement>(null);
+  const sites = useCompetitorSites(id ?? "");
 
   const client = useQuery({
     queryKey: ["strategy-client", id],
@@ -206,7 +209,7 @@ export default function ClientStrategy() {
         <EmptyState icon={Compass} title="No strategy yet" description="The strategy appears here as soon as it is written." />
       ) : (
         <div ref={contentRef} className="space-y-section">
-          <StrategyBody clientId={id!} client={name} logo={logo} strategy={s} edits={edits.data ?? []} posts={posts.data ?? []} onSaved={() => edits.refetch()} />
+          <StrategyBody clientId={id!} client={name} logo={logo} strategy={s} edits={edits.data ?? []} posts={posts.data ?? []} onSaved={() => edits.refetch()} sites={sites} />
         </div>
       )}
     </AppLayout>

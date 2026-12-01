@@ -64,4 +64,32 @@ describe("a calendar card", () => {
     expect(screen.queryByText(/animated text/)).toBeNull();
     expect(screen.getByText("Video")).toBeTruthy();
   });
+
+  it("shows the design in the shape the post is seen in, cover-fitted", () => {
+    const shape = (post: Record<string, unknown>) => {
+      const { container, unmount } = render(<PostCard post={post} iteration={designed} status="designed" onOpen={() => {}} />);
+      const box = screen.getByTestId("post-card-media");
+      const img = container.querySelector("img")!;
+      const out = { box: box.className, fit: img.className };
+      unmount();
+      return out;
+    };
+    const instagram = shape({ platform: "Instagram", format: "Single image", copy: "x" });
+    expect(instagram.box).toContain("aspect-[4/5]");
+    expect(instagram.fit).toContain("object-cover");
+    expect(instagram.box).not.toContain("aspect-[16/10]");
+    expect(shape({ platform: "LinkedIn", format: "Single image", copy: "x" }).box).toContain("aspect-square");
+    expect(shape({ platform: "Instagram", format: "Reel", copy: "x" }).box).toContain("aspect-[9/16]");
+  });
+
+  it("keeps the pillar to one line, shows the reason as an icon pill, and drops the read-more cue", () => {
+    const post = { ...feed, pillar: "Victory Vault - Case Studies & Wins, the very long pillar name", _reasons: [{ type: "performance", label: "Your Facebook image post from Oct 22 got 2.5x your usual engagement." }] };
+    render(<PostCard post={post} iteration={designed} status="designed" onOpen={() => {}} />);
+    expect(screen.getByText(post.pillar).className).toContain("truncate");
+    const pill = screen.getByTestId("post-reason-pill");
+    expect(pill.textContent).toContain("Performance");
+    // The reason's words are in its tooltip (and read out with the pill), not a line on the card.
+    expect(pill.querySelector(".sr-only")?.textContent).toContain("2.5x your usual engagement");
+    expect(screen.queryByText("Open to read the full copy")).toBeNull();
+  });
 });

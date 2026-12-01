@@ -73,4 +73,33 @@ describe("one post's send state on the Schedule tab and in the dialog", () => {
     const dialog = await screen.findByRole("dialog", { name: /Send to Sprout/ });
     expect(await within(dialog).findByText("This post is being sent to Sprout.")).toBeTruthy();
   });
+
+  it("shows a summary card of the post above Send to Sprout: its platform, format, date and time", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+        <MemoryRouter><PostPanel open onOpenChange={() => {}} post={{ ...post, date_label: "2026-12-02" }} postIterations={[{ id: "it-1", media_urls: ["https://x.test/d.png"], is_selected: true, variant_angle: "Design option 1" } as any]} clientId="c1" reportId="r1" clientTimezone="UTC" /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Schedule" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Schedule" }));
+    const card = await screen.findByTestId("schedule-summary");
+    expect(within(card).getByText("LinkedIn Single image")).toBeTruthy();
+    expect(within(card).getByText("Dec 2")).toBeTruthy();
+    expect(within(card).getByText("3:00 PM UTC")).toBeTruthy();
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("https://x.test/d.png");
+    // The summary comes before the send button.
+    expect(card.compareDocumentPosition(screen.getByRole("button", { name: "Send to Sprout" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("puts the design in use at the top of the Copy tab, one press from the Design tab", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+        <MemoryRouter><PostPanel open onOpenChange={() => {}} post={post} postIterations={[{ id: "it-1", media_urls: ["https://x.test/d.png"], is_selected: true, variant_angle: "Design option 1" } as any]} clientId="c1" reportId="r1" clientTimezone="UTC" /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const open = await screen.findByRole("button", { name: "Open the design" });
+    expect(open.querySelector("img")?.getAttribute("src")).toBe("https://x.test/d.png");
+    fireEvent.click(open);
+    expect(await screen.findByRole("tab", { name: "Design", selected: true })).toBeTruthy();
+  });
 });

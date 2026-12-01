@@ -109,3 +109,25 @@ describe("a saved-profiles read that failed", () => {
     expect(screen.queryAllByText("Loading saved profiles…")).toHaveLength(0);
   });
 });
+
+describe("the candidate cards", () => {
+  it("show a confirmed set's figures, and each reason on one line with the whole of it kept", async () => {
+    const why = "A data-driven growth marketing agency serving startups to enterprise clients with similar full-funnel app and digital growth services";
+    resetDb({
+      clients: [{ id: "client", name: "Client" }],
+      competitor_sets: [{ id: "old", client_id: "client", status: "confirmed", created_at: "2026-10-01", confirmed_at: "2026-10-01" }],
+      competitors: ["a", "b", "c", "d"].map((id, i) => comp(id, "old", i < 3 ? { is_selected: true, selected_rank: i + 1, rationale: why } : { rationale: why })),
+      competitor_handles: ["a", "b", "c"].map(handle),
+    });
+    mountAt(CompetitorReview, "/clients/client/competitive");
+    const confirmed = (await screen.findByText("Confirmed")).closest("div")!.parentElement!;
+    expect(confirmed.textContent).toBe("Confirmed3of 3");
+    expect(screen.getByText("Proposed").closest("div")!.parentElement!.textContent).toBe("Proposed4");
+    const reasons = screen.getAllByText(why);
+    expect(reasons).toHaveLength(4);
+    for (const r of reasons) expect(r.className).toMatch(/truncate/);
+    const card = screen.getAllByText("Company a").map((e) => e.closest(".glass-inner")).find((c) => c?.querySelector("img"))!;
+    expect(within(card as HTMLElement).getByText(why)).toBeInTheDocument();
+    expect(card.querySelector("img")).toHaveAttribute("src", "https://www.google.com/s2/favicons?domain=a.example&sz=32");
+  });
+});

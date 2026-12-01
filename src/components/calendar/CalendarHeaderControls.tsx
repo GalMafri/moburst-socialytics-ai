@@ -7,6 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useActiveClients } from "@/lib/activeClients";
 import { Button } from "@/components/ui/button";
+import { StatusPill } from "@/components/ui/hint";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addDays, weekCountLabel, weekLabel } from "@/lib/calendarPosts";
 
@@ -45,9 +46,9 @@ export function WeekNav({ week, thisWeek, posts, onGo, children }: { week: strin
         </Button>
       </div>
       <h2 className="t-h3 px-1" aria-live="polite">{weekLabel(week)}</h2>
-      <span className="t-label rounded-full bg-[rgba(255,255,255,0.06)] px-2.5 py-0.5">{weekCountLabel(posts, week === thisWeek)}</span>
+      <StatusPill>{weekCountLabel(posts, week === thisWeek)}</StatusPill>
       {week !== thisWeek && <Button variant="ghost" size="sm" onClick={() => onGo(thisWeek)}>This week</Button>}
-      {children && <div className="flex flex-wrap items-center gap-3 sm:ml-auto">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{children}</div>}
     </nav>
   );
 }

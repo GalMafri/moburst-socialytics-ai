@@ -25,4 +25,19 @@ const TooltipContent = React.forwardRef<
 ));
 TooltipContent.displayName = TooltipPrimitive.Content.displayName;
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider };
+/**
+ * A short label whose full text shows on hover or focus. It carries its own
+ * provider, so it works on any screen and in a test without one around it.
+ */
+function Hint({ text, children, side = "top" }: { text: React.ReactNode; children: React.ReactElement; side?: "top" | "right" | "bottom" | "left" }) {
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip>
+        <TooltipTrigger asChild>{children}</TooltipTrigger>
+        <TooltipContent side={side} className="max-w-xs t-label !text-white">{text}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, Hint };

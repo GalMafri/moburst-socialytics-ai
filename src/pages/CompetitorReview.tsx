@@ -32,6 +32,9 @@ import { track } from "@/lib/telemetry";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Section } from "@/components/ui/section";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { Favicon } from "@/components/ui/favicon";
+import { Hint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -544,6 +547,11 @@ export default function CompetitorReview() {
     (profileChecks[c.id]?.state || c.profile_detection?.status) === "unverified" &&
     !(handlesByCompetitor.get(c.id) || []).some(isReviewReadyHandle);
   const unverifiedCount = (competitors || []).filter(isUnverified).length;
+  // Profiles read: from the confirmed set's reads once Socialytics reads them, otherwise none of the profiles found yet.
+  const liveReads = (readProfiles.data ?? []).filter((r) => r.active !== false);
+  const profilesRead = liveReads.length
+    ? { read: liveReads.filter((r) => r.last_read_status === "done").length, total: liveReads.length }
+    : { read: 0, total: (handles || []).filter((h) => h.is_active).length };
 
   if (!canRunAnalysis) return <Navigate to="/" replace />;
 
@@ -739,45 +747,51 @@ export default function CompetitorReview() {
         {/* Candidate list */}
         {currentSet && (competitors?.length ?? 0) > 0 ? (
           <Section
-            layout="split"
-            eyebrow="Candidates"
-            title={`${competitors!.length} proposed`}
-            description={isDraft ? "The first three selected, in the order selected, are the ones analyzed." : "The confirmed selection, locked until it is reopened."}
-            meta={unverifiedCount > 0 ? (
-              <p>{countOf(unverifiedCount, "suggestion")} {unverifiedCount === 1 ? "is" : "are"} unverified and left out of the selection. Your confirmed competitors have not changed.</p>
-            ) : undefined}
+            title="Candidates"
+            meta={isDraft ? "First three selected are analyzed, in order" : "Locked until reopened"}
             action={unverifiedCount > 0 ? (
               <Button variant="outline" size="sm" onClick={() => setShowUnverified(v => !v)}>{showUnverified ? "Hide unverified suggestions" : "Show unverified suggestions"}</Button>
             ) : undefined}
           >
+            <StatGrid min={180}>
+              <StatCard label="Proposed" value={competitors!.length} />
+              <StatCard label={isDraft ? "Selected" : "Confirmed"} value={selected.length} sub="of 3" accent={!isDraft && selected.length > 0} />
+              <StatCard label="Profiles read" value={profilesRead.read} sub={`of ${profilesRead.total}`} />
+            </StatGrid>
+            {unverifiedCount > 0 && (
+              <p className="t-label">{countOf(unverifiedCount, "suggestion")} {unverifiedCount === 1 ? "is" : "are"} unverified and left out of the selection.</p>
+            )}
+            <div className="grid gap-inner md:grid-cols-2 2xl:grid-cols-3">
               {competitors!.filter(c => showUnverified || !isUnverified(c)).map((c) => {
                 const profileCheck = profileChecks[c.id] || (c.profile_detection ? { state: c.profile_detection.status === "running" ? (liveProfileCheck(c) ? "searching" : "stalled") : c.profile_detection.status, detail: c.profile_detection.detail } : undefined);
                 const compHandles = (handlesByCompetitor.get(c.id) || []).filter((h) => h.is_active);
                 return (
                   <div
                     key={c.id}
-                    className={cn("glass-inner p-inner", c.is_selected && "is-selected")}
+                    className={cn("glass-inner p-inner flex min-w-0 flex-col", c.is_selected && "is-selected")}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="t-h4" title={c.name}>{displayCompanyName(c.name)}</span>
-                          {c.source === "manual" && <Badge variant="outline">Added by hand</Badge>}
-                          {isUnverified(c) ? <Badge variant="outline">Unverified suggestion</Badge> : typeof c.similarity_score === "number" && (
-                            <Badge variant="secondary">{Math.round(c.similarity_score * 100)}% match</Badge>
+                      <div className="flex min-w-0 items-start gap-3">
+                        {c.website_url ? <Favicon url={c.website_url} className="mt-0.5 h-8 w-8 p-1" /> : <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-white/10 t-label !text-white" aria-hidden>{displayCompanyName(c.name).slice(0, 2).toUpperCase()}</span>}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="t-h4" title={c.name}>{displayCompanyName(c.name)}</span>
+                            {c.source === "manual" && <Badge variant="outline">Added by hand</Badge>}
+                            {isUnverified(c) ? <Badge variant="outline">Unverified suggestion</Badge> : typeof c.similarity_score === "number" && (
+                              <Badge variant="secondary">{Math.round(c.similarity_score * 100)}% match</Badge>
+                            )}
+                          </div>
+                          {c.website_url && (
+                            <a
+                              href={c.website_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="t-label hover:text-white underline-offset-2 hover:underline inline-flex items-center min-h-[24px]"
+                            >
+                              {c.website_url.replace(/^https?:\/\/(www\.)?/, "")}
+                            </a>
                           )}
                         </div>
-                        {c.website_url && (
-                          <a
-                            href={c.website_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="t-label hover:text-white underline-offset-2 hover:underline inline-flex items-center min-h-[24px]"
-                          >
-                            {c.website_url.replace(/^https?:\/\/(www\.)?/, "")}
-                          </a>
-                        )}
-                        {c.rationale && <p className="t-secondary mt-1">{c.rationale}</p>}
                       </div>
                       {isDraft && (
                         <div className="flex items-center gap-2 shrink-0">
@@ -801,9 +815,14 @@ export default function CompetitorReview() {
                         </div>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 mt-3">
+                    {c.rationale && (
+                      <Hint text={c.rationale}>
+                        <p className="t-secondary mt-2 truncate" tabIndex={0}>{c.rationale}</p>
+                      </Hint>
+                    )}
+                    <div className="flex flex-wrap gap-2 mt-3">
                       {compHandles.map((h) => (
-                        <div key={h.id} className="glass-inner flex min-w-0 items-center gap-2 pl-3 pr-1 py-1">
+                        <div key={h.id} className="glass-inner flex min-w-0 max-w-full items-center gap-2 pl-2 pr-1 py-0.5">
                           <a href={h.profile_url || undefined} target="_blank" rel="noreferrer" className="flex min-w-0 flex-1 items-center gap-2 py-1" title={`${prettyPlatformName(h.platform)}: ${profileName(h, c.name)}`}>
                             <PlatformBadge platform={h.platform} size="sm" />
                             <span className="min-w-0 flex flex-col">
@@ -888,6 +907,7 @@ export default function CompetitorReview() {
                   </div>
                 );
               })}
+            </div>
           </Section>
         ) : competitorsFailed ? (
           <LoadRetry context="competitors" error={competitorsError} onRetry={() => refetchCompetitors()} />

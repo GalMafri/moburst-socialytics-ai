@@ -10,7 +10,8 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Wand2 } from "lucide-react";
+import { CheckCircle2, Clock, Loader2, Wand2 } from "lucide-react";
+import { Hint, StatusPill } from "@/components/ui/hint";
 import { toast } from "sonner";
 import { NOT_YET, NotYet, useNotYet } from "@/components/ui/not-yet";
 import { useAuth } from "@/hooks/useAuth";
@@ -86,23 +87,40 @@ export function DesignWeekBand({ clientId, clientName, week }: { clientId: strin
 
   if (!active && !designed && !waiting && !offered && !notYet.line) return null;
 
+  const previewId = `design-week-preview-${week}`;
+  const previewLines = offered ? [previewLine(counts!, credits, minutes), filming].filter((l): l is string => !!l) : [];
+
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-2">
       {active && progress && (
-        <p role="status" className="t-secondary flex items-center gap-2">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {progressLine(progress)}
-        </p>
+        <span role="status">
+          <StatusPill tone="accent" icon={<Loader2 className="animate-spin" aria-hidden />}>{progressLine(progress)}</StatusPill>
+        </span>
       )}
-      {designed > 0 && <p className="t-secondary">{doneLine(designed, isMoburstStaff && run && preview?.run_id === run.id ? preview.credits_used : null)}</p>}
-      {waiting && <p className="t-secondary">{waiting}</p>}
-      {offered && <p className="t-secondary">{previewLine(counts!, credits, minutes)}</p>}
-      {filming && <p className="t-secondary">{filming}</p>}
+      {designed > 0 && (
+        <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />}>
+          {doneLine(designed, isMoburstStaff && run && preview?.run_id === run.id ? preview.credits_used : null)}
+        </StatusPill>
+      )}
+      {waiting && (
+        <StatusPill tone="warning" icon={<Clock aria-hidden />} title={waiting} className="max-w-[40ch]">
+          <span className="truncate">{waiting}</span>
+        </StatusPill>
+      )}
       {notYet.line && <NotYet>{notYet.line}</NotYet>}
       {offered && (
-        <Button size="sm" onClick={press} disabled={busy}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5 mr-1.5" />}
-          {buttonLabel(n)}
-        </Button>
+        <>
+          {/* What a press would design is the button's description: read out with it, and shown on hover. */}
+          <span id={previewId} className="sr-only">
+            {previewLines.map((line) => <span key={line}>{line} </span>)}
+          </span>
+          <Hint text={<span className="block space-y-1">{previewLines.map((line) => <span key={line} className="block">{line}</span>)}</span>}>
+            <Button size="sm" variant="outline" onClick={press} disabled={busy} aria-describedby={previewId}>
+              {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5 mr-1.5" />}
+              {buttonLabel(n)}
+            </Button>
+          </Hint>
+        </>
       )}
       {stoppable && (
         <Button size="sm" variant="outline" onClick={() => setConfirming(true)}>
@@ -113,7 +131,7 @@ export function DesignWeekBand({ clientId, clientName, week }: { clientId: strin
         open={confirming}
         onOpenChange={setConfirming}
         title="Stop designing the rest of this week?"
-        description="Posts that haven't started are left without a design. Posts already being designed finish, and each can be stopped on its own post."
+        description="Posts not started stay without a design. Posts already in progress finish."
         confirmLabel="Stop the rest"
         onConfirm={async () => { setConfirming(false); await stop(); }}
       />

@@ -138,7 +138,7 @@ describe('Add a Story, in the post\'s header', () => {
     expect(button.closest('h2')).toHaveTextContent('Single image');
     cleanup();
     panel(feedPost({ platform: 'LinkedIn' }), [design('post:f')]);
-    await screen.findByText('Made in your brand\'s style, with your logo and the post\'s words.');
+    await screen.findByText('Regenerate', { selector: 'button' });
     expect(screen.queryByRole('button', { name: 'Add a Story' })).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe('Add a Story, in the post\'s header', () => {
 
   it('is not offered on a report\'s own board, whose posts are not on the calendar', async () => {
     panel(feedPost({ _calendarPostId: undefined, _calendarPostKey: '["report-1",0,0]' }), [design('["report-1",0,0]')]);
-    await screen.findByText('Made in your brand\'s style, with your logo and the post\'s words.');
+    await screen.findByText('Regenerate', { selector: 'button' });
     expect(screen.queryByRole('button', { name: 'Add a Story' })).toBeNull();
   });
 

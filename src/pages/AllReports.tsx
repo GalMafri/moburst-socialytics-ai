@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
+import { ClientLogo } from "@/components/clients/ClientLogo";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -15,7 +16,7 @@ import { Eye, Crosshair, FileText } from "lucide-react";
 import { OpenPresentationButton, ReportActions } from "@/components/reports/ReportActions";
 import { firstRunSentence, formatDate, formatDateTime, formatRange, listedRuns } from "@/lib/display";
 import { landscapeLabel } from "@/lib/competitiveStatus";
-import { useActiveClients } from "@/lib/activeClients";
+import { LOGO_SURFACE_SELECT, useActiveClients } from "@/lib/activeClients";
 import { useNextRun } from "@/lib/nextRun";
 import { listedMonthlyReports } from "@/lib/reportRun";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,6 +24,31 @@ import { StrategyOnlyNotice } from "@/components/clients/StrategyOnly";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 
 type MonthlyListRow = { id: string; client_id: string; status: string | null; created_at: string; date_range_start: string | null; date_range_end: string | null; gamma_url: string | null; report_period?: unknown; clients: unknown };
+
+/** A run's state in its colour: ready green, running blue, held amber. */
+const TONE: Record<string, StatusTone> = { ready: "success", running: "info", scheduled: "neutral", held: "warning" };
+
+/** A row that opens its report when clicked anywhere but on its own buttons, links and dialogs. */
+function openOnRowClick(open: (() => void) | null) {
+  if (!open) return {};
+  return {
+    className: "cursor-pointer",
+    onClick: (e: MouseEvent) => {
+      if ((e.target as HTMLElement).closest("a,button,input,select,textarea,[role=dialog],[role=alertdialog],[role=menu],[role=menuitem]")) return;
+      open();
+    },
+  };
+}
+
+function ClientCell({ client }: { client: { name: string; logo_url?: string | null } | null | undefined }) {
+  if (!client) return null;
+  return (
+    <span className="flex min-w-0 items-center gap-3">
+      <ClientLogo client={client} size="compact" className="max-w-[4rem]" />
+      <span className="truncate">{client.name}</span>
+    </span>
+  );
+}
 
 export default function AllReports() {
   const navigate = useNavigate();
@@ -62,7 +88,7 @@ export default function AllReports() {
       for (let from = 0; ; from += CHUNK) {
         let query = supabase
           .from("reports")
-          .select<string, MonthlyListRow>("id, client_id, status, created_at, date_range_start, date_range_end, gamma_url, report_period:report_data->report_period, clients(id, name)")
+          .select<string, MonthlyListRow>(`id, client_id, status, created_at, date_range_start, date_range_end, gamma_url, report_period:report_data->report_period, clients(id, name, logo_url, ${LOGO_SURFACE_SELECT})`)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, from + CHUNK - 1);
@@ -92,7 +118,7 @@ export default function AllReports() {
       for (let from = 0; ; from += CHUNK) {
         let query = supabase
           .from("competitive_reports")
-          .select("id, client_id, status, created_at, date_range_start, date_range_end, duration_minutes, gamma_url, report_data, clients(id, name)")
+          .select(`id, client_id, status, created_at, date_range_start, date_range_end, duration_minutes, gamma_url, report_data, clients(id, name, logo_url, ${LOGO_SURFACE_SELECT})`)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, from + CHUNK - 1);
@@ -163,18 +189,18 @@ export default function AllReports() {
                     </TableHeader>
                     <TableBody>
                       {reports?.slice(0, 50).map((r: any) => (
-                        <TableRow key={r.id}>
-                          <TableCell className="font-medium t-body">{r.clients?.name ?? ""}</TableCell>
+                        <TableRow key={r.id} {...openOnRowClick(r.display.state === "ready" ? () => navigate(`/clients/${r.clients?.id}/reports/${r.id}`) : null)}>
+                          <TableCell className="font-medium t-body"><ClientCell client={r.clients} /></TableCell>
                           <TableCell className="t-body">{formatDate(r.created_at)}</TableCell>
                           <TableCell>
-                            <Badge variant={r.display.variant}>{r.display.label}</Badge>
+                            <StatusBadge tone={TONE[r.display.state] ?? "neutral"}>{r.display.label}</StatusBadge>
                           </TableCell>
                           <TableCell className="t-secondary">
                             {formatRange({ start: r.date_range_start, end: r.date_range_end })}
                           </TableCell>
                           <TableCell>
                             {r.gamma_url ? (
-                              <OpenPresentationButton url={r.gamma_url} />
+                              <OpenPresentationButton url={r.gamma_url} iconOnly />
                             ) : r.display.state === "running" ? (
                               <span className="t-secondary">Being made</span>
                             ) : null}
@@ -234,11 +260,11 @@ export default function AllReports() {
                         const rd = (r.report_data || {}) as any;
                         const period = formatRange(rd.period) || formatRange({ start: r.date_range_start, end: r.date_range_end });
                         return (
-                          <TableRow key={r.id}>
-                            <TableCell className="font-medium t-body">{r.clients?.name ?? ""}</TableCell>
+                          <TableRow key={r.id} {...openOnRowClick(r.display.state === "ready" ? () => navigate(`/clients/${r.client_id}/competitive/reports/${r.id}`) : null)}>
+                            <TableCell className="font-medium t-body"><ClientCell client={r.clients} /></TableCell>
                             <TableCell className="t-body">{formatDateTime(r.created_at)}</TableCell>
                             <TableCell>
-                              <Badge variant={r.display.variant}>{r.display.label}</Badge>
+                              <StatusBadge tone={TONE[r.display.state] ?? "neutral"}>{r.display.label}</StatusBadge>
                             </TableCell>
                             <TableCell className="t-secondary">{period}</TableCell>
                             <TableCell className="t-secondary">{rd.landscape?.name ? landscapeLabel(rd.landscape.name) : ""}</TableCell>

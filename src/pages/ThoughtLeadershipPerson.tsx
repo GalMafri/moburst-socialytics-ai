@@ -1,48 +1,78 @@
 /**
- * A person's page (spec 7): the plan by week, the drafts, what was posted,
- * and what was learned about their voice and topics. A piece opens in its
- * editor beside the list. Opening the page puts the client's stuck work back
- * in line (client.sweep, no spend), and again once if a piece stays under way
- * for 5 minutes. Paid buttons show only while spend is on. The linked person
- * sees how many pieces wait for their approval.
+ * A person's page (spec 7): their figures, the plan and the drafts as a week
+ * grid of piece cards, what was posted, and what was learned about their
+ * voice and topics. A piece opens in its editor beside the list. Opening the
+ * page puts the client's stuck work back in line (client.sweep, no spend),
+ * and again once if a piece stays under way for 5 minutes. Paid buttons show
+ * only while spend is on. The linked person sees how many pieces wait for
+ * their approval. Extend the plan leads; the other person actions sit under
+ * More.
  */
 
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, CalendarPlus, ChevronRight, RefreshCw, Trash2, UserX } from "lucide-react";
+import { Archive, ArrowLeft, CalendarPlus, ExternalLink, FileText, Link2, PenLine, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
+import { MoreMenu } from "@/components/ui/more-menu";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { StatCard, StatGrid } from "@/components/ui/stat-card";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArticleEditor } from "@/components/thought-leadership/ArticleEditor";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
-import { PieceEditor } from "@/components/thought-leadership/PieceEditor";
+import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
-import { firstName, pieceStatusLabel, WORKING, type TlPiece } from "@/lib/thoughtLeadership";
+import { firstName, pieceStatusLabel, pieceStatusShort, pieceStatusTone, WORKING, type TlPiece } from "@/lib/thoughtLeadership";
 
 const WATCH_MS = 2 * 60_000;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const pieceTitle = (p: TlPiece) => p.title || p.hook || p.angle || p.topic || "Untitled";
-const kindLabel = (p: TlPiece) => (p.kind === "article" ? "Article" : p.planned_for ? `Post · ${DAYS[new Date(`${p.planned_for}T00:00:00Z`).getUTCDay()]}` : "Post");
+const dayOf = (iso: string) => DAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+const kindLabel = (p: TlPiece) => (p.kind === "article" ? "Article" : p.planned_for ? `Post · ${dayOf(p.planned_for)}` : "Post");
 
-function PieceRow({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
+/** True when an ISO time falls in the current calendar month. */
+function inThisMonth(iso: string | null | undefined, now = new Date()): boolean {
+  if (!iso) return false;
+  const d = new Date(iso);
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+}
+
+/** A piece as a calendar card: its picture, the day, the headline, the topic and its state. */
+function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
+  const title = pieceTitle(piece);
+  const Kind = piece.kind === "article" ? FileText : PenLine;
   return (
-    <li>
-      <button type="button" onClick={onOpen} className="glass-inner flex w-full items-center gap-4 p-inner text-left hover:bg-[rgba(255,255,255,0.04)]">
-        <span className="t-label w-24 shrink-0">{kindLabel(piece)}</span>
-        <span className="t-body min-w-0 flex-1 truncate">{pieceTitle(piece)}</span>
-        <Badge variant="secondary">{pieceStatusLabel(piece.status, first)}</Badge>
-        <ChevronRight className="h-4 w-4 text-[#b1b7c1]" aria-hidden />
+    <li className="min-w-0">
+      <button
+        type="button"
+        onClick={onOpen}
+        className="glass-inner hover-lift flex h-full w-full flex-col gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <PieceThumb piece={piece} />
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="t-label inline-flex min-w-0 items-center gap-1.5">
+            <Kind className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{piece.kind === "article" ? "Article" : "Post"}{piece.planned_for ? `, ${dayOf(piece.planned_for)} ${shortDate(piece.planned_for)}` : ""}</span>
+          </span>
+          <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>
+        </div>
+        <span className="w-full min-w-0 space-y-0.5">
+          <span className="t-h4 line-clamp-1 block" title={title}>{title}</span>
+          {piece.topic && <span className="t-label block truncate">{piece.topic}</span>}
+        </span>
       </button>
     </li>
   );
@@ -57,11 +87,14 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
   return [...weeks].sort(([a], [b]) => (a || "9999").localeCompare(b || "9999"));
 }
 
+const GRID = "grid gap-inner sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
+
 export default function ThoughtLeadershipPerson() {
   const { id, personId } = useParams();
   const { isMoburstStaff, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
+  const [linking, setLinking] = useState(false);
   const viewerId = useSessionUserId();
   const { spend } = useClientSweep(id);
   const [watchUntil, setWatchUntil] = useState(0);
@@ -76,33 +109,61 @@ export default function ThoughtLeadershipPerson() {
 
   const p = person.data;
   const first = firstName(p?.full_name);
+  const name = p ? p.full_name || p.linkedin_slug : "";
   const all = pieces.data ?? [];
   const planned = all.filter((x) => x.status !== "published" && x.status !== "discarded");
   const drafts = all.filter((x) => WORKING.includes(x.status) || x.status === "drafting");
   const published = all.filter((x) => x.status === "published").reverse();
+  const waitingAll = all.filter((x) => x.status === "waiting_approval").length;
+  const publishedThisMonth = published.filter((x) => inThisMonth(x.published_at)).length;
   const open = all.find((x) => x.id === openId) ?? null;
   const viewer = { id: viewerId, staff: !!isMoburstStaff };
   const watch = () => setWatchUntil(Date.now() + WATCH_MS);
   const proofOf = (x: TlPiece) => (proof.data ?? []).find((r) => r.id === x.proof_id) ?? null;
   const unread = [person, pieces].find((q) => q.isError && q.data === undefined);
-  const list = (rows: TlPiece[]) => <ul className="space-y-2">{rows.map((x) => <PieceRow key={x.id} piece={x} first={first} onOpen={() => setOpenId(x.id)} />)}</ul>;
+  const weeks = (rows: TlPiece[]) => byWeek(rows).map(([monday, list]) => (
+    <section key={monday || "undated"} className="space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
+      <h3 className="flex items-baseline gap-3">
+        <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
+        <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
+      </h3>
+      <ul className={GRID}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} onOpen={() => setOpenId(x.id)} />)}</ul>
+    </section>
+  ));
+
+  const deleteItem = isAdmin && (
+    <DropdownMenuItem className="text-destructive" onSelect={() => setDeleting(true)}>
+      <Trash2 className="h-4 w-4 mr-2" aria-hidden />Delete person
+    </DropdownMenuItem>
+  );
 
   return (
     <AppLayout
-      title={p ? `${p.full_name || p.linkedin_slug}${p.role ? ` · ${p.role}` : ""}` : "Thought leadership"}
-      description={p?.headline ?? undefined}
+      title={p ? (
+        <span className="flex min-w-0 items-center gap-3">
+          <Avatar name={name} size="lg" />
+          <span className="min-w-0">
+            {name}
+            {p.role && <span className="t-h3 ml-2 font-normal text-[#b1b7c1]">{p.role}</span>}
+          </span>
+        </span>
+      ) : "Thought leadership"}
+      description={p?.headline ? <span className="line-clamp-2" title={p.headline}>{p.headline}</span> : undefined}
       meta={p && p.user_id && p.user_id === viewerId && waiting > 0 ? <Badge>{`${waiting} waiting for ${first}`}</Badge> : undefined}
       back={<Button asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
       actions={p && !p.archived_at ? (
         <>
-          {spend && <Button size="sm" variant="outline" disabled={!!busy} onClick={async () => { if ((await run("plan.extend", { person_id: p.id }))?.queued) watch(); }}><CalendarPlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />Extend the plan</Button>}
-          {spend && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden />Read posts again</Button>}
-          {isMoburstStaff && <LinkPersonDialog person={p} />}
-          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setArchiving(true)}><Archive className="h-3.5 w-3.5 mr-1.5" aria-hidden />Archive</Button>
-          {isAdmin && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Delete person</Button>}
+          {spend && <Button size="sm" disabled={!!busy} onClick={async () => { if ((await run("plan.extend", { person_id: p.id }))?.queued) watch(); }}><CalendarPlus aria-hidden />Extend the plan</Button>}
+          <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
+            {spend && <DropdownMenuItem onSelect={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>}
+            {isMoburstStaff && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
+            <DropdownMenuItem onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
+            {deleteItem && <DropdownMenuSeparator />}
+            {deleteItem}
+          </MoreMenu>
         </>
       ) : p && isAdmin ? (
-        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setDeleting(true)}><Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Delete person</Button>
+        <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>{deleteItem}</MoreMenu>
       ) : undefined}
     >
       {person.isLoading || pieces.isLoading ? (
@@ -112,43 +173,51 @@ export default function ThoughtLeadershipPerson() {
       ) : !p ? (
         <EmptyState icon={UserX} title="This person is not in the list" description="They may have been removed, or your account may not have access to them." />
       ) : (
-        <Tabs defaultValue="plan">
-          <TabsList>
-            <TabsTrigger value="plan">Plan</TabsTrigger>
-            <TabsTrigger value="drafts">Drafts</TabsTrigger>
-            <TabsTrigger value="published">Published</TabsTrigger>
-            <TabsTrigger value="voice">Voice and topics</TabsTrigger>
-          </TabsList>
-          <TabsContent value="plan" className="space-y-section mt-section">
-            {planned.length === 0 ? (
-              <EmptyState compact title="Nothing planned yet" description={`Pieces appear here once ${first}'s plan is made.`} />
-            ) : byWeek(planned).map(([monday, rows]) => (
-              <section key={monday || "undated"} className="space-y-2">
-                <h3 className="t-label">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</h3>
-                {list(rows)}
-              </section>
-            ))}
-          </TabsContent>
-          <TabsContent value="drafts" className="mt-section">
-            {drafts.length ? list(drafts) : <EmptyState compact title="No drafts yet" description="Drafts appear here once a planned piece is written." />}
-          </TabsContent>
-          <TabsContent value="published" className="mt-section">
-            {published.length ? (
-              <ul className="space-y-2">
-                {published.map((x) => (
-                  <li key={x.id} className="glass-inner flex items-center gap-4 p-inner">
-                    <span className="t-label w-24 shrink-0">{formatDate(x.published_at, { year: false })}</span>
-                    <span className="t-body min-w-0 flex-1 truncate">{pieceTitle(x)}</span>
-                    {x.published_url && <a href={x.published_url} target="_blank" rel="noopener noreferrer" className="t-link">Open on LinkedIn</a>}
-                  </li>
-                ))}
-              </ul>
-            ) : <EmptyState compact title="Nothing posted yet" description="Pieces marked as posted appear here." />}
-          </TabsContent>
-          <TabsContent value="voice" className="mt-section">
-            <VoiceAndTopics person={p} />
-          </TabsContent>
-        </Tabs>
+        <div className="space-y-section">
+          <section aria-label="Figures">
+          <StatGrid min={180}>
+            <StatCard label="Planned" value={planned.length} />
+            <StatCard label="Drafts" value={drafts.length} />
+            <StatCard label="Waiting for approval" value={waitingAll} />
+            <StatCard label="Published this month" value={publishedThisMonth} />
+          </StatGrid>
+          </section>
+          <Tabs defaultValue="plan">
+            <TabsList>
+              <TabsTrigger value="plan">Plan</TabsTrigger>
+              <TabsTrigger value="drafts">Drafts</TabsTrigger>
+              <TabsTrigger value="published">Published</TabsTrigger>
+              <TabsTrigger value="voice">Voice and topics</TabsTrigger>
+            </TabsList>
+            <TabsContent value="plan" className="space-y-section mt-section">
+              {planned.length === 0 ? <EmptyState compact title="Nothing planned yet" /> : weeks(planned)}
+            </TabsContent>
+            <TabsContent value="drafts" className="space-y-section mt-section">
+              {drafts.length ? weeks(drafts) : <EmptyState compact title="No drafts yet" />}
+            </TabsContent>
+            <TabsContent value="published" className="mt-section">
+              {published.length ? (
+                <ul className={GRID} aria-label="Published pieces">
+                  {published.map((x) => (
+                    <li key={x.id} className="glass-inner flex min-w-0 flex-col gap-3 p-3">
+                      <PieceThumb piece={x} />
+                      <span className="t-label">{formatDate(x.published_at, { year: false })}</span>
+                      <span className="t-h4 line-clamp-1" title={pieceTitle(x)}>{pieceTitle(x)}</span>
+                      {x.published_url && (
+                        <a href={x.published_url} target="_blank" rel="noopener noreferrer" className="t-link mt-auto inline-flex items-center gap-1">
+                          Open on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden />
+                        </a>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              ) : <EmptyState compact title="Nothing posted yet" />}
+            </TabsContent>
+            <TabsContent value="voice" className="mt-section">
+              <VoiceAndTopics person={p} />
+            </TabsContent>
+          </Tabs>
+        </div>
       )}
 
       <Sheet open={!!open} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
@@ -169,6 +238,7 @@ export default function ThoughtLeadershipPerson() {
         </SheetContent>
       </Sheet>
 
+      {p && isMoburstStaff && <LinkPersonDialog person={p} open={linking} onOpenChange={setLinking} />}
       {p && (
         <ConfirmDialog
           open={archiving}

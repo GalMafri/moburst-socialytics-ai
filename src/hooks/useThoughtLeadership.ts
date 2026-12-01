@@ -175,6 +175,33 @@ export function useTlMonthCounts(clientId: string | undefined, monthStart: strin
   });
 }
 
+export interface TlClientOverview { people: number; month: number; waiting: number }
+
+/**
+ * Each client's figures for the section's first page: active people, pieces
+ * planned this month (not put aside) and pieces waiting for approval. Rows
+ * follow row access, so a client user counts only their own company.
+ */
+export function useTlOverview(monthStart: string, monthEnd: string) {
+  return useQuery({
+    queryKey: ["tl", "overview", monthStart],
+    queryFn: async () => {
+      const [people, month, waiting] = await Promise.all([
+        supabase.from("tl_people").select("id, client_id").is("archived_at", null),
+        supabase.from("tl_pieces").select("client_id, status").gte("planned_for", monthStart).lte("planned_for", monthEnd),
+        supabase.from("tl_pieces").select("client_id").eq("status", "waiting_approval"),
+      ]);
+      for (const r of [people, month, waiting]) if (r.error) throw r.error;
+      const out = new Map<string, TlClientOverview>();
+      const of = (id: string) => out.get(id) ?? (out.set(id, { people: 0, month: 0, waiting: 0 }), out.get(id)!);
+      for (const r of (people.data ?? []) as Array<{ client_id: string }>) of(r.client_id).people += 1;
+      for (const r of (month.data ?? []) as Array<{ client_id: string; status: string }>) if (r.status !== "discarded") of(r.client_id).month += 1;
+      for (const r of (waiting.data ?? []) as Array<{ client_id: string }>) of(r.client_id).waiting += 1;
+      return out;
+    },
+  });
+}
+
 /** The client's proof library, without what was removed. */
 export function useTlProof(clientId: string | undefined) {
   return useQuery({

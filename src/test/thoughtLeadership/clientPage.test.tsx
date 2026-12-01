@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -68,6 +68,36 @@ describe("a client's Thought leadership page", () => {
     expect(await screen.findByText("Person page")).toBeInTheDocument();
   });
 
+  it("shows each person as a card with an avatar, a coloured state and the pieces this month", async () => {
+    who.auth = staff;
+    const month = new Date().toISOString().slice(0, 8);
+    who.db.tables.tl_pieces = [
+      { id: "x1", person_id: "p1", client_id: "c1", status: "draft", planned_for: `${month}02` },
+      { id: "x2", person_id: "p1", client_id: "c1", status: "idea", planned_for: `${month}03` },
+      { id: "x3", person_id: "p1", client_id: "c1", status: "discarded", planned_for: `${month}04` },
+    ];
+    at("/clients/c1/thought-leadership");
+    const dana = (await screen.findByRole("link", { name: /Dana Levi/ }));
+    expect(within(dana).getByText("DL")).toBeInTheDocument();
+    expect(within(dana).getByText("Ready").className).toMatch(/text-success/);
+    expect(dana.textContent).toMatch(/2this month/);
+    const omer = screen.getByRole("link", { name: /Omer Katz/ });
+    expect(within(omer).getByText("Reading posts").className).toMatch(/text-info/);
+    expect(omer.textContent).toMatch(/0this month/);
+  });
+
+  it("shows proof pages as cards with the site's icon and a coloured state", async () => {
+    who.auth = staff;
+    who.db.tables.tl_proof[1].status = "failed";
+    at("/clients/c1/thought-leadership");
+    const list = await screen.findByRole("list", { name: "Proof pages" });
+    const cards = within(list).getAllByRole("listitem");
+    expect(cards[0].querySelector("img")).toHaveAttribute("src", "https://www.google.com/s2/favicons?domain=acme.example.com&sz=32");
+    expect(within(cards[0]).getByText("Read").className).toMatch(/text-success/);
+    expect(within(cards[1]).getByText("Not read").className).toMatch(/text-warning/);
+    expect(within(cards[1]).getByText("news.example.com")).toBeInTheDocument();
+  });
+
   it("adds a person by their LinkedIn profile address", async () => {
     who.auth = staff;
     at("/clients/c1/thought-leadership");
@@ -114,6 +144,23 @@ describe("the section's first page", () => {
     at("/thought-leadership");
     expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Bader Law/ })).toBeInTheDocument();
+  });
+
+  it("shows each client's logo and its people, pieces this month and waiting pieces", async () => {
+    who.auth = staff;
+    const month = new Date().toISOString().slice(0, 8);
+    who.db.tables.clients[0].logo_url = "https://acme.example.com/logo.png";
+    who.db.tables.tl_pieces = [
+      { id: "x1", person_id: "p1", client_id: "c1", status: "waiting_approval", planned_for: `${month}02` },
+      { id: "x2", person_id: "p2", client_id: "c1", status: "idea", planned_for: `${month}03` },
+      { id: "x3", person_id: "p2", client_id: "c1", status: "discarded", planned_for: `${month}04` },
+    ];
+    at("/thought-leadership");
+    const acme = await screen.findByRole("button", { name: /Acme/ });
+    expect(acme.querySelector("img")).toHaveAttribute("src", "https://acme.example.com/logo.png");
+    const chips = await within(acme).findByTestId("tl-overview-c1");
+    expect(chips.textContent).toBe("2people2this month1waiting");
+    expect(within(screen.getByRole("button", { name: /Bader Law/ })).getByTestId("tl-overview-c2").textContent).toBe("0people0this month0waiting");
   });
 
   it("takes a client user with one client that has it on straight there", async () => {
