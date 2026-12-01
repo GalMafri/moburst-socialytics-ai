@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { READERS } from "../../functions/social-read/readers/index";
+import { answerErrors } from "../../functions/social-read/readers/types";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -43,7 +44,7 @@ describe("Instagram", () => {
   const p = { handle: "brand", url: "https://www.instagram.com/brand/" };
   it("reads the profile's name, links and followers", () => {
     const r = READERS.instagram.profile([{ username: "brand", fullName: "Brand Co", biography: "Shop at brand.com", externalUrl: "https://brand.com/", externalUrls: [{ url: "https://linktr.ee/brand" }], followersCount: 1200, private: false }], p);
-    expect(r).toEqual({ found: true, private: false, page: true, name: "Brand Co", links: ["https://brand.com/", "https://linktr.ee/brand"], bio: "Shop at brand.com", followers: 1200 });
+    expect(r).toEqual({ found: true, private: false, page: true, name: "Brand Co", links: ["https://brand.com/", "https://linktr.ee/brand"], bio: "Shop at brand.com", followers: 1200, latestPostAt: null });
     expect(READERS.instagram.profile([{ username: "other" }], p)).toBeNull();
     expect(READERS.instagram.profile([{ error: "not_found" }], p)).toBeNull();
   });
@@ -107,5 +108,27 @@ describe("LinkedIn", () => {
     const posts = READERS.linkedin.posts([own, repost, collab], p);
     expect(posts.map((x) => x.key)).toEqual(["p1", "p3"]);
     expect(posts[0]).toMatchObject({ likes: 10, comments: 2, shares: 1, views: null, paid: null, hashtags: ["ai"], format: "text" });
+  });
+});
+
+describe("an actor's error answer (1 Dec 2026: European Wax Center's Facebook)", () => {
+  it("reads a Facebook page a logged-out visitor cannot see as there and private, never as missing", () => {
+    const p = { handle: "europeanwax", url: "https://www.facebook.com/europeanwax" };
+    const notAvailable = [{ url: p.url, error: "not_available", errorDescription: "This content isn't available because the owner only shared it with a small group of people" }];
+    expect(READERS.facebook.profile(notAvailable, p)).toMatchObject({ found: true, private: true, page: true, followers: null });
+    expect(READERS.facebook.profile([{ error: "no_items" }], p)).toBeNull();
+    expect(READERS.facebook.posts(notAvailable, p)).toEqual([]);
+  });
+
+  it("answerErrors lists the error rows' codes", () => {
+    expect(answerErrors([{ error: "no_items", errorDescription: "Empty or private data for provided input" }, { id: "1" }, null])).toEqual(["no_items"]);
+    expect(answerErrors([{ id: "1" }])).toEqual([]);
+  });
+
+  it("reads when an Instagram profile last posted, from its latest posts", () => {
+    const p = { handle: "brand", url: "https://www.instagram.com/brand/" };
+    const record = READERS.instagram.profile([{ username: "brand", followersCount: 9, latestPosts: [{ timestamp: "2026-11-20T10:00:00.000Z" }, { timestamp: "2026-11-25T10:00:00.000Z" }] }], p);
+    expect(record?.latestPostAt).toBe("2026-11-25T10:00:00.000Z");
+    expect(READERS.instagram.profile([{ username: "brand", followersCount: 9 }], p)?.latestPostAt).toBeNull();
   });
 });

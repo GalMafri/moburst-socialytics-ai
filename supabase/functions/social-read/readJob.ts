@@ -35,6 +35,7 @@ import { type Confirmation, confirmProfile } from "./confirm.ts";
 import { type FindBrandProfiles, searchMissingOwnProfile } from "./ownSearch.ts";
 import { ON_SITE_CONFIDENCE } from "./profiles.ts";
 import { isReadPlatform, type ProfileRecord, READERS, type ReadPost, type SocialReader } from "./readers/index.ts";
+import { answerErrors, NO_ITEMS } from "./readers/types.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -239,6 +240,12 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
 
   if (!items) return await again(db, profile, reader, apify, { ...state, runs }, now, status);
   const answered = reader.posts(items, { handle: profile.handle, url: profile.url });
+  // An answer that is only an error row is no week of posts (1 Dec 2026: European Wax Center's Facebook answered
+  // "not_available" and was stored as a read with 0 posts). It is started again, then the read fails with the reason, so
+  // the platform is not compared instead of compared as empty. "no_items" is an empty window, unless the profile's own
+  // record shows a post inside it; on the reels run it is a profile with no reels.
+  const unanswered = answered.length ? null : emptyAnswer(answerErrors(items), state);
+  if (unanswered) return await again(db, profile, reader, apify, { ...state, runs }, now, unanswered);
   const posts = answered.filter((p) => p.publishedAt.slice(0, 10) >= state.window.start);
   await storePosts(db, profile, state.read_id, posts, now);
   const capped = !!state.capped || answered.length >= state.window.max;
@@ -263,6 +270,19 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
     status: "done", reason: `Read ${keys.length} posts.`, result: { read_id: state.read_id, posts: keys.length, followers, usd: totalUsd(runs) },
     payload: { profile_id: profile.id, state: null },
   };
+}
+
+/**
+ * Why a posts or reels run that brought back no post is not an empty window,
+ * or null when it is one: "UNAVAILABLE" when the actor answered with an error
+ * other than no_items, "EMPTY" when it said no_items while the profile's own
+ * record shows a post inside the window.
+ */
+export function emptyAnswer(errors: string[], state: Pick<ReadState, "stage" | "record" | "window">): "UNAVAILABLE" | "EMPTY" | null {
+  if (errors.some((e) => e !== NO_ITEMS)) return "UNAVAILABLE";
+  const latest = state.record?.latestPostAt;
+  if (state.stage === "posts" && latest && latest.slice(0, 10) >= state.window.start) return "EMPTY";
+  return null;
 }
 
 /** The actor and input of a run of this stage. */

@@ -210,7 +210,8 @@ export function describeProfiles(rows: ReadProfile[]): FlowState {
 /** Why a profile is not compared (social-read/confirm.ts reasons), in plain words. */
 const NOT_COMPARED: Record<string, string> = {
   profile_not_found: "profile not found",
-  private: "private profile",
+  // A private profile, or a Facebook page a logged-out visitor cannot see (an age or country limit).
+  private: "not visible to the public",
   not_a_page: "a personal profile, not a page",
   name_differs: "its name does not match the brand",
   no_link_to_brand: "it does not link the brand's website",

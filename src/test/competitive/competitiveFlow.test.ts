@@ -242,5 +242,6 @@ describe("a set Socialytics reads itself", () => {
     expect(profileStatus(p({ confirmed: false, confirmed_reason: "something_new" }))).toBe("Not compared: profile not confirmed");
     expect(profileStatus(p({ confirmed: true, last_read_status: "failed" }))).toBe("Not compared: the last read did not finish");
     expect(profileStatus(p({}))).toBe("Not read yet");
+    expect(profileStatus(p({ confirmed: false, confirmed_reason: "private" }))).toBe("Not compared: not visible to the public");
   });
 });

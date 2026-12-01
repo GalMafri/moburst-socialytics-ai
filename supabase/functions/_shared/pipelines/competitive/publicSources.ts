@@ -51,7 +51,12 @@ export interface SourcesInput {
   posts: StoredPost[];
   counts: Map<string, PostCounts>;
   snapshots: Snapshot[];
+  /** The set's active profiles that are not read (not confirmed, with the check's reason): named in the report as not compared. */
+  unconfirmed?: Array<{ company: string; platform: string; reason: string | null }>;
 }
+
+/** A company's profile the report does not compare, and why: the check's reason, or reads_incomplete when its reads do not cover the period. */
+export interface NotCompared { company: string; platform: string; reason: string }
 
 /** Whether the windows cover every day of the period. */
 export function covers(windows: Array<{ start: string; end: string }>, p: Period): boolean {
@@ -86,9 +91,12 @@ export function buildPublicSources(i: SourcesInput) {
   const additional: Record<string, Any> = {};
   const kept: Company[] = [];
   let profilesRead = 0;
+  // Every profile left out is named, never dropped in silence (1 Dec 2026: European Wax Center's Facebook).
+  const notCompared: NotCompared[] = (i.unconfirmed ?? []).map((u) => ({ company: u.company, platform: u.platform, reason: u.reason || "not_confirmed" }));
 
   for (const c of i.companies) {
     const compared = c.profiles.filter((p) => covers(coverOf(p.id), period));
+    for (const p of c.profiles) if (!compared.includes(p)) notCompared.push({ company: c.name, platform: p.platform, reason: "reads_incomplete" });
     if (!compared.length) continue;
     kept.push(c);
     profilesRead += compared.length;
@@ -173,6 +181,7 @@ export function buildPublicSources(i: SourcesInput) {
   const landscape = {
     landscape_id: "public", landscape_name: "Public profiles", matched_by: "public_profiles", source: "public", focus_company_id: null,
     client_company_id: clientKey, selected_company_ids: kept.filter((c) => c.id !== clientKey).map((c) => c.id), companies, profiles_read: profilesRead,
+    not_compared: notCompared,
   };
   const rival = { socialPosts: posts, pages: 0, expected_windows: 1, failed_windows: 0, truncated_pages: 0, page_limit: null, source: "public" };
   const linkedinPosts = posts.filter((p) => p.channel === "linkedin").length;
@@ -206,13 +215,18 @@ export async function loadPublicSources(db: Db, cfg: RunConfig): Promise<Sources
   const client = must(await db.from("clients").select("id, name, website_url").eq("id", cfg.client_id).maybeSingle(), "the client") as Any;
   if (!client) throw new Error("Client not found");
   const competitors = (must(await db.from("competitors").select("id, name, website_url, selected_rank").eq("set_id", cfg.set_id).eq("is_selected", true), "the confirmed competitors") ?? []) as Any[];
-  const profiles = (must(await db.from("social_profiles").select("id, competitor_id, platform, handle, url, followers").eq("client_id", cfg.client_id).eq("active", true).eq("confirmed", true), "the read profiles") ?? []) as SourceProfile[];
+  const active = (must(await db.from("social_profiles").select("id, competitor_id, platform, handle, url, followers, confirmed, confirmed_reason").eq("client_id", cfg.client_id).eq("active", true), "the read profiles") ?? []) as Array<SourceProfile & { confirmed: boolean | null; confirmed_reason: string | null }>;
+  const inSet = new Set([null, ...competitors.map((c) => c.id)]);
+  const profiles = active.filter((p) => p.confirmed === true);
+  const nameOf = (competitorId: string | null) => (competitorId ? String(competitors.find((c) => c.id === competitorId)?.name ?? "") : String(client.name ?? ""));
+  // Not confirmed yet (null) is a profile still waiting for its first check: not named. Confirmed false is named with its reason.
+  const unconfirmed = active.filter((p) => p.confirmed === false && inSet.has(p.competitor_id ?? null)).map((p) => ({ company: nameOf(p.competitor_id ?? null), platform: p.platform, reason: p.confirmed_reason }));
   const ids = profiles.map((p) => p.id);
   const companies: Company[] = [
     { id: clientCompanyKey(client.id), name: String(client.name ?? ""), url: client.website_url ?? null, profiles: profiles.filter((p) => !p.competitor_id) },
     ...competitors.sort((a, b) => (a.selected_rank ?? 9) - (b.selected_rank ?? 9)).map((c) => ({ id: String(c.id), name: String(c.name ?? ""), url: c.website_url ?? null, profiles: profiles.filter((p) => p.competitor_id === c.id) })),
   ];
-  if (!ids.length) return { cfg, client, companies, cover: [], posts: [], counts: new Map(), snapshots: [] };
+  if (!ids.length) return { cfg, client, companies, cover: [], posts: [], counts: new Map(), snapshots: [], unconfirmed };
   const previous = previousPeriodOf(cfg);
   const until = new Date(Date.parse(`${cfg.range_end}T00:00:00Z`) + DAY).toISOString();
   const reads = (must(await db.from("social_reads").select("id, profile_id, window_start, window_end, posts, reason").in("profile_id", ids).eq("status", "done"), "the profile reads") ?? []) as Any[];
@@ -231,5 +245,5 @@ export async function loadPublicSources(db: Db, cfg: RunConfig): Promise<Sources
     }
   }
   const snapshots = (must(await db.from("social_profile_snapshots").select("profile_id, day, followers").in("profile_id", ids), "the follower readings") ?? []) as Snapshot[];
-  return { cfg, client, companies, cover: readCover(reads, oldestOfRead), posts, counts, snapshots };
+  return { cfg, client, companies, cover: readCover(reads, oldestOfRead), posts, counts, snapshots, unconfirmed };
 }

@@ -42,7 +42,9 @@ export const facebookReader: SocialReader = {
     const wanted = slug(p.url);
     const rows = (items as Any[]).filter((i) => i && typeof i === "object" && !i.error);
     const o = rows.find((i) => [i.facebookUrl, i.pageUrl].some((u) => slug(str(u)) === wanted)) ?? (rows.length === 1 ? rows[0] : null);
-    if (!o) return null;
+    // A page a logged-out visitor cannot see (an age or country limit, or shared with a few people): it is there, and
+    // it cannot be read (European Wax Center, 1 Dec 2026). Taken as private, so it is not read and is not compared.
+    if (!o) return (items as Any[]).some((i) => i && typeof i === "object" && i.error === "not_available") ? { found: true, private: true, page: true, name: null, links: [], bio: "", followers: null } : null;
     // The actor answers a personal profile with personalProfile and no page fields.
     if (o.personalProfile && !str(o.title) && !str(o.pageId)) return { found: true, private: false, page: false, name: null, links: [], bio: "", followers: null };
     const links = new Set<string>();
