@@ -16,13 +16,13 @@ import { designWaitingLine, type DesignWaitingFor } from "../../supabase/functio
 
 export type WeekKind = "single" | "carousel" | "video";
 
-/** Why a post of the week is not designed by the button (_shared/design/weekRules.ts LeftOut). */
+/** Why a post of the week is not designed by the button (design-request/design/weekRules.ts LeftOut). */
 export type WeekLeftOut =
   | "designed" | "preparing" | "filming" | "media_in_use" | "text_only" | "passed" | "removed" | "ended" | "stopped" | "not_set_up"
   /** The video price could not be read at the press; the post is counted again at the next press. */
   | "no_price";
 
-/** One post of a week run, as the server keeps it (_shared/design/weekRules.ts RunPost). */
+/** One post of a week run, as the server keeps it (design-request/design/weekRules.ts RunPost). */
 export interface WeekRunPost {
   post_key: string;
   kind: WeekKind;

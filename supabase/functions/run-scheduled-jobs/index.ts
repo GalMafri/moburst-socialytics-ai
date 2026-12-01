@@ -15,7 +15,7 @@
 //
 // A report dispatch still not made a day after its first try posts one
 // message to #ai-products-issues through the SLACK_ISSUES_WEBHOOK_URL secret
-// (_shared/alerts/slack.ts), and one more when that report is made.
+// (run-scheduled-jobs/alerts/slack.ts), and one more when that report is made.
 // POST {"mode":"alert_test"}  posts one fixed message to that channel, to
 //                              check the webhook once the secret is added;
 //                              answers {"posted": true|false}, nothing else.
@@ -28,15 +28,15 @@
 // report_pipeline steps in a lane of their own (worker.ts), and the daily
 // sweep removes expired pipeline payloads and old pipeline runs.
 //
-// Seasonal moments (_shared/calendar/runMoments.ts): moments_list lists a
+// Seasonal moments (run-scheduled-jobs/calendar/runMoments.ts): moments_list lists a
 // country's dated moments, week_moments judges one client's week before its
 // plan, and moment_feedback teaches the memory from a removed seasonal post.
 //
-// Client notes (_shared/notes/run.ts): a notes_read job reads one part of a
+// Client notes (run-scheduled-jobs/notes/run.ts): a notes_read job reads one part of a
 // client's waiting notes per run; the daily sweep queues one for a client
 // whose notes wait with no job on its way (client_notes_queue_waiting).
 //
-// Strategy decks (_shared/strategy/deckJob.ts): a strategy_deck job makes one
+// Strategy decks (run-scheduled-jobs/strategy/deckJob.ts): a strategy_deck job makes one
 // Google Slides deck of a client's strategy. The daily sweep also uses the
 // Google sign-in once a week, since Google drops one unused for six months.
 //
@@ -99,7 +99,7 @@
 //                              nothing; no model, Apify or Firecrawl call.
 // POST {"mode":"platform_sizes_dry_run"}
 //                              what the weekly platform_sizes job would do now
-//                              (_shared/design/platformSizeRefresh.ts): the
+//                              (run-scheduled-jobs/design/platformSizeRefresh.ts): the
 //                              sizes guide fetched and read, each size row's
 //                              outcome, writing nothing. One model call.
 // POST {"mode":"compare_pipeline","run_id":"<id>"}
@@ -111,25 +111,25 @@
 import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { buildCompetitivePayload, buildSocialPayload } from "../_shared/reports/payloads.ts";
-import { closeAbandonedRuns } from "../_shared/reports/schedule.ts";
-import { noteSchedulesTracking } from "../_shared/lifecycle/trackingNote.ts";
+import { closeAbandonedRuns } from "./reports/schedule.ts";
+import { noteSchedulesTracking } from "./lifecycle/trackingNote.ts";
 import { makePoster, runDispatch, type DispatchDeps } from "./dispatch.ts";
-import { alertTest, ISSUES_WEBHOOK_ENV, postIssue } from "../_shared/alerts/slack.ts";
+import { alertTest, ISSUES_WEBHOOK_ENV, postIssue } from "./alerts/slack.ts";
 import { bindRefreshFeed, runFeedJob } from "./feed.ts";
 import { runVoiceProfile, runWeekPlan, runWeekRevise } from "../_shared/calendar/runWeek.ts";
-import { runMomentFeedback, runMomentsList, runWeekMoments } from "../_shared/calendar/runMoments.ts";
+import { runMomentFeedback, runMomentsList, runWeekMoments } from "./calendar/runMoments.ts";
 import { runLifecycle, runLifecycleStep, type LifecycleJob } from "../_shared/lifecycle/run.ts";
 import { isStrategyOnly } from "../_shared/sprout/strategyOnly.ts";
 import { LEASE_SECONDS, PIPELINE_CONCURRENCY, repairsFor, summarize, workerTick, type TickResult } from "./worker.ts";
-import { readEngine } from "../_shared/pipelines/engine.ts";
+import { readEngine } from "./pipelines/engine.ts";
 import { REGISTRY } from "../_shared/pipelines/registry.ts";
 import { runPipelineJob, type RunnerDeps } from "../_shared/pipelines/runner.ts";
-import { startReportPipeline } from "../_shared/pipelines/shadow.ts";
-import { compareCompetitiveRun, startCompetitiveReplay, startCompetitiveShadow } from "../_shared/pipelines/competitive/harness.ts";
+import { startReportPipeline } from "./pipelines/shadow.ts";
+import { compareCompetitiveRun, startCompetitiveReplay, startCompetitiveShadow } from "./pipelines/competitive/harness.ts";
 import { COMPETITIVE_PIPELINE } from "../_shared/pipelines/definitions/competitive.ts";
 import { SOCIAL_PIPELINE } from "../_shared/pipelines/definitions/social.ts";
-import { compareSocialRun, startSocialReplay, startSocialShadow } from "../_shared/pipelines/social/harness.ts";
-import { compareResults, formatComparison } from "../_shared/pipelines/compare.ts";
+import { compareSocialRun, startSocialReplay, startSocialShadow } from "./pipelines/social/harness.ts";
+import { compareResults, formatComparison } from "./pipelines/compare.ts";
 import { appRunView, expirePayloads, loadShadowPair, makePayloadStore, makeRunStore, makeStepLog, makeStepServices } from "../_shared/pipelines/store.ts";
 import { directKey, runClaudeDirect } from "../_shared/pipelines/claudeDirect.ts";
 import { publicReadsReady } from "../_shared/competitive/publicFeed.ts";
@@ -140,9 +140,9 @@ import { filterCheckRequest, queueSourceRecollects, recollectEmptyWeeks, recolle
 import { liveOnboardingDeps, runSproutOnboardingJob, sproutOnboarding } from "./sproutOnboarding.ts";
 import { onboardingFieldsCheck } from "./fieldsCheck.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
-import { runReportText, sonnetCompletion } from "../_shared/reports/correctText.ts";
+import { runReportText, sonnetCompletion } from "./reports/correctText.ts";
 import { runReportInsights } from "../_shared/reports/insights.ts";
-import { repairStoredReports } from "../_shared/reports/repairStored.ts";
+import { repairStoredReports } from "./reports/repairStored.ts";
 import { anthropicMessages } from "../_shared/anthropic.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
@@ -151,10 +151,10 @@ import type { JobOutcome } from "../_shared/scheduled-jobs/types.ts";
 
 /** A scheduled job's paid calls: its client, the job as the execution, the schedule as the one who asked. */
 const jobCost = (job: ScheduledJob, feature: string): CostContext => costCtx({ clientId: job.client_id, feature, actor: "schedule", executionId: job.id });
-import { runNotesRead } from "../_shared/notes/run.ts";
-import { closeAbandonedAll, closeStalledDecks, runStrategyDeck } from "../_shared/strategy/deckJob.ts";
+import { runNotesRead } from "./notes/run.ts";
+import { closeAbandonedAll, closeStalledDecks, runStrategyDeck } from "./strategy/deckJob.ts";
 import { googleConfig, keepAlive } from "../_shared/google/oauth.ts";
-import { liveSizeDeps, platformSizesDryRun, runPlatformSizes } from "../_shared/design/platformSizeRefresh.ts";
+import { liveSizeDeps, platformSizesDryRun, runPlatformSizes } from "./design/platformSizeRefresh.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -249,7 +249,7 @@ Deno.serve(async (req) => {
       lease: () => jobs.lease(LEASE_SECONDS),
       run: (job) => {
         switch (job.kind) {
-          // One stored report's figures and text (_shared/reports/correctText.ts).
+          // One stored report's figures and text (run-scheduled-jobs/reports/correctText.ts).
           case "report_text": return runReportText(db, job, {
             now: () => new Date(),
             complete: async (system, message) => {
@@ -282,8 +282,8 @@ Deno.serve(async (req) => {
           // The file parsers load only for a notes job that needs them, so the worker boots without them.
           case "notes_read": return runNotesRead(db, job, { parsers: () => import("../_shared/notes/parsers.ts").then((m) => m.PARSERS) });
           // The renderer and fonts load only for a deck job.
-          case "strategy_deck": return import("../_shared/strategy/deckLive.ts").then((m) => runStrategyDeck(db, job, m.liveDeckDeps(env)));
-          // The weekly read of the image sizes guide into platform_sizes (_shared/design/platformSizeRefresh.ts).
+          case "strategy_deck": return import("./strategy/deckLive.ts").then((m) => runStrategyDeck(db, job, m.liveDeckDeps(env)));
+          // The weekly read of the image sizes guide into platform_sizes (run-scheduled-jobs/design/platformSizeRefresh.ts).
           case "platform_sizes": return runPlatformSizes(db, job, liveSizeDeps(env));
           // One public profile read of the own competitor analysis, run by its own function (social-read/readJob.ts).
           case "social_read": return runElsewhere("social-read", job);
@@ -408,7 +408,7 @@ Deno.serve(async (req) => {
     // returns next_after: pass it as "after" to continue. "reword": true (with
     // "apply") queues the report_text job, one Sonnet call, for each repaired
     // report whose text quotes a changed figure, and says per report whether it
-    // was queued; a dry run lists those sentences first (_shared/reports/repairStored.ts).
+    // was queued; a dry run lists those sentences first (run-scheduled-jobs/reports/repairStored.ts).
     if (mode === "repair_stored_reports") {
       const reportIds = Array.isArray(body.report_ids) ? body.report_ids.map(String) : undefined;
       const after = typeof body.after === "string" && body.after ? body.after : undefined;

@@ -3,9 +3,9 @@ import {
   MAX_EDGE, MIN_EDGE, SHAPE_TOLERANCE, STILL_PAGE,
   checkSize, jobShape, pageFor, pagePlacement, plannerShape, shapeLabel, shapeWord, uploadSizeKey, uploadSizeKeys,
 } from "../../../functions/_shared/design/platformSize";
-import { readUploadSize } from "../../../functions/_shared/design/platformSizeDb";
+import { readUploadSize } from "../../../functions/design-request/design/platformSizeDb";
 import { fakeDb } from "../../support/lifecycleFakeDb";
-import { logoAreaRect } from "../../../functions/_shared/picture/geometry";
+import { logoAreaRect } from "../../../functions/design-worker/picture/geometry";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { functionsDir } from "../../paths.ts";

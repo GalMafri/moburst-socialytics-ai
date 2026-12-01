@@ -3,7 +3,7 @@
 // declined reads as empty, which the correction's own check refuses (so the
 // job retries on its schedule and nothing is written). 18 Nov 2026.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { REPORT_TEXT_MODEL, sonnetCompletion } from "../../../functions/_shared/reports/correctText";
+import { REPORT_TEXT_MODEL, sonnetCompletion } from "../../../functions/run-scheduled-jobs/reports/correctText";
 import { checkCorrection, parseCorrection } from "../../../functions/_shared/reports/reportText";
 import { roomFor } from "../../../functions/_shared/anthropicReply";
 import { TEST_COST } from "../../paid/testMeter";

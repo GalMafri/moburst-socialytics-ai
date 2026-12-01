@@ -73,10 +73,10 @@ const SMALL_LIMITS: Record<string, string> = {
   "_shared/design-prompts/feedback.ts": "Claude Haiku 4.5, which thinks only when a request asks it to",
   "_shared/design-prompts/measureLogo.ts": "Claude Sonnet 4.6, which thinks only when a request asks it to",
   "_shared/design-prompts/referenceTemplate.ts": "Claude Sonnet 4.6, and a reply that stopped at its limit is refused there",
-  "_shared/design-prompts/validateImage.ts": "6,000 with effort set to medium for a verdict of a few fields (1,000 on Claude Sonnet 4.6), ended at 45 seconds, and a verdict that did not finish is a review that was skipped",
+  "advance-creative-plan/design-prompts/validateImage.ts": "6,000 with effort set to medium for a verdict of a few fields (1,000 on Claude Sonnet 4.6), ended at 45 seconds, and a verdict that did not finish is a review that was skipped",
   "_shared/pipelines/social/analysis.ts": "the brief at 8,000 with effort set to low, the most an inline pipeline step may ask for; the pipeline checks the answer and asks once more",
   "_shared/reports/insights.ts": "8,000 with effort set to medium and a reply held to a schema: a cut-off reply does not parse, is asked for once more, and the figures' own words stand otherwise",
-  "_shared/calendar/runMoments.ts": "8,000 and more with effort set to medium, and a reply that does not hold the list is asked for once more",
+  "run-scheduled-jobs/calendar/runMoments.ts": "8,000 and more with effort set to medium, and a reply that does not hold the list is asked for once more",
   "_shared/calendar/runWeek.ts": "12,000 and 16,000, sized with the thinking in them, and a week that does not parse is not kept",
   "build-design-system/index.ts": "Claude Sonnet 4.6, which thinks only when a request asks it to",
   "extract-brand-from-file/index.ts": "an OpenAI model",
@@ -106,7 +106,7 @@ describe("room for thinking, across the functions", () => {
       if (limits.length) found.set(relative(functionsDir, file).split(sep).join("/"), limits);
     }
     // The scan sees the calls: the ones this fault was fixed in are sized with roomFor.
-    for (const file of ["_shared/lifecycle/imaging.ts", "_shared/strategy/write.ts", "_shared/notes/run.ts", "_shared/voice/load.ts", "_shared/trends/coverage.ts", "design-worker/index.ts"]) expect(found.get(file), file).toContain("room");
+    for (const file of ["_shared/lifecycle/imaging.ts", "_shared/strategy/write.ts", "run-scheduled-jobs/notes/run.ts", "_shared/voice/load.ts", "_shared/trends/coverage.ts", "design-worker/index.ts"]) expect(found.get(file), file).toContain("room");
     const unlisted = [...found].filter(([file, limits]) => !(file in SMALL_LIMITS) && limits.some(small)).map(([file, limits]) => `${file}: ${JSON.stringify(limits)}`);
     expect(unlisted, "a model that thinks first needs max_tokens: roomFor(the answer's size), from _shared/anthropicReply.ts").toEqual([]);
     // The list holds no file whose limits are all large or sized with roomFor now.
@@ -145,7 +145,7 @@ describe("room for thinking, across the functions", () => {
   });
 
   it("the video steps' checks and the read of a client's videos have room, and none reads a reply that did not finish", () => {
-    const text = source("_shared/video/steps.ts");
+    const text = source("video-worker/video/steps.ts");
     expect(text).toContain("const CHECK_TOKENS = roomFor(2000);");
     // A check's call goes through askVision (a busy model is a wait, QA 22 Nov 2026), which hands it on as it is.
     expect(count(text, "anthropicMessages({") + count(text, "askVision({")).toBe(6);
@@ -156,7 +156,7 @@ describe("room for thinking, across the functions", () => {
   });
 
   it("no changed call sets thinking or effort to bound the model", () => {
-    for (const name of ["design-request/index.ts", "design-worker/index.ts", "_shared/video/steps.ts", "_shared/lifecycle/imaging.ts", "revise-suggestion/index.ts", "generate-ad-hoc-post/index.ts", "regenerate-post-copy/index.ts", "_shared/voice/load.ts"]) {
+    for (const name of ["design-request/index.ts", "design-worker/index.ts", "video-worker/video/steps.ts", "_shared/lifecycle/imaging.ts", "revise-suggestion/index.ts", "generate-ad-hoc-post/index.ts", "regenerate-post-copy/index.ts", "_shared/voice/load.ts"]) {
       const text = source(name);
       expect(text, name).not.toMatch(/\bthinking\s*:/);
       expect(text, name).not.toMatch(/\boutput_config\s*:/);

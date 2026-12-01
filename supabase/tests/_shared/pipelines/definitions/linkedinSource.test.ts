@@ -5,9 +5,9 @@
 // to what n8n answered. The actor is a stand-in answering with the rows the
 // real actor returned for Moburst's competitors in September 2026.
 import { describe, expect, it } from "vitest";
-import { compareResults } from "../../../../functions/_shared/pipelines/compare";
+import { compareResults } from "../../../../functions/run-scheduled-jobs/pipelines/compare";
 import { makeRegistry } from "../../../../functions/_shared/pipelines/registry";
-import { shadowLinkedInSource } from "../../../../functions/_shared/pipelines/shadow";
+import { shadowLinkedInSource } from "../../../../functions/run-scheduled-jobs/pipelines/shadow";
 import { loadShadowPair } from "../../../../functions/_shared/pipelines/store";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
 import { linkedInSourceAnswer, prepareSourceRequest, verifyLinkedInRows } from "../../../../functions/_shared/pipelines/linkedin/sources";

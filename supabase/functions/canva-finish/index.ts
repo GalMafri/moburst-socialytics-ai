@@ -13,7 +13,7 @@
 
 import { createClient } from "../_shared/supabase.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
-import { PROVIDER, authorizeUrl, clientCredentials, exchangeCode, expiryFrom, makePkce, randomState } from "../_shared/canva/oauth.ts";
+import { PROVIDER, authorizeUrl, clientCredentials, exchangeCode, expiryFrom, makePkce, randomState } from "./canva/oauth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

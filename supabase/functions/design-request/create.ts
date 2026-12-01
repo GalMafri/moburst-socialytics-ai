@@ -11,7 +11,7 @@
 // membership check and the starts.
 
 import { canFilm } from "../_shared/design/requestRules.ts";
-import { designKind } from "../_shared/design/weekRules.ts";
+import { designKind } from "./design/weekRules.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { postTimeOf } from "./postTime.ts";
 

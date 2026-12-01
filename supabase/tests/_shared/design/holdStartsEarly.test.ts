@@ -4,7 +4,7 @@
 // spent and the image paid for again. Such a step now only starts early in a run; later, the pass ends with the step
 // saved and the job free for the next pass.
 import { expect, it } from "vitest";
-import { advanceDesignJob } from "../../../functions/_shared/design/advance";
+import { advanceDesignJob } from "../../../functions/design-worker/design/advance";
 import { jobRow } from "../canva/jobRow";
 
 it("ends the pass before a holding step when the run is already late, with the step saved and the job free", async () => {

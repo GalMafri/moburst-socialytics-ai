@@ -17,7 +17,7 @@
 import { createClient } from "../_shared/supabase.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { googleConfig } from "../_shared/google/oauth.ts";
-import { finishSignIn, googleStatus, pendingReturnOrigin, startSignIn } from "../_shared/google/connect.ts";
+import { finishSignIn, googleStatus, pendingReturnOrigin, startSignIn } from "./google/connect.ts";
 import { returnOriginFor, settingsUrl } from "../_shared/auth/appOrigin.ts";
 
 const corsHeaders = {

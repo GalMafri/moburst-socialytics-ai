@@ -1,7 +1,7 @@
 // server/src/picture/title.ts
 //
 // The title read-back (12 Nov 2026): the video worker's title_check
-// (_shared/video/steps.ts:201-216). The box of the lettering's visible
+// (video-worker/video/steps.ts:201-216). The box of the lettering's visible
 // pixels places the title exactly; the read-back lays the layer over a
 // mid-grey ground, so light and dark lettering both show, at half size.
 // An empty layer gives neither; the worker decides what that means.

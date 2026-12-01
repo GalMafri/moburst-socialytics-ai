@@ -18,7 +18,7 @@ import type { ClientScope } from "../../_shared/api/router.ts";
 import { callEnvFromDeno, callFunction, type CallEnv, type CallResult } from "../../_shared/invoke.ts";
 import { runStepNow, type StepView } from "../../_shared/lifecycle/run.ts";
 import { slugify } from "../../_shared/lifecycle/names.ts";
-import { clientHost } from "../../_shared/net/clientHost.ts";
+import { clientHost } from "../net/clientHost.ts";
 import { analyticsOut, CONFIRMED_SET, pillarsOut, type BrandIdentity, type ClientRow, type CompetitiveReportRow, type ReportRow, type SetWithCompetitors } from "../../_shared/socialytics-api/serializers.ts";
 import { buildOutputs, type Unplaced } from "./collect.ts";
 import { makeDemoDb, type DemoDb } from "./db.ts";

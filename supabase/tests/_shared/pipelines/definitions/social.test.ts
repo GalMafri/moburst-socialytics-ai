@@ -17,10 +17,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOBURST, moburstPages, moburstRequest } from "../../../../fixtures/pipelines/social";
 import { makeRegistry } from "../../../../functions/_shared/pipelines/registry";
-import { startReportPipeline } from "../../../../functions/_shared/pipelines/shadow";
+import { startReportPipeline } from "../../../../functions/run-scheduled-jobs/pipelines/shadow";
 import { makePayloadStore } from "../../../../functions/_shared/pipelines/store";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
-import { compareSocial, compareSocialRun, startSocialReplay, startSocialShadow } from "../../../../functions/_shared/pipelines/social/harness";
+import { compareSocial, compareSocialRun, startSocialReplay, startSocialShadow } from "../../../../functions/run-scheduled-jobs/pipelines/social/harness";
 import { sproutRequests, type GammaClient, type SproutReader } from "../../../../functions/_shared/pipelines/social/providers";
 import { KEPT } from "../../../../functions/_shared/pipelines/social/replay";
 import { readStoredTrends } from "../../../../functions/_shared/pipelines/social/storedTrends";

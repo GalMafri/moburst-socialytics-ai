@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { describeInvokeError, safeToResend, withQuietRetry } from "@/lib/invokeError";
 import { insightKey as browserInsightKey } from "@/hooks/useInsightFeedback";
 import { insightKey as edgeInsightKey } from "../../../supabase/functions/_shared/reports/payloads";
-import { bytesToBase64 } from "../../../supabase/functions/_shared/higgsfield/renderImage";
+import { bytesToBase64 } from "../../../supabase/functions/generate-post-image/higgsfield/renderImage";
 
 /**
  * describeInvokeError is how a failed request of a person's own reaches the

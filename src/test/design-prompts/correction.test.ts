@@ -7,7 +7,7 @@ import {
 // The edge functions import the one correction module, directly or through
 // validateImage. Importing through both entry points is the point of this
 // file: if anyone reintroduces a local copy, these stop agreeing.
-import { correctionFor as edgeCorrectionFor } from "../../../supabase/functions/_shared/design-prompts/validateImage";
+import { correctionFor as edgeCorrectionFor } from "../../../supabase/functions/advance-creative-plan/design-prompts/validateImage";
 
 const DIRTY = { has_logo: true, has_garbled_text: true, has_hex_codes: true, has_text: true, off_brand: true };
 

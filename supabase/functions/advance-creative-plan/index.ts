@@ -22,10 +22,10 @@ import { loadCreativePlan } from '../_shared/design-prompts/loadCreativePlan.ts'
 import { frameReferenceIndices } from '../_shared/design-prompts/creativePlan.ts';
 import { imageAspectRatio, platformDesignSpec } from '../_shared/design-prompts/aspect.ts';
 import { sourceImage } from '../_shared/design-prompts/sourceImage.ts';
-import { validateDesignImage, verdictIsDirty } from '../_shared/design-prompts/validateImage.ts';
+import { validateDesignImage, verdictIsDirty } from './design-prompts/validateImage.ts';
 import { resolveContextImageUrls } from '../_shared/higgsfield/context.ts';
 import { startDesignEdit, startImageWithHiggsfield } from '../_shared/higgsfield/startImage.ts';
-import { checkVideoJob } from '../_shared/higgsfield/renderVideo.ts';
+import { checkVideoJob } from './higgsfield/renderVideo.ts';
 import { storeRemoteImage } from '../_shared/media/storeRemote.ts';
 import { mediaBackendFor } from '../_shared/higgsfield/backend.ts';
 import { artworkCorrection, artworkReviewQuestion, designedHeroPrompt, formatKeyForSpec, loadApprovedSystem, loadSystemById, pickTemplates, templateById, type LoadedSystem } from '../_shared/design-system/load.ts';
@@ -33,7 +33,7 @@ import { renderRemote } from '../_shared/design-system/renderClient.ts';
 import { artworkQuestionV2, heroPromptV2, isLibraryV2, pickV2, templateV2 } from '../_shared/design-system/v2.ts';
 import { FORMAT_DIMENSIONS } from '../_shared/design-system/types.ts';
 import { bytesToDataUrl, urlToDataUrl } from '../_shared/render/hero.ts';
-import { counterText, wholePostCorrection, wholePostExpectedText, wholePostPrompt, wholePostQuestion } from '../_shared/design-prompts/wholePost.ts';
+import { counterText, wholePostCorrection, wholePostExpectedText, wholePostPrompt, wholePostQuestion } from './design-prompts/wholePost.ts';
 import { STALE_PENDING_MS, settleSubmitted } from './stale.ts';
 import { costCtx } from '../_shared/paid/index.ts';
 

@@ -101,7 +101,7 @@ export function formatDateTime(value: string | number | Date | null | undefined,
 /**
  * A post's line about Sprout: "Sent to Sprout as a draft for Nov 9, 6:45 PM."
  * in the client's time zone, or "Not sent to Sprout yet." Sprout's API takes
- * posts as drafts only (supabase/functions/_shared/sprout/publishing.ts), so
+ * posts as drafts only (supabase/functions/schedule-sprout-post/sprout/publishing.ts), so
  * every post sent, for a set time or now, is a draft for its time.
  */
 export function sproutDraftLine(sendTime: string | null | undefined, timeZone?: string): string {

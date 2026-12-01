@@ -8,7 +8,7 @@ import { fakeDb, type FakeDb } from "../../support/lifecycleFakeDb";
 import type { ScheduledJob } from "../../../functions/_shared/scheduled-jobs/types";
 import { REGISTRY } from "../../../functions/_shared/pipelines/registry";
 import { runPipelineJob } from "../../../functions/_shared/pipelines/runner";
-import { shadowLinkedInSource, startReportPipeline } from "../../../functions/_shared/pipelines/shadow";
+import { shadowLinkedInSource, startReportPipeline } from "../../../functions/run-scheduled-jobs/pipelines/shadow";
 import {
   appRunView, expirePayloads, loadShadowPair, makeAppOutput, makePayloadStore, makeRunStore, makeShadowOutput, makeStepLog, makeStepServices,
   PAYLOAD_BUCKET, PAYLOAD_READ_TRIES, PAYLOAD_READ_WAITS_MS, PAYLOAD_TTL_DAYS, PayloadUnread, PipelineWriteRefused, readOnlyDb, SHADOW_WRITABLE_TABLES, startPipelineRun,

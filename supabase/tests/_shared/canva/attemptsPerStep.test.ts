@@ -3,7 +3,7 @@
 // job's life fails it with "stopped before it finished, 4 times in a row".
 import { expect, it } from "vitest";
 import { claimJob } from "../../../functions/_shared/canva/jobs";
-import { advanceDesignJob, DESIGN_LIMITS, MAX_DESIGN_ATTEMPTS } from "../../../functions/_shared/design/advance";
+import { advanceDesignJob, DESIGN_LIMITS, MAX_DESIGN_ATTEMPTS } from "../../../functions/design-worker/design/advance";
 import { jobRow } from "./jobRow";
 
 it("a single died run after three spaced-out, recovered step errors does not fail the job", async () => {

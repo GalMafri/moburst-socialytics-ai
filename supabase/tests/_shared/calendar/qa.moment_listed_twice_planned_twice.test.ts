@@ -10,7 +10,7 @@ vi.mock("../../../functions/_shared/voice/load.ts", async (original) => ({
   ...(await original<typeof import("../../../functions/_shared/voice/load.ts")>()),
   loadClientVoice: async () => ({ brand: "Acme", preferences: [], social: null, briefTone: null }),
 }));
-import { runWeekMoments } from "../../../functions/_shared/calendar/runMoments";
+import { runWeekMoments } from "../../../functions/run-scheduled-jobs/calendar/runMoments";
 
 vi.stubGlobal("Deno", { env: { get: (n: string) => (n === "ANTHROPIC_API_KEY" ? "test" : undefined) } });
 afterEach(() => vi.clearAllMocks());

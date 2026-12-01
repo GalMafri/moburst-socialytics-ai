@@ -8,8 +8,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { HEADLINE_RUN, parseRead, parseReading, postReadPrompt, readPrompt, readingFails, repeatsHeadline } from "../../../functions/_shared/design/pipeline";
-import { MAX_GENERATIONS, OF_THE_DESIGN, endedFor, runGenerate, slideAllowance } from "../../../functions/_shared/design/modelSteps";
-import { REASONS } from "../../../functions/_shared/design/logoChoice";
+import { MAX_GENERATIONS, OF_THE_DESIGN, endedFor, runGenerate, slideAllowance } from "../../../functions/design-worker/design/modelSteps";
+import { REASONS } from "../../../functions/design-worker/design/logoChoice";
 
 // Invented copy: no client's words.
 const HEADLINE = ["Bright mornings start early.", "Pack the green thermos today."];

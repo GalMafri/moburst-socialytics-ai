@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { artworkCorrection, artworkReviewQuestion, designedHeroPrompt, eligibleTemplates, pickTemplates, templateById } from '../../supabase/functions/_shared/design-system/load.ts';
-import { normaliseDesignSystem } from '../../supabase/functions/_shared/design-system/build.ts';
+import { normaliseDesignSystem } from '../../supabase/functions/build-design-system/design-system/build.ts';
 import { platformDesignSpec } from '../../supabase/functions/_shared/design-prompts/aspect.ts';
 import type { DesignSystem } from '../../supabase/functions/_shared/design-system/types.ts';
 

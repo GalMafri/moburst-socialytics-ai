@@ -3,7 +3,7 @@
 // one that passed its checks. A recount of that one never reaches the monthly text.
 import { describe, expect, it } from "vitest";
 import { fakeDb } from "../../support/dbFake";
-import { reportTextCheck } from "../../../functions/_shared/reports/correctText";
+import { reportTextCheck } from "../../../functions/run-scheduled-jobs/reports/correctText";
 import { competitiveReportQuality } from "../../../functions/_shared/competitive/reportEvidence";
 
 const monthly = { id: "r1", client_id: "c1", status: "completed", created_at: "2026-11-05T08:00:00Z", date_range_start: "2026-10-01", date_range_end: "2026-10-31",

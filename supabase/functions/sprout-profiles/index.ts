@@ -3,7 +3,7 @@ import { createClient } from "../_shared/supabase.ts";
 import { staffGate } from "../_shared/auth/requireStaff.ts";
 import { listCustomerGroups, listCustomerProfiles, SproutListError } from "../_shared/sprout/profiles.ts";
 import { declinedProfiles, groupBrands, type BrandDecline } from "../_shared/sprout/brands.ts";
-import { sproutSyncStatus, startSproutSync } from "../_shared/sprout/syncNow.ts";
+import { sproutSyncStatus, startSproutSync } from "./sprout/syncNow.ts";
 
 // The agency's Sprout account, for staff only (staffGate, before anything).
 //
@@ -11,7 +11,7 @@ import { sproutSyncStatus, startSproutSync } from "../_shared/sprout/syncNow.ts"
 //   POST {action:"sync_now"}      "Sync from Sprout": queues the Sprout
 //                                 onboarding run for now, the one the weekly
 //                                 clock queues, unless a run is queued or
-//                                 running (_shared/sprout/syncNow.ts).
+//                                 running (sprout-profiles/sprout/syncNow.ts).
 //                                 Answers {started, sync}.
 //   POST {action:"sync_status"}   where that run stands: {sync: {open, slow,
 //                                 last}}. Neither action calls Sprout.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildImagePrompt } from "../../../supabase/functions/_shared/design-prompts/buildImagePrompt";
+import { buildImagePrompt } from "../../../supabase/functions/generate-post-image/design-prompts/buildImagePrompt";
 
 describe("buildImagePrompt", () => {
   it("never includes hex codes in the output", () => {

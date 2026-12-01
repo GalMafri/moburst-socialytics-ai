@@ -15,7 +15,7 @@ vi.mock("../../functions/_shared/anthropic.ts", () => ({
 vi.mock("../../functions/_shared/paid/index.ts", () => ({ hasKey: async () => m.key }));
 
 import { docLookLines, DOC_LOOK_MAX_CHARS, strategyDocLook } from "../../functions/design-request/strategyDocLook";
-import { brandGuideLines } from "../../functions/_shared/design/brandGuide";
+import { brandGuideLines } from "../../functions/design-request/design/brandGuide";
 
 const cost = { clientId: "c1", feature: "design.strategy_doc_look", actor: "user" } as never;
 

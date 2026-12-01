@@ -10,7 +10,7 @@
 
 import { DESIGN_ANGLE } from "../_shared/canva/jobs.ts";
 import type { Learning } from "../_shared/design-prompts/feedback.ts";
-import { currentCopyOf } from "../_shared/design/weekRules.ts";
+import { currentCopyOf } from "./design/weekRules.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { noteLearnedOf } from "./note.ts";
 

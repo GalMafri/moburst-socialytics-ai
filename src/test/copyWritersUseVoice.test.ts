@@ -52,7 +52,7 @@ describe("copy writers use the client's voice", () => {
   // a week may use reads the same memory, so a removal's lesson ("Skip civic
   // and political moments") reaches it as it reaches the planner.
   it("gives the moments' judge the client's voice and the team's preferences", () => {
-    const runMoments = all.find((f) => f.path === "_shared/calendar/runMoments.ts")!;
+    const runMoments = all.find((f) => f.path === "run-scheduled-jobs/calendar/runMoments.ts")!;
     expect(runMoments.text).toContain("loadClientVoice(");
     expect(runMoments.text).toMatch(/preferences: voice\.preferences/);
     const moments = all.find((f) => f.path === "_shared/calendar/moments.ts")!;

@@ -107,14 +107,14 @@ describe("imageAspectRatio", () => {
 
 describe("buildImagePrompt noText", () => {
   it("forbids every rendered word for a video anchor frame", async () => {
-    const { buildImagePrompt } = await import("../../../supabase/functions/_shared/design-prompts/buildImagePrompt");
+    const { buildImagePrompt } = await import("../../../supabase/functions/generate-post-image/design-prompts/buildImagePrompt");
     const out = buildImagePrompt({ basePrompt: "An attorney in an office", noText: true });
     expect(out).toContain("Render NO text of any kind");
     expect(out).not.toContain("only use text that appears in the creative direction");
   });
 
   it("leaves the normal still constraint alone", async () => {
-    const { buildImagePrompt } = await import("../../../supabase/functions/_shared/design-prompts/buildImagePrompt");
+    const { buildImagePrompt } = await import("../../../supabase/functions/generate-post-image/design-prompts/buildImagePrompt");
     const out = buildImagePrompt({ basePrompt: "An attorney in an office" });
     expect(out).toContain("only use text that appears in the creative direction");
     expect(out).not.toContain("Render NO text of any kind");

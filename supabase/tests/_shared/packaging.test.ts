@@ -111,10 +111,40 @@ describe("deploy packaging", () => {
     expect(tests(functionsDir)).toEqual([]);
   });
 
-  it("keeps every function's upload under the deploy limit", () => {
+  // Every function carries all of _shared, so a function near the limit is a
+  // deploy away from failing (run-scheduled-jobs had 137 KB left on 1 Dec
+  // 2026). Each keeps at least HEADROOM free; `node scripts/function-sizes.mjs`
+  // lists the sizes.
+  const HEADROOM = 150_000;
+  it("keeps every function's upload at least 150 KB under the deploy limit", () => {
     const shared = bytesUnder(join(functionsDir, "_shared"));
-    const over = functions.map((fn) => ({ fn, bytes: shared + bytesUnder(join(functionsDir, fn)) })).filter((u) => u.bytes > UPLOAD_BUDGET);
-    expect(over).toEqual([]);
+    const near = functions.map((fn) => ({ fn, bytes: shared + bytesUnder(join(functionsDir, fn)) })).filter((u) => u.bytes > UPLOAD_BUDGET - HEADROOM)
+      .map((u) => `${u.fn} uploads ${u.bytes} bytes, ${UPLOAD_BUDGET - u.bytes} under the ${UPLOAD_BUDGET}-byte budget: move code only it uses out of _shared into its folder`);
+    expect(near).toEqual([]);
+  });
+
+  // _shared is for code several functions (or a function and the web app)
+  // run. Code one function uses lives in that function's folder, so it is not
+  // uploaded with every other function. The AdVisor cores (_shared/api and
+  // _shared/cost) are copied whole and stay as they are; a file another
+  // _shared file imports stays with it.
+  it("keeps code that only one function uses in that function's folder", () => {
+    const reachedBy = new Map<string, string[]>();
+    for (const fn of functions) for (const f of localGraph(fn).files) if (f.startsWith("_shared/")) reachedBy.set(f, [...(reachedBy.get(f) ?? []), fn]);
+    const fileOf = (p: string) => [p, `${p}.ts`, `${p}.tsx`, join(p, "index.ts")].find((c) => existsSync(c) && statSync(c).isFile());
+    const importsOf = (file: string) => ts.preProcessFile(readFileSync(file, "utf8"), true, true).importedFiles
+      .filter(({ fileName }) => fileName.startsWith("./") || fileName.startsWith("../")).map(({ fileName }) => fileOf(resolve(dirname(file), fileName))).filter((f): f is string => !!f);
+    const appDir = resolve(functionsDir, "..", "..", "src");
+    const appFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+      const path = join(dir, d.name);
+      if (d.isDirectory()) return d.name === "test" ? [] : appFiles(path);
+      return d.isFile() && /\.tsx?$/.test(d.name) && !/\.test\.tsx?$/.test(d.name) ? [path] : [];
+    });
+    const sharedFiles = sources(join(functionsDir, "_shared"));
+    const imported = new Set([...appFiles(appDir), ...sharedFiles].flatMap(importsOf).map(rel));
+    const single = [...reachedBy].filter(([f, by]) => by.length === 1 && !/^_shared\/(api|cost)\//.test(f) && !imported.has(f))
+      .map(([f, [fn]]) => `${f} is used only by ${fn}: move it to ${fn}/${f.slice("_shared/".length)}`);
+    expect(single).toEqual([]);
   });
 
   const deno = spawnSync("deno", ["--version"], { encoding: "utf8" }).status === 0;

@@ -4,7 +4,7 @@
 // exactly the fields asked for yields profile_id null, and sprout-analytics then
 // gives every top post network_type null and profile_name null.
 import { describe, expect, it } from "vitest";
-import { readTopPosts, topPostsRequest } from "../../../../supabase/functions/_shared/sprout/topPosts";
+import { readTopPosts, topPostsRequest } from "../../../functions/sprout-analytics/sprout/topPosts";
 
 describe("P49 top posts carry their profile", () => {
   it("asks Sprout for the post's customer_profile_id", () => {

@@ -12,7 +12,7 @@ export class ModelBusy extends Error {}
  * limit): asking again the same way gets the same answer. Still an Error,
  * so every caller that does not look for it treats it as it always did. The
  * design worker looks for it on a design drawn in a platform's upload size
- * (_shared/design/sizeFallback.ts).
+ * (design-worker/design/sizeFallback.ts).
  */
 export class ModelRefused extends Error {
   constructor(public status: number, message: string) {

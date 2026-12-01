@@ -3,7 +3,7 @@
 // on calendar_posts.reasons, never a Postgres array literal.
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { SEASONAL_REASON } from "../../../functions/_shared/calendar/runMoments";
+import { SEASONAL_REASON } from "../../../functions/run-scheduled-jobs/calendar/runMoments";
 
 describe("SEASONAL_REASON", () => {
   it("goes to PostgREST as JSON containment", async () => {

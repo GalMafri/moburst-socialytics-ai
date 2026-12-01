@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { resolveBrandContext } from '../../supabase/functions/_shared/design-prompts/resolveBrand';
+import { resolveBrandContext } from '../../supabase/functions/generate-post-image/design-prompts/resolveBrand';
 it('uses the current client corpus even when an old report supplied a complete stale style', async () => {
   const db = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: {
     brand_identity: { font_family: 'Current' }, design_style_synthesis: { imagery_style: 'Current evidence' },

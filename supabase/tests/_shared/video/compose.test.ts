@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { describe, it, expect } from "vitest";
 import { VIDEO_SIZE, audioScript, captionFontName, captionWeight, captionsAss, framesScript, parseAudio, parseFrames, videoLogoBox, composeScript, footageTextPrompt, hookPlacement, parseComposed, parseFootageText, shellQuote, writingCounts } from "../../../functions/_shared/video/compose";
 import { filmedNeed, parseShotBrief, parseVideoBriefs, parseVideoStyle, sceneLettering, shotBriefPrompt, videoPlannerPrompt, videoStylePrompt } from "../../../functions/_shared/canva/options";
-import { hookPrompt } from "../../../functions/_shared/video/hook";
+import { hookPrompt } from "../../../functions/video-worker/video/hook";
 
 describe("video assembly", () => {
   const script = composeScript({

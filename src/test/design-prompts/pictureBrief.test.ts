@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pictureBrief } from "../../../supabase/functions/_shared/design-prompts/pictureBrief";
+import { pictureBrief } from "../../../supabase/functions/generate-post-image/design-prompts/pictureBrief";
 
 describe("pictureBrief", () => {
   it("drops a headline label line", () => {

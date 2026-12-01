@@ -40,7 +40,7 @@ import { designPrompt, type GenerateInput } from "../../../functions/_shared/can
 import { STORY_PAGE, storyLogoPlacement } from "../../../functions/_shared/design/story";
 import { STILL_PAGE, pagePlacement } from "../../../functions/_shared/design/platformSize";
 import { deliveredSize, pictureSize } from "../../../functions/_shared/canva/finish";
-import { asBeforeInput } from "../../../functions/_shared/design/sizeFallback";
+import { asBeforeInput } from "../../../functions/design-worker/design/sizeFallback";
 import type { LogoSet } from "../../../functions/_shared/design/logoTone";
 
 // Starting a post's design: the job a request hands the design worker.

@@ -204,7 +204,7 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
   // drawn on, the shape it is delivered in, and the client's logo spot on that page. A request with none is made as before.
   const shape = jobShape(req.upload_size, story);
   // What the job would have been without the sizes table: the stored placement, and a Story's page. A job whose size the
-  // image model refuses is made from this, so a size never fails a design (_shared/design/sizeFallback.ts).
+  // image model refuses is made from this, so a size never fails a design (design-worker/design/sizeFallback.ts).
   const asBefore = shape ? { placement: story ? storyLogoPlacement(settings.placement, lw, lh) : settings.placement, ...(story ? { size: { ...STORY_PAGE } } : {}) } : null;
   const rows = slides.map((slide, i) => ({
     client_id: req.client_id,
@@ -246,7 +246,7 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
  * fixed settings (_shared/video/clip.ts), ordered only at the price approved
  * on the request, with sound; its hook is drawn on a transparent layer and
  * its words checked; the client's logo file goes on at its habitual spot
- * (_shared/video/steps.ts).
+ * (video-worker/video/steps.ts).
  */
 async function startVideoOption(admin: any, req: DesignRequest, settings: Settings, brandName: string, brief: Brief, optionIndex: number, logo: [number, number]): Promise<void> {
   const { data: client } = await admin.from("clients").select("video_references, video_style").eq("id", req.client_id).maybeSingle();

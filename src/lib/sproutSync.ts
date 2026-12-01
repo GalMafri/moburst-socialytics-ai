@@ -1,7 +1,7 @@
 // "Sync from Sprout" on the staff dashboard (the owner, 18 Nov 2026: a
 // button that syncs all clients from Sprout whenever a staff member wants,
 // on top of the weekly sync). The button only queues the run the weekly
-// clock queues (supabase/functions/_shared/sprout/syncNow.ts); the run
+// clock queues (supabase/functions/sprout-profiles/sprout/syncNow.ts); the run
 // happens on the server, one at a time. This is what the dashboard asks the
 // server and the words it shows: whether a run is under way, and one line
 // for how the newest run ended. Never the run's own reason for stopping.
