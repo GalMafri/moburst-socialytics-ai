@@ -336,15 +336,6 @@ export interface StartRun {
   dedupe: string;
 }
 
-/**
- * Makes the row of a run a caller takes in-process: no job is
- * queued for it, its caller runs the steps. Mode app only.
- */
-export async function createInlineRun(db: Db, row: Record<string, unknown>): Promise<PipelineRun> {
-  if (row.mode !== "app") throw new Error("Only an app run is taken in-process.");
-  return (await must(db.from("report_pipeline_runs").insert(row).select("*").single())) as PipelineRun;
-}
-
 /** Makes the run and its first job in one transaction (report_pipeline_start). */
 export async function startPipelineRun(db: Db, a: StartRun): Promise<{ run_id: string; started: boolean }> {
   if (!a.pipeline.modes.includes(a.mode)) throw new Error(`Pipeline ${a.pipeline.name} does not run in ${a.mode} mode.`);

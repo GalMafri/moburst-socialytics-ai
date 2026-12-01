@@ -541,15 +541,19 @@ export function selectLibrary(i: CorpusInput): Selection {
     return lists;
   };
 
+  // A platform the strategy marks "not now" lends its posts to the library but gets no line of its own: designs are
+  // never made for it, so Client setup never counts it toward its own rules (1 Dec 2026: Moburst showed "X 0/4"
+  // from its unused, connected X account).
   const notNow = new Set((i.notNow ?? []).map((p) => platformName(p)));
   const platforms: Record<string, PlatformLine> = {};
   const line = (platform: string, posts: StoredEntry[]) => {
-    platforms[platform] = { posts: posts.length, newest: posts.map((e) => at(e.posted_at)).sort().pop() || null, own_rules: posts.length >= PLATFORM_RULES_MIN && !notNow.has(platform) };
+    if (notNow.has(platform)) return;
+    platforms[platform] = { posts: posts.length, newest: posts.map((e) => at(e.posted_at)).sort().pop() || null, own_rules: posts.length >= PLATFORM_RULES_MIN };
   };
   const emptyLines = () => {
     for (const raw of i.profilePlatforms ?? []) {
       const p = platformName(raw);
-      if (p && !platforms[p]) platforms[p] = { posts: 0, newest: null, own_rules: false };
+      if (p && !platforms[p] && !notNow.has(p)) platforms[p] = { posts: 0, newest: null, own_rules: false };
     }
   };
 

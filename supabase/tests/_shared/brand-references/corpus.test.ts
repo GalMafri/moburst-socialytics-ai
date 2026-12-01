@@ -536,8 +536,10 @@ describe("performance inside each platform's slots (onboarding from social profi
   it("lends a platform the strategy marks not now its posts, without a section of its own", () => {
     const li = days(5).map((d, i) => row(`li:${i + 1}`, d));
     const liReviews = days(5).map((d, i) => designed(`li:${i + 1}`, d));
-    const sel = selectLibrary(input([...rows, ...li], [...reviews, ...liReviews], { notNow: ["LinkedIn"] }));
-    expect(sel.platforms.LinkedIn).toMatchObject({ posts: 5, own_rules: false });
+    const sel = selectLibrary(input([...rows, ...li], [...reviews, ...liReviews], { notNow: ["LinkedIn", "X"], profilePlatforms: ["Instagram", "LinkedIn", "X"] }));
+    // No line of its own, with posts or with none (an unused connected account): Client setup never counts it.
+    expect(sel.platforms.LinkedIn).toBeUndefined();
+    expect(sel.platforms.X).toBeUndefined();
     expect(sel.platforms.Instagram.own_rules).toBe(true);
     expect(sel.library.some((e) => e.platform === "LinkedIn")).toBe(true);
   });
