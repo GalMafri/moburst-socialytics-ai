@@ -70,7 +70,7 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
           <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>
         </div>
         <span className="w-full min-w-0 space-y-0.5">
-          <span className="t-h4 line-clamp-2 block min-h-[44px]" title={title}>{title}</span>
+          <span className="t-h4 line-clamp-2 min-h-[44px]" title={title}>{title}</span>
           <span className="t-label block min-h-[18px] truncate" title={piece.topic ?? undefined}>{piece.topic}</span>
         </span>
       </button>
