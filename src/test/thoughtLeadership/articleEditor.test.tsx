@@ -84,6 +84,30 @@ describe("the article editor", () => {
     expect(screen.getByRole("link", { name: /Open LinkedIn's editor/ })).toHaveAttribute("href", "https://www.linkedin.com/article/new/");
   });
 
+  it("saves the cover under the article's title with the image's own extension, even when its address has none", async () => {
+    const saved: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob(["jpg"], { type: "image/jpeg" }), { status: 200 })));
+    const create = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:cover");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
+    try {
+      show();
+      fireEvent.click(screen.getByRole("button", { name: "Download cover" }));
+      await waitFor(() => expect(saved).toEqual(["the-case-against-vanity-retention-metrics-cover.jpg"]));
+    } finally {
+      click.mockRestore();
+      URL.createObjectURL = create;
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("names a cover in plain words, with a fallback for a missing title or an unknown type", async () => {
+    const { coverFileName } = await import("@/lib/thoughtLeadership");
+    expect(coverFileName("Your Schema Will Not Make AI Recommend You", "image/jpeg")).toBe("your-schema-will-not-make-ai-recommend-you-cover.jpg");
+    expect(coverFileName("Café: 3 lessons!", "image/png")).toBe("cafe-3-lessons-cover.png");
+    expect(coverFileName(null, "application/octet-stream")).toBe("article-cover.jpg");
+  });
+
   it("shows the body as text, never as markup", () => {
     show();
     expect(screen.getByText(/Most retention dashboards lie <politely>\./)).toBeInTheDocument();

@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { tlImageUrl, useTlAction } from "@/hooks/useThoughtLeadership";
 import {
-  articleHtml, articlePlain, blocksOf, canMarkPosted, firstName, LINKEDIN_ARTICLE_EDITOR, pieceStatusLabel, sectionsOf,
+  articleHtml, articlePlain, blocksOf, canMarkPosted, coverFileName, firstName, LINKEDIN_ARTICLE_EDITOR, pieceStatusLabel, sectionsOf,
   type Inline, type Section, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { PieceActions } from "./PieceActions";
@@ -34,15 +34,20 @@ async function copyArticle(piece: TlPiece) {
   }
 }
 
-async function downloadCover(url: string, name: string) {
+async function downloadCover(url: string, title: string | null) {
   try {
     const res = await fetch(url);
-    const href = URL.createObjectURL(await res.blob());
+    if (!res.ok) throw new Error(`the image answered ${res.status}`);
+    const blob = await res.blob();
+    const href = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = href;
-    a.download = name;
+    a.download = coverFileName(title, blob.type);
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(href);
+    a.remove();
+    // Released later: the browser may still be reading it when it asks where to save.
+    setTimeout(() => URL.revokeObjectURL(href), 60_000);
   } catch (e) {
     console.warn("[thought leadership] cover opened instead of saved:", e);
     window.open(url, "_blank", "noopener");
@@ -135,7 +140,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
         {piece.status !== "idea" && piece.status !== "drafting" && (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={copy}><Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden />Copy article</Button>
-            {cover && <Button size="sm" variant="outline" onClick={() => void downloadCover(cover, `${piece.id}-cover.${cover.split(".").pop()?.split("?")[0] || "png"}`)}><Download className="h-3.5 w-3.5 mr-1.5" aria-hidden />Download cover</Button>}
+            {cover && <Button size="sm" variant="outline" onClick={() => void downloadCover(cover, piece.title)}><Download className="h-3.5 w-3.5 mr-1.5" aria-hidden />Download cover</Button>}
             <Button asChild size="sm" variant="outline">
               <a href={LINKEDIN_ARTICLE_EDITOR} target="_blank" rel="noopener noreferrer">Open LinkedIn's editor<ExternalLink className="h-3 w-3 ml-1.5" aria-hidden /></a>
             </Button>

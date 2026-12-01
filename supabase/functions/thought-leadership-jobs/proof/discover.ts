@@ -5,11 +5,25 @@ import { paid } from "../../_shared/paid/index.ts";
 import { httpUrl, ownDomain, pageKey } from "./normalise.ts";
 
 export const MAX_SITE_PAGES = 25;
-export const PROOF_PATH = /case|customer|result|stor|press|news|blog/i;
+// Whole words in the path; a lower rank is read first (case studies before press before blog posts).
+const PROOF_WORDS: Record<string, number> = { case: 0, customer: 0, customers: 0, result: 0, results: 0, success: 0, story: 1, stories: 1, press: 1, news: 1, newsroom: 1, blog: 2 };
+const SKIP_SEGMENT = new Set(["wp-json", "wp-content", "wp-admin", "feed", "rss", "category", "categories", "tag", "tags", "author", "page", "search", "amp"]);
+const SECTION_INDEX = /^(blog|news|newsroom|press|customers|stories|results|case[-_]?stud(y|ies)|success[-_]stories)$/;
 const MAP_LIMIT = 500;
 const ASSET = /\.(png|jpe?g|gif|svg|webp|ico|css|js|json|xml|zip|mp4|mp3|woff2?)$/i;
 
 export class MapFailed extends Error {}
+
+export function proofRank(path: string): number | null {
+  const segments = path.toLowerCase().split("/").filter(Boolean);
+  if (!segments.length || segments.some((s) => SKIP_SEGMENT.has(s))) return null;
+  if (segments.length === 1 && SECTION_INDEX.test(segments[0])) return null;
+  for (const segment of segments) {
+    const ranks = segment.split(/[^a-z0-9]+/).map((w) => PROOF_WORDS[w]).filter((r): r is number => r !== undefined);
+    if (ranks.length) return Math.min(...ranks);
+  }
+  return null;
+}
 
 function linkUrl(l: unknown): string | null {
   if (typeof l === "string") return l;
@@ -36,18 +50,18 @@ export async function discoverPages(site: string, cost: CostContext): Promise<st
   }
   if (!data || data.success === false || !Array.isArray(data.links)) throw new MapFailed("Firecrawl's map gave no links");
 
-  const out: string[] = [];
+  const found: Array<{ page: string; rank: number }> = [];
   const seen = new Set<string>();
   for (const l of data.links) {
     const page = httpUrl(linkUrl(l));
     if (!page || !ownDomain(page, url)) continue;
     const path = new URL(page).pathname;
-    if (!PROOF_PATH.test(path) || ASSET.test(path)) continue;
+    const rank = ASSET.test(path) ? null : proofRank(path);
+    if (rank === null) continue;
     const key = pageKey(page);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push(page);
-    if (out.length >= MAX_SITE_PAGES) break;
+    found.push({ page, rank });
   }
-  return out;
+  return found.sort((a, b) => a.rank - b.rank).slice(0, MAX_SITE_PAGES).map((f) => f.page);
 }
