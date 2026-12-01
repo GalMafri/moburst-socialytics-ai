@@ -1,18 +1,12 @@
 // One scheduled report dispatch: one schedule occurrence, until its report exists.
 //
-// The rules: a competitive analysis runs only when the confirmed set is
-// tracked: its own linked landscape, or one landscape holding the client and
-// every confirmed competitor (_shared/competitive/selectionTracking.ts, the
-// one decision the pipeline's landscape step makes too). Until then the
-// dispatch waits for tracking: it creates no report, sends nothing, and looks
-// again once a day, so the analysis starts on its own when tracking arrives.
-// A run that still stops on that fact (the selection changed after the check,
-// or the run started under the earlier code) is not made again: the dispatch
-// puts the occurrence in the same wait. A set whose linked landscape is there
-// but does not hold the confirmed selection waits the same way, and keeps its
-// link: nothing here, and nothing that reads what the check recorded, removes
-// it. Waiting for tracking is not a report that is late: the runs that ended
-// in the wait, and any before it, count neither toward the day after which
+// The rules: a competitive analysis is made in the app from Socialytics' own
+// public profile reads (pipelines/competitive/publicSources.ts), and runs once
+// the client's profiles have had their first reads. Until then the dispatch
+// waits: it creates no report, sends nothing, and looks again once a day.
+// RivalIQ, which the analysis first ran on, was taken out on 1 Dec 2026; a
+// job whose memory says it waited for RivalIQ tracking (needs_tracking) is
+// still read as before, so its runs count neither toward the day after which
 // the alert goes out nor toward the wait between later runs. Social waits for a paired competitive analysis
 // only while that analysis is about to start or is running, and then takes
 // its range from that report. A competitive analysis that was never created,
@@ -109,12 +103,9 @@
 import { nextRun, rangeForSchedule, type ReportRange } from "../_shared/reports/schedule.ts";
 import { madeReportText, reportsLink, stuckReportText } from "../_shared/alerts/slack.ts";
 import { STUCK_AFTER_MINUTES } from "../_shared/reports/payloads.ts";
-import { CLIENT_NOT_TRACKED, isTrackingProblem, LANDSCAPE_MISSING, SELECTION_NOT_COVERED, type LandscapeCheck } from "../_shared/competitive/landscapeCheck.ts";
-import { NEEDS_TRACKING, selectionFactIn } from "../_shared/competitive/selectionTracking.ts";
 import { HELD_REDO_MINUTES, HELD_REDOS, type HeldRedo } from "../_shared/competitive/reportEvidence.ts";
 // The wait before a held competitive analysis is made again is the one the screens read from (reportEvidence.ts).
 export { HELD_REDO_MINUTES };
-import { readsPublicly } from "../_shared/competitive/publicFeed.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { RETRY_MINUTES } from "./worker.ts";
 
@@ -125,10 +116,10 @@ import type { Engine, PipelineDefinition } from "../_shared/pipelines/types.ts";
 import type { ReportPipelineStart } from "../_shared/pipelines/shadow.ts";
 import type { AppRunView } from "../_shared/pipelines/store.ts";
 
-// How a competitive schedule records that its confirmed selection is not
-// tracked (or no longer is): the schedule's last_result begins with it, and
-// the screens read that prefix (selectionTracking.ts).
-export { NEEDS_TRACKING };
+// How a competitive schedule recorded, until 1 Dec 2026, that its confirmed
+// selection was not tracked: the schedule's last_result began with it, and
+// the screens read that prefix (lifecycle/trackingNote.ts clears it now).
+export { NEEDS_TRACKING } from "../_shared/lifecycle/trackingNote.ts";
 
 /** The wait before the second run of an occurrence; each later wait doubles. */
 export const RETRY_FIRST_MINUTES = 30;
@@ -292,8 +283,6 @@ export interface DispatchDeps {
   post(url: string, body: unknown): Promise<{ ok: boolean; status: number }>;
   buildSocialPayload(args: { client: ClientRow; reportId: string; range: ReportRange; scheduled: boolean; staggerSeconds: number; competitiveReportId?: string }): Promise<Record<string, unknown>>;
   buildCompetitivePayload(args: { client: ClientRow; reportId: string; set: CompetitorSetRow; range: ReportRange; attemptStartedAt: string; scheduled: boolean; staggerSeconds: number }): Promise<Record<string, unknown>>;
-  /** Is the confirmed selection tracked (landscapeCheck.ts checkSelectionLandscape, the shared decision), bound to the project's key. One provider read. */
-  checkLandscape(client: ClientRow, set: CompetitorSetRow): Promise<LandscapeCheck>;
   /** Persist the job's phase before the step that depends on it. */
   saveJob(patch: Partial<Pick<ScheduledJob, "phase" | "report_id" | "result">>): Promise<void>;
   /** Read and build everything, write nothing, send nothing. */
@@ -314,11 +303,15 @@ export interface DispatchDeps {
   /** Is the client strategy-only (_shared/sprout/strategyOnly.ts isStrategyOnly)? Absent: no client is. */
   strategyOnly?(clientId: string): Promise<boolean>;
   /**
-   * Has any profile of the client's set been read (a done read of a confirmed, active profile)? A set no RivalIQ
-   * landscape is linked to is reported from those reads (pipelines/competitive/publicSources.ts). Absent: never.
+   * Are the client's profiles read enough for a report (publicFeed.ts publicReadsReady)? The report is made from
+   * those reads (pipelines/competitive/publicSources.ts). Absent: never.
    */
   profilesRead?(clientId: string): Promise<boolean>;
-  /** Whether a set is reported from the public profile reads (publicFeed.ts readsPublicly). Tests of the RivalIQ path set it. */
+  /**
+   * Tests only: false sends a competitive report down the n8n route, which production never takes since 1 Dec
+   * 2026 (every set is made in the app from the profile reads). The shared rules (held social reports, redos,
+   * alerts) are still tested through that route. Absent, as in production: every set is made in the app.
+   */
   readsFromProfiles?(set: CompetitorSetRow): boolean;
 }
 
@@ -392,7 +385,7 @@ export function makePoster(secret: string, fetchImpl: (url: string, init: Reques
  * between the runs that follow nor toward the day after which a report is
  * late.
  */
-export const endedForTracking = (run: DispatchRun): boolean => run.end === "needs_tracking" || (run.outcome === "stopped" && selectionFactIn(run.note) !== null);
+export const endedForTracking = (run: DispatchRun): boolean => run.end === "needs_tracking";
 
 /** The wait after the given number of runs that did not finish: 30 minutes, doubling, at most a day. */
 export function retryWaitMinutes(runsMade: number): number {
@@ -468,18 +461,6 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     ...(memory.alert_due_at ? { alert_due_at: memory.alert_due_at } : {}),
     ...(memory.tracking_wait_at ? { tracking_wait_at: memory.tracking_wait_at } : {}),
   });
-  /**
-   * What the job keeps while it waits for tracking. A schedule's occurrence
-   * drops the period an earlier run was made for: tracking can take weeks, and
-   * the analysis that then runs covers the schedule's period as of that day.
-   * A manual run keeps the period the person asked for. The wait is not
-   * lateness: the alert's time goes, and the wait's own time is kept so the
-   * runs before it are not counted once the report can be made (lateRuns).
-   */
-  const whileWaiting = (kept: DispatchMemory, code: string, setId: string | undefined): DispatchMemory => {
-    const { range: _range, retry_at: _retry, alert_due_at: _due, ...rest } = kept;
-    return { ...rest, ...(manual ? { range: manual.range } : {}), code, ...(setId ? { set_id: setId } : {}), tracking_wait_at: now.toISOString() };
-  };
   /**
    * The runs that count toward "late" and toward the wait between runs: those
    * of the stretch in which the report could be made. Not a run that ended
@@ -572,33 +553,6 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     return { status: "queued", reason: `Runs again: ${why}.`, available_at: availableAt!, deferred: true, result: kept };
   };
 
-  /**
-   * The run with this report stopped on a fact about the selection: its
-   * competitors are not tracked. Making the report again reads the same fact,
-   * so the occurrence waits for tracking instead, exactly as a run the check
-   * stops before it starts: the row is taken away, nothing is retried or
-   * alerted, and the daily look starts the analysis once tracking is there.
-   */
-  const awaitTracking = async (reportId: string, fact: string): Promise<JobOutcome> => {
-    const reason = `${NEEDS_TRACKING}: The run stopped because the confirmed competitors are not tracked yet (${fact}). The analysis runs once tracking has started.`;
-    const open = runs.find((r) => r.report_id === reportId && !r.ended_at);
-    if (open) Object.assign(open, { ended_at: now.toISOString(), outcome: "stopped" as const, end: "needs_tracking" as const, note: fact });
-    const setId = memory.set_id;
-    // With no link nothing tracks the selection; with one, the landscape is there and does not hold it.
-    const code = fact === "LANDSCAPE_NOT_FOUND" ? CLIENT_NOT_TRACKED : SELECTION_NOT_COVERED;
-    const waiting = (): DispatchMemory => whileWaiting(keep(), code, setId);
-    if (d.dryRun) return { status: "waiting", reason: `dry run: ${reason}`, result: waiting() };
-    await d.store.dropReport(table, reportId);
-    if (setId) await d.store.releaseSet(setId);
-    // A competitive analysis that is not coming never holds the social report.
-    await d.store.releaseHeldSocial(client.id);
-    await noRedoComes(runs, d);
-    const kept = waiting();
-    await d.saveJob({ phase: null, report_id: null, result: kept });
-    await note(reason);
-    return { status: "waiting", reason, result: kept };
-  };
-
   /** The report is still running: the job waits, and at the day the one alert says so. */
   const stillRunning = async (): Promise<JobOutcome> => {
     const result = (): DispatchMemory => ({ ...memory, runs });
@@ -654,9 +608,6 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
       const seen = Date.parse(app?.heartbeat_at ?? "");
       const alive = app?.status === "running" && Number.isFinite(seen) && now.getTime() - seen < STUCK_AFTER_MINUTES * MINUTE;
       if (run && inProgress(run.status) && alive) return stillRunning();
-      // Stopped because the selection is not tracked: the occurrence waits for tracking, and is not made again.
-      const fact = competitive && app?.status === "stopped" ? selectionFactIn(app.outcome) : null;
-      if (fact) return awaitTracking(reportId, fact);
       const [why, end]: [string, RunEnd] = !run ? ["the report was removed", "report_removed"]
         : !app ? ["the in-app pipeline run is gone", "app_gone"]
         : app.status === "stopped" ? [`the in-app pipeline stopped (${app.outcome ?? "no reason recorded"})`, "app_stopped"]
@@ -668,9 +619,6 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     const stale = !Number.isFinite(started) || now.getTime() - started >= STUCK_AFTER_MINUTES * MINUTE;
     if (run && inProgress(run.status) && !stale) return stillRunning();
     if (!run) return runAgain(reportId, "the report was removed", "report_removed", run);
-    // The workflow stopped because the selection is not tracked: the same wait as above.
-    const fact = competitive && !inProgress(run.status) ? selectionFactIn(run.error) : null;
-    if (fact) return awaitTracking(reportId, fact);
     return runAgain(reportId, inProgress(run.status) ? "the workflow stopped answering" : "the workflow did not finish the report", "n8n", run);
   };
 
@@ -862,9 +810,9 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
         }
         return { status: "waiting", reason };
       }
-      // A set no RivalIQ landscape is linked to is reported from Socialytics' own profile reads, in the app (the n8n
-      // workflow has no such source). It waits, looked at again daily, until its first reads are done.
-      const fromReads = (d.readsFromProfiles ?? readsPublicly)(set);
+      // The set is reported from Socialytics' own profile reads, in the app (the n8n workflow has no such source).
+      // It waits, looked at again daily, until its first reads are done.
+      const fromReads = d.readsFromProfiles ? d.readsFromProfiles(set) : true;
       if (fromReads && target.engine !== "app") target = { engine: "app", pipeline: route.pipeline, refused: route.refused, unreadable: route.unreadable };
       if (fromReads && !reportId && !(await d.profilesRead?.(client.id))) {
         const reason = PROFILES_NOT_READ;
@@ -873,40 +821,6 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
           await d.store.releaseHeldSocial(client.id);
         }
         return { status: "waiting", reason };
-      }
-      if (!reportId && !fromReads) {
-        // Before any report row exists or anything is sent: is the confirmed
-        // selection tracked (selectionTracking.ts)? A resumed job already
-        // passed this check. A job that was making the report again each day
-        // because its selection was never tracked comes here on its next
-        // lease and settles into the same wait.
-        const tracking = await d.checkLandscape(client, set);
-        if (isTrackingProblem(tracking)) {
-          // Not tracked yet, or a linked landscape that does not hold the
-          // confirmed selection: wait, looked at again daily, so the report
-          // runs once tracking covers the selection. The link is kept either
-          // way. A linked landscape that is gone from the account: blocked,
-          // and the lifecycle starts tracking again, as before.
-          const reason = `${NEEDS_TRACKING}: ${tracking.message}`;
-          if (!d.dryRun) {
-            await note(reason);
-            await d.store.releaseHeldSocial(client.id);
-          }
-          return { status: tracking.code === LANDSCAPE_MISSING ? "blocked" : "waiting", reason, result: whileWaiting({ ...memory, runs }, tracking.code, set.id) };
-        }
-        if (!tracking.ok) {
-          // RivalIQ could not be asked. Try again shortly; once the attempts
-          // are used up a person looks, and the social report goes ahead.
-          if (job.attempts < job.max_attempts) {
-            return { status: "queued", reason: tracking.message, available_at: new Date(now.getTime() + RETRY_MINUTES * MINUTE).toISOString() };
-          }
-          if (!d.dryRun) {
-            await note(`error: ${tracking.message}`);
-            await d.store.releaseHeldSocial(client.id);
-          }
-          // Blocked jobs are put back in the queue daily with this memory: the runs and the alert stay.
-          return { status: "blocked", reason: tracking.message, result: { ...keep(), code: tracking.code } };
-        }
       }
       const range = period();
       const attemptStartedAt = (reportId && memory.attempt_started_at) || now.toISOString();

@@ -1,25 +1,22 @@
 // @vitest-environment node
-// The competitor feed of a set no RivalIQ landscape is linked to, built from
-// Socialytics' own public profile reads (plan of 25 Nov 2026, step 3): the
-// week's posts of the confirmed profiles, in the RivalIQ feed's shape, with
-// no RivalIQ call; the weekly job waits for the week's reads; the strategy
-// keeps its own 90-day read for those companies.
+// The competitor feed, built from Socialytics' own public profile reads (plan
+// of 25 Nov 2026, step 3; every set since 1 Dec 2026, when RivalIQ was taken
+// out): the week's posts of the confirmed profiles, in the feed's stored
+// shape; the weekly job waits for the week's reads; the topic pass and its
+// retry; the strategy keeps its own 90-day read for those companies.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "../../support/lifecycleFakeDb";
 
-vi.mock("../../../functions/_shared/competitive/rivaliqFetch", () => ({
-  rivalIqFetch: vi.fn(async () => { throw new Error("RivalIQ must not be called for a set Socialytics reads itself"); }),
-}));
 vi.mock("../../../functions/_shared/competitive/ownedSource", () => ({
   collectOwnedCompetitive: vi.fn(async () => ({ profiles: [], coverage: "not_connected", metrics: null, posts: [] })),
   mergeOwnedCompetitivePosts: vi.fn((posts: unknown[]) => posts),
 }));
 
-const { refreshCompetitorFeed } = await import("../../../functions/_shared/competitive/refreshFeed");
+const { refreshCompetitorFeed, refreshCompetitorFeedOnDemand, NO_COMPETITOR_SET } = await import("../../../functions/_shared/competitive/refreshFeed");
 const { feedPostOf, PUBLIC_LANDSCAPE, clientCompanyKey, readsPublicly } = await import("../../../functions/_shared/competitive/publicFeed");
-const { runFeedJob, READS_PENDING } = await import("../../../functions/run-scheduled-jobs/feed");
+const { bindRefreshFeed, runFeedJob, FEED_RETRY_MINUTES, READS_PENDING, TOPICS_NOT_DETECTED } = await import("../../../functions/run-scheduled-jobs/feed");
 const { feedPosts } = await import("../../../functions/_shared/strategy/publicRead");
-const { rivalIqFetch } = await import("../../../functions/_shared/competitive/rivaliqFetch");
+const { collectOwnedCompetitive } = await import("../../../functions/_shared/competitive/ownedSource");
 import type { ScheduledJob } from "../../../functions/_shared/scheduled-jobs/types";
 
 const C = "c1";
@@ -54,17 +51,16 @@ function db(extra: Record<string, Array<Record<string, unknown>>> = {}) {
   });
 }
 
-const ENV = { rivaliqKey: undefined, secret: null, by: { actor: "schedule" as const } };
+const ENV = { by: { actor: "schedule" as const } };
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("the feed of a set Socialytics reads itself", () => {
-  it("is built from the week's posts of the confirmed profiles, in the RivalIQ feed's shape, with no RivalIQ call", async () => {
+  it("is built from the week's posts of the confirmed profiles, in the feed's stored shape", async () => {
     const d = db();
     const r = await refreshCompetitorFeed(d, C, ENV);
     expect(r).toMatchObject({ landscape_id: PUBLIC_LANDSCAPE, window: { start: "2026-11-23", end: "2026-11-29" }, posts: 2 });
-    expect(rivalIqFetch).not.toHaveBeenCalled();
     const snap = d.tables.rivaliq_snapshots[0];
     expect(snap).toMatchObject({ client_id: C, landscape_id: "public", endpoint: "feed" });
     expect(snap.payload).toMatchObject({ source: "public", client_company_id: clientCompanyKey(C), window: { start: "2026-11-23", end: "2026-11-29" } });
@@ -123,5 +119,68 @@ describe("publicReadsReady", () => {
     expect(await ready([{ competitor_id: null, confirmed: true, last_read_status: "done" }, { competitor_id: "k", confirmed: null, last_read_status: null }])).toBe(false);
     expect(await ready([{ competitor_id: null, confirmed: true, last_read_status: "done" }, { competitor_id: "k", confirmed: false, last_read_status: "not_confirmed" }, { competitor_id: "k", confirmed: true, last_read_status: "failed" }])).toBe(true);
     expect(await ready([{ competitor_id: null, confirmed: true, last_read_status: "done", active: false }, { competitor_id: null, confirmed: true, last_read_status: "done" }])).toBe(true);
+  });
+});
+
+describe("a client with no confirmed competitors", () => {
+  it("has no feed: the refresh says so with its code, and the feed job skips it as setup still to do", async () => {
+    const d = db({ competitor_sets: [] });
+    await expect(refreshCompetitorFeed(d, C, ENV)).rejects.toMatchObject({ status: 422, code: NO_COMPETITOR_SET });
+    const job = { id: "f", kind: "feed_refresh", client_id: C, attempts: 1, max_attempts: 3, payload: null } as unknown as ScheduledJob;
+    expect(await runFeedJob(job, { now: () => NOW, refreshFeed: bindRefreshFeed(d) })).toMatchObject({ status: "skipped", result: { code: NO_COMPETITOR_SET } });
+  });
+});
+
+describe("the topic pass of a feed refresh", () => {
+  // The paying desk has the model's key (a stubbed function secret).
+  beforeEach(() => vi.stubGlobal("Deno", { env: { get: (n: string) => (n === "ANTHROPIC_API_KEY" ? "model-key" : undefined) } }));
+  afterEach(() => vi.unstubAllGlobals());
+  const topicReply = JSON.stringify({ topics: [{ key: "", topic: "Holiday menus", summary: "Two companies posted holiday menus.", companies: ["Toast", "Olo"], platforms: ["instagram"], post_urls: ["https://www.instagram.com/p/A1/"], confidence: 0.8 }] });
+  /** The model: answers with the given status and text; nothing else is fetched. */
+  const model = (status: number, text = "") => vi.stubGlobal("fetch", vi.fn(async () => new Response(status === 200 ? JSON.stringify({ content: [{ type: "text", text }] }) : "model down", { status })));
+  const feedJob = (attempts: number, payload: Record<string, unknown> | null = null) => ({ id: "f", kind: "feed_refresh", client_id: C, attempts, max_attempts: 3, payload } as unknown as ScheduledJob);
+  const run = (d: ReturnType<typeof db>, attempts: number, payload?: Record<string, unknown> | null) => runFeedJob(feedJob(attempts, payload ?? null), { now: () => NOW, refreshFeed: bindRefreshFeed(d) });
+
+  it("a model that answers 500 ends the job queued with the topics reason and the saved snapshot, and failed on its last attempt", async () => {
+    model(500);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const d = db();
+    const first = await run(d, 1);
+    expect(first).toMatchObject({ status: "queued", reason: TOPICS_NOT_DETECTED, available_at: new Date(NOW.getTime() + FEED_RETRY_MINUTES * 60_000).toISOString() });
+    const snapshotId = d.tables.rivaliq_snapshots[0].id;
+    expect(first.payload).toEqual({ topics_snapshot_id: snapshotId });
+    expect(d.tables.competitive_alerts).toEqual([]);
+    expect(await run(d, 3)).toMatchObject({ status: "failed", reason: TOPICS_NOT_DETECTED });
+  });
+
+  it("an unreadable model reply is the same: queued, not done; a reply with no shared topic is done with none", async () => {
+    model(200, "I could not find any topics.");
+    expect(await run(db(), 1)).toMatchObject({ status: "queued", reason: TOPICS_NOT_DETECTED });
+    model(200, JSON.stringify({ topics: [] }));
+    expect(await run(db(), 1)).toMatchObject({ status: "done", result: { alerts: 0 } });
+  });
+
+  it("the retry runs the topic pass on the saved snapshot only: nothing is collected again, and the topics are saved", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    model(500);
+    const d = db();
+    const first = await run(d, 1);
+    vi.mocked(collectOwnedCompetitive).mockClear();
+    model(200, topicReply);
+    const retry = await run(d, 2, first.payload as Record<string, unknown>);
+    expect(retry).toMatchObject({ status: "done", result: { alerts: 1, posts: 2 } });
+    expect(d.tables.rivaliq_snapshots).toHaveLength(1);
+    expect(collectOwnedCompetitive).not.toHaveBeenCalled();
+    expect(d.tables.competitive_alerts[0]).toMatchObject({ client_id: C, topic: "Holiday menus" });
+  });
+
+  it("a person's refresh whose topic pass failed answers with the saved feed and queues the feed job on that snapshot", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    model(500);
+    const d = db();
+    const answer = await refreshCompetitorFeedOnDemand(d, C, { by: { actor: "user" as const, userId: "u" } });
+    expect(answer).toMatchObject({ posts: 2, topics_not_detected: true });
+    expect(d.tables.scheduled_jobs).toHaveLength(1);
+    expect(d.tables.scheduled_jobs[0]).toMatchObject({ kind: "feed_refresh", client_id: C, payload: { topics_snapshot_id: d.tables.rivaliq_snapshots[0].id } });
   });
 });

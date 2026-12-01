@@ -112,8 +112,6 @@ import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { buildCompetitivePayload, buildSocialPayload } from "../_shared/reports/payloads.ts";
 import { closeAbandonedRuns } from "../_shared/reports/schedule.ts";
-import { checkSelectionLandscape, landscapeClient, recordTrackingCheck, RIVALIQ_UNAVAILABLE, type LandscapeCheck } from "../_shared/competitive/landscapeCheck.ts";
-import { readSelection } from "../_shared/competitive/selectionTracking.ts";
 import { noteSchedulesTracking } from "../_shared/lifecycle/trackingNote.ts";
 import { makePoster, runDispatch, type DispatchDeps } from "./dispatch.ts";
 import { alertTest, ISSUES_WEBHOOK_ENV, postIssue } from "../_shared/alerts/slack.ts";
@@ -205,7 +203,6 @@ Deno.serve(async (req) => {
     const jobs = makeJobStore(db);
     const store = makeDispatchStore(db);
     const post = makePoster(secret);
-    const rivaliqKey = Deno.env.get("RIVALIQ_API_KEY");
     const env = (name: string) => Deno.env.get(name);
     // A dry run may preview a later tick; nothing else ever moves the clock.
     const at = mode === "dry_run" && typeof body.at === "string" && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at) : null;
@@ -215,19 +212,8 @@ Deno.serve(async (req) => {
       post,
       // deno-lint-ignore no-explicit-any
       buildSocialPayload: (a) => buildSocialPayload({ supabase: db, ...a } as any),
-      // The request names the client as the check below does (landscapeClient),
-      // so the pipeline's landscape step decides on the same client, competitors and link.
       // deno-lint-ignore no-explicit-any
-      buildCompetitivePayload: async (a) => buildCompetitivePayload({ supabase: db, ...a, client: { ...a.client, website_url: (await landscapeClient(db, a.client)).website_url } } as any),
-      // Is the confirmed selection tracked (selectionTracking.ts, the decision
-      // the pipeline's landscape step makes too)? A dry run reads RivalIQ too,
-      // but only a real run records the outcome on the set.
-      checkLandscape: async (client, set) => {
-        if (!rivaliqKey) return { ok: false, code: RIVALIQ_UNAVAILABLE, status: null, message: "RIVALIQ_API_KEY is not configured." } satisfies LandscapeCheck;
-        const check = await checkSelectionLandscape(rivaliqKey, await landscapeClient(db, client), await readSelection(db, set.id), set.rivaliq_landscape_id);
-        if (!dryRun) await recordTrackingCheck(db, set.id, set.rivaliq_landscape_id, check);
-        return check;
-      },
+      buildCompetitivePayload: (a) => buildCompetitivePayload({ supabase: db, ...a } as any),
       saveJob: (patch) => (dryRun ? Promise.resolve() : jobs.saveJob(job.id, patch)),
       dryRun,
       // The engine switch (report_engines). With every switch on n8n, nothing above changes.
@@ -239,7 +225,7 @@ Deno.serve(async (req) => {
       alert: (text) => postIssue(Deno.env.get(ISSUES_WEBHOOK_ENV), text),
       // A strategy-only client (no active account in Sprout) gets no monthly social report: that dispatch ends before anything is made (dispatch.ts).
       strategyOnly: (clientId) => isStrategyOnly(db, clientId),
-      // A set with no RivalIQ landscape is reported from the public profile reads (publicReadsReady).
+      // Every set is reported from the public profile reads, once they are ready (publicReadsReady).
       profilesRead: (clientId) => publicReadsReady(db, clientId),
     });
     const pipelineDeps: RunnerDeps = {
@@ -249,11 +235,11 @@ Deno.serve(async (req) => {
       log: makeStepLog(db),
       services: makeStepServices(db, env),
     };
-    const refreshFeed = bindRefreshFeed(db, { rivaliqKey, secret });
+    const refreshFeed = bindRefreshFeed(db);
 
     // One worker pass: lease and run due jobs (the per-minute tick, and the sweep's repair).
-    // First, each competitive schedule's note about tracking is brought in line with its client's set
-    // (trackingNote.ts): two small reads, never an error, and the one tracking fact a client's screens read.
+    // First, any "needs tracking" note left on a competitive schedule from the RivalIQ days is cleared
+    // (trackingNote.ts): one small read, never an error.
     const tick = async (): Promise<TickResult> => {
       await noteSchedulesTracking(db);
       return runQueue();

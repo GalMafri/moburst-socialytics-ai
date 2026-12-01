@@ -2,8 +2,7 @@
 // shared-secret caller. The refresh itself lives in
 // _shared/competitive/refreshFeed.ts, which the scheduled-jobs worker also runs
 // in-process for the weekly refresh. A refresh that saved the feed without its
-// LinkedIn posts answers with that feed and queues the feed job that collects
-// them again.
+// topics answers with that feed and queues the feed job that finds them.
 
 import { createClient } from "../_shared/supabase.ts";
 import { FeedRefreshError, refreshCompetitorFeedOnDemand } from "../_shared/competitive/refreshFeed.ts";
@@ -30,9 +29,7 @@ Deno.serve(async (req) => {
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const result = await refreshCompetitorFeedOnDemand(admin, clientId, {
-      rivaliqKey: Deno.env.get("RIVALIQ_API_KEY"),
       by: staff ? { actor: "user", userId: staff.userId ?? null } : { actor: "system" },
-      secret,
       days: body.days,
     });
     return json(result);

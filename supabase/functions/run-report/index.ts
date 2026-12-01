@@ -12,12 +12,11 @@ import { competitiveRangeError, dayInZone, socialRangeError } from "../_shared/r
 // sent twice, or a page that is reloaded, never starts a second run: an open
 // request or a running report for the client answers it.
 //
-// A competitive analysis runs only when the confirmed set is tracked
-// (_shared/competitive/selectionTracking.ts). Asked for before that, the run
-// is a waiting run: the dispatch checks tracking before it makes anything,
-// waits while it has not started, and starts the analysis on its own once it
-// has. The answer says so (waiting_for: "tracking"), read here from what the
-// last check left on the set; it is never made again and again in between.
+// A competitive analysis is made from Socialytics' own profile reads, and runs
+// once the client's profiles have had their first reads
+// (_shared/competitive/publicFeed.ts publicReadsReady). Asked for before that,
+// the run is a waiting run: the dispatch waits and starts the analysis on its
+// own once they are read. The answer says so (waiting_for: "profile_reads").
 //
 // A strategy-only client (no active account in Sprout,
 // _shared/sprout/strategyOnly.ts) gets no monthly social report: that
@@ -28,11 +27,10 @@ import { competitiveRangeError, dayInZone, socialRangeError } from "../_shared/r
 // A report id (an older screen's "Run now" on a run that did not finish)
 // asks for that report's kind and period again, the same way.
 
-import { publicReadsReady, readsPublicly } from "../_shared/competitive/publicFeed.ts";
+import { publicReadsReady } from "../_shared/competitive/publicFeed.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { type ReportRange, STUCK_AFTER_MINUTES } from "../_shared/reports/payloads.ts";
-import { trackedOnRecord } from "../_shared/competitive/selectionTracking.ts";
 import { strategyOnlyRefusal } from "../_shared/sprout/strategyOnly.ts";
 
 const corsHeaders = {
@@ -53,7 +51,7 @@ Deno.serve(async (req) => {
     let clientId: string | undefined = body.client_id || undefined;
     let range: ReportRange = { start: body.date_range_start || "", end: body.date_range_end || "" };
     /** What the run waits for before it can start, when the stored state already says so. */
-    let waitingFor: "tracking" | "profile_reads" | undefined;
+    let waitingFor: "profile_reads" | undefined;
 
     const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
@@ -95,17 +93,12 @@ Deno.serve(async (req) => {
     if (kind === "competitive") {
       const rangeError = competitiveRangeError(range);
       if (rangeError) return json({ error: rangeError }, 400);
-      // The run reads the client's confirmed selection; tracking for it is
-      // the lifecycle's. While the selection is not tracked the request is
-      // taken as a waiting run: the dispatch makes nothing until it is.
-      const { data: set } = await admin.from("competitor_sets").select("id, rivaliq_landscape_id, tracking_check").eq("client_id", clientId).in("status", RUNNABLE_SETS)
+      // The run reads the client's confirmed selection and its profile reads. Until those are read the request
+      // is taken as a waiting run: the dispatch makes nothing until they are.
+      const { data: set } = await admin.from("competitor_sets").select("id").eq("client_id", clientId).in("status", RUNNABLE_SETS)
         .order("confirmed_at", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
       if (!set) return json({ error: `${client.name} has no confirmed competitors yet.` }, 422);
-      // A set no RivalIQ landscape is linked to is reported from Socialytics' own profile reads: it waits only until
-      // one of them is read. A linked set waits for its tracking, as before.
-      if (readsPublicly(set)) {
-        if (!(await publicReadsReady(admin, clientId))) waitingFor = "profile_reads";
-      } else if (!trackedOnRecord(set)) waitingFor = "tracking";
+      if (!(await publicReadsReady(admin, clientId))) waitingFor = "profile_reads";
     }
 
     // An open request, or a report running now, answers this one.

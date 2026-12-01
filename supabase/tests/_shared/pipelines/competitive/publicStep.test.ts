@@ -69,10 +69,11 @@ describe("public_sources", () => {
     expect(client.comparison_metrics.engagement_rate.current).toBeCloseTo(11 / 1 / 1000, 6);
   });
 
-  it("a request for a RivalIQ-linked set starts at the landscape as before", async () => {
+  it("every request starts at public_sources, one that still says rivaliq too (1 Dec 2026)", async () => {
     const p = competitivePipeline({});
     const c = ctx(db());
     c.value.run.input.request = { ...request, source: "rivaliq" };
-    expect(await p.steps.start(c.value)).toMatchObject({ type: "next", step: "landscape" });
+    expect(await p.steps.start(c.value)).toMatchObject({ type: "next", step: "public_sources" });
+    expect(p.steps.landscape).toBeUndefined();
   });
 });

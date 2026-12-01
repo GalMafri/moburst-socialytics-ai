@@ -99,13 +99,13 @@ describe("resolveEngine", () => {
     expect(resolveEngine("app", "linkedin_source", REGISTRY, withToken)).toMatchObject({ engine: "app", pipeline: { name: "linkedin_source_v1" } });
   });
 
-  it("shadows the competitive analysis in-app once RivalIQ and Claude are set, and takes app only with the Apify token too", () => {
+  it("runs the competitive analysis in-app once Claude is set: its posts come from the stored profile reads (no RivalIQ since 1 Dec 2026)", () => {
     const keys = (names: string[]) => (n: string) => (names.includes(n) ? "set" : undefined);
-    expect(resolveEngine("shadow", "competitive", REGISTRY, keys(["RIVALIQ_API_KEY", "ANTHROPIC_API_KEY"]))).toMatchObject({ engine: "shadow", pipeline: { name: "competitive_v1" } });
-    expect(resolveEngine("app", "competitive", REGISTRY, keys(["RIVALIQ_API_KEY", "ANTHROPIC_API_KEY"]))).toEqual({ engine: "app", refused: expect.stringContaining("app-capable") });
-    expect(resolveEngine("app", "competitive", REGISTRY, keys(["RIVALIQ_API_KEY", "ANTHROPIC_API_KEY", "APIFY_API_TOKEN"]))).toMatchObject({ engine: "app", pipeline: { name: "competitive_v1" } });
+    expect(resolveEngine("shadow", "competitive", REGISTRY, keys(["ANTHROPIC_API_KEY"]))).toMatchObject({ engine: "shadow", pipeline: { name: "competitive_v1" } });
+    expect(resolveEngine("app", "competitive", REGISTRY, keys(["ANTHROPIC_API_KEY"]))).toMatchObject({ engine: "app", pipeline: { name: "competitive_v1" } });
+    expect(resolveEngine("app", "competitive", REGISTRY, keys([]))).toEqual({ engine: "app", refused: expect.stringContaining("app-capable") });
     // Social needs Sprout and Gamma too: without them only its placeholder shadows, and app waits with no pipeline.
-    expect(resolveEngine("app", "social", REGISTRY, keys(["RIVALIQ_API_KEY", "ANTHROPIC_API_KEY", "APIFY_API_TOKEN"]))).toEqual({ engine: "app", refused: expect.stringContaining("app-capable") });
+    expect(resolveEngine("app", "social", REGISTRY, keys(["ANTHROPIC_API_KEY", "APIFY_API_TOKEN"]))).toEqual({ engine: "app", refused: expect.stringContaining("app-capable") });
   });
 
   it("runs n8n for n8n", () => {
@@ -152,7 +152,8 @@ describe("registry", () => {
       expect(d.secrets).toEqual([]);
     }
     expect(REGISTRY.get("linkedin_source_v1")).toMatchObject({ kind: "linkedin_source", modes: ["shadow", "app"], appCapable: true, secrets: [], awaitedSecrets: ["APIFY_API_TOKEN"] });
-    expect(REGISTRY.get("competitive_v1")).toMatchObject({ kind: "competitive", modes: ["shadow", "app"], appCapable: true, secrets: ["RIVALIQ_API_KEY", "ANTHROPIC_API_KEY"], awaitedSecrets: ["APIFY_API_TOKEN"] });
+    expect(REGISTRY.get("competitive_v1")).toMatchObject({ kind: "competitive", modes: ["shadow", "app"], appCapable: true, secrets: ["ANTHROPIC_API_KEY"] });
+    expect(REGISTRY.get("competitive_v1")?.awaitedSecrets).toBeUndefined();
     expect(REGISTRY.get("social_v1")).toMatchObject({ kind: "social", modes: ["shadow", "app"], appCapable: true, secrets: ["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET", "GAMMA_API_KEY"] });
     expect(REGISTRY.get("social_v1")!.awaitedSecrets ?? []).toEqual([]);
   });
@@ -181,7 +182,7 @@ describe("pipeline definitions", () => {
 describe("secrets", () => {
   it("names what each kind's real pipeline will read, with Claude and Gamma and no OpenAI", () => {
     const all = Object.values(PIPELINE_SECRETS).flat().map((s) => s.name);
-    expect(new Set(all)).toEqual(new Set(["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET", "APIFY_API_TOKEN", "GAMMA_API_KEY", "RIVALIQ_API_KEY"]));
+    expect(new Set(all)).toEqual(new Set(["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET", "APIFY_API_TOKEN", "GAMMA_API_KEY"]));
     expect(all.some((n) => /OPENAI/i.test(n))).toBe(false);
     // Every one is set on the project (APIFY_API_TOKEN and GAMMA_API_KEY since 20 Oct 2026).
     expect(Object.values(PIPELINE_SECRETS).flat().filter((s) => !s.set)).toEqual([]);

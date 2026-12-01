@@ -7,7 +7,6 @@ import { LITAL_SLACK, postIssue } from "../../functions/_shared/alerts/slack";
 import { makeDispatchStore, makeJobStore } from "../../functions/run-scheduled-jobs/store";
 import { RETRY_MINUTES } from "../../functions/run-scheduled-jobs/worker";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
-import type { LandscapeCheck } from "../../functions/_shared/competitive/landscapeCheck";
 
 // The behaviours QA-10, QA-11 and QA-04 in scripts/qa-backend.cjs checked
 // against the old single-request scheduler, now checked against the queue's
@@ -140,28 +139,19 @@ function jobFor(kind: "competitive" | "social", over: Partial<ScheduledJob> = {}
   };
 }
 
-const TRACKED: LandscapeCheck = {
-  ok: true, linked: true,
-  summary: { id: "ls-1", name: "Socialytics - Fixture - set-1", focus_company: "Fixture", is_match: true, client_company_id: "1", match_reason: "focus company", companies: [] },
-  landscape: { id: "ls-1", name: "Socialytics - Fixture - set-1", focusCompanyId: 1, companies: [] },
-};
-const NOT_TRACKED: LandscapeCheck = { ok: false, code: "RIVALIQ_CLIENT_NOT_TRACKED", landscapeId: null, message: "No RivalIQ landscape tracks Fixture." };
-const MISSING: LandscapeCheck = { ok: false, code: "RIVALIQ_LANDSCAPE_MISSING", landscapeId: "ls-gone", message: "The RivalIQ landscape linked to Fixture's competitor set (ls-gone) no longer exists." };
-const BUSY: LandscapeCheck = { ok: false, code: "RIVALIQ_BUSY", status: 429, message: "RivalIQ cannot accept a new request yet." };
 
 type Transport = "accept" | "reject" | "throw";
 
-function harness(w: ReturnType<typeof world>, transport: Transport = "accept", opts: { onCompetitivePost?: () => void; dryRun?: boolean; tracking?: LandscapeCheck; alert?: (text: string) => Promise<boolean>; strategyOnly?: () => boolean } = {}) {
+function harness(w: ReturnType<typeof world>, transport: Transport = "accept", opts: { onCompetitivePost?: () => void; dryRun?: boolean; alert?: (text: string) => Promise<boolean>; strategyOnly?: () => boolean } = {}) {
   const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
   const saved: Array<Record<string, unknown>> = [];
-  const checks: string[] = [];
   const payloadArgs: Array<Parameters<DispatchDeps["buildSocialPayload"]>[0]> = [];
   let mode: Transport = transport;
   const deps = (job: ScheduledJob): DispatchDeps => ({
     store: w.store,
     now: () => w.tables.clock,
     dryRun: opts.dryRun,
-    // The RivalIQ path until it is removed: a set linked to a landscape takes it, as before 1 Dec 2026.
+    // Tests only: a fixture set linked to a landscape takes the n8n route, so the shared rules are tested through it.
     readsFromProfiles: (s) => !String(s.rivaliq_landscape_id ?? "").trim(),
     async post(url, body) {
       posts.push({ url, body: body as Record<string, unknown> });
@@ -177,7 +167,6 @@ function harness(w: ReturnType<typeof world>, transport: Transport = "accept", o
     async buildCompetitivePayload(a) {
       return { report_id: a.reportId, set_id: a.set.id, attempt_started_at: a.attemptStartedAt, date_range_start: a.range.start, date_range_end: a.range.end, stagger_seconds: a.staggerSeconds };
     },
-    async checkLandscape(client, set) { checks.push(`${client.id}:${set.id}`); return opts.tracking ?? TRACKED; },
     async saveJob(patch) { saved.push(patch); Object.assign(job, patch); },
     // These rules are checked on the n8n route, a switch set by hand; the app route is in dispatch.engine.test.ts.
     async engine() { return { engine: "n8n" as const }; },
@@ -196,7 +185,7 @@ function harness(w: ReturnType<typeof world>, transport: Transport = "accept", o
     job.status = outcome.status;
     return outcome;
   };
-  return { posts, saved, checks, payloadArgs, run, setTransport: (t: Transport) => { mode = t; } };
+  return { posts, saved, payloadArgs, run, setTransport: (t: Transport) => { mode = t; } };
 }
 
 describe("runDispatch", () => {
@@ -261,7 +250,6 @@ describe("runDispatch", () => {
     const comp = await h.run(jobFor("competitive"));
     const social = await h.run(jobFor("social"));
     expect(comp.status).toBe("waiting");
-    expect(h.checks).toHaveLength(0);
     expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
     // The competitive schedule stays due for its daily recheck; the social report goes out.
     expect(social.status).toBe("waiting");
@@ -305,61 +293,6 @@ describe("runDispatch", () => {
     const social = await h.run(jobFor("social"));
     expect(social.status).toBe("waiting");
     expect(social.reason).toMatch(/to finish/);
-  });
-
-  for (const [label, tracking, status] of [["not set up", NOT_TRACKED, "waiting"], ["linked landscape missing", MISSING, "blocked"]] as const) {
-    it(`records needs tracking and creates no competitive report when RivalIQ tracking is ${label}`, async () => {
-      const w = world();
-      const h = harness(w, "accept", { tracking });
-      const comp = await h.run(jobFor("competitive"));
-      expect(comp.status).toBe(status);
-      expect(comp.result?.code).toBe(tracking.ok ? undefined : tracking.code);
-      expect(comp.reason).toMatch(new RegExp(`^${NEEDS_TRACKING}: `));
-      expect(w.tables.notes.find((n) => n.id === "sched-competitive")!.result).toMatch(new RegExp(`^${NEEDS_TRACKING}: `));
-      expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
-      expect(w.writes.filter((x) => /insert competitive|hold |analyzing /.test(x))).toEqual([]);
-      expect(h.posts).toHaveLength(0);
-      // The competitive schedule is not advanced, so it is checked again; the social report is not held.
-      expect(w.tables.schedules.find((s) => s.report_kind === "competitive")!.next_run_at).toBe(DUE);
-      expect((await h.run(jobFor("social"))).status).toBe("waiting");
-      expect(h.posts.map((p) => p.url)).toEqual(["https://n8n.fixture/social"]);
-    });
-  }
-
-  it("releases a social report that started waiting before the competitive check said no", async () => {
-    const w = world();
-    const h = harness(w, "accept", { tracking: NOT_TRACKED });
-    const first = await h.run(jobFor("social"));
-    expect(first.status).toBe("waiting");
-    await h.run(jobFor("competitive"));
-    expect(w.tables.released).toEqual(["sched-social"]);
-    await h.run(jobFor("social"));
-    expect(h.posts.map((p) => p.url)).toEqual(["https://n8n.fixture/social"]);
-  });
-
-  it("retries a RivalIQ check that could not be made, then blocks and lets the social report go", async () => {
-    const w = world();
-    const h = harness(w, "accept", { tracking: BUSY });
-    const first = await h.run(jobFor("competitive", { attempts: 1 }));
-    expect(first.status).toBe("queued");
-    expect(first.available_at).toBe(new Date(NOW.getTime() + RETRY_MINUTES * 60000).toISOString());
-    // A queued competitive job may still start, so the social report waits for it.
-    expect((await h.run(jobFor("social"))).status).toBe("waiting");
-    const last = await h.run(jobFor("competitive", { attempts: 3 }));
-    expect(last.status).toBe("blocked");
-    expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
-    expect(w.tables.released).toEqual(["sched-social"]);
-    await h.run(jobFor("social"));
-    expect(h.posts.map((p) => p.url)).toEqual(["https://n8n.fixture/social"]);
-  });
-
-  it("does not repeat the tracking check when it resumes a prepared competitive report", async () => {
-    const w = world({ kinds: ["competitive"] });
-    w.tables.competitive.push({ id: "comp-1", client_id: "client-1", status: "running", date_range_start: "2026-09-01", date_range_end: "2026-09-30", set_id: "set-1", created_at: "2026-10-07T07:16:00.000Z" });
-    const h = harness(w, "accept", { tracking: NOT_TRACKED });
-    const r = await h.run(jobFor("competitive", { phase: "prepared", report_id: "comp-1", attempts: 2, result: { set_id: "set-1", attempt_started_at: "2026-10-07T07:16:00.000Z", range: { start: "2026-09-01", end: "2026-09-30" } } }));
-    expect(r.status).toBe("waiting");
-    expect(h.checks).toHaveLength(0);
   });
 
   it("keeps the competitive report period when the social report is released later", async () => {
@@ -667,18 +600,6 @@ describe("a manual run follows the scheduled path", () => {
     w.tables.clock = at(31);
     expect((await h.run(job)).status).toBe("waiting");
     expect(w.tables.reports).toHaveLength(1);
-  });
-
-  it("waits for tracking without noting a schedule, and ends quietly when its window has passed", async () => {
-    const w = world({ kinds: ["competitive"] });
-    const h = harness(w, "accept", { tracking: NOT_TRACKED });
-    const job = manualJob("competitive");
-    const waiting = await h.run(job);
-    expect(waiting.status).toBe("waiting");
-    expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
-    expect(w.tables.notes).toEqual([]);
-    w.tables.clock = new Date(NOW.getTime() + MANUAL_RUN_DAYS * 86_400_000);
-    expect((await h.run(job)).status).toBe("skipped");
   });
 
   it("does not hold the due social report for a manual competitive analysis", async () => {
@@ -1075,41 +996,6 @@ describe("one Slack alert for a report still not made after a day", () => {
     expect(slack.sent).toEqual([]);
   });
 
-  it("keeps the runs and the alert when RivalIQ cannot be asked until the job blocks: no second alert, one ready message", async () => {
-    const w = world({ kinds: ["competitive"] });
-    const slack = collect(w);
-    const opts: { alert: (text: string) => Promise<boolean>; tracking: LandscapeCheck } = { alert: slack.alert, tracking: TRACKED };
-    const h = harness(w, "accept", opts);
-    const job = jobFor("competitive");
-    await h.run(job);
-    w.tables.clock = new Date(NOW.getTime() + 25 * HOUR);
-    w.tables.competitive.at(-1)!.status = "failed";
-    const again = await h.run(job);
-    expect(slack.sent).toHaveLength(1);
-    // RivalIQ is busy until the attempts are used up: blocked, with the memory kept.
-    opts.tracking = BUSY;
-    w.tables.clock = new Date(again.available_at!);
-    expect((await h.run(job)).status).toBe("queued");
-    Object.assign(job, { attempts: 3 });
-    const blocked = await h.run(job);
-    expect(blocked.status).toBe("blocked");
-    expect(blocked.result).toMatchObject({ code: BUSY.ok ? undefined : BUSY.code, alerted_at: slack.sent[0].at, runs: [expect.objectContaining({ report_id: "comp-1" })] });
-    // Put back in the queue the next day; the next run is found stopped more than a day after it started.
-    Object.assign(job, { attempts: 1, status: "queued" });
-    opts.tracking = TRACKED;
-    w.tables.clock = new Date(NOW.getTime() + 50 * HOUR);
-    expect((await h.run(job)).status).toBe("waiting");
-    w.tables.clock = new Date(NOW.getTime() + 76 * HOUR);
-    w.tables.competitive.at(-1)!.status = "failed";
-    const third = await h.run(job);
-    expect(third.status).toBe("queued");
-    expect(slack.sent).toHaveLength(1);
-    await untilRunning(w, h, job, third);
-    w.tables.competitive.at(-1)!.status = "complete";
-    expect((await h.run(job)).status).toBe("done");
-    expect(slack.sent.map((m) => m.text)).toEqual([stuck("competitive", "September 2026", "the n8n workflow did not finish it"), ready("competitive", "September 2026")]);
-  });
-
   it("a held analysis still held at the day alerts then, once; redos that end held send no ready message", async () => {
     const w = world({ kinds: ["competitive"] });
     const slack = collect(w);
@@ -1245,7 +1131,6 @@ describe("a strategy-only client gets no monthly social report", () => {
       const out = await h.run(jobFor(kind, LAST));
       expect(out).toEqual({ status: "skipped", reason: REASON });
       expect(h.posts).toEqual([]);
-      expect(h.checks).toEqual([]);
       expect(w.tables.reports).toEqual([]);
       expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
       // The occurrence closes the way one does when no run finished in time: nothing to show, and the next run's date.

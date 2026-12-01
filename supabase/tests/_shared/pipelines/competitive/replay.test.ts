@@ -78,9 +78,7 @@ async function replay(o: { reuse: boolean; answers?: string[]; engines?: Array<R
   const calls: string[] = [];
   const pipeline = competitivePipeline({
     ...viaTestMeter(claude.fetchImpl),
-    rivaliq: () => async (path) => { calls.push(`rivaliq ${path}`); throw new Error("no RivalIQ in a replay"); },
-    apify: () => { calls.push("apify"); throw new Error("no Apify in a replay"); },
-    owned: async () => { calls.push("sprout"); throw new Error("no Sprout in a replay"); },
+    // A replay has no provider to ask: the pipeline's only outside service is Claude.
   });
   const started = await startCompetitiveReplay(db, pipeline, REPORT, { reuseAnalysis: o.reuse, now: clock.now });
   const env = (n: string) => (n === "ANTHROPIC_API_KEY" ? "test-key" : undefined);
