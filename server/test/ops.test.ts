@@ -76,7 +76,7 @@ function referenceFinish(picture: Raster, logoFile: Raster, rect: Rect, frame: [
   return out;
 }
 
-// _shared/video/steps.ts:201-216 (title_check), transcribed.
+// video-worker/video/steps.ts:201-216 (title_check), transcribed.
 function referenceTitle(layer: Raster) {
   const hook = toImage(layer);
   let x0 = hook.width, y0 = hook.height, x1 = -1, y1 = -1;
@@ -217,7 +217,7 @@ describe("readPictures", () => {
 });
 
 describe("titleRead", () => {
-  // _shared/video/steps.ts:201-216
+  // video-worker/video/steps.ts:201-216
   it("finds the lettering's box and makes the grey read-back at half size, pixel for pixel as title_check did", () => {
     expect([TITLE_GROUND, TITLE_ALPHA_MIN]).toEqual([[70, 70, 76], 16]);
     const layer = titleLayer();

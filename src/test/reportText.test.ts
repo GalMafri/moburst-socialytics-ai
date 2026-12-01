@@ -7,8 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
 } from "../../supabase/functions/_shared/reports/reportText";
-import { reportTextCheck, runReportText } from "../../supabase/functions/_shared/reports/correctText";
-import { floorStoredFigures } from "../../supabase/functions/_shared/reports/repairStored";
+import { reportTextCheck, runReportText } from "../../supabase/functions/run-scheduled-jobs/reports/correctText";
+import { floorStoredFigures } from "../../supabase/functions/run-scheduled-jobs/reports/repairStored";
 import { clientFiguresFromStoredPosts } from "../../supabase/functions/_shared/competitive/storedFigures";
 import { SPROUT_RATE_LABEL } from "@/lib/rateLabels";
 import { BADER_POSTS, BADER_REPORT } from "./competitive/fixtures/bader20260930";

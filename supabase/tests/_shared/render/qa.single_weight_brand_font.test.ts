@@ -13,7 +13,7 @@ vi.mock("https://esm.sh/@resvg/resvg-wasm@2.6.2", () => ({
 }));
 
 import { fontAvailable } from "../../../functions/_shared/render/fonts";
-import { renderStill } from "../../../functions/_shared/render/render";
+import { renderStill } from "../../../functions/render-design/render/render";
 import { Faces, cssWeight } from "../../../functions/_shared/render/layers";
 import { drawable } from "../../../functions/_shared/render/measure";
 

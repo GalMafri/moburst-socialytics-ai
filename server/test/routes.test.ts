@@ -12,7 +12,7 @@ import { canvasLogoRect } from "../../supabase/functions/_shared/canva/brief.ts"
 import { PUBLIC_DEFAULTS } from "../../public-env.ts";
 import { PICTURE_CALL_HEADER, READ_JPEG_QUALITY, type LocateResult, type LogoSetResult, type Placement, type PostLogo, type Rgb, type SlotFileResult, type SlotResult } from "../../supabase/functions/_shared/picture/contract.ts";
 import { partsOf, wholeExposedInks, wholeInksOf } from "../../supabase/functions/_shared/design/logoTone.ts";
-import { carouselSlot } from "../../supabase/functions/_shared/design/carouselLogo.ts";
+import { carouselSlot } from "../../supabase/functions/design-worker/design/carouselLogo.ts";
 import { blank, box, drawLogo, flat, inked, mark } from "../../supabase/tests/_shared/design/draw.ts";
 import { createApp } from "../src/app.ts";
 import { generationCanvas } from "../src/picture/canvas.ts";

@@ -114,7 +114,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { PUBLIC_DEFAULTS } from "../../public-env.ts";
 import { resampleRGBA } from "../../supabase/functions/_shared/canva/brief.ts";
-import { locatePlan, locateRefusal, slotPlan, slotState, stampPlan } from "../../supabase/functions/_shared/design/logoChoice.ts";
+import { locatePlan, locateRefusal, slotPlan, slotState, stampPlan } from "../../supabase/functions/design-worker/design/logoChoice.ts";
 import { LOGO_SCALES, logoFound } from "../../supabase/functions/_shared/design/logoMatch.ts";
 import { chooseLogo, measuredPlacement, postsCarrying, type FoundAt } from "../../supabase/functions/_shared/design/logoPick.ts";
 import { chooseSet, groundAround, jobLogos, postSearchPlan, restGround, stampList, wholeInks, type CompareIn, type JobLogos, type LogoSet, type SetPaths, type StampEntry, type TemplateIn } from "../../supabase/functions/_shared/design/logoTone.ts";

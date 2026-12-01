@@ -11,7 +11,7 @@
 import { expect, it } from "vitest";
 import { heldWork } from "../../../functions/_shared/canva/hold";
 import { renewJobLease } from "../../../functions/_shared/canva/jobs";
-import { runFrame } from "../../../functions/_shared/video/frame";
+import { runFrame } from "../../../functions/video-worker/video/frame";
 import { jobRow } from "../canva/jobRow";
 
 it("saves the opening frame when the frame step renewed its lease inside the hold", async () => {

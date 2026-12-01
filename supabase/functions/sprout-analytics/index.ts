@@ -17,7 +17,7 @@
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
-import { readTopPosts } from "../_shared/sprout/topPosts.ts";
+import { readTopPosts } from "./sprout/topPosts.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

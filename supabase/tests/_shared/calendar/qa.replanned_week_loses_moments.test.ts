@@ -2,7 +2,7 @@
 // and then planned again with "Plan next week" never gets its seasonal moments: the planning job reads the skipped
 // moments job as final and plans the week without moments, never asking for them again.
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { runWeekMoments } from "../../../functions/_shared/calendar/runMoments";
+import { runWeekMoments } from "../../../functions/run-scheduled-jobs/calendar/runMoments";
 import { runWeekPlan } from "../../../functions/_shared/calendar/runWeek";
 
 vi.stubGlobal("Deno", { env: { get: (n: string) => (n === "ANTHROPIC_API_KEY" ? "test" : undefined) } });

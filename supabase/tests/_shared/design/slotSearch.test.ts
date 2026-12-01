@@ -8,10 +8,10 @@
 // that is not finished spends no try and loses nothing, the step asks again
 // from the point it was given, and it cannot ask without end.
 import { describe, expect, it } from "vitest";
-import { MAX_DESIGN_ATTEMPTS, type StepResult, advanceDesignJob } from "../../../functions/_shared/design/advance";
-import { askCleanedSlot, basePicture } from "../../../functions/_shared/design/firstPictureJob";
-import { SEARCH_KEPT, searchKept, searchWorked, slotSearch } from "../../../functions/_shared/design/logoChoice";
-import { OF_THE_DESIGN } from "../../../functions/_shared/design/modelSteps";
+import { MAX_DESIGN_ATTEMPTS, type StepResult, advanceDesignJob } from "../../../functions/design-worker/design/advance";
+import { askCleanedSlot, basePicture } from "../../../functions/design-worker/design/firstPictureJob";
+import { SEARCH_KEPT, searchKept, searchWorked, slotSearch } from "../../../functions/design-worker/design/logoChoice";
+import { OF_THE_DESIGN } from "../../../functions/design-worker/design/modelSteps";
 import { PICTURE_MAX_ASKS, PICTURE_WORK_BUDGET_MS, type SearchSoFar, type SlotFileRequest, type SlotFileResult, type SlotRequest, type SlotResult } from "../../../functions/_shared/picture/contract";
 import { jobRow } from "../canva/jobRow";
 

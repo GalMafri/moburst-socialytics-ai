@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.hoisted(() => { (globalThis as { Deno?: unknown }).Deno = { env: { get: () => undefined } }; });
 vi.mock("https://deno.land/std@0.168.0/encoding/base64.ts", () => ({ decode: () => new Uint8Array(), encode: () => "" }));
 import { KIT_MAKE_MS, kitHolderOf, kitTakenOver } from "../../../functions/_shared/video/kit";
-import { runKitStep, type VideoJob } from "../../../functions/_shared/video/steps";
+import { runKitStep, type VideoJob } from "../../../functions/video-worker/video/steps";
 
 const NOW = Date.parse("2026-11-12T10:00:00.000Z");
 const ago = (ms: number) => new Date(NOW - ms).toISOString();

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("https://esm.sh/opentype.js@1.3.4", () => { const ot = { parse: () => ({}) }; return { ...ot, default: ot }; });
 
-import { compose } from "../../../functions/_shared/render/compose";
+import { compose } from "../../../functions/render-design/render/compose";
 import { wordsOf } from "../../../functions/_shared/render/measure";
 
 const font = { getAdvanceWidth: (text: string, size: number) => [...text].length * size * 0.55 };

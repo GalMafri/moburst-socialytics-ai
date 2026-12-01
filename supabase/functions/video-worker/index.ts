@@ -1,5 +1,5 @@
 // The video worker: a video post's kit, title, opening frame, one clip and
-// its assembly (_shared/video/steps.ts). It is its own worker, with its own lease
+// its assembly (video-worker/video/steps.ts). It is its own worker, with its own lease
 // and timer, because none of its work uses Canva: the Canva worker
 // (canva-finish) takes one editing session at a time, and footage that took
 // a place in that queue waited behind other posts' slides (13 Oct).
@@ -12,8 +12,8 @@ import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { settleRequest } from "../_shared/canva/jobs.ts";
 import { wakeVideoWorker } from "../_shared/canva/worker.ts";
-import { VIDEO_JOB_LEASE_MS, type VideoJob, runVideoStep } from "../_shared/video/steps.ts";
-import { advanceVideoJob } from "../_shared/video/advance.ts";
+import { VIDEO_JOB_LEASE_MS, type VideoJob, runVideoStep } from "./video/steps.ts";
+import { advanceVideoJob } from "./video/advance.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 

@@ -57,7 +57,7 @@ describe('reference-directed creative',()=>{
 
 describe('reference review protocol',()=>{
   it('accepts a complete structured verdict and exposes provider failures without passing them',async()=>{
-    const {validateDesignImage}=await import('../../../supabase/functions/_shared/design-prompts/validateImage');
+    const {validateDesignImage}=await import('../../../supabase/functions/advance-creative-plan/design-prompts/validateImage');
     const verdict={has_hex_codes:false,has_logo:false,has_garbled_text:false,has_text:true,off_brand:false,has_unapproved_text:false,reason:''};
     const original=globalThis.fetch,originalTimeout=AbortSignal.timeout;
     AbortSignal.timeout=()=>new AbortController().signal;

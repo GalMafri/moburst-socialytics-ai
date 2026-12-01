@@ -15,7 +15,7 @@
 // membership check, the storage check and the start.
 
 import { endRequest } from "../_shared/canva/jobs.ts";
-import { designKind } from "../_shared/design/weekRules.ts";
+import { designKind } from "./design/weekRules.ts";
 
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

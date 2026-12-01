@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOLD_THE_FRAME, videoJobSnapshot } from "../../../supabase/functions/_shared/higgsfield/renderVideo";
+import { HOLD_THE_FRAME, videoJobSnapshot } from "../../../supabase/functions/advance-creative-plan/higgsfield/renderVideo";
 
 describe('provider collection status',()=>{
   const snapshot=(status:string,extra={})=>({outcomes:[{index:0,job_id:'paid-job',status,...extra}],allTerminal:['lookup_failed','ip_detected','completed'].includes(status),waitedMs:0});

@@ -3,7 +3,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { ALERT_AFTER_MINUTES, HELD_REDO_MINUTES, LAST_RUN_LEAD_MINUTES, makePoster, MANUAL_RUN_DAYS, manualRun, NEEDS_TRACKING, nextRunOfOccurrence, PLAIN_REASONS, plainReason, retryWaitMinutes, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import { HELD_REDOS } from "../../functions/_shared/competitive/reportEvidence";
-import { LITAL_SLACK, postIssue } from "../../functions/_shared/alerts/slack";
+import { LITAL_SLACK, postIssue } from "../../functions/run-scheduled-jobs/alerts/slack";
 import { makeDispatchStore, makeJobStore } from "../../functions/run-scheduled-jobs/store";
 import { RETRY_MINUTES } from "../../functions/run-scheduled-jobs/worker";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";

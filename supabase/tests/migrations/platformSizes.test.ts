@@ -11,7 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
 import { MAX_EDGE, MIN_EDGE, checkSize, type UploadFormat } from "../../functions/_shared/design/platformSize";
-import { asBeforeInput } from "../../functions/_shared/design/sizeFallback";
+import { asBeforeInput } from "../../functions/design-worker/design/sizeFallback";
 
 const migration = readFileSync(join(functionsDir, "..", "migrations", "20261117150000_platform_sizes.sql"), "utf8");
 // What the migration builds on: the app's roles, the two access functions, the queue as the earlier migrations leave it, and pg_cron's schedule.

@@ -58,7 +58,7 @@
 //             queued. From here the job only watches its report.
 //
 // Which engine makes the report is the engine switch (report_engines, read
-// through _shared/pipelines/engine.ts), read once per lease before anything
+// through run-scheduled-jobs/pipelines/engine.ts), read once per lease before anything
 // is made. n8n, a row set by hand: everything above is exactly as it was,
 // and without its webhook the dispatch is blocked before anything is made, as
 // before. shadow: the request goes to n8n as above, and once n8n has it an
@@ -77,7 +77,7 @@
 // runs again later the same way.
 //
 // A report still not made a day after its first try gets one Slack message
-// to #ai-products-issues (_shared/alerts/slack.ts), at the day itself. The
+// to #ai-products-issues (run-scheduled-jobs/alerts/slack.ts), at the day itself. The
 // occurrence's first run sets alert_due_at (its start plus
 // ALERT_AFTER_MINUTES), and the job is leased then wherever it stands:
 //
@@ -100,8 +100,8 @@
 // report is then made, one short message says so. Nothing here changes what
 // the dispatch makes or when.
 
-import { nextRun, rangeForSchedule, type ReportRange } from "../_shared/reports/schedule.ts";
-import { madeReportText, reportsLink, stuckReportText } from "../_shared/alerts/slack.ts";
+import { nextRun, rangeForSchedule, type ReportRange } from "./reports/schedule.ts";
+import { madeReportText, reportsLink, stuckReportText } from "./alerts/slack.ts";
 import { STUCK_AFTER_MINUTES } from "../_shared/reports/payloads.ts";
 import { HELD_REDO_MINUTES, HELD_REDOS, type HeldRedo } from "../_shared/competitive/reportEvidence.ts";
 // The wait before a held competitive analysis is made again is the one the screens read from (reportEvidence.ts).
@@ -113,13 +113,13 @@ import { RETRY_MINUTES } from "./worker.ts";
 export const PROFILES_NOT_READ = "Waiting for this set's first profile reads.";
 import { STRATEGY_ONLY_JOB_REASON } from "../_shared/sprout/strategyOnly.ts";
 import type { Engine, PipelineDefinition } from "../_shared/pipelines/types.ts";
-import type { ReportPipelineStart } from "../_shared/pipelines/shadow.ts";
+import type { ReportPipelineStart } from "./pipelines/shadow.ts";
 import type { AppRunView } from "../_shared/pipelines/store.ts";
 
 // How a competitive schedule recorded, until 1 Dec 2026, that its confirmed
 // selection was not tracked: the schedule's last_result began with it, and
 // the screens read that prefix (lifecycle/trackingNote.ts clears it now).
-export { NEEDS_TRACKING } from "../_shared/lifecycle/trackingNote.ts";
+export { NEEDS_TRACKING } from "./lifecycle/trackingNote.ts";
 
 /** The wait before the second run of an occurrence; each later wait doubles. */
 export const RETRY_FIRST_MINUTES = 30;
@@ -288,13 +288,13 @@ export interface DispatchDeps {
   /** Read and build everything, write nothing, send nothing. */
   dryRun?: boolean;
   /**
-   * The engine switch for this report kind and client (_shared/pipelines/engine.ts
+   * The engine switch for this report kind and client (run-scheduled-jobs/pipelines/engine.ts
    * readEngine). An app with no pipeline cannot run now; a throw, or no
    * switch given at all, reads as that. Only a switch that answers n8n (or
    * shadow) sends a request to n8n.
    */
   engine?(kind: "social" | "competitive", clientId: string): Promise<{ engine: Engine; pipeline?: PipelineDefinition; refused?: string; unreadable?: boolean }>;
-  /** Queue the report's in-app pipeline run (_shared/pipelines/shadow.ts). Throws when it could not be queued; absent, nothing can be queued. */
+  /** Queue the report's in-app pipeline run (run-scheduled-jobs/pipelines/shadow.ts). Throws when it could not be queued; absent, nothing can be queued. */
   startPipeline?(args: ReportPipelineStart): Promise<{ run_id: string }>;
   /** The in-app run that makes a report (app engine), or null. Without it the job watches the report's own 90-minute clock. */
   pipelineRun?(reportId: string): Promise<AppRunView | null>;

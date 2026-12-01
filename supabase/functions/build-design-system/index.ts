@@ -10,7 +10,7 @@ import { AuthzError, requireStaff } from '../_shared/auth/requireStaff.ts';
 import { secretEquals } from '../_shared/auth/secretEquals.ts';
 import { referencesFor } from '../_shared/design-prompts/designRefs.ts';
 import { sourceImage } from '../_shared/design-prompts/sourceImage.ts';
-import { BUILD_INSTRUCTIONS, designSystemSchema, normaliseDesignSystem, resolvedFamily } from '../_shared/design-system/build.ts';
+import { BUILD_INSTRUCTIONS, designSystemSchema, normaliseDesignSystem, resolvedFamily } from './design-system/build.ts';
 import { bestLogoCut } from '../_shared/design-system/logoAsset.ts';
 import type { DesignSystem, FormatKey } from '../_shared/design-system/types.ts';
 import { renderRemote } from '../_shared/design-system/renderClient.ts';

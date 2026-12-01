@@ -3,8 +3,8 @@
 // no budget; when that call times out (its own work, not an outage), the job waited with no try spent and
 // sent the same call on every pass until the request's 90-minute limit.
 import { expect, it } from "vitest";
-import { MAX_DESIGN_ATTEMPTS, advanceDesignJob } from "../../../functions/_shared/design/advance";
-import { SEARCH_KEPT, slotSearch } from "../../../functions/_shared/design/logoChoice";
+import { MAX_DESIGN_ATTEMPTS, advanceDesignJob } from "../../../functions/design-worker/design/advance";
+import { SEARCH_KEPT, slotSearch } from "../../../functions/design-worker/design/logoChoice";
 import { PICTURE_MAX_ASKS, type SlotRequest } from "../../../functions/_shared/picture/contract";
 import { jobRow } from "../canva/jobRow";
 

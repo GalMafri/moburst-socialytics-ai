@@ -10,10 +10,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { functionsDir } from "../../paths.ts";
 import { fakeDb } from "../../support/lifecycleFakeDb";
 import { VERTICAL, checkVideoSize, isVertical, jobVideoFrame, videoFrameOf, videoShapeWords, videoSizeKey } from "../../../functions/_shared/video/videoSize";
-import { readVideoSize } from "../../../functions/_shared/video/videoSizeDb";
+import { readVideoSize } from "../../../functions/design-request/video/videoSizeDb";
 import { CARD_SIZE, VIDEO_SIZE, captionsAss, composeScript, hookPlacement, videoLogoBox } from "../../../functions/_shared/video/compose";
 import { CLIP, QUOTE_PROMPT, clipRequest, footageRules, framePrompt, quoteClip } from "../../../functions/_shared/video/clip";
-import { hookPrompt } from "../../../functions/_shared/video/hook";
+import { hookPrompt } from "../../../functions/video-worker/video/hook";
 import { shotBriefPrompt, videoPlannerPrompt } from "../../../functions/_shared/canva/options";
 
 // Heavy files: give the event loop a turn between tests.

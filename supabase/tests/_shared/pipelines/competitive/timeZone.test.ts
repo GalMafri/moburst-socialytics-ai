@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { competitivePipeline } from "../../../../functions/_shared/pipelines/definitions/competitive";
 import { makeRegistry } from "../../../../functions/_shared/pipelines/registry";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
-import { startCompetitiveReplay } from "../../../../functions/_shared/pipelines/competitive/harness";
+import { startCompetitiveReplay } from "../../../../functions/run-scheduled-jobs/pipelines/competitive/harness";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FX: any = JSON.parse(readFileSync(join(here, "..", "..", "..", "..", "fixtures", "pipelines", "competitive-replay-moburst-2026-09.json"), "utf8"));

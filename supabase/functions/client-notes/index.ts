@@ -23,7 +23,7 @@
 //        one point stops counting for anything
 //
 // Adding queues the client's notes_read job (run-scheduled-jobs,
-// _shared/notes/run.ts), which reads the notes one at a time.
+// run-scheduled-jobs/notes/run.ts), which reads the notes one at a time.
 
 import { createClient } from "../_shared/supabase.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";

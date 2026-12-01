@@ -5,8 +5,8 @@
 // The cover passed its checks and waits for every sibling to be ready, A included.
 // Each "wait" spends no try, so the request only ends at the 90-minute sweep with nothing.
 import { describe, expect, it } from "vitest";
-import { type AgreeDeps, type SiblingRow, agreeOnLogo } from "../../../functions/_shared/design/carouselLogo";
-import { MAX_GENERATIONS, slideAllowance } from "../../../functions/_shared/design/modelSteps";
+import { type AgreeDeps, type SiblingRow, agreeOnLogo } from "../../../functions/design-worker/design/carouselLogo";
+import { MAX_GENERATIONS, slideAllowance } from "../../../functions/design-worker/design/modelSteps";
 
 const COVER = "c1/canva-finish/cover/design-1.png";
 const RECT = { x: 100, y: 100, width: 400, height: 130 };

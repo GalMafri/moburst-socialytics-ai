@@ -5,7 +5,7 @@
 // "any") with a 400: 'tool_choice: type "tool" and "any" are not supported
 // for this model.' The read of the image sizes guide forced its tool on such
 // a model and so failed every run from its first, on 18 Nov 2026
-// (_shared/design/platformSizeRefresh.ts); its own test asserted the forced
+// (run-scheduled-jobs/design/platformSizeRefresh.ts); its own test asserted the forced
 // choice, so nothing here said so.
 //
 // The rule is strict on purpose, so that no spelling gets past it. In the
@@ -20,7 +20,7 @@
 // allowed are in the files listed below, each with what it must hold. A call
 // that needs its tool lets the model choose, asks for the call in the
 // instruction, marks the tool strict and checks the answer in code, as the
-// sizes read and the creative review (_shared/design-prompts/validateImage.ts)
+// sizes read and the creative review (advance-creative-plan/design-prompts/validateImage.ts)
 // do.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -106,7 +106,7 @@ describe("a tool choice", () => {
   it("is looked for in every function and in the server", () => {
     expect(sources.filter((s) => s.rel.startsWith("supabase/functions/")).length).toBeGreaterThan(100);
     expect(sources.some((s) => s.rel.startsWith("server/src/"))).toBe(true);
-    for (const rel of [...Object.keys(FORCED_CALLS), NAMES_ONLY, "supabase/functions/_shared/design/platformSizeRefresh.ts"]) expect(source(rel), rel).toBeDefined();
+    for (const rel of [...Object.keys(FORCED_CALLS), NAMES_ONLY, "supabase/functions/run-scheduled-jobs/design/platformSizeRefresh.ts"]) expect(source(rel), rel).toBeDefined();
   });
 
   it("is a free choice written out, everywhere but the listed files", () => {
@@ -136,7 +136,7 @@ describe("a tool choice", () => {
   });
 
   it("is free in the read of the sizes guide, whose model refuses a forced one", () => {
-    const read = source("supabase/functions/_shared/design/platformSizeRefresh.ts")!;
+    const read = source("supabase/functions/run-scheduled-jobs/design/platformSizeRefresh.ts")!;
     expect(read.text).toContain(`SIZES_MODEL = "claude-opus-5-5"`);
     expect(ACCEPTS_FORCED.has("claude-opus-5-5")).toBe(false);
     expect(mentions(read.text)).toHaveLength(1);

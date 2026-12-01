@@ -4,7 +4,7 @@
 // network accepts before anything is sent (_shared/sprout/publishRules.ts,
 // the same rules the scheduling dialog shows), so Sprout never refuses it,
 // then sent as Sprout's Publishing API documents it (send.ts and
-// _shared/sprout/publishing.ts). Sprout's API makes draft posts only: the
+// schedule-sprout-post/sprout/publishing.ts). Sprout's API makes draft posts only: the
 // post lands on Sprout's Publishing Calendar as a draft for its time. What
 // the screen shows is the post's state: the scheduled_posts row this
 // writes before Sprout is asked and finishes after, matched by the calendar post's key.

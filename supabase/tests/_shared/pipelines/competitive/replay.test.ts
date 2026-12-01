@@ -10,13 +10,13 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { compareResults } from "../../../../functions/_shared/pipelines/compare";
+import { compareResults } from "../../../../functions/run-scheduled-jobs/pipelines/compare";
 import { competitivePipeline } from "../../../../functions/_shared/pipelines/definitions/competitive";
 import { makeRegistry } from "../../../../functions/_shared/pipelines/registry";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
 import { ANALYSIS_MODEL } from "../../../../functions/_shared/pipelines/competitive/analysis";
 import { ANALYSIS_SYSTEM_PROMPT } from "../../../../functions/_shared/pipelines/competitive/prompt";
-import { compareCompetitive, compareCompetitiveRun, competitiveFigures, shownCompetitiveReport, startCompetitiveReplay, startCompetitiveShadow } from "../../../../functions/_shared/pipelines/competitive/harness";
+import { compareCompetitive, compareCompetitiveRun, competitiveFigures, shownCompetitiveReport, startCompetitiveReplay, startCompetitiveShadow } from "../../../../functions/run-scheduled-jobs/pipelines/competitive/harness";
 import { pickReplaySnapshots, replayAttempt } from "../../../../functions/_shared/pipelines/competitive/replay";
 import { viaTestMeter } from "../../../paid/testMeter";
 

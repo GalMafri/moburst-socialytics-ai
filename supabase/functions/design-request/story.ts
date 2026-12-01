@@ -18,7 +18,7 @@
 // its startRequest, so the action runs against a fake database in tests.
 
 import { STORY_FORMAT, canBeStory, isStoryPost } from "../_shared/design/story.ts";
-import { currentCopyOf } from "../_shared/design/weekRules.ts";
+import { currentCopyOf } from "./design/weekRules.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;

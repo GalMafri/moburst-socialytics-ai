@@ -6,9 +6,9 @@
 // applies each statement's conditions as the database does, and the cover's
 // run starts the row again with the worker's own statement (startAgain).
 import { describe, expect, it } from "vitest";
-import { DESIGN_LIMITS, type StepResult, advanceDesignJob } from "../../../functions/_shared/design/advance";
+import { DESIGN_LIMITS, type StepResult, advanceDesignJob } from "../../../functions/design-worker/design/advance";
 import { FOR_COVER, followsCover, forSameCover, jobFolder, landed, startAgain } from "../../../functions/_shared/design/coverDesign";
-import { type GenerateDeps, OF_THE_DESIGN, runGenerate, runUnlogo } from "../../../functions/_shared/design/modelSteps";
+import { type GenerateDeps, OF_THE_DESIGN, runGenerate, runUnlogo } from "../../../functions/design-worker/design/modelSteps";
 import { heldWork } from "../../../functions/_shared/canva/hold";
 import { claimJob, renewJobLease, saveJobProgress } from "../../../functions/_shared/canva/jobs";
 import { recordStepError } from "../../../functions/_shared/canva/stepError";

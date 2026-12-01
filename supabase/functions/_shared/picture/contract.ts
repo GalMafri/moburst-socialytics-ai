@@ -161,7 +161,7 @@ export type StampFile = { file: LogoFileName; logo: string; last?: boolean };
  * is each file's weakest whole part against the ground. `inks` and `fits`
  * are the facts of every listed file, whichever was named (17 Nov 2026): a
  * carousel's slides are stamped with one file, chosen over all their
- * grounds by the worker (_shared/design/carouselLogo.ts), which needs each
+ * grounds by the worker (design-worker/design/carouselLogo.ts), which needs each
  * file's exact colors and its own rectangle in this slot for that. A
  * service from before that day answers neither.
  */

@@ -7,7 +7,7 @@
 // error says the team account "needs linking again".
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "../../support/lifecycleFakeDb";
-import { renderImageWithHiggsfield } from "../../../functions/_shared/higgsfield/renderImage";
+import { renderImageWithHiggsfield } from "../../../functions/generate-post-image/higgsfield/renderImage";
 import { useTestMeter } from "../../paid/testMeter";
 
 const T0 = Date.parse("2026-11-20T10:00:00.000Z");

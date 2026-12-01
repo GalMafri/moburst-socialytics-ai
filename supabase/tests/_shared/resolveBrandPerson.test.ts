@@ -13,7 +13,7 @@
 //     person_id is sent, and its first-pipeline refusal gains a stable code.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { resolveBrandContext } from "../../functions/_shared/design-prompts/resolveBrand.ts";
+import { resolveBrandContext } from "../../functions/generate-post-image/design-prompts/resolveBrand.ts";
 import { loadPersonLook, NO_PEOPLE_RULE, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../../functions/_shared/design-prompts/personLook.ts";
 
 const ROW = {

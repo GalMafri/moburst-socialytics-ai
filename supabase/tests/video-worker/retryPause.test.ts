@@ -43,8 +43,8 @@ async function tick(at: string) {
   vi.doMock(`${F}/_shared/auth/secretEquals.ts`, () => ({ secretEquals: async () => true }));
   vi.doMock(`${F}/_shared/canva/jobs.ts`, () => ({ settleRequest: async () => undefined }));
   vi.doMock(`${F}/_shared/canva/worker.ts`, () => ({ wakeVideoWorker: async () => undefined }));
-  vi.doMock(`${F}/_shared/video/steps.ts`, () => ({ VIDEO_JOB_LEASE_MS: 300_000, runVideoStep: async () => "wait" }));
-  vi.doMock(`${F}/_shared/video/advance.ts`, () => ({ advanceVideoJob: async (_a: any, job: Row) => { advanced.push(job.id); return false; } }));
+  vi.doMock(`${F}/video-worker/video/steps.ts`, () => ({ VIDEO_JOB_LEASE_MS: 300_000, runVideoStep: async () => "wait" }));
+  vi.doMock(`${F}/video-worker/video/advance.ts`, () => ({ advanceVideoJob: async (_a: any, job: Row) => { advanced.push(job.id); return false; } }));
   let handler: (req: Request) => Promise<Response> = async () => new Response("none", { status: 599 });
   g.Deno = { env: { get: () => "x" }, serve: (h: typeof handler) => { handler = h; } };
   await import(`${F}/video-worker/index.ts`);

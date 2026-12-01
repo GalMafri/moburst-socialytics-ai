@@ -21,11 +21,11 @@
 // checks, the start, the Higgsfield balance and the clip's price, so the
 // actions run against a fake database in tests.
 
-import { type PassRun, type PassStart, type PostFacts, type RunPost, WEEK_AT_ONCE, classifyPost, currentCopyOf, keepStarts, mediaOf, mergeIntoRun, planPass, weekCounts } from "../_shared/design/weekRules.ts";
+import { type PassRun, type PassStart, type PostFacts, type RunPost, WEEK_AT_ONCE, classifyPost, currentCopyOf, keepStarts, mediaOf, mergeIntoRun, planPass, weekCounts } from "./design/weekRules.ts";
 import { planningStalled } from "../_shared/design/requestRules.ts";
 import { DESIGN_SETUP_STEPS, designWaitingFor, type DesignStepRow, type DesignWaitingFor } from "../_shared/design/setup.ts";
 import { CLIP_CREDIT_FLOOR, creditsUsed } from "../_shared/video/credits.ts";
-import { readVideoSize } from "../_shared/video/videoSizeDb.ts";
+import { readVideoSize } from "./video/videoSizeDb.ts";
 import { videoFrameOf, type VideoUploadSize } from "../_shared/video/videoSize.ts";
 
 // deno-lint-ignore no-explicit-any

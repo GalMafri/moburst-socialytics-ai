@@ -1,13 +1,13 @@
 // What schedule-sprout-post does once the caller, the client and the profile
 // are checked: the post is checked against its network's rules, sent to
-// Sprout as Sprout's Publishing API documents it (_shared/sprout/publishing.ts),
+// Sprout as Sprout's Publishing API documents it (schedule-sprout-post/sprout/publishing.ts),
 // and recorded in scheduled_posts, the row every screen reads. Kept apart
 // from the HTTP handler so the whole exchange with Sprout runs in tests
 // against Sprout's documented answers.
 
 import { publishProblems } from "../_shared/sprout/publishRules.ts";
-import { fitImage, ImageTooLarge } from "../_shared/sprout/media.ts";
-import { createDraftPost, earliestSendTime, profileGroupId, publishingToken, sproutMinute, SproutRefusal, uploadMediaFromUrl, type SproutMediaType } from "../_shared/sprout/publishing.ts";
+import { fitImage, ImageTooLarge } from "./sprout/media.ts";
+import { createDraftPost, earliestSendTime, profileGroupId, publishingToken, sproutMinute, SproutRefusal, uploadMediaFromUrl, type SproutMediaType } from "./sprout/publishing.ts";
 
 export interface SendRequest {
   clientId: string;
@@ -118,7 +118,7 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: { f
   }
 
   // Each image fitted to what the network takes through Sprout
-  // (_shared/sprout/media.ts): an image over the limit goes as a smaller
+  // (schedule-sprout-post/sprout/media.ts): an image over the limit goes as a smaller
   // version of itself, and one that cannot be made to fit stops the post.
   const mediaUrls: string[] = [];
   try {

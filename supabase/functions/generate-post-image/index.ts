@@ -3,14 +3,14 @@ import { loadCreativePlan } from "../_shared/design-prompts/loadCreativePlan.ts"
 import { creativeImagePrompt, frameReferenceIndices} from '../_shared/design-prompts/creativePlan.ts';
 import { createClient } from "../_shared/supabase.ts";
 import { brandBookFitsRequest } from "../_shared/brand/brandBookLimits.ts";
-import { buildImagePrompt } from "../_shared/design-prompts/buildImagePrompt.ts";
+import { buildImagePrompt } from "./design-prompts/buildImagePrompt.ts";
 import { loadDesignLearnings } from "../_shared/design-prompts/learnings.ts";
 import { imageAspectRatio, platformDesignSpec} from '../_shared/design-prompts/aspect.ts';
-import { brandFootingAdvice, footingOf, resolveBrandContext } from "../_shared/design-prompts/resolveBrand.ts";
+import { brandFootingAdvice, footingOf, resolveBrandContext } from "./design-prompts/resolveBrand.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { type MediaBackend, mediaBackendFor } from "../_shared/higgsfield/backend.ts";
 import { loadPersonLook, type PersonLookInput, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
-import { renderImageWithHiggsfield } from "../_shared/higgsfield/renderImage.ts";
+import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";

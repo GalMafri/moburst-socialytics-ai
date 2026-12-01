@@ -5,7 +5,7 @@
  * functions create for the job (reports, competitor sets) are flagged after.
  */
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { clientHost } from "../../_shared/net/clientHost.ts";
+import { clientHost } from "../net/clientHost.ts";
 import { confirmDraftSet } from "../../_shared/competitive/confirmSet.ts";
 import type { ClientRow, CompetitiveReportRow, CompetitorRow, CompetitorSetRow, DesignSystemRow, PostRow, ReportRow, SetWithCompetitors, SproutProfileRow } from "../../_shared/socialytics-api/serializers.ts";
 import { readShownInsights, type ReportTable, type ShownInsightsRow } from "../../_shared/reports/shownFields.ts";

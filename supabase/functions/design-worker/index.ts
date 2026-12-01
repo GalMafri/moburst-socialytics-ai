@@ -8,7 +8,7 @@
 // slot is placed there (_shared/design/logoSlot.ts). The delivered picture is
 // the model's first picture with the cleaned picture's slot where the
 // logo was found and removed (server/src/picture/firstPicture.ts). A carousel's slides agree on one file once each has passed
-// its own checks, when one shows on every slide's ground (_shared/design/carouselLogo.ts). Each design is a row in canva_finish_jobs (the table
+// its own checks, when one shows on every slide's ground (design-worker/design/carouselLogo.ts). Each design is a row in canva_finish_jobs (the table
 // keeps its old name); a video's footage and join stay with video-worker.
 //
 //   POST {action:"tick"}              one pass over the due jobs, then the next posts
@@ -49,17 +49,17 @@ import { STORY_SURFACE, storyTextBand } from "../_shared/design/story.ts";
 import { NotEnded, callPicture, notePicture, pictureCheckCount, searchToEnd, signedRead, signedWrite } from "../_shared/picture/client.ts";
 import { PICTURE_WORK_BUDGET_MS, type LogoTemplate, type Placement, type Rect, type SlotFileRequest, type SlotRequest } from "../_shared/picture/contract.ts";
 import { heldWork } from "../_shared/canva/hold.ts";
-import { DESIGN_LIMITS, MAX_DESIGN_ATTEMPTS, type StepResult, Stopped, advanceDesignJob } from "../_shared/design/advance.ts";
-import { type GenerateDeps, MAX_GENERATIONS, OF_THE_DESIGN, runGenerate, runUnlogo, slideAllowance } from "../_shared/design/modelSteps.ts";
-import { REASONS, type SlotPlan, type StampPlan, checkInput, slotPlan, slotSearch, slotState, stampFile, stampOutcome, stampPlan } from "../_shared/design/logoChoice.ts";
+import { DESIGN_LIMITS, MAX_DESIGN_ATTEMPTS, type StepResult, Stopped, advanceDesignJob } from "./design/advance.ts";
+import { type GenerateDeps, MAX_GENERATIONS, OF_THE_DESIGN, runGenerate, runUnlogo, slideAllowance } from "./design/modelSteps.ts";
+import { REASONS, type SlotPlan, type StampPlan, checkInput, slotPlan, slotSearch, slotState, stampFile, stampOutcome, stampPlan } from "./design/logoChoice.ts";
 import { jobLogos, postSearchPlan } from "../_shared/design/logoTone.ts";
 import { POSTS_PER_CALL, type Reading, askLogoSet, liveIo, readNextPosts } from "../_shared/design/logoSetWork.ts";
 import { personOther } from "../_shared/lifecycle/designSettings.ts";
-import { logoAreaRect } from "../_shared/picture/geometry.ts";
-import { drawOrFallBack, dropStaleDesign } from "../_shared/design/sizeFallback.ts";
-import { afterMark, afterSlot, askCleanedSlot, basePicture, composeRedesign, composedPath } from "../_shared/design/firstPictureJob.ts";
+import { logoAreaRect } from "./picture/geometry.ts";
+import { drawOrFallBack, dropStaleDesign } from "./design/sizeFallback.ts";
+import { afterMark, afterSlot, askCleanedSlot, basePicture, composeRedesign, composedPath } from "./design/firstPictureJob.ts";
 import { jobFolder, startAgain } from "../_shared/design/coverDesign.ts";
-import { agreeOnLogo as agreeOnCarouselLogo, inCarousel, measuredAgain, slotFacts } from "../_shared/design/carouselLogo.ts";
+import { agreeOnLogo as agreeOnCarouselLogo, inCarousel, measuredAgain, slotFacts } from "./design/carouselLogo.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -71,7 +71,7 @@ const PASS_BUDGET_MS = 50_000;
 const LEASE_MS = 120_000;
 /**
  * How far into a run a step that holds image-model work may still start
- * (_shared/design/advance.ts, HOLDING_STEPS). The held work can take up to
+ * (design-worker/design/advance.ts, HOLDING_STEPS). The held work can take up to
  * the image edit's 360 s, close to the runtime's 400 s wall clock, so it
  * starts near the top of a run (QA 22 Nov 2026, P32-3, P57-05).
  */
@@ -265,7 +265,7 @@ async function handOut(admin: any, jobId: string): Promise<void> {
   }
 }
 
-/** One job: its steps until it waits, is held or is done (_shared/design/advance.ts); then its request is settled. */
+/** One job: its steps until it waits, is held or is done (design-worker/design/advance.ts); then its request is settled. */
 async function advanceOne(admin: any, jobId: string) {
   const { data: job } = await admin.from("canva_finish_jobs").select(JOB_COLUMNS).eq("id", jobId).in("status", ["queued", "running"]).maybeSingle();
   if (!job) return;
@@ -306,7 +306,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
   // A job left at a step of the Canva method (before 13 Oct) goes on from the design it has.
   if (!STEPS.has(job.step)) job.step = s.design_path ? "unlogo" : "generate";
   // A design drawn for another page than the job now has (its option fell back to the 4:5 page while it was
-  // being drawn, _shared/design/sizeFallback.ts) is drawn again, so every slide of an option ends in one size.
+  // being drawn, design-worker/design/sizeFallback.ts) is drawn again, so every slide of an option ends in one size.
   if (job.step !== "generate" && dropStaleDesign(job.input, s)) job.step = "generate";
 
   switch (job.step) {
@@ -320,7 +320,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
         s.cover_path = cover.state.design_path;
       }
       // A carousel's slide after the cover that has made its own designs may use one its option's finished slides left
-      // (_shared/design/modelSteps.ts, slideAllowance), or waits while a slide at work may still leave one.
+      // (design-worker/design/modelSteps.ts, slideAllowance), or waits while a slide at work may still leave one.
       let more = false;
       if (job.slide_index && job.slide_index > 0 && (job.slide_count ?? 1) > 1 && job.input?.kind !== "video_card" && (s.generations ?? 0) >= MAX_GENERATIONS) {
         const { data: slides, error } = await admin.from("canva_finish_jobs").select("id, status, state")
@@ -330,7 +330,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
         if (allowance === "wait") return "wait";
         more = allowance === "more";
       }
-      // The design is counted once the image model has made it (_shared/design/modelSteps.ts).
+      // The design is counted once the image model has made it (design-worker/design/modelSteps.ts).
       return runGenerate(generateDeps(admin, job), job, (work) => hold(admin, job, work), more);
     }
     case "locate": {
@@ -353,7 +353,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       return "next";
     }
     case "unlogo": {
-      // The removal is counted once the image model has made it (_shared/design/modelSteps.ts).
+      // The removal is counted once the image model has made it (design-worker/design/modelSteps.ts).
       return runUnlogo({
         edit: async () => {
           const g: GenerateInput = job.input.generate;
@@ -374,14 +374,14 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       // the ground under the slot is read from the picture's own pixels, and the first of the client's logo
       // files whose whole parts all show on it is the file finish stamps.
       const stamp = stampPlan({ logo_path: job.input.logo_path, generate: g, logos: job.input.logos, stamp: job.input.stamp }, s);
-      // The first picture is the base (_shared/design/firstPictureJob.ts): in this same call the service composes it with the cleaned
+      // The first picture is the base (design-worker/design/firstPictureJob.ts): in this same call the service composes it with the cleaned
       // picture's slot, where the logo was removed there, and reads the slot on the result, the search for a found drawing included.
       // `picture` is what every later step reads and finish stamps.
       const { result: slot, ms: slotMs } = await askCleanedSlot(s, base, async (compose) => {
         const request = await slotFileRequest(admin, stamp, { job: job.id, step: "marks", picturePath: s.nologo_path });
         if (compose) Object.assign(request, { first: await signedRead(admin, BUCKET, s.design_path), out: await signedWrite(admin, BUCKET, composedPath(base, s)) });
         // The look for the drawing at the slot is a search: worked to the service's time budget and carried on from what the job kept
-        // of the call before (_shared/design/logoChoice.ts, slotSearch), with or without the first picture.
+        // of the call before (design-worker/design/logoChoice.ts, slotSearch), with or without the first picture.
         return slotSearch(admin, s, "slot-file", s.nologo_path, request);
       });
       notePicture(s, "slot-file", slotMs);
@@ -389,13 +389,13 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       // is spent, and the step asks again from where the service got. The service stores a composed picture only with the call that ends the search.
       if (!slot) return "next";
       // A carousel's slide also keeps the facts of every listed file on this slot, and nothing of a measurement taken before this
-      // one (_shared/design/carouselLogo.ts). A service from before it answered them leaves the slide with its own file, as always.
+      // one (design-worker/design/carouselLogo.ts). A service from before it answered them leaves the slide with its own file, as always.
       const facts = inCarousel(job) ? slotFacts(slot) : null;
       if (inCarousel(job)) {
         measuredAgain(s);
         if (!facts) console.warn(`[design-worker] job ${job.id}: the picture service answered no facts of the logo files; this slide keeps its own file.`);
       }
-      // A picture is never delivered re-rendered when a fresh one can be made (_shared/design/firstPictureJob.ts): the logo was removed
+      // A picture is never delivered re-rendered when a fresh one can be made (design-worker/design/firstPictureJob.ts): the logo was removed
       // at the slot, the first picture could not take the cleaned pixels there (no clean join), and the option may still make another
       // design. A design the service answers "removal" for has nothing to compose and goes on from its cleaned picture, as before the rule.
       const refused = composeRedesign(s);
@@ -406,7 +406,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       }
       const picture = basePicture(s);
       const outcome = stampOutcome(stamp, slot, g.brand_name);
-      // A check of the slot that fails (_shared/design/firstPictureJob.ts, afterSlot). On the last design the option may make, a
+      // A check of the slot that fails (design-worker/design/firstPictureJob.ts, afterSlot). On the last design the option may make, a
       // composed picture is dropped and this step runs again on the cleaned picture, which is judged as before the rule. In every
       // other case the check's own consequence follows, within the bounds a design always had: one more removal, or a new design
       // (after the last design there is none, and the option is over, as before).
@@ -444,7 +444,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       }
       const where = seen.where || "every logo and brand mark, also on clothing, shoes, balls and equipment";
       // A mark on the composed picture is the model's own drawing: the design is made again, never cleaned further. On the last
-      // design, and for a mark on a cleaned picture, it goes the way it always did (_shared/design/firstPictureJob.ts, afterMark).
+      // design, and for a mark on a cleaned picture, it goes the way it always did (design-worker/design/firstPictureJob.ts, afterMark).
       const marked = afterMark(s, where);
       if (marked.next === "cleaned") return "next";
       if (marked.next === "again") {
@@ -468,7 +468,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       return "next";
     }
     case "verify": {
-      // A carousel's slide whose checks have passed has only the carousel's logo file left to agree on (_shared/design/carouselLogo.ts).
+      // A carousel's slide whose checks have passed has only the carousel's logo file left to agree on (design-worker/design/carouselLogo.ts).
       if (inCarousel(job) && s.checks_passed) return agreeOnLogo(admin, job, base);
       await renewLease(admin, job);
       // Read at the page size as a JPEG: well under the model's image limit, and every letter legible.
@@ -568,7 +568,7 @@ async function stampLogo(admin: any, job: Job, base: string, logoPath: string, r
 
 /**
  * A carousel's slide after its own checks have passed: what is left is where the carousel's logo sits and which file it is
- * (_shared/design/carouselLogo.ts, agreeOnLogo, which decides everything). The worker gives it the two reads of the option's
+ * (design-worker/design/carouselLogo.ts, agreeOnLogo, which decides everything). The worker gives it the two reads of the option's
  * rows, the save, and the three picture calls. Nothing here makes a design again, stops a job or spends a try.
  */
 function agreeOnLogo(admin: any, job: Job, base: string): Promise<StepResult> {
@@ -657,7 +657,7 @@ async function cleanAgain(admin: any, job: Job, where: string, reason: string): 
 /**
  * Send a design back to be made again. A carousel cover made again takes its
  * other slides with it, so every slide follows the cover the client sees.
- * The reason says what it is made again for (_shared/design/logoChoice.ts, REASONS).
+ * The reason says what it is made again for (design-worker/design/logoChoice.ts, REASONS).
  */
 async function designAgain(admin: any, job: Job, reason: string): Promise<void> {
   const s = job.state;
@@ -691,14 +691,14 @@ function deliveredOf(job: Job): [number, number] {
 }
 
 /**
- * The generate step's services (_shared/design/modelSteps.ts). The image
+ * The generate step's services (design-worker/design/modelSteps.ts). The image
  * model designs the post: the client's background color with its logo file
  * at the habitual spot (a mask shaped like the logo keeps it), the client's
  * own posts as references, and the brief (brief.ts), at twice the page's size.
  */
 function generateDeps(admin: any, job: Job): GenerateDeps {
   // The page, the placement and the brief are read from the job when each is used: a job whose size the image
-  // model refuses is made as before in the middle of this step (_shared/design/sizeFallback.ts).
+  // model refuses is made as before in the middle of this step (design-worker/design/sizeFallback.ts).
   //
   // The service draws the canvas (the background color with the logo at its
   // spot) and OpenAI's mask: transparent pixels are redrawn, opaque ones are
@@ -924,7 +924,7 @@ async function toneCheck(admin: any, clientId: string, designs: number | null, s
   return { elapsed_ms: Date.now() - started, set: true, budget_ms: PICTURE_WORK_BUDGET_MS, skip, asked: jobs.length, next_skip: finished < jobs.length ? skip + finished : null, results };
 }
 
-/** The slot request for a plan (_shared/design/logoChoice.ts), with every stored path signed for the service to read. */
+/** The slot request for a plan (design-worker/design/logoChoice.ts), with every stored path signed for the service to read. */
 async function slotRequest(admin: any, plan: SlotPlan, a: { job: string; step: string; designPath: string; placement: Placement }): Promise<SlotRequest> {
   return {
     job: a.job, step: a.step, design: await signedRead(admin, BUCKET, a.designPath), placement: a.placement, scales: LOGO_SCALES,

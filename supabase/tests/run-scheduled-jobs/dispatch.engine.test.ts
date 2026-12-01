@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
-import type { ReportPipelineStart } from "../../functions/_shared/pipelines/shadow";
+import type { ReportPipelineStart } from "../../functions/run-scheduled-jobs/pipelines/shadow";
 import type { AppRunView } from "../../functions/_shared/pipelines/store";
 import type { Engine, PipelineDefinition } from "../../functions/_shared/pipelines/types";
 import { REGISTRY } from "../../functions/_shared/pipelines/registry";

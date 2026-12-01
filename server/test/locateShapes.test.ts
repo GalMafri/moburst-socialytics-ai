@@ -9,7 +9,7 @@
 // refuse fails this test and never spends a design's try.
 
 import { describe, expect, it } from "vitest";
-import { locatePlan, slotPlan, stampPlan } from "../../supabase/functions/_shared/design/logoChoice.ts";
+import { locatePlan, slotPlan, stampPlan } from "../../supabase/functions/design-worker/design/logoChoice.ts";
 import { jobLogos, postSearchPlan, stampList, type LogoSet, type SetPaths } from "../../supabase/functions/_shared/design/logoTone.ts";
 import type { LogoSetResult } from "../../supabase/functions/_shared/picture/contract.ts";
 import { pictureSchemas } from "../src/picture/schemas.ts";
