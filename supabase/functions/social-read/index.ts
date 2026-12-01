@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
         now: () => new Date(),
         // The job's client, the schedule as the actor and the job as the execution (CLAUDE.md, paid calls).
         apify: (j) => apifyClient({ cost: costCtx({ clientId: j.client_id, feature: SOCIAL_READ_FEATURE, actor: "schedule", executionId: j.id }) }),
-        findBrandProfiles: (j) => (brand) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: OWN_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand),
+        findBrandProfiles: (j) => (brand, opts) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: OWN_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand, opts),
         findCompetitorProfiles: (j) => (brand, opts) => findBrandProfiles(costCtx({ clientId: j.client_id, feature: COMPETITOR_SEARCH_FEATURE, actor: "schedule", executionId: j.id }), brand, opts),
       }));
     }
