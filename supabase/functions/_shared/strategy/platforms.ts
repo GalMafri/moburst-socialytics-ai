@@ -19,7 +19,7 @@
 // every tracked company's. Free of Deno and network imports so it can be
 // tested, and so the screens can read the same keys.
 
-import { median, platformName, SETTLE_HOURS, OWN_DAYS, type OwnPost, type RhythmLine, type RhythmSource } from "../calendar/evidence.ts";
+import { median, platformName, SETTLE_HOURS, OWN_DAYS, type OwnPost, type RhythmLine, type RhythmSource, type StrategyPlatformPlan } from "../calendar/evidence.ts";
 
 export type PlatformState = "posting" | "new" | "candidate";
 /** A platform's state once the strategy is written: a candidate has become new or not now. */
@@ -197,4 +197,39 @@ export function platformStates(i: PlatformInput): { platforms: StrategyPlatform[
     baseline: state === "posting" ? baselineOf(i.own, name, i.now) : null,
   }));
   return { platforms, needsAllTracked };
+}
+
+/** The platforms a not now section names: its items as fields, or its lines ("YouTube: reason") as text. */
+export function notNowPlatforms(section: unknown): string[] {
+  const names = typeof section === "string"
+    ? section.split("\n").map((line) => line.split(":")[0].replace(/^[-*\s]+/, "").trim())
+    : Array.isArray((section as { items?: unknown } | null)?.items)
+      ? ((section as { items: Array<{ platform?: unknown }> }).items).map((i) => String(i?.platform ?? "").trim())
+      : [];
+  return [...new Set(names.filter(Boolean).map((n) => platformName(n)).filter(Boolean))];
+}
+
+/**
+ * The strategy's platforms as the weekly plan follows them (Lital, 1 Dec
+ * 2026: plans follow each client's content strategy). The written state and
+ * cadence of each platform, with the team's own not now list where the team
+ * edited it (content_strategy_edits, section not_now, read as editShown reads
+ * it): a platform the team lists there is not now; one the writer left out
+ * that the team took off the list is new, at the strategy's cadence for it.
+ * teamNotNow is null when the team never edited the section.
+ */
+export function plannedPlatforms(stored: unknown, teamNotNow: unknown): StrategyPlatformPlan[] {
+  const rows = (Array.isArray(stored) ? stored : []) as Array<{ platform?: unknown; state?: unknown; cadence?: { per_week?: unknown } | null }>;
+  const team = teamNotNow === null || teamNotNow === undefined ? null : new Set(notNowPlatforms(teamNotNow));
+  const out: StrategyPlatformPlan[] = [];
+  for (const r of rows) {
+    const platform = platformName(r?.platform);
+    if (!platform || out.some((p) => p.platform === platform)) continue;
+    const written = String(r?.state ?? "");
+    const state = team === null ? written : team.has(platform) ? "not_now" : written === "not_now" ? "new" : written;
+    const n = Number(r?.cadence?.per_week);
+    out.push({ platform, state, perWeek: Number.isFinite(n) && n > 0 ? n : null });
+  }
+  for (const platform of team ?? []) if (!out.some((p) => p.platform === platform)) out.push({ platform, state: "not_now", perWeek: null });
+  return out;
 }

@@ -1217,3 +1217,134 @@ describe("runVoiceProfile and the client's lifecycle", () => {
     expect(calls).toEqual([]);
   });
 });
+
+// Lital, 1 Dec 2026: plans follow every client's real posting. EPIC Studios (no Sprout, public TikTok) had 76
+// TikTok posts in 90 days in social_posts; the calendar read only the feed's weekly sample of them and planned 0.31 a week.
+describe("ownPosts from the client's own public profiles", () => {
+  const EPIC = { id: "epic", name: "EPIC Studios", timezone: "UTC", primary_platforms: [], posting_rhythm: null, content_pillars: [], geo: "US", language: "en" };
+  const AT = new Date("2026-12-01T07:15:00Z");
+  const day = (n: number) => new Date(AT.getTime() - n * 86400_000).toISOString();
+  const profiles = [
+    { id: "pt", client_id: "epic", competitor_id: null, platform: "tiktok", handle: "epicstudios", followers: 5000, active: true, confirmed: true },
+    { id: "pi", client_id: "epic", competitor_id: null, platform: "instagram", handle: "epicstudios", followers: 900, active: true, confirmed: true },
+    // A competitor's profile: never the client's posts.
+    { id: "pc", client_id: "epic", competitor_id: "k1", platform: "tiktok", handle: "rival", followers: 10, active: true, confirmed: true },
+  ];
+  const tiktok = Array.from({ length: 20 }, (_, i) => ({ id: `st${i}`, profile_id: "pt", platform: "tiktok", post_key: `T${i}`, published_at: day(2 + i * 4), url: `https://www.tiktok.com/@epicstudios/video/T${i}`, text: `Clip ${i}`, format: "short_video", paid: i === 0, media_url: null }));
+  const social_posts = [
+    ...tiktok,
+    { id: "si", profile_id: "pi", platform: "instagram", post_key: "I1", published_at: day(5), url: "https://www.instagram.com/p/I1/", text: "Behind the scenes", format: "image", paid: false, media_url: null },
+    { id: "sc", profile_id: "pc", platform: "tiktok", post_key: "R1", published_at: day(3), url: "https://www.tiktok.com/@rival/video/R1", text: "Rival clip", format: "short_video", paid: false, media_url: null },
+  ];
+  const social_post_metrics = [
+    ...tiktok.map((p, i) => ({ post_id: p.id, read_id: "r2", read_at: "2026-11-30T03:00:00Z", likes: 100 + i, comments: 5, shares: 1, views: 4000, engagement: 106 + i })),
+    // An older read of the first clip: the newest read's counts win.
+    { post_id: "st0", read_id: "r1", read_at: "2026-11-23T03:00:00Z", likes: 1, comments: 0, shares: 0, views: 10, engagement: 1 },
+    // Instagram hides the likes: engagement unknown.
+    { post_id: "si", read_id: "r2", read_at: "2026-11-30T03:00:00Z", likes: null, comments: 3, shares: null, views: null, engagement: null },
+  ];
+  // The weekly feed: one of the client's TikToks (a sample of the stored ones) and its only Facebook post.
+  const feed = [{ payload: { client_company_id: "client:epic", socialPosts: [
+    { postId: "tiktok:T0", companyId: "client:epic", companyName: "EPIC Studios", channel: "tiktok", type: "short_video", publishedAt: day(2), message: "Clip 0", engagementTotal: 1 },
+    { postId: "fb1", companyId: "client:epic", companyName: "EPIC Studios", channel: "facebook", type: "photo", publishedAt: day(6), message: "Open day", engagementTotal: 7 },
+  ] } }];
+
+  it("gives a client with no Sprout every stored public post of its own over the 90 days, with each post's newest engagement", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    const got = await ownPosts(fakeDb({ social_profiles: profiles, social_posts, social_post_metrics }), EPIC, feed, AT);
+    const tiktokPosts = got.posts.filter((p) => p.platform === "TikTok");
+    expect(tiktokPosts).toHaveLength(20);
+    expect(tiktokPosts[0]).toEqual({
+      id: "tiktok:T0", platform: "TikTok", format: "short_video", publishedAt: day(2), text: "Clip 0", link: "https://www.tiktok.com/@epicstudios/video/T0",
+      impressions: null, engagement: 106, boosted: true,
+    });
+    expect(tiktokPosts[19]).toMatchObject({ engagement: 125, boosted: false });
+    // Hidden likes: a post, never a figure.
+    expect(got.posts.find((p) => p.platform === "Instagram")).toMatchObject({ id: "instagram:I1", engagement: 0, engagementKnown: false });
+    // The competitor's clip is not the client's.
+    expect(got.posts.some((p) => p.text === "Rival clip")).toBe(false);
+  });
+
+  it("takes the weekly feed's copy only for a platform with no stored posts of its own", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    const got = await ownPosts(fakeDb({ social_profiles: profiles, social_posts, social_post_metrics }), EPIC, feed, AT);
+    // TikTok's feed copy is left: the stored posts cover TikTok. Facebook has no stored posts, so the feed's post stands.
+    expect(got.posts.filter((p) => p.platform === "TikTok").every((p) => p.engagement > 1)).toBe(true);
+    expect(got.posts.filter((p) => p.platform === "Facebook").map((p) => p.id)).toEqual(["fb1"]);
+    // With no stored posts at all, the feed is read as before.
+    const bare = await ownPosts(fakeDb({}), EPIC, feed, AT);
+    expect(bare.posts.map((p) => p.id)).toEqual(["tiktok:T0", "fb1"]);
+  });
+
+  it("takes Sprout's posts where Sprout covers the platform and the stored public posts everywhere else", async () => {
+    const sproutPost = { postId: "sp1", channel: "instagram", type: "photo", publishedAt: day(4), message: "From Sprout", engagementTotal: 30, ownedImpressions: 800 };
+    m.owned.mockResolvedValue({ coverage: "complete", profiles: [{ network: "instagram" }], posts: [sproutPost] });
+    const got = await ownPosts(fakeDb({ social_profiles: profiles, social_posts, social_post_metrics }), EPIC, feed, AT);
+    expect(got.posts.filter((p) => p.platform === "Instagram").map((p) => p.id)).toEqual(["sp1"]);
+    expect(got.posts.filter((p) => p.platform === "TikTok")).toHaveLength(20);
+    expect(got.sprout).toBe("complete");
+  });
+
+  it("falls back to the feed when the stored posts cannot be read, and warns", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const base = fakeDb({ social_profiles: profiles, social_posts, social_post_metrics });
+    const db = { ...base, from: (table: string) => (table === "social_posts" ? (() => { throw new Error("gone"); })() : base.from(table)) };
+    expect((await ownPosts(db, EPIC, feed, AT)).posts.map((p) => p.id)).toEqual(["tiktok:T0", "fb1"]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
+describe("gatherEvidence follows the client's content strategy", () => {
+  const AT = new Date("2026-12-01T07:15:00Z");
+  const EPIC = { id: "epic", name: "EPIC Studios", timezone: "UTC", primary_platforms: ["YouTube"], posting_rhythm: null, content_pillars: [], geo: "US", language: "en" };
+  // 47 TikToks over the last 8 full weeks: 5.88 a week.
+  const tiktok = Array.from({ length: 47 }, (_, i) => ({ postId: `t${i}`, channel: "tiktok", type: "short_video", publishedAt: new Date(Date.parse("2026-10-05T15:00:00Z") + Math.floor((i * 56) / 47) * 86400_000).toISOString(), message: "Clip", engagementTotal: 50 }));
+  const strategyRow = {
+    client_id: "epic", written_at: "2026-11-20T00:00:00Z", sections: { not_now: { items: [{ platform: "YouTube", reason: "Costly." }] } },
+    platforms: [
+      { platform: "TikTok", state: "posting", cadence: { per_week: 5.91, source: "published_90d" } },
+      { platform: "Instagram", state: "new", cadence: { per_week: 3, source: "competitors" } },
+      { platform: "YouTube", state: "not_now", cadence: { per_week: 2, source: "all_tracked" } },
+    ],
+  };
+
+  it("plans the strategy's posting platform at the client's pace and its new platform at the strategy's, and never the not now one", async () => {
+    m.owned.mockResolvedValue({ coverage: "partial", profiles: [{ network: "tiktok" }], posts: tiktok });
+    const got = await gatherEvidence(fakeDb({ clients: [EPIC], content_strategies: [strategyRow] }), EPIC, AT, { week: "2026-12-07" });
+    expect(got.rhythmSources.platforms).toBe("strategy");
+    expect(got.learnedRhythm.map((l) => [l.platform, l.source, l.average])).toEqual([["TikTok", "published_8w", 5.88], ["Instagram", "strategy", 3]]);
+    expect(got.rhythm.map((l) => [l.platform, l.perWeek])).toEqual([["TikTok", 6], ["Instagram", 3]]);
+  });
+
+  it("follows the team's not now list where the team edited it", async () => {
+    m.owned.mockResolvedValue({ coverage: "partial", profiles: [{ network: "tiktok" }], posts: tiktok });
+    // The team moved Instagram to not now and took YouTube off the list.
+    const edits = [{ client_id: "epic", section_key: "not_now", text: "", value: { items: [{ platform: "Instagram", reason: "Not yet." }] } }];
+    const got = await gatherEvidence(fakeDb({ clients: [EPIC], content_strategies: [strategyRow], content_strategy_edits: edits }), EPIC, AT, { week: "2026-12-07" });
+    expect(got.learnedRhythm.map((l) => [l.platform, l.source])).toEqual([["TikTok", "published_8w"], ["YouTube", "strategy"]]);
+  });
+
+  it("is unchanged without a written strategy, and for the strategy's own writer", async () => {
+    m.owned.mockResolvedValue({ coverage: "partial", profiles: [{ network: "tiktok" }], posts: tiktok });
+    const none = await gatherEvidence(fakeDb({ clients: [EPIC] }), EPIC, AT, { week: "2026-12-07" });
+    const writing = await gatherEvidence(fakeDb({ clients: [EPIC], content_strategies: [{ ...strategyRow, written_at: null }] }), EPIC, AT, { week: "2026-12-07" });
+    const writer = await gatherEvidence(fakeDb({ clients: [EPIC], content_strategies: [strategyRow] }), EPIC, AT, { week: "2026-12-07", strategy: false });
+    for (const g of [none, writing, writer]) {
+      expect(g.rhythmSources.platforms).toBe("published_90d");
+      expect(g.learnedRhythm.map((l) => [l.platform, l.source])).toEqual([["TikTok", "published_8w"]]);
+    }
+  });
+
+  it("plans as before when the strategy cannot be read, and warns", async () => {
+    m.owned.mockResolvedValue({ coverage: "partial", profiles: [{ network: "tiktok" }], posts: tiktok });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const base = fakeDb({ clients: [EPIC], content_strategies: [strategyRow] });
+    const db = { ...base, from: (table: string) => (table === "content_strategies" ? (() => { throw new Error("gone"); })() : base.from(table)) };
+    const got = await gatherEvidence(db, EPIC, AT, { week: "2026-12-07" });
+    expect(got.rhythmSources.platforms).toBe("published_90d");
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

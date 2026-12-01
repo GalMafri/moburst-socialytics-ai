@@ -32,6 +32,7 @@
 import { anthropicMessages } from "../anthropic.ts";
 import { anthropicCost } from "../anthropicCost.ts";
 import { collectOwnedCompetitive } from "../competitive/ownedSource.ts";
+import { ownStoredPosts } from "../competitive/publicFeed.ts";
 import { competitiveBrief } from "../competitive/brief.ts";
 import {
   bestExamples, clientCompanyId, compactFeedRow, competitorPosts, feedHistories, isBoosted, isClientPost, latestTrendEvidence, medianRates, numberEvidence, platformName,
@@ -48,7 +49,7 @@ import { voicePromptBlock, voiceReady, type ClientVoice } from "../voice/voice.t
 import { notesSectionLines } from "../notes/notes.ts";
 import { activeTerms } from "../trends/profile.ts";
 import { HASHTAG_PLATFORMS, type HashtagPlatform } from "../trends/types.ts";
-import { strategyPromptBlock } from "../strategy/prompt.ts";
+import { strategyPlatforms, strategyPromptBlock } from "../strategy/prompt.ts";
 import { readShownInsights, shownSocial } from "../reports/shownFields.ts";
 import { plainNames, storedNames, type ListedName } from "../text/displayName.ts";
 
@@ -164,13 +165,35 @@ export async function accountsFacts(admin: Db, clientId: string): Promise<{ name
   return { names, ownDroppedAt };
 }
 
+/** A post of the client's from its public profile reads (competitive/publicFeed.ts ownStoredPosts), as the calendar keeps its own posts. */
+// deno-lint-ignore no-explicit-any
+export function ownPostOf(p: any, names: ListedName[]): OwnPost {
+  const known = p.engagementTotal !== null && p.engagementTotal !== undefined && Number.isFinite(Number(p.engagementTotal));
+  return {
+    id: String(p.postId), platform: platformName(p.channel), format: String(p.type || "unknown"), publishedAt: String(p.publishedAt),
+    text: plainNames(String(p.message || ""), names), link: p.postLink ?? null, impressions: null,
+    // A count the platform hides (Instagram's hidden likes) is unknown: the post counts for the rhythm, never in a median.
+    engagement: known ? Number(p.engagementTotal) : 0, ...(known ? {} : { engagementKnown: false }),
+    boosted: p.paid === true,
+  };
+}
+
 /**
- * The client's own posts for the last 90 days: Sprout where profiles are
- * assigned, RivalIQ's copy for other platforms. With them, when its Instagram
- * Stories went out (Sprout only), for the week's Story suggestions. A display
- * name the client's Sprout account lists with decorations is written plainly
- * in every post's text (`names` are those names), so nothing that learns from
- * the posts learns a star rating or a tagline as the client's own wording.
+ * The client's own posts for the last 90 days, for every client, with or
+ * without Sprout (Lital, 1 Dec 2026: plans follow each client's real posting):
+ *   * Sprout's, on the platforms its assigned profiles cover;
+ *   * on every other platform, the posts of the client's own confirmed public
+ *     profiles the social read stored (social_posts), all of them over the 90
+ *     days, with each post's newest counts. The weekly feed carries only a
+ *     week's sample of them: EPIC Studios had 76 TikTok posts in 90 days and
+ *     the calendar saw 4;
+ *   * the weekly feed's copy of the client's posts only on a platform with
+ *     neither.
+ * With them, when its Instagram Stories went out (Sprout only), for the week's
+ * Story suggestions. A display name the client's Sprout account lists with
+ * decorations is written plainly in every post's text (`names` are those
+ * names), so nothing that learns from the posts learns a star rating or a
+ * tagline as the client's own wording.
  */
 export async function ownPosts(admin: Db, client: Record<string, unknown>, snapshots: Array<{ payload: any }>, now: Date): Promise<{ posts: OwnPost[]; sprout: string; stories: string[]; names: ListedName[] }> {
   const { names } = await accountsFacts(admin, String(client.id ?? ""));
@@ -194,8 +217,20 @@ export async function ownPosts(admin: Db, client: Record<string, unknown>, snaps
     sprout = "failed";
     console.warn("[calendar] Sprout posts could not be read:", e instanceof Error ? e.message : String(e));
   }
-  // Platforms Sprout doesn't cover for this client, from the weekly feed.
   const seen = new Set(posts.map((p) => p.id));
+  // Platforms Sprout doesn't cover, from the client's own public profiles. A read that fails leaves them to the feed.
+  try {
+    for (const p of await ownStoredPosts(admin, { id: String(client.id ?? ""), name: String(client.name ?? "") }, { start, end })) {
+      const post = ownPostOf(p, names);
+      if (!post.platform || covered.has(post.platform) || seen.has(post.id)) continue;
+      seen.add(post.id);
+      posts.push(post);
+    }
+  } catch (e) {
+    console.warn("[calendar] the client's public posts could not be read:", e instanceof Error ? e.message : String(e));
+  }
+  for (const p of posts) covered.add(p.platform);
+  // Platforms with neither, from the weekly feed.
   for (const s of snapshots) {
     const clientCompany = clientCompanyId(s.payload, String(client.name ?? ""));
     for (const p of (s.payload?.socialPosts ?? []) as any[]) {
@@ -280,11 +315,24 @@ export async function profileHashtags(admin: Db, clientId: string): Promise<Reco
 const nextMonday = (day: string) => addDays(day, 7 - ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 /**
+ * The client's content strategy's platforms for the rhythm (strategy/prompt.ts
+ * strategyPlatforms). A strategy that cannot be read leaves the rhythm as it
+ * is without one, rather than holding the week.
+ */
+const clientStrategyPlatforms = (admin: Db, clientId: string) => strategyPlatforms(admin, clientId).catch((e: unknown) => {
+  console.warn("[calendar] the content strategy's platforms were left out of the rhythm:", e instanceof Error ? e.message : String(e));
+  return null;
+});
+
+/**
  * The evidence a week is planned from and the rhythm it follows. week is the
  * Monday being planned (the fractional rhythm depends on it); by default the
- * week after this one.
+ * week after this one. The rhythm follows the client's content strategy's
+ * platforms (resolveRhythm); strategy: false leaves the strategy out, for the
+ * strategy's own writer (strategy/write.ts), which must not read the strategy
+ * it is writing.
  */
-export async function gatherEvidence(admin: Db, client: Record<string, any>, now: Date, opts: { week?: string } = {}): Promise<Gathered> {
+export async function gatherEvidence(admin: Db, client: Record<string, any>, now: Date, opts: { week?: string; strategy?: boolean } = {}): Promise<Gathered> {
   const tz = String(client.timezone || "UTC");
   const week = opts.week ?? nextMonday(todayIn(tz, now));
   const snapshots = await feedSnapshots(admin, client.id);
@@ -340,6 +388,7 @@ export async function gatherEvidence(admin: Db, client: Record<string, any>, now
     own, primaryPlatforms: client.primary_platforms, setting: client.posting_rhythm, monday: week, now, timeZone: tz,
     competitors: competitorPosts(feedHistories(history, { [client.id]: String(client.name ?? "") }).get(client.id), set),
     allTracked: null as Record<string, number> | null,
+    strategy: opts.strategy === false ? null : await clientStrategyPlatforms(admin, client.id),
   };
   let resolved = resolveRhythm(rhythmInput);
   if (resolved.needsAllTracked) {

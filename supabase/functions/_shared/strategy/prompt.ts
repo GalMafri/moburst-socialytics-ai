@@ -11,7 +11,8 @@
 // writer and people's versions use (sections.ts), under the same cap.
 
 import { clip } from "../trends/text.ts";
-import { pillarSectionKey, platformSectionKey } from "./platforms.ts";
+import { pillarSectionKey, plannedPlatforms, platformSectionKey } from "./platforms.ts";
+import type { StrategyPlatformPlan } from "../calendar/evidence.ts";
 import { editShown, sectionLines } from "./sections.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -64,6 +65,25 @@ export async function strategyPromptBlock(db: Db, clientId: string): Promise<str
   const { data: edits, error: editsError } = await db.from("content_strategy_edits").select("section_key, text, value").eq("client_id", clientId);
   if (editsError) throw new Error(`Could not read the team's versions of the strategy: ${editsError.message}`);
   return strategyBlock(s, edits ?? []);
+}
+
+/**
+ * The platforms the client's written strategy plans, with the team's not now
+ * list applied (platforms.ts plannedPlatforms), for the weekly plan's rhythm
+ * (evidence.ts resolveRhythm). Null when the client has no written strategy
+ * or it names no platform, so the rhythm is worked out as before.
+ */
+export async function strategyPlatforms(db: Db, clientId: string): Promise<StrategyPlatformPlan[] | null> {
+  const { data: s, error } = await db.from("content_strategies").select("sections, platforms, written_at").eq("client_id", clientId).maybeSingle();
+  if (error) throw new Error(`Could not read the content strategy: ${error.message}`);
+  if (!s?.written_at || !Array.isArray(s.platforms) || !s.platforms.length) return null;
+  const { data: edits, error: editsError } = await db.from("content_strategy_edits").select("section_key, text, value").eq("client_id", clientId).eq("section_key", "not_now");
+  if (editsError) throw new Error(`Could not read the team's versions of the strategy: ${editsError.message}`);
+  const edit = ((edits ?? []) as Array<{ section_key: string; text: string; value: unknown }>).find((e) => e.section_key === "not_now") ?? null;
+  // A version with no lines stands for nothing, as everywhere a person's version is read (strategyBlock).
+  const shown = edit ? editShown("not_now", edit, s.sections?.not_now) : null;
+  const planned = plannedPlatforms(s.platforms, shown !== null && sectionLines("not_now", shown) ? shown : null);
+  return planned.length ? planned : null;
 }
 
 export const DESIGN_STRATEGY_CHARS = 1500;

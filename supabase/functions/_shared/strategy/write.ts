@@ -135,7 +135,8 @@ export interface StrategyIO {
 /** The evidence as the app reads it: the calendar's own evidence, voice and competitive picture. */
 export function liveStrategyIO(siteText: (url: string) => Promise<string>): StrategyIO {
   return {
-    gather: (db, client, now) => gatherEvidence(db, client, now),
+    // The strategy is left out of the rhythm it is written from: it must not read the strategy it is writing.
+    gather: (db, client, now) => gatherEvidence(db, client, now, { strategy: false }),
     trackedRates: (db) => trackedRates(db),
     voiceBlock: async (db, clientId, opts) => voicePromptBlock(await loadClientVoice(db, clientId), opts),
     competitiveBrief: (db, clientId) => competitiveBrief(db, clientId).catch(() => ""),
@@ -240,11 +241,12 @@ export async function strategyEvidence(db: Db, client: Any, now: Date, io: Strat
   const sprout = new Set(typedAccounts.map((a) => platformKey(String(a.network_type ?? ""))).filter(Boolean));
   const onSprout = (platform: string) => sprout.has(platformKey(platform));
 
-  // The client's own posts: Sprout and RivalIQ's copy (the calendar's), and its public posts the app read on platforms neither covers.
-  const seen = new Set(g.own.map((p) => p.id));
+  // The client's own posts: the calendar's (Sprout, its stored public posts, the feed's copy), and its public posts this read brought back on platforms none covers.
+  // A post the calendar read and this read brought back too counts once, by its id or its link.
+  const seen = new Set([...g.own.map((p) => p.id), ...g.own.map((p) => p.link ?? "").filter(Boolean)]);
   // Every public post of the client counts for presence, cadence and post counts. One that hides its engagement is left out of scores and medians where they are made.
-  const added = (read?.posts ?? []).filter((p) => p.client && !onSprout(p.platform) && !seen.has(p.id)).map(asOwn);
-  const own: PresencePost[] = [...g.own, ...added];
+  const added = (read?.posts ?? []).filter((p) => p.client && !onSprout(p.platform) && !seen.has(p.id) && !(p.link && seen.has(p.link))).map(asOwn);
+  const own: PresencePost[] = [...g.own.map((p): PresencePost => (p.engagementKnown === false ? { ...p, engagement: null } : p)), ...added];
   let evidence = g.evidence;
   let avoid = g.avoid;
   if (added.length) {
@@ -342,6 +344,7 @@ function cadenceWords(c: Cadence | null, e: StrategyEvidence): string {
       return `${n}, the brand's own pace from ${w.start} to ${w.end}, which the calendar follows`;
     }
     case "published_90d": return `${n}, the brand's own pace from ${e.window.start} to ${e.window.end}, which the calendar follows`;
+    case "strategy": return `${n}, as the content strategy planned it`;
     case "competitors": return `${n}, the median of the competitors we chose`;
     case "all_tracked": return `${n}, the usual pace in this category`;
   }
