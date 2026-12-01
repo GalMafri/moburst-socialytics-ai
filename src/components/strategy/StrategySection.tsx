@@ -42,6 +42,8 @@ export interface SectionProps {
   /** Competitors and platforms the page knows beyond the client's own competitor set, offered in the sheet's pickers. */
   competitorNames?: string[];
   platformNames?: string[];
+  /** The keys of the platforms that are not now, the team's list applied (platforms.ts notNowKeys): goals on them and their place in the audience's where are not shown. */
+  notNow?: ReadonlySet<string>;
   onSaved: () => unknown;
 }
 

@@ -156,6 +156,42 @@ describe("socialytics_strategy_get", () => {
     expect(goal.stored).toBe("- Win more leads. Why: Phone calls.");
   });
 
+  // Lital, 1 Dec 2026: the team's not now list takes effect on the connector's read as it is saved, with no new write.
+  it("shows a platform the team put on the not now list as not now, without its platform section, its goal or a place in where", async () => {
+    const goals = { items: [
+      { title: "Grow leads", why: "Calls.", platform: "Instagram", metric: "posts_per_week", direction: "above", baseline: 2, by: "2027-02-01" },
+      { title: "Launch X", why: "Reach.", platform: "X", metric: "posts_per_week", direction: "above", baseline: 0, by: "2027-02-01" },
+    ] };
+    const audience = { who: "Drivers", wants: [], where: ["Instagram", "X"] };
+    const row = {
+      written_at: "2026-11-03T08:00:00+00:00",
+      sections: { goals, audience, "platform:instagram:posting": "Three reels a week", "platform:x:new": "Launch on X" },
+      section_texts: { goals: "- Grow leads\n- Launch X", audience: "Drivers\nWhere: Instagram, X", "platform:instagram:posting": "Three reels a week", "platform:x:new": "Launch on X" },
+      platforms: [
+        { platform: "Instagram", key: "instagram", state: "posting", handle: "baderlaw", cadence: { per_week: 3 }, reason: null },
+        { platform: "X", key: "x", state: "new", handle: "baderlaw", cadence: { per_week: 2 }, reason: null },
+      ],
+      pillars: [],
+    };
+    const team = { section_key: "not_now", text: "X: Bader Law does not use X.", editor_name: "Neria", edited_at: "2026-12-01T09:00:00+00:00", source: "app" };
+    const r = reads({ strategy: async () => ({ row, edits: [team] }) });
+    const out = data(await call("socialytics_strategy_get", { client_id: BADER }, STAFF, r));
+    expect(out.sections.map((s: { key: string }) => s.key)).toEqual(["goals", "audience", "positioning", "platform:instagram:posting", "not_now", "avoid", "measures"]);
+    expect(out.sections.find((s: { key: string }) => s.key === "not_now").text).toBe("X: Bader Law does not use X.");
+    expect(out.sections[0].text).not.toContain("Launch X");
+    expect(out.sections[1].text).toBe("Drivers\nWhere: Instagram");
+    expect(out.platforms).toEqual([
+      { platform: "Instagram", state: "posting", handle: "baderlaw", posts_per_week: 3, reason: null },
+      { platform: "X", state: "not_now", handle: "baderlaw", posts_per_week: 2, reason: "Bader Law does not use X." },
+    ]);
+    // Taken off the list, X is back with its section, as it was written.
+    const back = reads({ strategy: async () => ({ row, edits: [{ ...team, text: "TikTok: Later." }] }) });
+    const again = data(await call("socialytics_strategy_get", { client_id: BADER }, STAFF, back));
+    expect(again.sections.map((s: { key: string }) => s.key)).toContain("platform:x:new");
+    expect(again.platforms.find((p: { platform: string }) => p.platform === "X").state).toBe("new");
+    expect(again.sections[0].text).toBe("- Grow leads\n- Launch X");
+  });
+
   it("makes a version that changes with the text and nothing else", async () => {
     expect(await sectionVersion("a")).toMatch(/^[0-9a-f]{16}$/);
     expect(await sectionVersion("a")).toBe(await sectionVersion("a"));

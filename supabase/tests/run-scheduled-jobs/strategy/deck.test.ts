@@ -96,6 +96,23 @@ describe("the slides", () => {
     expect(JSON.stringify(platform.text)).toContain("Measure: Instagram median engagement per post: 42 today");
   });
 
+  // Lital, 1 Dec 2026: the team's not now list wins in the deck as on the page.
+  it("leaves out a platform the team put on the not now list: no slide, no goal card, no place in where", () => {
+    const base = input(3, 2);
+    // TikTok (the second platform) is new as written, with a goal and a place in where.
+    const sections = { ...base.sections, goals: { items: [goal("Instagram"), goal("TikTok", "Launch TikTok")] }, audience: { ...(base.sections.audience as object), where: ["Instagram", "TikTok"] } };
+    const plan = planDeck({ ...base, sections, edits: [{ section_key: "not_now", text: "TikTok: We put short video into LinkedIn first." }] }, measure);
+    const titles = plan.slides.map((s) => s.text.title).filter(Boolean);
+    expect(titles).not.toContain("Platforms | TikTok");
+    expect(titles).not.toContain("Platforms | First 30 Days");
+    expect(JSON.stringify(plan.slides)).not.toContain("Launch TikTok");
+    const audience = plan.slides.find((s) => s.text.title === "Strategy | Audience and Positioning")!;
+    expect(audience.text.c1_body).toContain("Where: Instagram");
+    expect(audience.text.c1_body).not.toContain("TikTok");
+    // Without the team's list, TikTok keeps its slides.
+    expect(planDeck({ ...base, sections }, measure).slides.map((s) => s.text.title)).toContain("Platforms | TikTok");
+  });
+
   it("keeps the cover title to two lines of 40pt, the name alone when the full title is longer", () => {
     expect(planDeck(input(1, 2, { client: "Ab" }), (t, size) => t.length * 0.3 * size).slides[0].archetype).toBe("cover-1");
     expect(planDeck(input(1, 2, { client: "Pay The Pyper" }), measure).slides[0]).toMatchObject({ archetype: "cover-2", text: { client_title: "Pay The Pyper | Social Strategy" } });

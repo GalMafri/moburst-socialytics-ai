@@ -9,6 +9,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { platformName } from "@/lib/display";
 import { goalFigure, plannedTotal, textLines, type PagePlatform } from "@/lib/strategyView";
 import type { Goal } from "../../../supabase/functions/_shared/strategy/sections";
+import { withoutNotNow } from "../../../supabase/functions/_shared/strategy/platforms";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
 import { EditSheet } from "./EditSheet";
 
@@ -44,7 +45,8 @@ function GoalCard({ goal, children }: { goal: Goal; children?: ReactNode }) {
 
 export function GoalCards(props: SectionProps) {
   const e = useSectionEdit(props);
-  const shown = e.shown;
+  // A goal on a platform that is not now is not shown; the sheet keeps it as written.
+  const shown = withoutNotNow("goals", e.shown, props.notNow);
   const goals = shown && typeof shown === "object" && Array.isArray((shown as { items?: unknown }).items) ? ((shown as { items: Goal[] }).items) : null;
   return (
     <div className="space-y-3">

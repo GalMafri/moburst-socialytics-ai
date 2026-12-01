@@ -28,7 +28,10 @@
 // that still fails ends (the step tries again later from the start) and the
 // stored strategy stays until a new one passes every check. People's versions
 // of sections (content_strategy_edits) are read as fixed context and never
-// written here.
+// written here. The team's not now list is more than context: a platform on
+// it is not now whatever the data says (platforms.ts teamCalls), with the
+// team's reason, and gets no platform section, no goal and no place in the
+// audience's where; one the team took off the list is new.
 
 import { answerText, roomFor } from "../anthropicReply.ts";
 import type { CostContext } from "../cost/context.ts";
@@ -45,7 +48,7 @@ import { clip } from "../trends/text.ts";
 import { loadClientVoice } from "../voice/load.ts";
 import { voicePromptBlock, type VoiceExample } from "../voice/voice.ts";
 import { calendarShareWindow, pillarShares, SHARE_DAYS } from "./pillarShares.ts";
-import { baselineOf, pillarSectionKey, type PresencePost, platformKey, platformSectionKey, platformStates, type Cadence, type StrategyPlatform, type WrittenPlatform, type WrittenState } from "./platforms.ts";
+import { baselineOf, pillarSectionKey, type PresencePost, platformKey, platformSectionKey, platformStates, teamCalls, teamNotNow, type Cadence, type StrategyPlatform, type WrittenPlatform, type WrittenState } from "./platforms.ts";
 import { baselineFor, basisOf, basisWords, metricsFor, rateKindOf, type PlatformFigures } from "./basis.ts";
 import { comparableCompetitors, feedPosts, figures, fromCompetitorSet, READ_DAYS, type CompanyFigures, type PublicPost, type PublicReadState } from "./publicRead.ts";
 import { AVOID_SOURCES, DIRECTIONS, GOAL_METRICS, editShown, metricWords, sectionLines, STRATEGY_SHAPE, type AvoidSource, type Direction, type Goal, type GoalMetric, type WorkedPost } from "./sections.ts";
@@ -170,10 +173,10 @@ function pillarsOf(v: unknown): Array<{ name: string; description: string }> {
   return out;
 }
 
-/** Every section key a strategy from this evidence can have, a suggested platform's launch plan included. */
+/** Every section key a strategy from this evidence can have, a suggested platform's launch plan included. A platform the team put on its not now list has no section. */
 export function keysInPlay(platforms: StrategyPlatform[], pillars: Array<{ name: string }>): Set<string> {
   const keys = new Set<string>([...FIXED_SECTIONS, "not_now", ...pillars.map((p) => pillarSectionKey(p.name))]);
-  for (const p of platforms) keys.add(platformSectionKey(p.platform, p.state === "posting" ? "posting" : "new"));
+  for (const p of platforms) if (p.state !== "not_now") keys.add(platformSectionKey(p.platform, p.state === "posting" ? "posting" : "new"));
   return keys;
 }
 
@@ -229,8 +232,11 @@ export async function strategyEvidence(db: Db, client: Any, now: Date, io: Strat
   if (accountsError) throw new Error(`Could not read the client's social accounts: ${accountsError.message}`);
   const { data: edits, error: editsError } = await db.from("content_strategy_edits").select("section_key, text, value").eq("client_id", client.id);
   if (editsError) throw new Error(`Could not read the team's versions of the strategy: ${editsError.message}`);
-  // The latest write's sections: a person's goals and platform words are shown over its numbers, dates and worked posts.
-  const latest = await tryOr(async () => (await db.from("content_strategies").select("sections").eq("client_id", client.id).maybeSingle()).data?.sections as Record<string, unknown> | null, null);
+  // The latest write: a person's goals and platform words are shown over its sections' numbers, dates and worked posts, and its platforms say which ones the team took off the not now list.
+  const latestRow = await tryOr(async () => (await db.from("content_strategies").select("sections, platforms").eq("client_id", client.id).maybeSingle()).data as { sections?: Record<string, unknown> | null; platforms?: unknown } | null, null);
+  const latest = latestRow?.sections ?? null;
+  // The team's not now list wins over the data (platforms.ts teamCalls).
+  const team = teamCalls(teamNotNow((edits ?? []) as Array<{ section_key: string; text: string; value: unknown }>, latest), latestRow?.platforms);
   const extras = await tryOr(async () => (await db.from("clients").select("brand_book_text").eq("id", client.id).maybeSingle()).data, null);
 
   // The public read: the stored weekly feed's posts and what the app's public readers brought back.
@@ -261,7 +267,7 @@ export async function strategyEvidence(db: Db, client: Any, now: Date, io: Strat
     own, now, primary: client.primary_platforms, primarySet: setBy(client.field_sources, "primary_platforms") !== null,
     accounts: typedAccounts,
     profile: (Array.isArray(profile.platforms) ? profile.platforms : []) as Array<{ platform: string; reason: string }>,
-    rhythm, rates: g.fallbackRates,
+    rhythm, rates: g.fallbackRates, team,
   };
   let states = platformStates(input);
   if (states.needsAllTracked) states = platformStates({ ...input, rates: { ...g.fallbackRates, allTracked: await io.trackedRates(db) } });
@@ -425,6 +431,7 @@ function evidenceText(e: StrategyEvidence): string {
   if (of("posting").length) lines.push(`Posting now (the brand published there from ${e.window.start} to ${e.window.end}):\n${of("posting").map((x) => platformLine(x, e)).join("\n")}`);
   if (of("new").length) lines.push(`New (the brand chose it or has an account there, with no posts from ${e.window.start} to ${e.window.end}):\n${of("new").map((x) => platformLine(x, e)).join("\n")}`);
   if (of("candidate").length) lines.push(`Suggested (where the industry's audience is active; the brand neither posts there nor chose it):\n${of("candidate").map((x) => platformLine(x, e)).join("\n")}`);
+  if (of("not_now").length) lines.push(`Not now (the team's call, whatever the data shows; never a place to post):\n${of("not_now").map((x) => `- ${x.platform}${x.reason ? `: ${x.reason}` : ""}`).join("\n")}`);
   const comp = competitorLines(e);
   if (comp) lines.push(comp);
 
@@ -445,7 +452,7 @@ const STRATEGY_SYSTEM = `You write the social media strategy that Moburst, a mar
 
 Write these parts, as fields:
 - goals: two to four goals for the 90 days. Each has a title (at most ${CAPS.goal_title} characters), why (one line, at most ${CAPS.goal_why}), the platform it is on (one of the platforms posting now or new), the metric (one of the metrics allowed for that platform) and the direction ("above" or "below" today's figure). Goals stated in the brief or a strategy document win. Code adds today's figure and the date.
-- audience: who (one line, at most ${CAPS.who}), wants (exactly three items, each at most ${CAPS.want}), where (the platforms where they are, from the platforms given).
+- audience: who (one line, at most ${CAPS.who}), wants (exactly three items, each at most ${CAPS.want}), where (the platforms where they are, from the platforms given, never a not now one).
 - positioning: statement (one sentence, at most ${CAPS.statement}) and up to three points, each naming one of the competitors we chose in "vs" and the difference in "point" (at most ${CAPS.point}), citing a competitor figure given where one fits.
 - pillars: one per content pillar, named exactly as given: purpose (at most ${CAPS.purpose}), formats (up to three, such as carousel, reel, short video), planned_share (a whole percent; the shares add up to 100), and exactly two ideas, each a hook (at most ${CAPS.hook}) and its format. Write the hooks in the brand's first content language.
 - platforms: one per platform posting now or new, and one per suggested platform you mark new: role (at most ${CAPS.role}), post (exactly three items, what we post, each at most ${CAPS.post}), worked (up to two ids of the brand's own posts listed as beating its usual numbers on that platform, or none), checks (day_30 and day_90: what we look at then, each at most ${CAPS.check}). A new platform also gets first_30: exactly four lines, one per week, each at most ${CAPS.week}.
@@ -453,6 +460,7 @@ Write these parts, as fields:
 - avoid: up to five patterns to stop (each at most ${CAPS.pattern}), each with its source: "posts" (the brand's weakest posts), "trend_profile" (what the trend profile keeps out) or "brief" (the brief or brand notes). Write each one as a pattern; never quote or describe one of the brand's own posts.
 
 Rules:
+- A platform listed as not now is the team's call and stands: it gets no platform section, no goal, no place in the audience's where and no candidate entry, and no field names it as a place to post.
 - Every number you write is one of the numbers in the evidence. Never invent a figure, a name, a result, a quote or a claim. State goals as a direction against today's figure, never as a number of your own.
 - An evidence id (such as P1) may appear only in a platform's worked list, nowhere else.
 - A goal on a platform whose data is thin or has no public posts uses only posts_per_week or followers.
@@ -615,8 +623,10 @@ export function strategyProblems(d: StrategyDraft, e: StrategyEvidence): string[
   const candidates = e.platforms.filter((p) => p.state === "candidate");
   const decision = new Map(d.candidates.map((c) => [platformKey(c.platform), c]));
   const marked = candidates.filter((c) => decision.get(c.key)?.decision === "new");
-  const live = [...e.platforms.filter((p) => p.state !== "candidate"), ...marked];
+  const live = [...e.platforms.filter((p) => p.state === "posting" || p.state === "new"), ...marked];
   const liveByKey = new Map(live.map((p) => [p.key, p]));
+  // The team's not now list: no section, no goal, no place in where, never named as a place to post.
+  const parked = new Map(e.platforms.filter((p) => p.state === "not_now").map((p) => [p.key, p]));
 
   if (d.goals.length < 2 || d.goals.length > 4) out.push(`Write two to four goals; there are ${d.goals.length}.`);
   d.goals.forEach((g, i) => {
@@ -626,7 +636,12 @@ export function strategyProblems(d: StrategyDraft, e: StrategyEvidence): string[
     over(`${n}'s title`, g.title, CAPS.goal_title);
     over(`${n}'s why`, g.why, CAPS.goal_why);
     const p = liveByKey.get(platformKey(g.platform));
-    if (!p) { out.push(`${n} is on ${g.platform || "no platform"}, which is not a platform posting now or new.`); return; }
+    if (!p) {
+      out.push(parked.has(platformKey(g.platform))
+        ? `${n} is on ${g.platform}, which the team put on the not now list, so it gets no goal.`
+        : `${n} is on ${g.platform || "no platform"}, which is not a platform posting now or new.`);
+      return;
+    }
     if (!(GOAL_METRICS as readonly string[]).includes(g.metric)) out.push(`${n}'s metric must be one of ${GOAL_METRICS.join(", ")}.`);
     else if (!metricsFor(p.figures).includes(g.metric as GoalMetric)) out.push(`${n} measures ${g.metric} on ${p.platform}, whose data allows only ${metricsFor(p.figures).join(", ")}.`);
     if (!(DIRECTIONS as readonly string[]).includes(g.direction)) out.push(`${n}'s direction must be "above" or "below".`);
@@ -636,7 +651,10 @@ export function strategyProblems(d: StrategyDraft, e: StrategyEvidence): string[
   over("The audience's who", d.audience.who, CAPS.who);
   if (d.audience.wants.length !== 3) out.push(`The audience needs exactly three wants; there are ${d.audience.wants.length}.`);
   d.audience.wants.forEach((w, i) => over(`Want ${i + 1}`, w, CAPS.want));
-  for (const w of d.audience.where) if (!e.platforms.some((p) => p.key === platformKey(w))) out.push(`${w} in the audience's where is not one of the platforms given.`);
+  for (const w of d.audience.where) {
+    if (parked.has(platformKey(w))) out.push(`${w} is on the team's not now list, so it is not in the audience's where.`);
+    else if (!e.platforms.some((p) => p.key === platformKey(w))) out.push(`${w} in the audience's where is not one of the platforms given.`);
+  }
 
   empty("The positioning statement", d.positioning.statement);
   over("The positioning statement", d.positioning.statement, CAPS.statement);
@@ -697,7 +715,9 @@ export function strategyProblems(d: StrategyDraft, e: StrategyEvidence): string[
   }
   for (const s of d.platforms) {
     if (liveByKey.has(platformKey(s.platform))) continue;
-    out.push(candidates.some((c) => c.key === platformKey(s.platform))
+    out.push(parked.has(platformKey(s.platform))
+      ? `${s.platform} is on the team's not now list, so it gets no platform section.`
+      : candidates.some((c) => c.key === platformKey(s.platform))
       ? `${s.platform} is marked not now, so it gets only its one-line reason, no platform section.`
       : `${s.platform} is not one of the platforms in play, so it gets no section.`);
   }
@@ -713,6 +733,33 @@ export function strategyProblems(d: StrategyDraft, e: StrategyEvidence): string[
   if (texts.some((t) => namesEvidenceId(t, e))) out.push("An evidence id (such as P1 or C2) may appear only in a platform's worked list; say what it was in words.");
   if (texts.some((t) => DASH.test(t))) out.push("Use no em dashes; use a period, a comma, a colon or parentheses instead.");
   out.push(...houseRuleProblems(d, e));
+  out.push(...parkedMentions(d, e, [...parked.values()].map((p) => p.platform)));
+  return out;
+}
+
+/** How a platform is named in a sentence: X also as Twitter, and never "Gen X" or an "X-" word. */
+function mentionOf(platform: string): RegExp[] {
+  const word = (w: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(w)}(?![\\p{L}\\p{N}-])`, flags);
+  if (platform === "X") return [new RegExp("(?<![\\p{L}\\p{N}]|Gen[ -])X(?![\\p{L}\\p{N}-])", "u"), word("Twitter", "iu")];
+  return [word(platform, "iu")];
+}
+
+/**
+ * Fields that name a platform on the team's not now list. The candidates'
+ * reasons, the patterns to avoid, the positioning points (about the
+ * competitors, who may post there) and the example hooks may name it; the
+ * client's own words are left alone.
+ */
+function parkedMentions(d: StrategyDraft, e: StrategyEvidence, parked: string[]): string[] {
+  if (!parked.length) return [];
+  const own = ownWords(e);
+  const out: string[] = [];
+  for (const { where, text, hook } of draftLines(d)) {
+    if (hook || !text || where.startsWith("The reason for ") || where.startsWith("Pattern ") || where.startsWith("Positioning point ")) continue;
+    const t = own ? text.replace(own, " ") : text;
+    const named = parked.find((name) => mentionOf(name).some((re) => re.test(t)));
+    if (named) out.push(`${where} names ${named}, which the team put on the not now list; leave it out.`);
+  }
   return out;
 }
 
@@ -847,6 +894,7 @@ export function assemble(d: StrategyDraft, e: StrategyEvidence): WrittenStrategy
   const drafted = new Map(d.platforms.map((p) => [platformKey(p.platform), p]));
   const decision = new Map(d.candidates.map((c) => [platformKey(c.platform), c]));
   const platforms = e.platforms.map((p): StoredPlatform => {
+    // A platform on the team's not now list (p.state not_now) keeps the team's reason.
     const chosen = p.state === "candidate" ? decision.get(p.key)! : null;
     const state: WrittenState = p.state === "candidate" ? (chosen!.decision === "new" ? "new" : "not_now") : p.state;
     if (state !== "not_now") {
@@ -860,7 +908,7 @@ export function assemble(d: StrategyDraft, e: StrategyEvidence): WrittenStrategy
     }
     // Only competitors whose read has enough posts to be compared with the brand and each other.
     const competitors = comparableCompetitors(e.competitor_figures.filter((c) => c.platform === p.platform));
-    return { ...p, state, reason: chosen?.reason ?? null, suggested: p.state === "candidate", figures: p.figures, competitors };
+    return { ...p, state, reason: chosen?.reason ?? p.reason ?? null, suggested: p.state === "candidate", figures: p.figures, competitors };
   });
   const notNow = platforms.filter((p) => p.state === "not_now");
   if (notNow.length) sections.not_now = { items: notNow.map((p) => ({ platform: p.platform, reason: p.reason ?? "" })) };

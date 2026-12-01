@@ -13,6 +13,7 @@ import { ApiError } from "../_shared/api/errors.ts";
 import { wordReason, type StoredReason } from "../_shared/calendar/reasonText.ts";
 import { pointsInUse, pointStates, readNoteRows, selectForPrompt, todayIn, type LinkRow, type NoteRow, type PointRow } from "../_shared/notes/notes.ts";
 import { editShown, sectionLines } from "../_shared/strategy/sections.ts";
+import { notNowKeys, teamNotNow, withoutNotNow, withTeamNotNow } from "../_shared/strategy/platforms.ts";
 import type { Person } from "./access.ts";
 import { capItems } from "./limits.ts";
 import { failure, type ToolResult } from "./tools.ts";
@@ -154,14 +155,20 @@ export interface ShownSection {
   edit: StrategyEditRow | null;
 }
 
+/** The strategy's platforms as the Strategy page shows them: the stored states with the team's not now list applied (strategy/platforms.ts withTeamNotNow). */
+export function shownPlatforms(rows: StrategyRows): WrittenPlatformRow[] {
+  return withTeamNotNow<WrittenPlatformRow>(rows.row?.platforms, teamNotNow(rows.edits, rows.row?.sections));
+}
+
 /** The sections the Strategy page shows, in its order. None while there is no strategy. */
 export function strategySections(rows: StrategyRows): ShownSection[] {
   const row = rows.row;
   if (!row?.written_at) return [];
   const sections = row.sections ?? {};
   const edits = new Map(rows.edits.map((e) => [e.section_key, e]));
-  const platforms = Array.isArray(row.platforms) ? row.platforms : [];
+  const platforms = shownPlatforms(rows);
   const live = platforms.filter((p) => p.state === "posting" || p.state === "new");
+  const notNow = notNowKeys(platforms);
   const keyed: Array<[string, string]> = [
     ["goals", FIXED_TITLES.goals], ["audience", FIXED_TITLES.audience], ["positioning", FIXED_TITLES.positioning],
     ...(Array.isArray(row.pillars) ? row.pillars : []).map((p): [string, string] => [`pillar:${String(p.name ?? "").trim()}`, `Pillar: ${String(p.name ?? "").trim()}`]),
@@ -179,8 +186,10 @@ export function strategySections(rows: StrategyRows): ShownSection[] {
     const product = typeof own === "string" ? own : String(row.section_texts?.[key] ?? "");
     const edit = edits.get(key) ?? null;
     const stored = edit?.text ?? product;
-    // A version saved with fields shows the current numbers and dates, as the page does.
-    const shown = edit?.value && typeof edit.value === "object" ? sectionLines(key, editShown(key, edit, own)) : "";
+    // A version saved with fields shows the current numbers and dates, as the page does; goals on a not now platform and a not now platform in the audience's where are left out, as the page leaves them out.
+    const fields = edit?.value && typeof edit.value === "object" ? editShown(key, edit, own) : !edit && own && typeof own === "object" ? own : null;
+    const trimmed = fields === null ? null : withoutNotNow(key, fields, notNow);
+    const shown = trimmed !== null && (edit || trimmed !== fields) ? sectionLines(key, trimmed) : "";
     out.push({ key, title, text: shown || stored, stored, product, edit });
   }
   return out;
@@ -238,7 +247,7 @@ export const READ_TOOLS: ReadSpec[] = [
       const sections = await Promise.all(shown.map(async (s) => ({
         key: s.key, title: s.title, text: s.text, edited_by: s.edit?.editor_name || null, edited_at: s.edit?.edited_at ?? null, from_claude: s.edit?.source === "claude", version: await sectionVersion(s.stored),
       })));
-      const platforms = (rows.row!.platforms ?? []).map((p) => ({ platform: p.platform, state: p.state, handle: p.handle ?? null, posts_per_week: p.cadence?.per_week ?? null, reason: p.reason ?? null }));
+      const platforms = shownPlatforms(rows).map((p) => ({ platform: p.platform, state: p.state, handle: p.handle ?? null, posts_per_week: p.cadence?.per_week ?? null, reason: p.reason ?? null }));
       return { data: { written_at: rows.row!.written_at, sections, platforms } };
     },
   },
