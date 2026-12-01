@@ -13,9 +13,19 @@
 // known to be unconfirmed gets one job. An unconfirmed profile is checked
 // again only when its handle or its source changes (a new row, or
 // profiles.ts clearing its confirmation).
+//
+// Before a client's profiles are synced, the round catches up on the
+// competitor searches a read would have run (competitorSearch.ts): a selected
+// competitor's profile found missing or not the brand's that was never
+// searched for, and a selected competitor with no handle at all that was
+// never searched for. At most CATCH_UP_SEARCHES a round, and only when the
+// round is not a dry run; what a search finds is synced and read in the same
+// round. Paid (Firecrawl), charged to the client through the paying desk.
 
+import { READ_PLATFORMS, readableHandles, SEARCHED_REASONS } from "../_shared/competitive/competitorSwap.ts";
 import { READABLE_SET_STATUSES } from "../_shared/strategy/competitorSet.ts";
-import { type StoredProfile, syncSocialProfiles } from "./profiles.ts";
+import { type BareCompetitor, type FindCompetitorProfiles, searchCompetitorProfile, searchCompetitorWithoutHandles } from "./competitorSearch.ts";
+import { readProfileSources, type StoredProfile, storedProfiles, syncSocialProfiles } from "./profiles.ts";
 import type { SocialPlatform } from "./readers/index.ts";
 import { FIRST_READ_DAYS, FIRST_READ_MAX_POSTS, fullReadDone, WEEKLY_READ_DAYS, WEEKLY_READ_MAX_POSTS } from "./readJob.ts";
 
@@ -60,6 +70,37 @@ export interface ReadRound {
   unconfirmed: number;
   estimate: { usd: number; first_reads: number; weekly_reads: number; unpriced_checks: number; basis: string };
   queued: number;
+  /** Competitor searches the round caught up on: due (never run), run this round, and how many found a handle. */
+  searches: { due: number; run: number; found: number };
+}
+
+/** The most competitor searches one round catches up on (each is a homepage read and a web search, a few cents). */
+export const CATCH_UP_SEARCHES = 10;
+
+export interface CatchUp {
+  /** Selected competitors' profiles a read did not confirm for a reason the search can fix, never searched for. */
+  profiles: StoredProfile[];
+  /** Selected competitors with no readable handle, never searched for. */
+  bare: BareCompetitor[];
+  /** The client's read platforms: those its own profiles are read on, or every read platform when it has none. */
+  platforms: string[];
+}
+
+/** The competitor searches a client is owed. Reads only. */
+export async function catchUpSearches(db: Db, clientId: string): Promise<CatchUp> {
+  const sources = await readProfileSources(db, clientId);
+  const ids = sources.competitors.map((c) => c.id);
+  if (!ids.length) return { profiles: [], bare: [], platforms: [] };
+  const stored = await storedProfiles(db, clientId);
+  const profiles = stored.filter((p) => p.competitor_id && ids.includes(p.competitor_id) && p.active && p.confirmed === false
+    && SEARCHED_REASONS.has(String(p.confirmed_reason)) && !p.searched_at);
+  const { data, error } = await db.from("competitors").select("id, client_id, name, website_url, profile_searched_at").in("id", ids);
+  if (error) throw new Error(`Could not read the competitors: ${error.message}`);
+  const bare = ((data ?? []) as Array<BareCompetitor & { profile_searched_at: string | null }>)
+    .filter((c) => !c.profile_searched_at && String(c.name ?? "").trim() && !readableHandles(sources.handles, c.id).length)
+    .map(({ profile_searched_at: _s, ...c }) => c);
+  const own = [...new Set(stored.filter((p) => !p.competitor_id && p.active).map((p) => p.platform as string))];
+  return { profiles, bare, platforms: own.length ? own : [...READ_PLATFORMS] };
 }
 
 /** The estimated cost of one read at the planning pace, the posts asked for capped as the read caps them. */
@@ -93,12 +134,21 @@ export async function roundClients(db: Db, clientId?: string | null): Promise<st
   return [...new Set(((data ?? []) as Array<{ client_id: string }>).map((r) => r.client_id))];
 }
 
-export async function planReadRound(db: Db, now: Date, o: { dryRun: boolean; clientId?: string | null }): Promise<ReadRound> {
+export interface RoundOptions {
+  dryRun: boolean;
+  clientId?: string | null;
+  /** The competitor search, charged to the named client; without it the round only counts the searches due. */
+  findCompetitorProfiles?(clientId: string): FindCompetitorProfiles;
+}
+
+export async function planReadRound(db: Db, now: Date, o: RoundOptions): Promise<ReadRound> {
   const clients = await roundClients(db, o.clientId);
   const reads: PlannedRead[] = [];
+  const searches = { due: 0, run: 0, found: 0 };
   let unconfirmed = 0;
   let unpriced = 0;
   for (const clientId of clients) {
+    await catchUp(db, clientId, now, o, searches);
     const { profiles, changes } = await syncSocialProfiles(db, clientId, now, { dryRun: o.dryRun });
     // A dry run counts the profiles syncing would add as profiles to read.
     const planned: StoredProfile[] = [
@@ -145,5 +195,33 @@ export async function planReadRound(db: Db, now: Date, o: { dryRun: boolean; cli
       basis: `${PLANNING_POSTS_PER_MONTH} posts a month per profile at Apify's published prices of 25 Nov 2026; Facebook and LinkedIn profile checks are not priced here`,
     },
     queued,
+    searches,
   };
+}
+
+/** One client's share of the catch-up searches. A search that fails is tried again in a later round; it never fails this one. */
+async function catchUp(db: Db, clientId: string, now: Date, o: RoundOptions, searches: ReadRound["searches"]) {
+  let due: CatchUp;
+  try {
+    due = await catchUpSearches(db, clientId);
+  } catch (e) {
+    console.warn(`[social-read] could not list the competitor searches of client ${clientId}:`, e instanceof Error ? e.message : String(e));
+    return;
+  }
+  searches.due += due.profiles.length + due.bare.length;
+  if (o.dryRun || !o.findCompetitorProfiles) return;
+  const find = o.findCompetitorProfiles(clientId);
+  const work: Array<() => Promise<boolean>> = [
+    ...due.profiles.map((p) => async () => !!(await searchCompetitorProfile(db, p, find, now)).found),
+    ...due.bare.map((c) => async () => (await searchCompetitorWithoutHandles(db, c, due.platforms, find, now)).found.length > 0),
+  ];
+  for (const run of work) {
+    if (searches.run >= CATCH_UP_SEARCHES) return;
+    searches.run++;
+    try {
+      if (await run()) searches.found++;
+    } catch (e) {
+      console.warn(`[social-read] a competitor search of client ${clientId} failed:`, e instanceof Error ? e.message : String(e));
+    }
+  }
 }

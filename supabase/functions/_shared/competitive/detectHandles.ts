@@ -11,9 +11,11 @@
 // pages, then to a profile search (Firecrawl) when the site links nothing.
 // Handles land in competitor_handles, one row per competitor and platform.
 // A handle a person typed is never overwritten, and one a person removed
-// (source 'rejected') never comes back.
+// (source 'rejected') never comes back. Nor is one the web search found in
+// place of a wrong automatic handle (source 'search',
+// social-read/competitorSearch.ts): a refresh would bring the wrong one back.
 
-import { extractIndexedProfiles, extractSocialHandles, mergeHandles, type DetectedHandle } from "./extractSocialHandles.ts";
+import { classifyUrl, extractIndexedProfiles, extractSocialHandles, mergeHandles, type DetectedHandle } from "./extractSocialHandles.ts";
 import { fetchWithRateLimitRetry } from "./fetchWithRateLimitRetry.ts";
 import type { Actor, CostContext } from "../cost/context.ts";
 import { costCtx, hasKey, paid } from "../paid/index.ts";
@@ -85,7 +87,11 @@ export function resultsLinkingSite<T extends { title?: string; description?: str
   return results.filter((r) => `${r.title ?? ""} ${r.description ?? ""}`.toLowerCase().includes(d));
 }
 
-async function searchProfiles(cost: CostContext, name: string, opts: { siteDomain?: string | null } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
+/** "platform:handle", lowercased: how a handle known to be wrong is named to the lookup. */
+const handleKey = (h: Pick<DetectedHandle, "platform" | "handle">) => `${h.platform}:${String(h.handle ?? "").replace(/^@/, "").toLowerCase()}`;
+
+/** `skip`: results that are a handle known to be wrong are dropped first, so they do not hide the one right profile on their platform. */
+async function searchProfiles(cost: CostContext, name: string, opts: { siteDomain?: string | null; skip?: Set<string> } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
   if (!(await hasKey("firecrawl"))) return { handles: [], ok: false };
   try {
     const response = await firecrawl(cost, "/v1/search", {
@@ -95,25 +101,38 @@ async function searchProfiles(cost: CostContext, name: string, opts: { siteDomai
     }, 20000);
     if (!response.ok) return { handles: [], ok: false };
     const data = await response.json();
-    const results = Array.isArray(data.data) ? data.data : data.data?.web || [];
+    const all: Array<{ url?: string; title?: string; description?: string }> = Array.isArray(data.data) ? data.data : data.data?.web || [];
+    const results = opts.skip?.size ? all.filter((r) => { const hit = classifyUrl(r.url || ""); return !hit || !opts.skip!.has(handleKey(hit)); }) : all;
     return { handles: extractIndexedProfiles(opts.siteDomain ? resultsLinkingSite(results, opts.siteDomain) : results, name), ok: data.success !== false };
   } catch {
     return { handles: [], ok: false };
   }
 }
 
-export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean } = {}) {
+/**
+ * `skip`: handles already known to be wrong ("platform:handle", lowercased).
+ * They are left out of what the site and the search give, and a platform
+ * whose only link on the site is one of them is searched for on the web even
+ * when the site links other profiles (JustAnswer, 1 Dec 2026: its homepage
+ * links a Facebook page that does not exist).
+ */
+export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean; skip?: string[] } = {}) {
+  const skip = new Set((opts.skip ?? []).map((k) => k.toLowerCase()));
+  const keep = (hs: DetectedHandle[]) => (skip.size ? hs.filter((h) => !skip.has(handleKey(h))) : hs);
   const base = normalizeUrl(websiteUrl);
   const direct = await fetchDirect(base);
-  const groups = [extractSocialHandles(direct.html, brandName)];
+  const groups = [keep(extractSocialHandles(direct.html, brandName))];
   const reads: SiteRead[] = [direct];
   if (ALL_PLATFORMS.some((p) => !groups[0].some((h) => h.platform === p))) {
     const more = await Promise.all([fetchRendered(cost, base), ...FALLBACK_PATHS.map((path) => fetchDirect(new URL(path, base).toString()))]);
     reads.push(...more);
-    groups.push(...more.map((r) => extractSocialHandles(r.html, brandName)));
+    groups.push(...more.map((r) => keep(extractSocialHandles(r.html, brandName))));
   }
   const websiteHandles = mergeHandles(...groups);
-  const indexed = websiteHandles.length || !brandName ? { handles: [], ok: false } : await searchProfiles(cost, brandName, { siteDomain: opts.searchNeedsSite ? siteDomain(base) : null });
+  const skippedPlatforms = [...skip].map((k) => k.split(":")[0]);
+  const searchWanted = !websiteHandles.length || skippedPlatforms.some((p) => !websiteHandles.some((h) => h.platform === p));
+  const searched = !searchWanted || !brandName ? { handles: [] as DetectedHandle[], ok: false } : await searchProfiles(cost, brandName, { siteDomain: opts.searchNeedsSite ? siteDomain(base) : null, skip });
+  const indexed = { ...searched, handles: keep(searched.handles) };
   return {
     handles: mergeHandles(websiteHandles, indexed.handles),
     searchedIndex: indexed.ok,
@@ -127,13 +146,16 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
  * A client's own profiles when its homepage and RivalIQ gave none (Lital, 26 Nov 2026): a competitor's reads, whose
  * search results must name the client's site; with no website, the search by name alone (extractIndexedProfiles).
  */
-export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
+export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }, opts: { skip?: string[] } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
   if (brand.website && validWebsite(brand.website)) {
     // A searched profile must name the client's own site (resultsLinkingSite).
-    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true });
+    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true, skip: opts.skip });
     return { handles: found.handles, ok: found.readSucceeded || found.searchedIndex };
   }
-  return brand.name.trim() ? await searchProfiles(cost, brand.name) : { handles: [], ok: false };
+  if (!brand.name.trim()) return { handles: [], ok: false };
+  const skip = new Set((opts.skip ?? []).map((k) => k.toLowerCase()));
+  const found = await searchProfiles(cost, brand.name, { skip });
+  return { ...found, handles: found.handles.filter((h) => !skip.has(handleKey(h))) };
 }
 
 // deno-lint-ignore no-explicit-any
@@ -180,7 +202,7 @@ export async function detectCompetitorHandles(db: Db, competitors: DetectTarget[
   const writeErrors: string[] = [];
   const ids = competitors.map((c) => c.id);
   if (ids.length > 0) {
-    const { data: rows, error } = await db.from("competitor_handles").select("competitor_id, platform, source").in("competitor_id", ids).in("source", ["manual", "rivaliq", "rejected"]);
+    const { data: rows, error } = await db.from("competitor_handles").select("competitor_id, platform, source").in("competitor_id", ids).in("source", ["manual", "rivaliq", "rejected", "search"]);
     if (error) throw new Error("Could not verify existing handle decisions. No handles were changed.");
     for (const r of rows || []) {
       const k = `${r.competitor_id}:${r.platform}`;
@@ -224,7 +246,7 @@ export async function detectCompetitorHandles(db: Db, competitors: DetectTarget[
     const saved: string[] = [];
     for (const h of discovery.handles) {
       const k = `${comp.id}:${h.platform}`;
-      // A handle a person deleted stays deleted; one a person typed (or RivalIQ tracks) is kept.
+      // A handle a person deleted stays deleted; one a person typed (or RivalIQ tracks, or the search found in place of a wrong one) is kept.
       if (rejected.has(k)) continue;
       if (opts.refresh && manual.has(k)) { saved.push(h.platform); continue; }
       const row = {

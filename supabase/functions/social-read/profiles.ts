@@ -7,6 +7,10 @@
 //
 //   * Only Instagram, Facebook, TikTok and LinkedIn are read (readers/).
 //   * A competitor's handle a person rejected or switched off is not read.
+//   * A competitor's handle the search found (source search,
+//     competitorSearch.ts) comes after a person's and RivalIQ's and before an
+//     automatic one: it took the place of an automatic handle a read showed
+//     was wrong.
 //   * The client's own profile is read on every platform, Sprout or not: the
 //     competitive report measures the client from its public reads like its
 //     competitors (Lital, 29 Nov 2026). One a person removed is not read.
@@ -89,8 +93,8 @@ export function wantedProfiles(s: ProfileSources): WantedProfile[] {
     add({ competitor_id: null, company: s.client.name, website: s.client.website_url, platform: c.platform as SocialPlatform, handle: c.handle, url: c.url, handle_source: c.source, found_on_site: c.source === "website" });
   }
   for (const c of s.competitors) {
-    // A person's handle first, then RivalIQ's, then the strongest detection, so a second one on the same platform is never the one read.
-    const rank = (h: ProfileSources["handles"][number]) => (h.source === "manual" ? 3 : h.source === "rivaliq" ? 2 : 0) + Number(h.detection_confidence ?? 0);
+    // A person's handle first, then RivalIQ's, then the search's, then the strongest detection, so a second one on the same platform is never the one read.
+    const rank = (h: ProfileSources["handles"][number]) => (h.source === "manual" ? 4 : h.source === "rivaliq" ? 3 : h.source === "search" ? 2 : 0) + Number(h.detection_confidence ?? 0);
     const handles = s.handles.filter((h) => h.competitor_id === c.id).sort((a, b) => rank(b) - rank(a));
     for (const h of handles) {
       const platform = String(h.platform).toLowerCase();
@@ -154,6 +158,8 @@ export interface StoredProfile {
   confirmed_reason: string | null;
   last_read_at: string | null;
   last_read_status: string | null;
+  /** When the competitor's real profile was searched for in place of this handle (competitorSearch.ts). */
+  searched_at?: string | null;
 }
 
 const keyOf = (p: { competitor_id: string | null; platform: string; handle: string }) => `${p.competitor_id ?? ""}|${p.platform}|${p.handle.toLowerCase()}`;
@@ -199,7 +205,7 @@ export function profileChanges(wanted: WantedProfile[], stored: StoredProfile[],
   return { insert, update };
 }
 
-const PROFILE_COLUMNS = "id, client_id, competitor_id, platform, handle, url, handle_source, active, confirmed, confirmed_reason, last_read_at, last_read_status";
+const PROFILE_COLUMNS = "id, client_id, competitor_id, platform, handle, url, handle_source, active, confirmed, confirmed_reason, last_read_at, last_read_status, searched_at";
 
 export async function storedProfiles(db: Db, clientId: string): Promise<StoredProfile[]> {
   const { data, error } = await db.from("social_profiles").select(PROFILE_COLUMNS).eq("client_id", clientId);
