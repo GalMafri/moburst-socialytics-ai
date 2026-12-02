@@ -1,0 +1,32 @@
+// 2 Dec 2026: Parure (Gal, 16 Nov) and Parure La Plee (Neria, 30 Nov) are one brand,
+// same Instagram, two clients. Client setup never looked for a client already there.
+// A client is the same one when its website (address and path) or its name matches
+// another active client's.
+import { describe, expect, it } from 'vitest';
+import { existingClient } from '@/lib/clientSetupForm';
+
+const clients = [
+  { id: 'parure', name: 'Parure', website_url: 'https://parure.app/' },
+  { id: 'moburst', name: 'Moburst', website_url: 'Moburst.com' },
+  { id: 'kitcaster', name: 'Kitcaster by Moburst', website_url: 'https://www.moburst.com/services/organic/podcast-booking/' },
+  { id: 'faranak', name: 'Faranak', website_url: null },
+];
+
+describe('existingClient', () => {
+  it('finds the client with the same website, however it is written', () => {
+    expect(existingClient({ name: 'Parure La Plee', website_url: 'parure.app' }, clients, null)).toEqual({ id: 'parure', name: 'Parure', by: 'website' });
+    expect(existingClient({ name: 'X', website_url: 'http://www.Parure.app' }, clients, null)?.id).toBe('parure');
+  });
+  it('finds the client with the same name, whatever the case and spacing', () => {
+    expect(existingClient({ name: '  faranak ', website_url: '' }, clients, null)).toEqual({ id: 'faranak', name: 'Faranak', by: 'name' });
+  });
+  it('keeps a different page on the same site apart', () => {
+    expect(existingClient({ name: 'Uproar', website_url: 'https://www.moburst.com/uproar/' }, clients, null)).toBeNull();
+    expect(existingClient({ name: 'Kitcaster', website_url: 'https://www.moburst.com/services/organic/podcast-booking' }, clients, null)?.id).toBe('kitcaster');
+  });
+  it('never matches the client being edited, an empty website, or a website that is not an address', () => {
+    expect(existingClient({ name: 'Parure', website_url: 'https://parure.app' }, clients, 'parure')).toBeNull();
+    expect(existingClient({ name: 'New brand', website_url: '' }, clients, null)).toBeNull();
+    expect(existingClient({ name: 'New brand', website_url: 'www.parure.appParure La Plee' }, clients, null)).toBeNull();
+  });
+});
