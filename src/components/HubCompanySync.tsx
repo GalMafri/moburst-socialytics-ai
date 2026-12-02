@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getHubToken } from "@/utils/hubAuth";
-import { LOGO_SURFACE_SELECT, fetchActiveClients } from "@/lib/activeClients";
+import { fetchActiveClients } from "@/lib/activeClients";
 import { ClientLogo } from "@/components/clients/ClientLogo";
 import { InfoTip, StatusPill } from "@/components/ui/hint";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
@@ -43,11 +43,11 @@ export function HubCompanySync() {
   // The portal hands its sign-in over only when Socialytics is opened from it.
   const hubToken = getHubToken();
 
-  const { data: clients, isLoading: clientsLoading } = useQuery({
+  const { data: clients, isLoading: clientsLoading, isError: clientsFailed, error: clientsError, refetch: refetchClients } = useQuery({
     queryKey: ["clients-hub-sync"],
     queryFn: async () => {
       // Active clients only, the one shared definition.
-      return fetchActiveClients<{ id: string; name: string; hub_company_name: string | null; logo_url: string | null; design_brand_settings?: { logo_path?: string | null; background?: string | null } | null }>(`id, name, hub_company_name, logo_url, ${LOGO_SURFACE_SELECT}`);
+      return fetchActiveClients<{ id: string; name: string; hub_company_name: string | null; logo_url: string | null; design_brand_settings?: { logo_path?: string | null; background?: string | null } | null }>("id, name, hub_company_name, logo_url");
     },
   });
 
@@ -205,6 +205,9 @@ export function HubCompanySync() {
           <h3 className="t-h4">Socialytics clients</h3>
           {clientsLoading ? (
             <Loading label="Loading clients" />
+          ) : clientsFailed ? (
+            // A read that did not come back is not an empty workspace.
+            <LoadRetry context="clients" error={clientsError} onRetry={() => refetchClients()} />
           ) : (
             <div className="glass-inner divide-y divide-[rgba(255,255,255,0.05)]">
               {(clients || []).map((c) => {

@@ -97,12 +97,15 @@ export interface ContentWeek {
   approved: number;
   /** Posts from today to Sunday with copy and no chosen design, soonest first. */
   withoutDesign: WeekPost[];
-  /** Posts in the next three days that nobody has approved. */
+  /** Posts in the next three days that nobody has approved and that are not in Sprout yet. */
   unapprovedSoon: WeekPost[];
 }
 
-/** This week of the calendar (Monday to Sunday in the client's time zone), matched to its media by post key in code. */
-export function contentWeek(posts: WeekPost[], media: PostMedia[], week: WeekWindow): ContentWeek {
+/**
+ * This week of the calendar (Monday to Sunday in the client's time zone), matched to its media by post key in code.
+ * `sentToSprout` says whether a post is already a draft in Sprout, as the calendar reads it (scheduledFor).
+ */
+export function contentWeek(posts: WeekPost[], media: PostMedia[], week: WeekWindow, sentToSprout: (p: WeekPost) => boolean = () => false): ContentWeek {
   const soon = addDays(week.today, 2);
   const sorted = [...posts].sort((a, b) => a.post_date.localeCompare(b.post_date));
   const thisWeek = sorted.filter((p) => inWeek(p.post_date, week));
@@ -121,7 +124,10 @@ export function contentWeek(posts: WeekPost[], media: PostMedia[], week: WeekWin
     designed: thisWeek.filter(designed).length,
     approved: thisWeek.filter(approved).length,
     withoutDesign: upcoming.filter((p) => p.post_date <= week.end && !designed(p)),
-    unapprovedSoon: upcoming.filter((p) => p.post_date <= soon && !approved(p)),
+    // QA 2 Dec 2026, F2-09: a post sent to Sprout is past approval here, as on the calendar, where "Draft in
+    // Sprout" comes before "Approved" (resolvePostStatus). Sending never marks it approved, so it was asked for
+    // approval on the Dashboard for good, with nothing on the calendar to press.
+    unapprovedSoon: upcoming.filter((p) => p.post_date <= soon && !approved(p) && !sentToSprout(p)),
   };
 }
 
@@ -155,7 +161,9 @@ export function actionItems(args: {
   }
   if (content.withoutDesign.length) {
     const n = content.withoutDesign.length;
-    items.push({ key: "design", tone: "attention", href: week, text: `${n} post${n === 1 ? "" : "s"} this week ${n === 1 ? "has" : "have"} no design chosen yet.` });
+    // QA 2 Dec 2026, F2-01: the item counts today to Sunday, so it says "still to go this week"; it stands
+    // beside the This week tile, which counts Monday to Sunday, and "this week" alone read as the same week.
+    items.push({ key: "design", tone: "attention", href: week, text: `${n} post${n === 1 ? "" : "s"} still to go this week ${n === 1 ? "has" : "have"} no design chosen yet.` });
   }
   if (isStaff && args.openTopics > 0) {
     const n = args.openTopics;

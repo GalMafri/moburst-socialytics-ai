@@ -23,6 +23,8 @@ import { buildCompetitiveContext } from "@/components/competitive/CompetitiveSna
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { readShownInsights } from "../../../supabase/functions/_shared/reports/shownFields";
 import { actionItems, competitiveStanding, contentWeek, reportHeadline, type PostMedia, type WeekPost } from "@/lib/clientOverview";
+import { scheduledFor, type ScheduledRow } from "@/components/reports/SchedulePostModal";
+import { isStoryPost } from "@/lib/platform";
 
 /** Figures inside a tile wrap like the tiles do, so three never squeeze into a narrow column. */
 const FIGURES = { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 84px), 1fr))" } as const;
@@ -41,7 +43,7 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
       const timeZone = client?.timezone || "UTC";
       // "This week" is Monday to Sunday in the client's time zone, as on the calendar.
       const week = thisWeek(timeZone);
-      const [report, competitive, feedback, posts, media, topics, nextMonthly, nextCompetitive] = await Promise.all([
+      const [report, competitive, feedback, posts, media, sent, topics, nextMonthly, nextCompetitive] = await Promise.all([
         supabase.from("reports").select("id, report_data, date_range_start, date_range_end, created_at").eq("client_id", clientId).eq("status", "completed").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         // The newest ready one, a few rows at a time: a report's data is large, and only that one is used.
         fetchNewestReadyCompetitive((from, to) => supabase.from("competitive_reports").select("id, created_at, report_data").eq("client_id", clientId).eq("status", "complete").order("created_at", { ascending: false }).order("id").range(from, to)),
@@ -51,19 +53,24 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
         (supabase.from("calendar_posts" as never) as any).select("id, post_key, post_date, platform, source, copy, format").eq("client_id", clientId).gte("post_date", week.start).order("post_date").limit(200),
         // Every design of the client, page by page: one request answers at most 1,000 rows.
         readAll((from, to) => supabase.from("post_iterations").select("calendar_post_key, is_selected, is_approved, media_urls").eq("client_id", clientId).is("rejected_at", null).is("archived_at", null).not("calendar_post_key", "is", null).order("created_at", { ascending: false }).order("id").range(from, to)),
+        // The posts sent to Sprout, read as the calendar reads them: a post there is past approval (F2-09).
+        supabase.from("scheduled_posts").select("id, platform, post_content, status, calendar_post_key, sprout_post_id, created_at").eq("client_id", clientId),
         // The one definition of open topics, shared with the feed page and the planner.
         isStaff ? fetchOpenTopics(clientId).catch(() => []) : Promise.resolve([]),
         fetchNextRun(clientId, "monthly").catch(() => null),
         fetchNextRun(clientId, "competitive").catch(() => null),
       ]);
-      for (const read of [report, feedback, posts]) if (read.error) throw read.error;
+      for (const read of [report, feedback, posts, sent]) if (read.error) throw read.error;
       // The newest report that passed its checks: a newer held one never hides an older ready one.
       const compRow = competitive.row;
       // Read as every reader reads it: its insights where it has them, through the evidence limits (shownFields.ts).
       const compInsights = compRow ? await readShownInsights(supabase, "competitive_reports", compRow.id) : null;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const fb = (feedback.data || []) as any[];
-      const content = contentWeek((posts.data || []) as WeekPost[], (media || []) as PostMedia[], week);
+      const sentRows = (sent.data || []) as ScheduledRow[];
+      // A Story never goes to Sprout (it is posted by hand), as on the calendar's board.
+      const inSprout = (p: WeekPost) => !isStoryPost(p) && !!scheduledFor(sentRows, { _calendarPostKey: p.post_key, platform: p.platform, copy: p.copy });
+      const content = contentWeek((posts.data || []) as WeekPost[], (media || []) as PostMedia[], week, inSprout);
       return {
         week,
         report: report.data,
@@ -82,6 +89,10 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
       };
     },
     staleTime: 60_000,
+    // QA 2 Dec 2026, F2-04: read again each time the overview opens. Its items count work done elsewhere
+    // (approving, choosing designs, sending to Sprout on the calendar), and kept for a minute they still asked
+    // for work just done. What was read shows meanwhile, so the Dashboard does not flash a loading state.
+    refetchOnMount: "always",
   });
 
   if (isLoading) return <Loading label="Loading the overview" />;

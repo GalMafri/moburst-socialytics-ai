@@ -14,6 +14,15 @@ export function isActiveClient(row: { archived_at?: string | null } | null | und
 }
 
 /**
+ * True for a client made for a product demo (QA 2 Dec 2026, F2-03, F2-05). A demo is a prospect's, never one of
+ * the agency's clients: the Dashboard lists it with its Demo badge but does not count it or open on it, and the
+ * client preview does not offer it (row access shows a demo to admins only, so its preview would be empty).
+ */
+export function isDemoClient(row: { demo_job_id?: string | null } | null | undefined): boolean {
+  return !!row?.demo_job_id;
+}
+
+/**
  * The client's logo surface: the stored logo copy and the background its
  * designs put the logo on. Every read of clients for display carries it, so
  * every screen that draws a client's logo draws it on the same surface.
@@ -22,7 +31,10 @@ export const LOGO_SURFACE_SELECT = "design_brand_settings(logo_path, background)
 
 /** The active clients, by name, with the columns asked for and the logo surface. Row access still follows RLS. */
 export async function fetchActiveClients<T = { id: string; name: string }>(columns = "id, name", ids?: string[]): Promise<T[]> {
-  let query = supabase.from("clients").select(`${columns}, ${LOGO_SURFACE_SELECT}`).is("archived_at", null).order("name");
+  // The logo embed once: a select naming it twice is refused by the database
+  // (QA 2 Dec 2026, L9: Settings' Hub mapping read "No clients yet").
+  const select = columns.includes("design_brand_settings(") ? columns : `${columns}, ${LOGO_SURFACE_SELECT}`;
+  let query = supabase.from("clients").select(select).is("archived_at", null).order("name");
   if (ids) {
     if (!ids.length) return [];
     query = query.in("id", ids);
