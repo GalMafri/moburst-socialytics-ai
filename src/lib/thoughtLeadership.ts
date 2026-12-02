@@ -90,10 +90,26 @@ export function sameText(a: string | null | undefined, b: string | null | undefi
   return x === y || (x.length > 40 && y.includes(x)) || (y.length > 40 && x.includes(y));
 }
 
-/** What a piece is called on a card and in its workspace: the opening line once written, else its title, angle or topic. */
+/** An angle short enough to be a heading; longer ones are the idea's text, under a short heading. */
+export const HEADLINE_MAX = 90;
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * What a piece is called on a card and in its workspace: the opening line once
+ * written, else its title; an idea with neither is called by its topic, since
+ * its angle runs 150 to 250 characters (2 Dec 2026, owner: "a wall of text").
+ */
 export function pieceHeadline(p: Pick<TlPiece, "title" | "hook" | "angle" | "topic" | "kind">): string {
-  if (p.kind === "article") return p.title || p.hook || p.angle || p.topic || "Untitled";
-  return p.hook || p.title || p.angle || p.topic || "Untitled";
+  const named = p.kind === "article" ? p.title || p.hook : p.hook || p.title;
+  if (named) return named;
+  if (p.angle && p.angle.length <= HEADLINE_MAX) return p.angle;
+  return (p.topic && capital(p.topic)) || p.angle || "Untitled";
+}
+
+/** The angle when it is not already the headline: the idea's text under its heading. */
+export function ideaAngle(p: Pick<TlPiece, "title" | "hook" | "angle" | "topic" | "kind">): string | null {
+  return p.angle && !sameText(p.angle, pieceHeadline(p)) ? p.angle : null;
 }
 
 /** Pieces with copy that can change hands: written and not yet posted. */

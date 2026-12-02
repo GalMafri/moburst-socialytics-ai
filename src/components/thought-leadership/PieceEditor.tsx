@@ -15,7 +15,7 @@
  */
 
 import { useState } from "react";
-import { ChevronDown, ExternalLink, Globe, Lightbulb, Loader2, MessageSquare, Pencil, Repeat2, Send, ThumbsUp } from "lucide-react";
+import { ExternalLink, Globe, Lightbulb, Loader2, MessageSquare, Pencil, Repeat2, Send, ThumbsUp } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -23,7 +23,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { tlImageUrl, useAsked, useTlAction } from "@/hooks/useThoughtLeadership";
 import { shortDate } from "@/lib/calendarPosts";
-import { firstName, pieceHeadline, pieceStatusLabel, pieceStatusTone, sameText, snapshotOf, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
+import { firstName, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusTone, sameText, snapshotOf, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 import { JobProgress } from "./JobProgress";
 import { OutsideSource } from "./ProofLibrary";
@@ -75,39 +75,12 @@ export function PieceThumb({ piece, className }: { piece: TlPiece; className?: s
   );
 }
 
-/** Text longer than this opens on a press; shorter shows whole at once. */
-const ONE_LINE = 70;
-
-/** One labelled line of context: the label, then the text on one line; a press opens the whole of it. */
+/** One labelled line of context, shown whole (2 Dec 2026, owner: lines cut off). */
 export function SummaryRow({ label, text }: { label: string; text: string }) {
-  const [open, setOpen] = useState(false);
-  const long = text.length > ONE_LINE;
-  if (!long) {
-    return (
-      <div className="min-w-0 space-y-0.5 py-2.5">
-        <dt className="t-subhead">{label}</dt>
-        <dd className="t-body break-words">{text}</dd>
-      </div>
-    );
-  }
   return (
-    <div className="min-w-0 py-2.5">
-      <dt className="sr-only">{label}</dt>
-      <dd>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-label={`${label}: ${open ? "show less" : "show all"}`}
-          onClick={() => setOpen((v) => !v)}
-          className="group w-full space-y-0.5 rounded-[8px] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <span className="t-subhead flex items-center justify-between gap-2">
-            {label}
-            <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
-          </span>
-          <span className={cn("t-body break-words", open ? "whitespace-pre-wrap" : "line-clamp-1")} data-testid={`summary-${label}`}>{text}</span>
-        </button>
-      </dd>
+    <div className="min-w-0 space-y-0.5 py-2.5">
+      <dt className="t-subhead">{label}</dt>
+      <dd className="t-body whitespace-pre-wrap break-words" data-testid={`summary-${label}`}>{text}</dd>
     </div>
   );
 }
@@ -234,6 +207,7 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
                 <div className="space-y-3">
                   <p className="t-subhead inline-flex items-center gap-1.5 text-info"><Lightbulb className="h-3.5 w-3.5" aria-hidden />Idea</p>
                   <p className="t-h3 break-words">{pieceHeadline(piece)}</p>
+                  {ideaAngle(piece) && <p className="t-body !max-w-none break-words" data-testid="idea-angle">{ideaAngle(piece)}</p>}
                 </div>
               ) : (
                 <>
@@ -252,7 +226,7 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
           </article>
         </div>
         <aside className="min-w-0 lg:border-l lg:border-[rgba(255,255,255,0.06)] lg:pl-section" aria-label="About this piece">
-          <PieceContext piece={piece} proof={proof} />
+          <PieceContext piece={piece} proof={proof} angleShown={idea && !!ideaAngle(piece)} />
         </aside>
       </div>
     </div>

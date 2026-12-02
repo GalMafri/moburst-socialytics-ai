@@ -60,7 +60,7 @@ import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
 import {
-  firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, WORKING, type TlPiece,
+  firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, WORKING, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 
@@ -135,6 +135,7 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
           </span>
         ) : null}
         <span className="t-h4 line-clamp-3 break-words" title={title}>{title}</span>
+        {idea && ideaAngle(piece) && <span className="t-label line-clamp-3 break-words" data-testid="card-angle">{ideaAngle(piece)}</span>}
         <span className="mt-auto flex w-full flex-wrap items-center justify-between gap-2">
           <span className="t-label inline-flex min-w-0 items-center gap-1.5">
             {piece.kind === "article" && <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
