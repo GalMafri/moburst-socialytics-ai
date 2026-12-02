@@ -67,6 +67,7 @@ import { anthropicMessages } from "../../anthropic.ts";
 import { runCost } from "../cost.ts";
 import type { InsightsDeps, InsightsHistory, InsightsRow } from "../../reports/insights.ts";
 import { shownSocial } from "../../reports/shownFields.ts";
+import { SOCIAL_REPORT_FEATURES } from "../reportFeatures.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -120,7 +121,7 @@ const reusing = (ctx: StepContext) => !!replayOf(ctx)?.reuse_analysis;
 
 export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
   const sprout = (ctx: StepContext) => (deps.sprout ?? ((c) => sproutReader({ customerId: customerOf(c), signal: c.signal })))(ctx);
-  const gamma = (ctx: StepContext) => (deps.gamma ?? ((c) => gammaClient({ cost: runCost(c, "report.social.deck"), signal: c.signal })))(ctx);
+  const gamma = (ctx: StepContext) => (deps.gamma ?? ((c) => gammaClient({ cost: runCost(c, SOCIAL_REPORT_FEATURES.deck), signal: c.signal })))(ctx);
   /** The insights call, as the job makes it (anthropic.ts), ended in time for the step to go on to the deck without them. */
   const insightsCall = (ctx: StepContext): InsightsDeps["complete"] => deps.insights?.(ctx) ?? (async (body) => {
     const stop = new AbortController();
@@ -128,7 +129,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
     const timer = setTimeout(end, Math.max(1_000, ctx.deadline.getTime() - ctx.now().getTime() - INSIGHTS_MARGIN_MS));
     ctx.signal.addEventListener("abort", end, { once: true });
     try {
-      return await anthropicMessages({ cost: runCost(ctx, "report.social.insights"), body, signal: stop.signal });
+      return await anthropicMessages({ cost: runCost(ctx, SOCIAL_REPORT_FEATURES.insights), body, signal: stop.signal });
     } finally {
       clearTimeout(timer);
       ctx.signal.removeEventListener("abort", end);
@@ -158,7 +159,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
       const prepared = await need(ctx, "prepared");
       return { body: briefRequest(prepared.brief_text) };
     },
-    feature: "report.social.brief",
+    feature: SOCIAL_REPORT_FEATURES.brief,
     saveAs: KEPT.brief,
     keepDays: KEEP.keepDays,
     next: "combine",
@@ -281,7 +282,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
         async build(ctx) {
           return { body: synthesisRequest(await need(ctx, "normalized")) };
         },
-        feature: "report.social.synthesis",
+        feature: SOCIAL_REPORT_FEATURES.synthesis,
         saveAs: "synthesis.answer",
         next: "parse",
       }),
@@ -304,7 +305,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
           const answer = await need<{ text: string }>(ctx, "synthesis.answer");
           return { body: repairRequest(answer.text, String(ctx.state.repair_error ?? "")) };
         },
-        feature: "report.social.repair",
+        feature: SOCIAL_REPORT_FEATURES.repair,
         saveAs: "synthesis.repaired",
         next: "parse_repair",
       }),

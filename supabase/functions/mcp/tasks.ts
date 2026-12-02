@@ -32,7 +32,8 @@ import { ApiError } from "../_shared/api/errors.ts";
 import { matchRoute, type AuthContext, type Route, type RouteContext, type Scope } from "../_shared/api/router.ts";
 import { PRICES } from "../_shared/cost/pricing.ts";
 import { costRoutes, type CostStore } from "../_shared/cost/routes.ts";
-import { socialyticsActions, type ActionAdapterDeps } from "../_shared/socialytics-api/actions.ts";
+import { reportFeatures } from "../_shared/pipelines/reportFeatures.ts";
+import { checkActionInput, socialyticsActions, type ActionAdapterDeps } from "../_shared/socialytics-api/actions.ts";
 import { readRoutes } from "../_shared/socialytics-api/routes-read.ts";
 import type { Store } from "../_shared/socialytics-api/store.ts";
 import type { Role } from "./access.ts";
@@ -108,7 +109,8 @@ export const WORK_TOOLS: WorkSpec[] = [
     name: "socialytics_report_start", title: "Start a social or competitive report",
     description: `Start a client's monthly social report (kind social) or competitive report on its confirmed competitors (kind competitive) for a period, by default the last 30 days. A run already open or running for the client is answered instead of starting a second. Follow it with socialytics_reports_list or socialytics_competitive_reports_list; a report takes about an hour. ${TWO_STEP} ${FIND_CLIENT}`,
     inputSchema: z.object({
-      client_id: clientId, kind: z.enum(["social", "competitive"]).describe("social (default) or competitive."),
+      // QA 2 Dec 2026, A1-05: optional, as the description says; left out, it is a social report.
+      client_id: clientId, kind: z.enum(["social", "competitive"]).optional().describe("social (default) or competitive."),
       start: z.string().optional().describe("First day (yyyy-mm-dd); send with end, or neither."), end: z.string().optional().describe("Last day (yyyy-mm-dd)."),
       confirm_token: confirm, idempotency_key: idem,
     }),
@@ -116,7 +118,8 @@ export const WORK_TOOLS: WorkSpec[] = [
     action: (a) => (a.kind === "competitive" ? "start_competitive_report" : "start_social_report"),
     body: (a) => pick(a, ["start", "end"]),
     does: (a) => `Starts a ${a.kind === "competitive" ? "competitive" : "social"} report for the client${a.start ? ` for ${a.start} to ${a.end}` : " for the last 30 days"}.`,
-    features: (a) => (a.kind === "competitive" ? ["report.competitive.analysis", "report.competitive.linkedin"] : ["report.social.synthesis", "report.social.brief"]),
+    // The same list the report pipelines record under (QA 2 Dec 2026, A1-01).
+    features: (a) => reportFeatures(a.kind === "competitive" ? "competitive" : "social"),
   },
   {
     name: "socialytics_post_draft", title: "Draft a post",
@@ -220,7 +223,7 @@ async function estimate(features: string[], costs: CostStore, now: Date): Promis
     if (r && r.events > 0) { usd += r.cost_usd / r.events; seen++; }
   }
   if (!seen) return { usd: null, basis: "No recorded runs of this work in the last 30 days, so no figure yet." };
-  return { usd: Math.round(usd * 10_000) / 10_000, basis: `The average recorded cost per call of ${features.join(", ")} over the last 30 days, across clients. Data collection billed by the run is not included.` };
+  return { usd: Math.round(usd * 10_000) / 10_000, basis: `The average recorded cost per call of ${features.join(", ")} over the last 30 days, across clients, added together. A step that runs only when needed (a repair) is counted in full. Data collection billed by the run is not included.` };
 }
 
 // ── Running ──
@@ -255,12 +258,17 @@ export async function runWork(name: string, args: Record<string, unknown>, who: 
     const client = String(args.client_id ?? "");
     if (!who.auth.scopes.includes("run")) return refused(403, "forbidden", "This connection may read Socialytics but not start work");
     if (!client || !who.auth.clients.allows(client)) return refused(404, "not_found", NO_CLIENT);
+    // QA 2 Dec 2026, A1-04: a client that does not exist (a name in place of the id, say) is not found
+    // before the person's own checks, which would fail on anything that is not an id.
+    if (!(await work.actions.store.getClient(client, who.auth.clients))) return refused(404, "not_found", `${NO_CLIENT} ${FIND_CLIENT}`);
     if (who.person) {
       const staff = who.person.role === "admin" || who.person.role === "moburst_user";
       if (!staff || !(await who.person.checks.isStaff()) || !(await who.person.checks.canWrite(client))) return refused(403, "forbidden", STAFF_ONLY);
     }
     const now = deps.now();
     const token = typeof args.confirm_token === "string" ? args.confirm_token.trim() : "";
+    // QA 2 Dec 2026, A1-03: the action's own input checks, before a confirm_token is handed out.
+    checkActionInput(tool.action(args), tool.body(args));
     if (!token) {
       const exp = now.getTime() + CONFIRM_MINUTES * 60_000;
       return answered({

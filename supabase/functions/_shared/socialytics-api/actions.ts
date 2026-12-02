@@ -72,6 +72,60 @@ function day(body: Record<string, unknown>, name: string): string | undefined {
   return v;
 }
 
+/**
+ * What each action reads from its body, with the refusals (400) it makes
+ * before any call: run() reads its body with these, and the connector's work
+ * tools ask checkActionInput before they hand out a confirm_token (QA 2 Dec
+ * 2026, A1-03), so a person is never asked to agree to work the action would
+ * refuse. Checks that need the client or a post stay in run().
+ */
+function reportInput(body: Record<string, unknown>) {
+  const start = day(body, "start"), end = day(body, "end");
+  if (!!start !== !!end) throw invalid("Send both start and end, or neither (the last 30 days)", { field: start ? "end" : "start" });
+  if (start && end && start > end) throw invalid("start must be on or before end", { field: "start" });
+  return { start, end };
+}
+function draftInput(body: Record<string, unknown>) {
+  const platform = field(body, "platform", 40);
+  const topic = field(body, "topic", TOPIC_MAX);
+  if (!platform) throw invalid("platform is required", { field: "platform" });
+  if (!topic) throw invalid("topic is required", { field: "topic" });
+  return { platform, topic, format: field(body, "format", 40) };
+}
+function rewriteInput(body: Record<string, unknown>) {
+  return {
+    postKey: field(body, "post_key", 200), note: field(body, "note", NOTE_MAX),
+    given: { copy: field(body, "copy", 5000), concept: field(body, "concept", 2000), platform: field(body, "platform", 40), format: field(body, "format", 40), pillar: field(body, "pillar", 200), cta: field(body, "cta", 500) },
+  };
+}
+function designInput(body: Record<string, unknown>) {
+  const postKey = field(body, "post_key", 200);
+  if (!postKey) throw invalid("post_key is required", { field: "post_key" });
+  return { postKey, note: field(body, "note", NOTE_MAX) };
+}
+function feedInput(body: Record<string, unknown>) {
+  const days = body.days == null ? undefined : Number(body.days);
+  if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 30)) throw invalid("days must be a whole number between 1 and 30", { field: "days" });
+  return { days };
+}
+function weekInput(body: Record<string, unknown>) {
+  const week = day(body, "week");
+  if (week && new Date(`${week}T00:00:00Z`).getUTCDay() !== 1) throw invalid("week must be a Monday (yyyy-mm-dd)", { field: "week" });
+  return { week };
+}
+
+const INPUTS: Record<string, (body: Record<string, unknown>) => unknown> = {
+  start_social_report: reportInput, start_competitive_report: reportInput, draft_post: draftInput, rewrite_post_copy: rewriteInput,
+  design_post: designInput, identify_competitors: () => ({}), refresh_competitor_feed: feedInput, plan_calendar_week: weekInput,
+};
+
+/** Throws the action's own refusal (400) for a body it would not accept; nothing is called. */
+export function checkActionInput(action: string, body: Record<string, unknown>): void {
+  const read = INPUTS[action];
+  if (!read) throw new Error(`no action ${action}`);
+  read(body);
+}
+
 /** What a function's error answer says, for the caller. */
 function said(r: CallResult): string {
   const d = obj(r.data);
@@ -116,9 +170,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
 
   /** run-report for a kind: it queues the run, or answers the run already open or running. */
   const startReport = (kind: Kind) => async (ctx: ActionContext, body: Record<string, unknown>) => {
-    const start = day(body, "start"), end = day(body, "end");
-    if (!!start !== !!end) throw invalid("Send both start and end, or neither (the last 30 days)", { field: start ? "end" : "start" });
-    if (start && end && start > end) throw invalid("start must be on or before end", { field: "start" });
+    const { start, end } = reportInput(body);
     const client = await mustClient(ctx);
     const actAs = await actor(ctx);
     const r = await deps.call("run-report", { client_id: client.id, kind, ...(start && end ? { date_range_start: start, date_range_end: end } : {}) }, actAs);
@@ -153,11 +205,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       method: "POST", path: "/v1/clients/:id/post-drafts", body: "DraftPostInput", response: "DraftedPost",
       maps: ["generate-ad-hoc-post"], clientOf: clientPath,
       run: async (ctx, body) => {
-        const platform = field(body, "platform", 40);
-        const topic = field(body, "topic", TOPIC_MAX);
-        if (!platform) throw invalid("platform is required", { field: "platform" });
-        if (!topic) throw invalid("topic is required", { field: "topic" });
-        const format = field(body, "format", 40);
+        const { platform, topic, format } = draftInput(body);
         const client = await mustClient(ctx);
         const r = await deps.call("generate-ad-hoc-post", { client_id: client.id, platform, topic, ...(format ? { creative_type: format } : {}) }, await actor(ctx));
         const p = obj(obj(r.data).post);
@@ -175,9 +223,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       method: "POST", path: "/v1/clients/:id/copy-drafts", body: "RewriteCopyInput", response: "RewrittenCopy",
       maps: ["regenerate-post-copy"], clientOf: clientPath,
       run: async (ctx, body) => {
-        const postKey = field(body, "post_key", 200);
-        const note = field(body, "note", NOTE_MAX);
-        const given = { copy: field(body, "copy", 5000), concept: field(body, "concept", 2000), platform: field(body, "platform", 40), format: field(body, "format", 40), pillar: field(body, "pillar", 200), cta: field(body, "cta", 500) };
+        const { postKey, note, given } = rewriteInput(body);
         const client = await mustClient(ctx);
         const post = postKey ? await mustPost(client.id, postKey) : null;
         const copy = given.copy ?? text(post?.copy);
@@ -197,9 +243,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       method: "POST", path: "/v1/clients/:id/post-designs", body: "DesignPostInput", response: "DesignStarted", status: 202,
       maps: ["design-request"], clientOf: clientPath,
       run: async (ctx, body) => {
-        const postKey = field(body, "post_key", 200);
-        if (!postKey) throw invalid("post_key is required", { field: "post_key" });
-        const note = field(body, "note", NOTE_MAX);
+        const { postKey, note } = designInput(body);
         const client = await mustClient(ctx);
         const post = await mustPost(client.id, postKey);
         if (!text(post.copy)) throw new ApiError(422, "unprocessable", "The post has no copy yet, so there is nothing to design from");
@@ -245,8 +289,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       method: "POST", path: "/v1/clients/:id/competitor-feed", body: "RefreshFeedInput", response: "FeedRefreshed",
       maps: ["refresh-competitor-feed"], clientOf: clientPath,
       run: async (ctx, body) => {
-        const days = body.days == null ? undefined : Number(body.days);
-        if (days !== undefined && (!Number.isInteger(days) || days < 1 || days > 30)) throw invalid("days must be a whole number between 1 and 30", { field: "days" });
+        const { days } = feedInput(body);
         const client = await mustClient(ctx);
         const r = await deps.call("refresh-competitor-feed", { client_id: client.id, ...(days ? { days } : {}) }, await actor(ctx));
         if (!r.ok) throw failed(r, "The competitor feed could not be refreshed");
@@ -265,8 +308,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       method: "POST", path: "/v1/clients/:id/calendar-weeks", body: "PlanWeekInput", response: "WeekPlanned", status: 202,
       maps: ["calendar-posts"], clientOf: clientPath,
       run: async (ctx, body) => {
-        const week = day(body, "week");
-        if (week && new Date(`${week}T00:00:00Z`).getUTCDay() !== 1) throw invalid("week must be a Monday (yyyy-mm-dd)", { field: "week" });
+        const { week } = weekInput(body);
         const client = await mustClient(ctx);
         const r = await deps.call("calendar-posts", { action: "plan_next_week", client_id: client.id, ...(week ? { week } : {}) }, await actor(ctx));
         if (!r.ok) throw failed(r, "The week could not be planned");
