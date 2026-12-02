@@ -33,6 +33,25 @@ it("the report tiles count the active clients' reports only", async () => {
   expect(label.closest("p")!.nextElementSibling!.textContent).toBe("2");
 });
 
+it("the report tiles count competitor reports as well as monthly reports", async () => {
+  // 1 Dec 2026: 14 November competitor reports ran and "Reports this month" read 0.
+  const thisMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1, 12).toISOString();
+  f.clients = [{
+    id: "a", name: "Active", archived_at: null, primary_platforms: [],
+    reports: done(1),
+    competitive_reports: [
+      { id: "c1", status: "complete", created_at: thisMonth },
+      { id: "c2", status: "complete", created_at: "2020-01-01T00:00:00Z" },
+      { id: "c3", status: "failed", created_at: thisMonth },
+    ],
+  }];
+  mount();
+  const tile = async (name: string) => (await screen.findByText(name)).closest("p")!.nextElementSibling!.textContent;
+  expect(await tile("Completed reports")).toBe("3");
+  expect(await tile("Reports this month")).toBe("2");
+  expect(f.selects.some((s) => s.includes("competitive_reports(id, status, created_at)"))).toBe(true);
+});
+
 it("a selected client without a logo shows its initials in the card header", async () => {
   f.clients = [{ id: "a", name: "Kitcaster", reports: [], archived_at: null, logo_url: null, primary_platforms: [] }];
   mount();
