@@ -99,11 +99,16 @@ export function figureWords(metric: GoalMetric, n: number | null): string {
 /**
  * The one definition of "planned": the posts a week a platform's cadence sets
  * when the client's plan sets it. The usual pace of other brands
- * (all_tracked) is a guess about the category, so it is no plan: 0.
+ * (all_tracked) is a guess about the category, so it is no plan: 0. On a
+ * platform the strategy launches (state new) it is the plan: the weekly plan
+ * posts there at the strategy's cadence (calendar/evidence.ts resolveRhythm).
+ * QA 2 Dec 2026, new platform pace (owner decision): Moburst's YouTube, new at
+ * the category's 1.19 a week, read "Raise it above 0" and was left out of
+ * "Planned a week" while the calendar planned it.
  */
-export function plannedPace(c: { per_week?: unknown; source?: unknown } | null | undefined): number {
+export function plannedPace(c: { per_week?: unknown; source?: unknown } | null | undefined, state?: unknown): number {
   const n = Number(c?.per_week);
-  return c && Number.isFinite(n) && n > 0 && c.source !== "all_tracked" ? n : 0;
+  return c && Number.isFinite(n) && n > 0 && (c.source !== "all_tracked" || state === "new") ? n : 0;
 }
 
 /** A platform row as the strategy stores it, as far as a goal's pace needs it. */
@@ -124,7 +129,7 @@ const sameName = (a: unknown, b: unknown) => {
 export function goalPace(g: Pick<Goal, "metric" | "direction" | "baseline" | "platform">, platforms: unknown): number {
   if (g.metric !== "posts_per_week" || g.direction !== "above" || !Array.isArray(platforms)) return 0;
   const row = (platforms as PaceRow[]).find((p) => p && sameName(p.platform, g.platform) && p.state !== "not_now");
-  const pace = plannedPace(row?.cadence);
+  const pace = plannedPace(row?.cadence, row?.state);
   return pace > (g.baseline ?? 0) ? pace : 0;
 }
 

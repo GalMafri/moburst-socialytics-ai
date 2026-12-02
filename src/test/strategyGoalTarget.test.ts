@@ -10,7 +10,9 @@ import { goalPace, sectionLines, targetLine, type Goal } from '../../supabase/fu
 const goal: Goal = { title: 'Show up every week on LinkedIn', why: 'Buyers look for us there.', platform: 'LinkedIn', metric: 'posts_per_week', direction: 'above', baseline: 0, by: '2027-02-23' };
 // The same platform's card in the same strategy plans 3 posts a week.
 const linkedInCadence = { per_week: 3, source: 'calendar' as const };
-const platforms = [{ platform: 'LinkedIn', state: 'new', cadence: linkedInCadence }, { platform: 'TikTok', state: 'new', cadence: { per_week: 4, source: 'all_tracked' } }];
+// TikTok's rate is the usual pace of other brands on a platform the strategy does not launch: no plan. (A new
+// platform's usual pace is its plan: strategyNewPlatformPace.test.ts.)
+const platforms = [{ platform: 'LinkedIn', state: 'new', cadence: linkedInCadence }, { platform: 'TikTok', state: 'posting', cadence: { per_week: 4, source: 'all_tracked' } }];
 
 describe('a posts-a-week goal on a platform the plan sets a pace for', () => {
   it('states a target other than today\'s figure', () => {

@@ -13,7 +13,7 @@
 // and network imports so it can be tested.
 
 import type { EvidenceItem, RhythmLine } from "./evidence.ts";
-import { clientFit, fmtMultiple, formatKind, formatWord, postingTimeOf, reasonLabel, wordReason, type EvidenceRef, type Reason, type ReasonType } from "./reasonText.ts";
+import { clientFit, fmtMultiple, formatKind, formatWord, kindOnPlatform, platformKinds, postingTimeOf, reasonLabel, wordReason, type EvidenceRef, type Reason, type ReasonType } from "./reasonText.ts";
 import { checkCopy, type CopyCheck, type RefusedPost } from "./copyChecks.ts";
 import { STORY_FORMAT, isStoryFormat } from "../design/story.ts";
 import { CATEGORY_WORDS, type MomentCategory } from "./moments.ts";
@@ -173,7 +173,9 @@ export function weekPrompt(c: WeekContext): string {
     if (r.days.length < r.perWeek) return `, on different days, most often ${r.days.join(", ")}`;
     return `, usually ${r.days.slice(0, Math.max(r.perWeek, 2)).join(", ")}`;
   };
-  const rhythm = c.rhythm.map((r) => `- ${r.platform}: ${r.perWeek} post${r.perWeek === 1 ? "" : "s"}${daysWords(r)}${r.time ? ` around ${r.time}` : ""}`);
+  // A platform that takes only some kinds says so on its line (reasonText.ts platformKinds: YouTube posts are clips).
+  const kindsWords = (r: RhythmLine) => ((k) => (k ? `, ${k.join(" or ")} only` : ""))(platformKinds(r.platform));
+  const rhythm = c.rhythm.map((r) => `- ${r.platform}: ${r.perWeek} post${r.perWeek === 1 ? "" : "s"}${kindsWords(r)}${daysWords(r)}${r.time ? ` around ${r.time}` : ""}`);
   // One line for each platform this week posts on that the profile has hashtags for.
   const tagLines = c.rhythm.map((r) => ({ platform: r.platform, tags: c.hashtags[r.platform.toLowerCase()] ?? [] })).filter((t) => t.tags.length)
     .map((t) => `- ${t.platform}: ${t.tags.join(", ")}`);
@@ -359,7 +361,8 @@ export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "fir
       post_date: date,
       platform,
       // Whatever the model wrote lands on one of the fixed kinds; a Story it asked for is a feed post's image.
-      format: ((k) => (k === "story" ? "image" : k))(formatKind(str(p.format, 200), platform)),
+      // A kind the platform does not take becomes one it does (QA 2 Dec 2026: a still on YouTube is a video).
+      format: kindOnPlatform(((k) => (k === "story" ? "image" : k))(formatKind(str(p.format, 200), platform)), platform),
       posting_time: postingTimeOf(str(p.posting_time, 40)),
       pillar: str(p.pillar, 120) || null,
       copy,
