@@ -6115,6 +6115,7 @@ export type Database = {
         }[]
       }
       client_in_sprout: { Args: { p_client: string }; Returns: boolean }
+      client_name_key: { Args: { p_name: string }; Returns: string }
       client_notes_queue_read: {
         Args: { p_client: string }
         Returns: undefined
@@ -6136,6 +6137,7 @@ export type Database = {
         }
         Returns: Json
       }
+      client_site_key: { Args: { p_website: string }; Returns: string }
       client_strategy_only: { Args: { p_client: string }; Returns: boolean }
       client_value_is_set: {
         Args: { p_field: string; p_value: Json }
