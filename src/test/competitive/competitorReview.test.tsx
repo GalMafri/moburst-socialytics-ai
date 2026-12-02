@@ -131,3 +131,83 @@ describe("the candidate cards", () => {
     expect(card.querySelector("img")).toHaveAttribute("src", "https://www.google.com/s2/favicons?domain=a.example&sz=32");
   });
 });
+
+// QA 2 Dec 2026, K1-05: Remove deleted the competitor row, and with it (on
+// delete cascade) every read profile, stored post, snapshot and read history,
+// while the dialog spoke only of handles; a refused delete said nothing. A
+// competitor Socialytics has read leaves the three and stays in the set as a
+// candidate, as in Client setup's editor (competitorEdit.ts); only one never
+// read is deleted.
+describe("Remove competitor", () => {
+  const reopened = () => ({
+    clients: [{ id: "client", name: "Client" }],
+    // A confirmed, read set reopened for edits: a draft again.
+    competitor_sets: [{ id: "set", client_id: "client", status: "draft", created_at: "2026-11-01" }],
+    competitors: [
+      ...["a", "b", "c"].map((id, i) => comp(id, "set", { is_selected: true, selected_rank: i + 1 })),
+      comp("d", "set"),
+      comp("e", "set"),
+    ],
+    competitor_handles: ["a", "b", "c", "d", "e"].map(handle),
+    social_profiles: ["a", "b", "c", "e"].map((id) => ({ id: `p-${id}`, client_id: "client", competitor_id: id, platform: "instagram", handle: id, active: true })),
+  });
+  const removeButton = (name: string) => screen.findByRole("button", { name: `Remove ${name}` });
+
+  it("keeps a read competitor and its history: it leaves the three and stays a candidate", async () => {
+    resetDb(reopened());
+    mountAt(CompetitorReview, "/clients/client/competitive");
+    fireEvent.click(await removeButton("Company a"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/posts already read for it are kept/i);
+    expect(dialog.textContent).not.toMatch(/deleted/i);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Take out of the three" }));
+    await waitFor(() => expect(db.tables.competitors.find((r) => r.id === "a")).toMatchObject({ is_selected: false, selected_rank: null }));
+    expect(db.writes.some((w) => w.deleted)).toBe(false);
+    expect(db.tables.competitor_handles.some((h) => h.competitor_id === "a")).toBe(true);
+    // Still listed, and can be selected again.
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Select" }).length).toBe(3));
+    expect(screen.getAllByText("Company a").length).toBeGreaterThan(0);
+  });
+
+  it("leaves the confirm rule working: a candidate takes the freed rank and the three confirm", async () => {
+    resetDb(reopened());
+    mountAt(CompetitorReview, "/clients/client/competitive");
+    fireEvent.click(await removeButton("Company b"));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Take out of the three" }));
+    await waitFor(() => expect(db.tables.competitors.find((r) => r.id === "b")).toMatchObject({ is_selected: false, selected_rank: null }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Select" }).length).toBe(3));
+    const d = screen.getAllByText("Company d").map((e) => e.closest(".glass-inner")).find((c) => c && within(c as HTMLElement).queryByRole("button", { name: "Select" }))!;
+    fireEvent.click(within(d as HTMLElement).getByRole("button", { name: "Select" }));
+    await waitFor(() => expect(db.tables.competitors.find((r) => r.id === "d")).toMatchObject({ is_selected: true, selected_rank: 2 }));
+    const ranks = db.tables.competitors.filter((r) => r.is_selected).map((r) => r.selected_rank).sort();
+    expect(ranks).toEqual([1, 2, 3]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Confirm top 3/ })).toBeEnabled());
+  });
+
+  it("offers no Remove on a read candidate already outside the three: there is nothing to take out", async () => {
+    resetDb(reopened());
+    mountAt(CompetitorReview, "/clients/client/competitive");
+    await removeButton("Company d");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Remove Company e" })).toBeNull());
+  });
+
+  it("deletes a candidate Socialytics never read, and says so", async () => {
+    resetDb(reopened());
+    mountAt(CompetitorReview, "/clients/client/competitive");
+    fireEvent.click(await removeButton("Company d"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/deleted from this set/i);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove competitor" }));
+    await waitFor(() => expect(db.tables.competitors.some((r) => r.id === "d")).toBe(false));
+  });
+
+  it("says 'Not removed yet.' when the change is refused", async () => {
+    resetDb(reopened());
+    db.failWrites = { competitors: { code: "42501", message: "permission denied" } };
+    mountAt(CompetitorReview, "/clients/client/competitive");
+    fireEvent.click(await removeButton("Company a"));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Take out of the three" }));
+    await waitFor(() => expect(screen.queryAllByRole("status").some((s) => s.textContent === "Not removed yet.")).toBe(true));
+    expect(db.tables.competitors.find((r) => r.id === "a")).toMatchObject({ is_selected: true, selected_rank: 1 });
+  });
+});
