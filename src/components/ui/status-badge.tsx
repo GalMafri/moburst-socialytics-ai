@@ -19,7 +19,7 @@ const TONE: Record<StatusTone, string> = {
 
 export function StatusBadge({ tone, children, title, className }: { tone: StatusTone; children: ReactNode; title?: string; className?: string }) {
   return (
-    <Badge variant="outline" title={title} className={cn("gap-1.5 whitespace-nowrap", TONE[tone], className)}>
+    <Badge variant="outline" title={title} className={cn("gap-1.5 max-w-full shrink-0 text-left break-words", TONE[tone], className)}>
       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
       {children}
     </Badge>

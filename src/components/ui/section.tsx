@@ -5,20 +5,25 @@ import { cn } from "@/lib/utils";
  * Page-level section. Three layouts, one component, so every screen reads the
  * same way:
  *
- * - "band" (default): a slim glass band carrying the title and one line of
- *   context, with the content (cards, grids) standing below it. For long
- *   report pages where each section holds several cards.
+ * - "card" (default): one glass card with the title, its count and its
+ *   actions across the top and the content inside, as Client setup's sections
+ *   are drawn. A report chapter's number (`index`) sits before its title.
+ *   The default since the UI pass of 2 Dec 2026: the old default drew the
+ *   title as a glass strip of its own with the content in a separate box
+ *   below, which read as a header cut off from what it heads (the competitor
+ *   report's Executive summary, People, Voice and topics). A Card placed
+ *   straight inside joins the section instead of drawing a second box, and
+ *   cards in a grid inside it read as inner tiles (`.section-body` in
+ *   src/index.css), so no screen has to change its markup to get there.
  * - "split": one glass panel with the title, its context, its state and its
  *   actions in a column on the left and the content on the right. For a step
  *   of a flow, a group of settings or a form: the heading and the buttons sit
  *   beside what they act on instead of a short text block on the left of a
  *   1,400px card with its buttons floating at the far right. Below lg the two
  *   columns stack.
- * - "card": one glass card with the title, its count and its actions across
- *   the top and the content inside, as Client setup's sections are drawn. For
- *   a section whose content is one block (a form, a list of chips, a grid of
- *   small cards): a band above a separate box read as a header cut off from
- *   what it heads.
+ * - "band": the title in a slim glass strip with the content standing below
+ *   it. Kept for a screen clearly designed as free-standing cards under a
+ *   caption; nothing uses it today.
  *
  * `eyebrow` names the step ("Step 1") or the group above the title; `index`
  * numbers a report chapter (01, 02, …); `meta` holds short facts that belong
@@ -32,7 +37,7 @@ export function Section({
   description,
   meta,
   action,
-  layout = "band",
+  layout = "card",
   children,
   className,
   style,
@@ -89,16 +94,24 @@ export function Section({
       <section id={id} style={style} className={cn("glass !overflow-visible scroll-mt-[156px]", className)}>
         <header data-pdf-heading className="px-card pt-card pb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[rgba(255,255,255,0.06)]">
           <div className="min-w-0 space-y-1">
-            {eyebrow && <p className="t-subhead !text-[#b9e045]">{eyebrow}</p>}
+            {eyebrow && index == null && <p className="t-subhead !text-[#b9e045]">{eyebrow}</p>}
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="t-h3 flex items-center gap-2">{title}</h2>
+              {/* A numbered report chapter keeps the chapter-size title it had
+                  as a band; a section of a form or a profile stays at card size. */}
+              <h2 className={cn("flex items-center gap-3", index != null ? "t-h2" : "t-h3")}>
+                {index != null && <span className="t-label !text-[#b9e045] tabular-nums tracking-[0.2em]">{String(index).padStart(2, "0")}</span>}
+                <span className="flex items-center gap-2">{title}</span>
+              </h2>
               {meta && <span className="t-label">{meta}</span>}
             </div>
             {description && <p className="t-secondary">{description}</p>}
           </div>
           {action && <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0">{action}</div>}
         </header>
-        <div className="p-card min-w-0 space-y-4">{children}</div>
+        {/* section-body: a Card placed straight inside joins this card rather
+            than drawing a box in a box, and cards in a grid inside read as
+            inner tiles (src/index.css). */}
+        <div className="section-body p-card min-w-0 space-y-4">{children}</div>
       </section>
     );
   }

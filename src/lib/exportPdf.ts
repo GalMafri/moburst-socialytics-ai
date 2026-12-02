@@ -375,6 +375,20 @@ export async function exportReportToPdf({ contentRef, filename, title }: ExportO
       border-radius: 20px !important;
       margin-bottom: 12px;
     }
+    /* Inside a Section card (.section-body, src/index.css) a card is part of
+       the section, as on screen: the only card joins it, cards further in are
+       inner tiles. Without this the paper copy drew a box in a box. */
+    .pdf-root .section-body .glass:not(.glass-accent):not(.is-selected) {
+      background: rgba(255, 255, 255, 0.03) !important;
+      border-color: rgba(255, 255, 255, 0.06) !important;
+      border-radius: 12px !important;
+      margin-bottom: 0;
+    }
+    .pdf-root .section-body > .glass:only-child:not(.glass-accent):not(.is-selected) {
+      background: transparent !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+    }
 
     /* Additional page-break discipline:
        - Don't break inside rows of a grid (each card is already avoid)

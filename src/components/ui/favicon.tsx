@@ -23,5 +23,6 @@ export function Favicon({ url, className }: { url: string; className?: string })
 
 /** The host to show under a site's name. */
 export function SiteHost({ url, className }: { url: string; className?: string }) {
-  return <span className={cn("truncate", className)}>{hostOf(url)}</span>;
+  // Wraps rather than cutting: a host is one long word, so it may break anywhere.
+  return <span className={cn("min-w-0 [overflow-wrap:anywhere]", className)}>{hostOf(url)}</span>;
 }

@@ -50,7 +50,7 @@ export function StatusPill({ tone = "neutral", icon, children, className, title 
     accent: "bg-[rgba(185,224,69,0.10)] border-[rgba(185,224,69,0.25)] text-[#b9e045]",
   } as const;
   return (
-    <span title={title} className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 t-badge whitespace-nowrap [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0", tones[tone], className)}>
+    <span title={title} className={cn("inline-flex max-w-full shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 t-badge text-left break-words [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0", tones[tone], className)}>
       {icon}
       {children}
     </span>

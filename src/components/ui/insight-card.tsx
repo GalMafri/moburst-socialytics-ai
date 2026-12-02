@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { splitSentences } from "@/lib/prose";
+import { BasedOn } from "@/components/ui/based-on";
 
 /**
  * One AI insight as a scannable card: the first sentence as the headline, the rest
@@ -60,6 +62,7 @@ export function InsightCard({
   basedOn?: string;
 }) {
   const { headline, body } = splitHeadline(text);
+  const bodyPoints = body ? splitSentences(body) : [];
   // The figures the insight turns on, as chips under the headline. The card
   // promised these from the day it was written and never drew them, so an
   // insight arrived as a paragraph with its numbers buried in the third line.
@@ -83,8 +86,22 @@ export function InsightCard({
               ))}
             </div>
           )}
-          {body && <p className="t-body">{body}</p>}
-          {basedOn && <p className="t-secondary">Based on {basedOn}.</p>}
+          {/* The rest of the insight as points, one sentence each, rather than
+              one paragraph (UI pass, 2 Dec 2026: the longest walls of text on
+              both reports were these card bodies). One sentence stays a line. */}
+          {bodyPoints.length > 1 ? (
+            <ul className="space-y-1.5">
+              {bodyPoints.map((point, i) => (
+                <li key={i} className="t-body flex gap-3 max-w-[66ch]">
+                  <span aria-hidden className="text-[#b9e045]">•</span>
+                  <span className="min-w-0">{point}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            body && <p className="t-body max-w-[66ch]">{body}</p>
+          )}
+          <BasedOn text={basedOn} />
         </div>
       </div>
       {footer && <div className="flex items-center justify-end gap-3 mt-auto">{footer}</div>}

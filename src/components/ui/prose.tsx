@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { reflowParagraph, summaryPoints, withoutUrls } from "@/lib/prose";
 import { nameifyDomains } from "@/lib/companyName";
+import { BasedOn } from "@/components/ui/based-on";
 
 /**
  * Renders AI-written passages in full, structured for reading instead of
@@ -10,7 +11,7 @@ import { nameifyDomains } from "@/lib/companyName";
  * become a list, and a slab of a paragraph is regrouped on sentence boundaries
  * so it has somewhere to breathe. Text is 15px/25px white (see .t-prose).
  */
-// A lead-in such as "Cadence:" or "Engagement efficiency (RivalIQ rate per
+// A lead-in such as "Cadence:" or "Engagement efficiency (rate per
 // post):". Long enough to keep the parenthetical some of these carry — a label
 // that runs long simply wraps in its column.
 const LEAD = /^([A-Z][^.:;!?]{1,64}):\s+(?=\S)/;
@@ -42,7 +43,7 @@ export function Prose({ text, className, cards = true }: { text: string | null |
         {paragraphs.map((p, i) => {
           const m = leads[i];
           // A parenthetical belongs under the label, not in it, where
-          // "Engagement efficiency (RivalIQ engagement rate per post)" wraps to
+          // "Engagement efficiency (engagement rate per post)" wraps to
           // four lines beside two lines of text.
           const full = m ? m[1] : null;
           const cut = full ? full.indexOf(" (") : -1;
@@ -93,9 +94,16 @@ export function Prose({ text, className, cards = true }: { text: string | null |
   // written as one thought. A slab is still broken on sentence boundaries, so
   // it arrives as paragraphs rather than a block: no words change, only where
   // the breaks fall.
-  const blocks = paragraphs.flatMap((p) => reflowParagraph(p));
+  //
+  // UI pass, 2 Dec 2026 ("walls of text"): a paragraph over 200 characters is
+  // regrouped into blocks of about two sentences (it waited for 300 before,
+  // so three dense sentences stood as one slab), and the measure is a class on
+  // the block itself, 68ch, so a t-body or t-secondary passed in, or a parent's
+  // width, cannot widen it past a readable line (the :where(.t-prose) cap has
+  // no specificity and gave way to any width class).
+  const blocks = paragraphs.flatMap((p) => reflowParagraph(p, { min: 200, target: 140 }));
   return (
-    <div className={cn("t-prose space-y-3", className)}>
+    <div className={cn("t-prose space-y-3 max-w-[68ch]", className)}>
       {blocks.map((p, i) => (
         <Paragraph key={i} text={p} />
       ))}
@@ -136,7 +144,7 @@ export function SummaryPoints({ items, className }: { items: Array<{ text: strin
             ) : (
               row.points.map((point, j) => <p key={j} className="t-body max-w-[66ch]"><Figures text={point} /></p>)
             )}
-            {row.basedOn && <p className="t-label">Based on {row.basedOn}.</p>}
+            <BasedOn text={row.basedOn} />
           </li>
         ))}
     </ul>
