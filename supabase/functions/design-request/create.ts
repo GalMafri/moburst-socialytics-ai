@@ -1,11 +1,13 @@
 // supabase/functions/design-request/create.ts
 //
-//   create {client_id, report_id, calendar_post_key, platform, format, post_copy, note?, visual_direction?, route?}
+//   create {client_id, report_id, calendar_post_key, platform, format, post_copy, note?, logo_spot?, visual_direction?, route?}
 //        Plans the options from the post and the client's own posts, then
 //        starts them. A second call while the post's designs are being
 //        prepared returns the open request. A video whose idea is a real
 //        person on camera is filmed, never generated. An archived client
-//        gets nothing made.
+//        gets nothing made. A logo spot chosen on Regenerate (logo_spot, one
+//        of the six) puts a still's or a carousel's logo there for this
+//        request only; a video's logo follows the client's videos.
 //
 // Free of Deno and network imports: index.ts hands in the database, the
 // membership check and the starts.
@@ -13,6 +15,7 @@
 import { canFilm } from "../_shared/design/requestRules.ts";
 import { designKind } from "./design/weekRules.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
+import { cleanLogoSpot } from "../_shared/design/logoSpot.ts";
 import { postTimeOf } from "./postTime.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -69,9 +72,11 @@ export async function createDesign(d: CreateDeps, body: Row): Promise<Answer> {
   }
   // A note left on Regenerate: every option follows it, and the design memory hears it.
   const note = cleanNote(body.note);
+  // The logo spot chosen for this design (team sync, 2 Dec 2026): kept on the request, never on Client setup.
+  const logoSpot = video ? null : cleanLogoSpot(body.logo_spot);
   const request = await d.start(settings, {
     clientId, postKey, copy, reportId: body.report_id || null, platform: body.platform || null, format: body.format || null, requestedBy: userId, visual: visual || null, route: routeNow,
-    note: note || null, learnNote: true,
+    note: note || null, learnNote: true, logoSpot,
   });
   return { body: { request } };
 }

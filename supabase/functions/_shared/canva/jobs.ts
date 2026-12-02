@@ -18,6 +18,8 @@ import { stampFor } from "../video/logoGround.ts";
 import { clipStillRendering } from "../video/clipWindow.ts";
 import { type CoverJob, forSameCover } from "../design/coverDesign.ts";
 import { holdRenewal } from "./hold.ts";
+import { cleanLogoSpot } from "../design/logoSpot.ts";
+import { placementAt } from "../lifecycle/designSettings.ts";
 
 export const BUCKET = "generated-media";
 
@@ -58,6 +60,11 @@ export interface DesignRequest {
   video_route?: string | null;
   /** The note the person left on Regenerate: its planner and every design job follow it. */
   note?: string | null;
+  /**
+   * The logo spot chosen for this design on Regenerate (_shared/design/logoSpot.ts): every job of a still or a
+   * carousel puts the logo there in place of the client's own spot. Null for the client's own spot.
+   */
+  logo_spot?: string | null;
   /** A video's Higgsfield price for its one clip, approved at the press; null when it could not be read, or for a still. */
   approved_credits?: number | null;
   /** The platform_sizes row the request read when it was made ({platform, format, width, height}); null for a post with no row and for a request from before 17 Nov 2026. */
@@ -198,6 +205,11 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
   const background = start.background;
   const slides = req.kind === "carousel" && brief.slides?.length ? brief.slides : [brief];
   const carousel = req.kind === "carousel" && slides.length > 1;
+  // A spot chosen for this design on Regenerate (team sync, 2 Dec 2026) takes the place of the client's own spot, at
+  // the client's size and margin. Everything after reads the job's placement: the canvas, the search for the drawn
+  // logo (design-worker locate, which looks near it) and the stamp. The client's settings are not changed.
+  const spot = cleanLogoSpot(req.logo_spot);
+  const placement = spot ? placementAt(spot, settings.placement, lw / Math.max(1, lh)) : settings.placement;
   // A Story is drawn on its own 9:16 page, as a Story, with the client's logo spot moved into Meta's safe band.
   const story = isStoryPost(req);
   // The row the request read for its platform (17 Nov 2026, _shared/design/platformSize.ts): the page every slide is
@@ -205,7 +217,7 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
   const shape = jobShape(req.upload_size, story);
   // What the job would have been without the sizes table: the stored placement, and a Story's page. A job whose size the
   // image model refuses is made from this, so a size never fails a design (design-worker/design/sizeFallback.ts).
-  const asBefore = shape ? { placement: story ? storyLogoPlacement(settings.placement, lw, lh) : settings.placement, ...(story ? { size: { ...STORY_PAGE } } : {}) } : null;
+  const asBefore = shape ? { placement: story ? storyLogoPlacement(placement, lw, lh) : placement, ...(story ? { size: { ...STORY_PAGE } } : {}) } : null;
   const rows = slides.map((slide, i) => ({
     client_id: req.client_id,
     created_by: req.requested_by,
@@ -222,7 +234,7 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
       // The files finish may stamp, in order: the ground under the slot chooses among them (17 Nov 2026).
       ...(start.logos && start.stamp ? { stamp: start.stamp } : {}),
       copy: slide.headline,
-      placement: story ? storyLogoPlacement(settings.placement, lw, lh) : shape ? pagePlacement(settings.placement, lw, lh, shape.page) : settings.placement,
+      placement: story ? storyLogoPlacement(placement, lw, lh) : shape ? pagePlacement(placement, lw, lh, shape.page) : placement,
       ...(asBefore ? { as_before: asBefore } : {}),
       title: `${brandName} ${req.platform ?? ""} option ${optionIndex + 1}${carousel ? ` slide ${i + 1}` : ""}`.replace(/\s+/g, " "),
       layout: brief.layout ?? null,
@@ -234,6 +246,8 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
         ...(shape ? { deliver: { ...shape.deliver } } : {}),
         // The person's note, so the image model sees it and a retry of the job keeps it.
         ...(req.note?.trim() ? { note: req.note.trim() } : {}),
+        // The spot chosen for this design, so the image model leaves room for the logo there.
+        ...(spot ? { logo_spot: spot } : {}),
       },
     },
   }));

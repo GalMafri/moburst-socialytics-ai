@@ -34,9 +34,9 @@ vi.mock("../../../functions/_shared/design-system/logoAsset.ts", () => ({ cutLog
 vi.mock("../../../functions/_shared/anthropic.ts", () => ({ anthropicMessages: vi.fn() }));
 
 import { fakeDb } from "../../support/lifecycleFakeDb";
-import { placementFor } from "../../../functions/_shared/lifecycle/designSettings";
+import { placementAt, placementFor } from "../../../functions/_shared/lifecycle/designSettings";
 import { type DesignRequest, type Settings, BUCKET, pngSize, settleRequest, startOption } from "../../../functions/_shared/canva/jobs";
-import { designPrompt, type GenerateInput } from "../../../functions/_shared/canva/brief";
+import { canvasLogoRect, designPrompt, type GenerateInput } from "../../../functions/_shared/canva/brief";
 import { STORY_PAGE, storyLogoPlacement } from "../../../functions/_shared/design/story";
 import { STILL_PAGE, pagePlacement } from "../../../functions/_shared/design/platformSize";
 import { deliveredSize, pictureSize } from "../../../functions/_shared/canva/finish";
@@ -283,6 +283,52 @@ describe("startOption", () => {
     // A request whose price could not be read: the clip step waits for it.
     expect((await run(video())).input.approved_credits).toBeNull();
     expect((await run(video({ briefs: [{ headline: ["A"], picture: "the bench", refs: [] }] }))).input.video).toEqual({ prompt: "the bench" });
+  });
+});
+
+// Team sync, 2 Dec 2026 (Sinéad): "move the logo on this design from the bottom to the top" did nothing, because every
+// job took the client's own spot. A spot chosen for one design on Regenerate is the job's placement: the canvas, the
+// search for the drawn logo and the stamp all read the job's placement. The client's settings are never changed.
+describe("startOption and a logo spot chosen for this design", () => {
+  const moved = placementAt("bottom-right", settings.placement, 701 / 251);
+
+  it("puts a still's logo at the chosen spot, the client's size and margin kept, and tells the image model", async () => {
+    const before = JSON.stringify(settings);
+    const job = await started(request({ logo_spot: "bottom-right", note: "Logo at the bottom right" }));
+    expect(job.input.placement).toEqual(moved);
+    expect(job.input.placement.width).toBe(settings.placement.width);
+    expect(job.input.generate.logo_spot).toBe("bottom-right");
+    const rect = canvasLogoRect(job.input.placement, 701, 251, STILL_PAGE.width, STILL_PAGE.height);
+    expect(rect.y).toBeGreaterThan(STILL_PAGE.height / 2);
+    const prompt = designPrompt(job.input.generate as GenerateInput, job.input.copy, 1);
+    expect(prompt).toContain("This design has the logo at the bottom right");
+    expect(prompt).not.toContain("keeping the logo exactly as it is");
+    expect(JSON.stringify(settings)).toBe(before);
+  });
+
+  it("moves the chosen spot onto a platform's own page and a Story's safe band, and keeps it in the size fallback", async () => {
+    const square = await started(request({ platform: "LinkedIn", logo_spot: "bottom-right", upload_size: { platform: "linkedin", format: "image", width: 1200, height: 1200 } }));
+    expect(square.input.placement).toEqual(pagePlacement(moved, 701, 251, { width: 1216, height: 1216 }));
+    expect(square.input.as_before).toEqual({ placement: moved });
+    const story = await started(request({ format: "Story", logo_spot: "bottom-right" }));
+    expect(story.input.placement).toEqual(storyLogoPlacement(moved, 701, 251));
+  });
+
+  it("gives every slide of a carousel the chosen spot", async () => {
+    const jobs = await startedAll(request({ kind: "carousel", format: "Carousel", logo_spot: "top-left", briefs: [{ headline: ["A"], picture: "p", slides: [{ headline: ["A"], picture: "p1" }, { headline: ["B"], picture: "p2" }] }] }));
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs) {
+      expect(job.input.placement).toEqual(placementAt("top-left", settings.placement, 701 / 251));
+      expect(job.input.generate.logo_spot).toBe("top-left");
+    }
+  });
+
+  it("is the job as before without a spot, or with one that is not one of the six", async () => {
+    for (const logo_spot of [undefined, null, "middle"]) {
+      const job = await started(request({ logo_spot } as Partial<DesignRequest>));
+      expect(job.input.placement).toEqual(settings.placement);
+      expect("logo_spot" in job.input.generate).toBe(false);
+    }
   });
 });
 

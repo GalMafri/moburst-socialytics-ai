@@ -23,7 +23,7 @@ import { DesignProgressCard } from "./DesignProgressCard";
 import { DesignNote } from "./DesignNote";
 import { NoteBox } from "./NoteBox";
 import { useDesignRequests } from "./DesignRequestsContext";
-import { NOTE_PLACEHOLDER, notStartedLine } from "@/lib/postNotes";
+import { NOTE_PLACEHOLDER, notStartedLine, spotFromNote } from "@/lib/postNotes";
 import { DESIGN_FEEDBACK_REASONS, currentDesign, isVideoMedia, notMadeLine, type DesignRequest, type DesignVersion, type ShotBrief } from "@/lib/designRequests";
 import { STORY_POSTED_BY_HAND, storageDownloadUrl } from "@/lib/story";
 import { useVideoRatio } from "@/lib/naturalRatio";
@@ -39,8 +39,8 @@ interface Props {
   aspect: string;
   filenameStub: string;
   onCreate: () => void;
-  /** Regenerate with the note left in its box: true once the new design has started. */
-  onRegenerate?: (note: string) => Promise<boolean>;
+  /** Regenerate with the note and the logo spot left in its box: true once the new design has started. */
+  onRegenerate?: (note: string, logoSpot: string | null) => Promise<boolean>;
   /** The brand, for the line that says what a note taught it. */
   brand?: string | null;
   creating: boolean;
@@ -78,24 +78,35 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
   /** Regenerate's note box: open, its note, and whether the last press did not start. */
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
+  /**
+   * The logo spot for this design only (team sync, 2 Dec 2026): "" is Client setup's spot. A note that clearly says
+   * where the logo goes picks it, until the person picks one in the box themselves.
+   */
+  const [logoSpot, setLogoSpot] = useState("");
+  const [spotPicked, setSpotPicked] = useState(false);
+  const changeNote = (value: string) => {
+    setNote(value);
+    if (!spotPicked) setLogoSpot(spotFromNote(value) ?? "");
+  };
+  const closeBox = () => { setNoteOpen(false); setNote(""); setLogoSpot(""); setSpotPicked(false); };
   const [notStarted, setNotStarted] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  const design = currentDesign(versions);
+  const isVideo = !!design && isVideoMedia(design.urls[0]);
   const regenerate = async () => {
     if (!onRegenerate) return onCreate();
     setRegenerating(true);
     setNotStarted(false);
-    const started = await onRegenerate(note).catch(() => false);
+    const started = await onRegenerate(note, isVideo ? null : logoSpot || null).catch(() => false);
     setRegenerating(false);
-    if (started) { setNoteOpen(false); setNote(""); } else setNotStarted(true);
+    if (started) closeBox(); else setNotStarted(true);
   };
-  const design = currentDesign(versions);
   const earlier = versions.filter((v) => v !== design);
   const [showEarlier, setShowEarlier] = useState(false);
   const [lightbox, setLightbox] = useState<{ urls: string[]; index: number } | null>(null);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const isCarousel = (design?.urls.length ?? 0) > 1;
-  const isVideo = !!design && isVideoMedia(design.urls[0]);
   const noun = isVideo ? "video" : isCarousel ? "carousel" : "design";
 
   if (!design) {
@@ -202,9 +213,11 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
       {noteOpen && !preparing && (
         <NoteBox
           value={note}
-          onChange={setNote}
+          onChange={changeNote}
+          // A video's logo follows the client's own videos: no spot is offered for it.
+          logoSpot={isVideo ? undefined : { value: logoSpot, onChange: (v) => { setLogoSpot(v); setSpotPicked(true); } }}
           onSubmit={() => void regenerate()}
-          onCancel={() => { setNoteOpen(false); setNote(""); setNotStarted(false); }}
+          onCancel={() => { closeBox(); setNotStarted(false); }}
           busy={regenerating || creating}
           kept={notStarted ? notStartedLine("design", note) : null}
           placeholder={NOTE_PLACEHOLDER.design}

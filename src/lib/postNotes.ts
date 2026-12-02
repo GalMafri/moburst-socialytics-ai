@@ -12,7 +12,20 @@ import type { DesignRequest } from "@/lib/designRequests";
 import { NOTE_MAX, cleanNote } from "../../supabase/functions/_shared/notes/regenerateNote";
 import type { LearnedChange } from "../../supabase/functions/_shared/voice/voice";
 
-export { NOTE_MAX, cleanNote };
+import { SPOTS, spotFromNote, spotWords, type ChosenSpot } from "../../supabase/functions/_shared/design/logoSpot";
+
+export { NOTE_MAX, cleanNote, spotFromNote };
+export type { ChosenSpot };
+
+/**
+ * The choices of "Logo spot for this design" in a design's Regenerate box
+ * (team sync, 2 Dec 2026): "" is the client's own spot from Client setup,
+ * then the six spots in plain words. The choice is for that design only.
+ */
+export const LOGO_SPOT_CHOICES: Array<{ value: ChosenSpot | ""; label: string }> = [
+  { value: "", label: "As in Client setup" },
+  ...SPOTS.map((spot) => { const w = spotWords(spot); return { value: spot, label: w.charAt(0).toUpperCase() + w.slice(1) }; }),
+];
 export type { LearnedChange };
 
 /** What the brand's design memory learned from a request's note (design_requests.note_learned). */

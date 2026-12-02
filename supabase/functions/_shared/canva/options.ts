@@ -14,6 +14,7 @@
 // request closes with its reason.
 
 import { wordsOnly } from "../design/words.ts";
+import { cleanLogoSpot, spotWords } from "../design/logoSpot.ts";
 
 export const OPTIONS_WANTED = 1;
 /** How many options a still request may start in all, replacements included. */
@@ -294,6 +295,17 @@ export function noteLine(note: string | null | undefined): string {
   return n ? `A note from the person who asked for this design: "${n}". Every option follows it.` : "";
 }
 
+/**
+ * The logo spot chosen for this design on Regenerate (team sync, 2 Dec 2026,
+ * _shared/design/logoSpot.ts), as one line a still's and a carousel's planner
+ * gets; "" for the client's own spot. The chosen posts show the logo where the
+ * brand usually puts it, so the line says this design differs.
+ */
+export function logoSpotLine(spot: string | null | undefined, brand: string): string {
+  const s = cleanLogoSpot(spot);
+  return s ? `This design has ${brand}'s logo at the ${spotWords(s)}, not where ${brand}'s posts usually have it: every option leaves clear space for it there.` : "";
+}
+
 const CHOOSE_POSTS = (brand: string) =>
   `- posts: the numbers of one or two of ${brand}'s posts whose layout suits what this post says (a quote suits a quote layout, a comparison or list a comparison or list layout, a product or feature a product layout, a statement a statement layout). When the recent designs were built on a post and another suits the content as well, choose the other.\n` +
   `- layout: a few words naming the layout of the posts you chose.`;
@@ -310,7 +322,7 @@ function shapeLine(shape: string | null | undefined): string {
 }
 
 /** The planner's instruction for carousels: every option is a set of slides read in order. */
-export function carouselPlannerPrompt(args: { brand: string; platform: string; copy: string; voice: string | null; visual?: string | null; count: number; slides: number; postCount: number; recent: string; guidance?: string; guide?: string; otherPlatforms?: boolean; note?: string | null; shape?: string | null }): string {
+export function carouselPlannerPrompt(args: { brand: string; platform: string; copy: string; voice: string | null; visual?: string | null; count: number; slides: number; postCount: number; recent: string; guidance?: string; guide?: string; otherPlatforms?: boolean; note?: string | null; shape?: string | null; logoSpot?: string | null }): string {
   return [
     `The images are ${args.brand}'s own published posts, numbered Post 1 to Post ${args.postCount}.`,
     otherPlatformsLine(args),
@@ -323,6 +335,7 @@ export function carouselPlannerPrompt(args: { brand: string; platform: string; c
     plannedVisualLine(args.visual, args.brand),
     shapeLine(args.shape),
     noteLine(args.note),
+    logoSpotLine(args.logoSpot, args.brand),
     `Each option has exactly ${args.slides} slides, read in order. Slide 1 carries the hook. The middle slides each carry one point from the copy, in the copy's order. The last slide closes with the copy's call to action or takeaway.`,
     "For each option give:",
     CHOOSE_POSTS(args.brand),
@@ -652,7 +665,7 @@ export function videoPlannerPrompt(args: { brand: string; platform: string; copy
  * they are. A Story (story: true) gets one line more; its headline limits are
  * a feed post's.
  */
-export function plannerPrompt(args: { brand: string; platform: string; copy: string; voice: string | null; visual?: string | null; count: number; postCount: number; recent: string; guidance?: string; guide?: string; story?: boolean; otherPlatforms?: boolean; note?: string | null; shape?: string | null }): string {
+export function plannerPrompt(args: { brand: string; platform: string; copy: string; voice: string | null; visual?: string | null; count: number; postCount: number; recent: string; guidance?: string; guide?: string; story?: boolean; otherPlatforms?: boolean; note?: string | null; shape?: string | null; logoSpot?: string | null }): string {
   return [
     `The images are ${args.brand}'s own published posts, numbered Post 1 to Post ${args.postCount}.`,
     otherPlatformsLine(args),
@@ -666,6 +679,7 @@ export function plannerPrompt(args: { brand: string; platform: string; copy: str
     shapeLine(args.shape),
     args.story ? "This post is a Story: its frame is seen full screen for a few seconds, so the headline carries the message, and a second line may carry the call to action." : "",
     noteLine(args.note),
+    logoSpotLine(args.logoSpot, args.brand),
     "For each option give:",
     CHOOSE_POSTS(args.brand),
     `- headline: the words that will be set on the design, written in ${args.brand}'s voice from the post's message, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,

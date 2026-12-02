@@ -51,3 +51,28 @@ describe("a note on Regenerate", () => {
     expect(designPrompt(g, ["Captains pay last"], 2)).not.toContain("note");
   });
 });
+
+// A logo spot chosen for this design on Regenerate (team sync, 2 Dec 2026, Sinéad): the canvas carries the logo
+// there, so the image model is no longer told to keep the logo as it is; it is asked for clear space at that spot.
+describe("a logo spot chosen on Regenerate", () => {
+  const note = "Move the logo to the top";
+
+  it("drops 'keeping the logo exactly as it is' from the note and asks for clear space at the spot", () => {
+    for (const p of [
+      designPrompt({ ...g, note, logo_spot: "top-left" }, ["Captains pay last"], 2),
+      designPrompt({ ...g, note, logo_spot: "top-left" }, ["Captains pay last"], 2, { index: 1, count: 5, withCover: true }),
+      designPrompt({ ...g, surface: "story", note, logo_spot: "top-left" }, ["Captains pay last"], 2),
+    ]) {
+      expect(p).not.toContain("keeping the logo exactly as it is");
+      expect(p).toContain('Follow this note from the person who asked for the design: "Move the logo to the top".');
+      expect(p).toContain("This design has the logo at the top left, where the canvas carries it: keep clear space around it there and put nothing over it.");
+    }
+  });
+
+  it("asks for the clear space without a note too, and reads only one of the six spots", () => {
+    const q = designPrompt({ ...g, logo_spot: "bottom-center" }, ["Captains pay last"], 2);
+    expect(q).toContain("This design has the logo at the bottom centre");
+    expect(q).not.toContain("note");
+    expect(designPrompt({ ...g, logo_spot: "bottom-centre" as never }, ["Captains pay last"], 2)).toBe(designPrompt(g, ["Captains pay last"], 2));
+  });
+});

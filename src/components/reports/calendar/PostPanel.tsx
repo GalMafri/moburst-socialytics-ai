@@ -190,13 +190,13 @@ export function PostPanel({
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [briefWanted, shotBrief, briefState, briefKey, designRequest?.updated_at]);
-  /** Start the post's design, with the note left on Regenerate; true once it has started. */
-  const startDesigns = async (route?: "posts", note?: string): Promise<boolean> => {
+  /** Start the post's design, with the note and the logo spot left on Regenerate; true once it has started. */
+  const startDesigns = async (route?: "posts", note?: string, logoSpot?: string | null): Promise<boolean> => {
     if (!clientId || !post) return false;
     setStartingFor(postKey);
     try {
       // A client whose settings are still being worked out gets its design once they are.
-      const started = await createDesigns({ clientId, reportId, post, route: route ?? (filmedReason ? "posts" : undefined), note });
+      const started = await createDesigns({ clientId, reportId, post, route: route ?? (filmedReason ? "posts" : undefined), note, logoSpot });
       designRequests?.refresh();
       return !!started.request;
     } catch {
@@ -462,7 +462,7 @@ export function PostPanel({
                     aspect={videoDesigns ? videoAspectClass(designRequest?.upload_size) : tileAspectFor(post) || "aspect-[4/5]"}
                     filenameStub={`design-${post.platform || "post"}`}
                     onCreate={() => void startFromButton()}
-                    onRegenerate={(note) => startDesigns(undefined, note)}
+                    onRegenerate={(note, logoSpot) => startDesigns(undefined, note, logoSpot)}
                     brand={clientContext?.client_name ?? null}
                     onMakeFromPosts={() => void startFromButton("posts")}
                     filmedReason={filmedReason}

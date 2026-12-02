@@ -72,6 +72,26 @@ describe("create", () => {
     expect(d.start).not.toHaveBeenCalled();
   });
 
+  // Team sync, 2 Dec 2026 (Sinéad): the logo spot chosen for this one design on Regenerate.
+  it("keeps a logo spot chosen for this design, and only one of the six", async () => {
+    const { d, db } = setup();
+    await createDesign(d, body({ note: "Logo at the top", logo_spot: "top-left" }));
+    expect(d.start.mock.calls[0][1]).toMatchObject({ note: "Logo at the top", logoSpot: "top-left" });
+    for (const logo_spot of [undefined, "", "middle", "end"]) {
+      const s = setup();
+      await createDesign(s.d, body({ logo_spot }));
+      expect(s.d.start.mock.calls[0][1].logoSpot).toBeNull();
+    }
+    // Client setup's own spot is never changed by it.
+    expect(db.tables.design_brand_settings[0]).not.toHaveProperty("placement");
+  });
+
+  it("leaves a video's logo where the client's videos have it", async () => {
+    const { d } = setup();
+    await createDesign(d, body({ format: "Reel", logo_spot: "top-left" }));
+    expect(d.start.mock.calls[0][1].logoSpot).toBeNull();
+  });
+
   it("makes a video from the client's posts, without asking about filming, when the post is under a day away", async () => {
     const { d } = setup({ postDate: "2026-11-03" });
     await createDesign(d, body({ format: "Reel" }));

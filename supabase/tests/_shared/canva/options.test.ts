@@ -226,3 +226,22 @@ describe("the post's planned visual", () => {
     expect(plannerPrompt(args)).not.toContain("planned visual");
   });
 });
+
+// Team sync, 2 Dec 2026 (Sinéad): a logo spot chosen for this design on Regenerate. The planner plans around it.
+describe("a logo spot chosen on Regenerate", () => {
+  const args = { brand: "Pay The Pyper", platform: "Instagram", copy: "Captains pay last.", voice: null, count: 3, postCount: 8, recent: "" };
+  const line = "This design has Pay The Pyper's logo at the top left, not where Pay The Pyper's posts usually have it: every option leaves clear space for it there.";
+
+  it("is one line in the planner of a still and of a carousel, before the options are described", () => {
+    for (const p of [plannerPrompt({ ...args, logoSpot: "top-left" }), carouselPlannerPrompt({ ...args, slides: 5, logoSpot: "top-left" })]) {
+      expect(p.split("\n").filter((l) => l === line)).toHaveLength(1);
+      expect(p.indexOf(line)).toBeLessThan(p.indexOf("For each option give:"));
+    }
+  });
+
+  it("is absent without a spot", () => {
+    for (const p of [plannerPrompt(args), plannerPrompt({ ...args, logoSpot: null }), carouselPlannerPrompt({ ...args, slides: 5 })]) {
+      expect(p).not.toContain("logo at the");
+    }
+  });
+});

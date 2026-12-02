@@ -203,7 +203,7 @@ export function elapsedLabel(fromIso: string, now = Date.now()): string {
   return m > 0 ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 }
 
-export async function createDesigns(args: { clientId: string; reportId?: string; post: { _calendarPostKey?: string; platform?: string; format?: string; copy?: string; [k: string]: unknown }; route?: "posts"; note?: string }): Promise<{ request?: DesignRequest; notSetUp?: boolean; needsFilming?: string }> {
+export async function createDesigns(args: { clientId: string; reportId?: string; post: { _calendarPostKey?: string; platform?: string; format?: string; copy?: string; [k: string]: unknown }; route?: "posts"; note?: string; logoSpot?: string | null }): Promise<{ request?: DesignRequest; notSetUp?: boolean; needsFilming?: string }> {
   // Sent again quietly when it never reached the server.
   const { data, error } = await sendQuietly(() => supabase.functions.invoke("design-request", {
     body: {
@@ -217,6 +217,8 @@ export async function createDesigns(args: { clientId: string; reportId?: string;
       visual_direction: (args.post as any).visual_direction ?? (args.post as any)["Visual Direction"] ?? null,
       ...(args.route ? { route: args.route } : {}),
       ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+      // The logo spot chosen for this design on Regenerate; none for the client's own spot.
+      ...(args.logoSpot ? { logo_spot: args.logoSpot } : {}),
     },
   }));
   if (data?.code === "not_set_up") return { notSetUp: true };
