@@ -38,6 +38,18 @@ export function toPlacement(spot: Spot, width: number, edge: number, logoAspect:
   return anchor === "center" ? { anchor, width: round(w), top: round(top) } : { anchor, width: round(w), top: round(top), left: round(edge * (FRAME.h / FRAME.w)) };
 }
 
+/**
+ * The client's logo moved to another spot for one design (a spot chosen on
+ * Regenerate, _shared/design/logoSpot.ts): the same width, and the same
+ * distance from the nearer top or bottom edge of the frame as the client's
+ * own placement has, at most 15% of the frame.
+ */
+export function placementAt(spot: Spot, current: Placement, logoAspect: number): Placement {
+  const heightShare = (current.width * FRAME.w) / Math.max(0.05, logoAspect) / FRAME.h;
+  const edge = Math.min(current.top, 1 - current.top - heightShare);
+  return toPlacement(spot, current.width, Math.max(0, Math.min(0.15, Number.isFinite(edge) ? edge : EDGE)), logoAspect);
+}
+
 /** The instruction for reading where a client's designed posts put the logo. */
 export function logoSpotPrompt(brand: string, posts: number): string {
   return [

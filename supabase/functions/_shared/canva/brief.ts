@@ -16,6 +16,7 @@
 
 import { STORY_SAFE, STORY_SURFACE } from "../design/story.ts";
 import { shapeLabel } from "../design/shape.ts";
+import { cleanLogoSpot, spotWords } from "../design/logoSpot.ts";
 
 export interface GenerateInput {
   brand_name: string;
@@ -42,6 +43,11 @@ export interface GenerateInput {
   surface?: typeof STORY_SURFACE;
   /** The note the person who asked for the design left on Regenerate (design_requests.note). */
   note?: string | null;
+  /**
+   * The logo spot chosen for this design on Regenerate (design_requests.logo_spot, _shared/design/logoSpot.ts):
+   * the canvas carries the logo there in place of the client's own spot. Absent for the client's own spot.
+   */
+  logo_spot?: string | null;
 }
 
 export interface SlideContext {
@@ -52,13 +58,17 @@ export interface SlideContext {
   withCover: boolean;
 }
 
-export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | "concept" | "video_card" | "surface" | "note" | "size">, copy: string[], refCount: number, slide?: SlideContext): string {
+export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | "concept" | "video_card" | "surface" | "note" | "size" | "logo_spot">, copy: string[], refCount: number, slide?: SlideContext): string {
   // The shape of the page a post or a carousel slide is drawn on: 4:5 unless the job carries another. A Story and a video card name their own.
   const shape = g.size ? shapeLabel(g.size) : "4:5";
   const lines = [`Headline, spelled exactly: "${copy[0]}"`, ...copy.slice(1).map((t) => `Second line, spelled exactly: "${t}"`)].join(" ");
-  // The person's note, after the picture; the logo stays the brand's own file in its spot.
+  // The person's note, after the picture; the logo stays the brand's own file in its spot. When a spot was chosen
+  // for this design the canvas already carries the logo there (team sync, 2 Dec 2026): the note may ask for the
+  // move, so it is no longer read against the logo, and the picture leaves room for the logo at its new spot.
   const note = String(g.note ?? "").trim();
-  const noted = note ? `Follow this note from the person who asked for the design, keeping the logo exactly as it is: "${note}". ` : "";
+  const spot = cleanLogoSpot(g.logo_spot);
+  const noted = (note ? (spot ? `Follow this note from the person who asked for the design: "${note}". ` : `Follow this note from the person who asked for the design, keeping the logo exactly as it is: "${note}". `) : "") +
+    (spot ? `This design has the logo at the ${spotWords(spot)}, where the canvas carries it: keep clear space around it there and put nothing over it. ` : "");
   const refsWord = refCount === 1 ? "the other image, which is" : `the other ${numberWord(refCount)} images, which are`;
   if (g.video_card) {
     // The cards open and close a vertical video; the end card follows the cover's look.

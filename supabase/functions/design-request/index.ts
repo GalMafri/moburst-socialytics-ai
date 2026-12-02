@@ -3,7 +3,7 @@
 // Design options for a calendar post, for staff and for the client's own
 // users.
 //
-//   POST {action:"create", client_id, report_id, calendar_post_key, platform, format, post_copy, note?}
+//   POST {action:"create", client_id, report_id, calendar_post_key, platform, format, post_copy, note?, logo_spot?}
 //        Plans the options from the post and the client's own posts, then
 //        starts them. A second call while the post's designs are being
 //        prepared returns the open request. A note left on Regenerate is
@@ -348,7 +348,7 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   // A video made from the posts still sets its hook the way the brand's own videos set text (29 Nov 2026).
   const learned = client?.video_style?.profile;
   const videoText = video && !videoStyle && learned && learned.on_screen_text !== "none" ? String(learned.text_style || "").trim() || null : null;
-  const instruction = video ? videoPlannerPrompt({ ...common, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) : carousel ? carouselPlannerPrompt({ ...common, shape, slides: CAROUSEL_SLIDES }) : plannerPrompt({ ...common, shape, story: isStoryPost(request) });
+  const instruction = video ? videoPlannerPrompt({ ...common, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) : carousel ? carouselPlannerPrompt({ ...common, shape, slides: CAROUSEL_SLIDES, logoSpot: request.logo_spot ?? null }) : plannerPrompt({ ...common, shape, story: isStoryPost(request), logoSpot: request.logo_spot ?? null });
   let briefs = [] as ReturnType<typeof parseBriefs>;
   for (let attempt = 0; attempt < 2 && briefs.length < OPTIONS_WANTED; attempt++) {
     const result = await anthropicMessages({
@@ -546,7 +546,7 @@ async function ensureStyleJob(admin: any, clientId: string, brand: string): Prom
  * holds to: the week's press hands it in (approvedCredits); any other start
  * reads Higgsfield's live price here, at its own click.
  */
-async function startRequest(admin: any, settings: Settings, p: { clientId: string; postKey: string; copy: string; reportId: string | null; platform: string | null; format: string | null; requestedBy: string; visual?: string | null; footagePath?: string | null; onCamera?: string | null; route?: string | null; batchId?: string | null; note?: string | null; learnNote?: boolean; noteLearned?: NoteLearned | null; approvedCredits?: number | null; uploadSize?: VideoUploadSize | null }): Promise<DesignRequest> {
+async function startRequest(admin: any, settings: Settings, p: { clientId: string; postKey: string; copy: string; reportId: string | null; platform: string | null; format: string | null; requestedBy: string; visual?: string | null; footagePath?: string | null; onCamera?: string | null; route?: string | null; batchId?: string | null; note?: string | null; logoSpot?: string | null; learnNote?: boolean; noteLearned?: NoteLearned | null; approvedCredits?: number | null; uploadSize?: VideoUploadSize | null }): Promise<DesignRequest> {
   const { data: open } = await admin.from("design_requests").select("*").eq("client_id", p.clientId).eq("calendar_post_key", p.postKey).eq("status", "preparing").maybeSingle();
   if (open) return open;
 
@@ -567,6 +567,8 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
     platform: p.platform, format: p.format, post_copy: p.copy, requested_by: p.requestedBy, visual_direction: p.visual ?? null,
     footage_path: p.footagePath ?? null, on_camera: p.footagePath ? (p.onCamera ?? null) : null, video_route: p.route ?? null, batch_id: p.batchId ?? null,
     note: p.note ?? null, note_learned: p.noteLearned ?? null, approved_credits: approvedCredits,
+    // The logo spot chosen for this design (design_requests.logo_spot, 20261202120000); written only when chosen.
+    ...(p.logoSpot ? { logo_spot: p.logoSpot } : {}),
     // A LinkedIn document is a deck of slides: it is made like a carousel. A
     // Reel, short or any video post gets a video: footage in the client's own
     // video style with the hook and logo over it.
