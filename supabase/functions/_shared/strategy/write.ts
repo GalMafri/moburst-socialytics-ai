@@ -123,7 +123,8 @@ export interface StrategyEvidence {
 
 /** What the evidence reads outside the database rows, so the tests can stand in for it. */
 export interface StrategyIO {
-  gather(db: Db, client: Any, now: Date): Promise<Pick<Gathered, "own" | "learnedRhythm" | "evidence" | "avoid" | "thin" | "examples" | "fallbackRates">>;
+  /** sources.sprout says whether the client's Sprout posts were read ("failed" when the read threw). */
+  gather(db: Db, client: Any, now: Date): Promise<Pick<Gathered, "own" | "learnedRhythm" | "evidence" | "avoid" | "thin" | "examples" | "fallbackRates"> & { sources?: { sprout?: string } }>;
   trackedRates(db: Db): Promise<Record<string, number>>;
   voiceBlock(db: Db, clientId: string, opts: { platforms: string[]; examples: Record<string, VoiceExample[]> }): Promise<string>;
   competitiveBrief(db: Db, clientId: string): Promise<string>;
@@ -216,6 +217,20 @@ export function platformFigures(platform: string, i: { sprout: boolean; own: Pre
 }
 
 /**
+ * QA 2 Dec 2026, S1-04: the client's Sprout posts could not be read. A
+ * strategy written from that read would take every platform Sprout measures
+ * as one with no posts (0 a week, a launch plan for a platform the client
+ * posts on every week), so the write waits for a read that works; the last
+ * good strategy stays.
+ */
+export class SproutReadFailed extends Error {
+  constructor() {
+    super("The client's Sprout posts could not be read, so the strategy waits for the next read.");
+    this.name = "SproutReadFailed";
+  }
+}
+
+/**
  * Everything a strategy is written from. Null while the client has no trend
  * profile: the strategy is written after it, from it. read is the 90-day
  * public read (publicRead.ts), done; its posts join the client's own and
@@ -244,6 +259,7 @@ export async function strategyEvidence(db: Db, client: Any, now: Date, io: Strat
   const snapshots = await tryOr(() => io.feedSnapshots(db, client.id), []);
   const publicPosts: PublicPost[] = [...feedPosts(snapshots, str(client.name), window.start), ...(read?.posts ?? [])];
   const typedAccounts = (accounts ?? []) as Array<{ network_type: string | null; native_name: string | null }>;
+  if (g.sources?.sprout === "failed" && typedAccounts.length) throw new SproutReadFailed();
   const sprout = new Set(typedAccounts.map((a) => platformKey(String(a.network_type ?? ""))).filter(Boolean));
   const onSprout = (platform: string) => sprout.has(platformKey(platform));
 

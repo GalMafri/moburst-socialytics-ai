@@ -359,17 +359,19 @@ export function rhythmFromPosts(posts: OwnPost[], now: Date, timeZone: string): 
 export const RATE_EPOCH = "2026-01-05";
 
 /**
- * Posts a platform gets in the week that starts on a Monday. A weekly habit
- * (WEEKLY_RATE or more, such as Moburst's Instagram at 0.88) is rounded, at
- * least 1 and at most 7. A lower rate is spread by a fixed rule with no
- * state: week w, counted in whole weeks from RATE_EPOCH, gets
- * floor(rate*(w+1)) - floor(rate*w) posts, so 0.5 a week posts every other
- * week and 0.25 every fourth.
+ * Posts a platform gets in the week that starts on a Monday, by a fixed rule
+ * with no state: week w, counted in whole weeks from RATE_EPOCH, gets
+ * floor(rate*(w+1)) - floor(rate*w) posts, at most 7. So the weeks average
+ * the rate: 0.5 a week posts every other week, 0.25 every fourth, 2.6 a week
+ * is 2 some weeks and 3 others. QA 2 Dec 2026, C2-02: a rate of 0.75 or more
+ * used to be rounded the same way every week, so a strategy of 2.6 + 0.9 +
+ * 0.9 (4.4 a week) planned 5 every week.
+ * WEEKLY_RATE is the pace that counts as a weekly habit when the rhythm picks
+ * between the client's 8-week and 90-day pace (resolveRhythm).
  */
 export const WEEKLY_RATE = 0.75;
 export function postsInWeek(rate: number, monday: string): number {
   if (!(rate > 0)) return 0;
-  if (rate >= WEEKLY_RATE) return Math.max(1, Math.min(7, Math.round(rate)));
   const w = Math.floor((Date.parse(`${monday}T00:00:00Z`) - Date.parse(`${RATE_EPOCH}T00:00:00Z`)) / (7 * DAY_MS));
   // The small margin keeps float error (0.29 * 100 = 28.999…) from moving a post a week.
   const floor = (x: number) => Math.floor(x + 1e-9);
@@ -626,7 +628,7 @@ export interface ResolvedRhythm {
  *     resolves at all, every platform with a median across tracked companies
  *     is planned (but those the strategy leaves out), so a plan always has
  *     platforms;
- *   * rates under one a week post some weeks only (postsInWeek);
+ *   * each rate is spread over the weeks so they average it (postsInWeek);
  *   * usual days and hour from the client's own posts, else its competitors';
  *   * staff's setting overrides per platform (0 removes one).
  */

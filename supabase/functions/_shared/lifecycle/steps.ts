@@ -70,7 +70,7 @@ import { namesInVoice, plainVoice, VOICE_RULE } from "../voice/voice.ts";
 import { companyKey } from "../calendar/evidence.ts";
 import { activeTerms, askTwice, evidenceKey, hashtagsRequest, monthIn, parseHashtags, parseProfile, profileEvidence, profileRequest, syncLifecycleTerms, writeTrendProfile, type ProfileIO } from "../trends/profile.ts";
 import { HASHTAG_PLATFORMS } from "../trends/types.ts";
-import { liveStrategyIO, readPending, savePending, saveStrategy, startStrategy, strategyEvidence, strategyPhase, type StrategyIO } from "../strategy/write.ts";
+import { liveStrategyIO, readPending, savePending, saveStrategy, SproutReadFailed, startStrategy, strategyEvidence, strategyPhase, type StrategyIO } from "../strategy/write.ts";
 import { advancePublicRead, POLL_MINUTES } from "../strategy/publicRead.ts";
 import { confirmedOwnHandles, desiredProfiles, profileInputs, profilesKey, syncProfiles } from "../strategy/profiles.ts";
 import { teamNotNow, withTeamNotNow } from "../strategy/platforms.ts";
@@ -2039,7 +2039,12 @@ export const STEPS: Record<string, StepDef> = {
         // The 90-day public read first, across runs while the app's Apify actors read what the feed does not cover.
         const read = await deps.strategyPublicRead(db, client, rows, cost);
         if (read.status === "reading") return { status: "waiting", reason: "public_read", recheckMinutes: POLL_MINUTES, result: { reading: read.runs.length } };
-        const e = await strategyEvidence(db, client, deps.now(), deps.strategyIO(cost), read);
+        // QA 2 Dec 2026, S1-04: a Sprout read that failed is never written as no posts; the write looks again in an hour.
+        const e = await strategyEvidence(db, client, deps.now(), deps.strategyIO(cost), read).catch((err: unknown) => {
+          if (err instanceof SproutReadFailed) return "sprout_read" as const;
+          throw err;
+        });
+        if (e === "sprout_read") return { status: "waiting", reason: "sprout_read", recheckMinutes: 60 };
         if (!e) return { status: "waiting", reason: "trend_profile", recheckDays: 1 };
         pending = startStrategy(e, inputsKey, deps.now());
       }

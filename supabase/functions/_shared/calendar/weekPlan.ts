@@ -497,6 +497,10 @@ export interface RevisePost {
   pillar: string | null;
   copy: string;
   reason: string;
+  /** A rewrite from a note (scope "untouched"): the post's hashtags, CTA and Visual line as they stand, which it keeps unless the note changes them. */
+  hashtags?: string[];
+  cta?: string | null;
+  visual?: string | null;
 }
 
 export function revisePrompt(c: {
@@ -517,7 +521,7 @@ export function revisePrompt(c: {
     ? "Write each of these posts, which have no copy yet. Keep its date, platform and format. Pick evidence for each and cite its ids."
     : c.scope === "replan"
       ? "Write each of these posts again from the evidence. Keep its date, platform and format. Pick evidence for each and cite its ids. Its earlier copy is left out on purpose."
-      : "Rewrite each of these posts following the note. Keep its date, platform and format, and what it is about unless the note says otherwise.";
+      : "Rewrite each of these posts following the note. Keep its date, platform and format, and what it is about unless the note says otherwise. Keep its hashtags, CTA and visual as they stand unless the note asks to change them.";
   // A rewrite from a note keeps what its posts already say; a post written fresh has only the client's own evidence to stand on.
   const facts = c.scope === "untouched"
     ? `- Never invent facts: no names, titles, numbers, quotes, client results, launches or claims about people that aren't in the posts as they stand, ${c.brand}'s own evidence (P, R and M), the pillars or the voice section.`
@@ -532,7 +536,7 @@ export function revisePrompt(c: {
     `The note: "${c.note}"`,
     writing,
     [facts, outsideRule(c.brand), assetRule(c.brand, { pillars: c.pillars.length > 0, strategy: !!c.strategy })].join("\n"),
-    c.posts.map((p) => `- [${p.id}] ${p.date} ${p.platform}${p.format ? ` ${p.format}` : ""}${p.pillar ? ` (pillar: ${p.pillar})` : ""}${p.copy ? `\n  Current copy: ${p.copy.replace(/\n+/g, " / ")}` : ""}${p.reason ? `\n  Why it's planned: ${p.reason}` : ""}`).join("\n"),
+    c.posts.map((p) => `- [${p.id}] ${p.date} ${p.platform}${p.format ? ` ${p.format}` : ""}${p.pillar ? ` (pillar: ${p.pillar})` : ""}${p.copy ? `\n  Current copy: ${p.copy.replace(/\n+/g, " / ")}` : ""}${p.reason ? `\n  Why it's planned: ${p.reason}` : ""}${p.hashtags?.length ? `\n  Current hashtags: ${p.hashtags.join(" ")}` : ""}${p.cta ? `\n  Current CTA: ${p.cta}` : ""}${p.visual ? `\n  Current visual: ${p.visual.replace(/\n+/g, " / ")}` : ""}`).join("\n"),
     c.evidence.length ? ["Evidence, by id:", ...c.evidence.filter((e) => e.kind !== "trend").map(evidenceLine), ...trendLines(c.brand, trends)].join("\n") : "",
     c.others.length ? ["Other posts this week (don't repeat their topics):", ...c.others.map((p) => `- ${p.date} ${p.platform}: ${firstLine(p.copy)}`)].join("\n") : "",
     `Reply with JSON only: {"posts":[{"id":"...","pillar":"...","copy":"...","hashtags":["..."],"cta":"...","visual_direction":"..."${c.scope !== "untouched" ? ',"reason_type":"performance|competitor|trend|seasonal","evidence_ids":["..."],"fit":"..."' : ""},"refers_to":null}]}`,
@@ -543,9 +547,10 @@ export interface RevisedPost {
   id: string;
   copy: string;
   pillar: string | null;
-  hashtags: string[];
-  cta: string | null;
-  visual_direction: string | null;
+  /** Absent when the reply left the field out (QA 2 Dec 2026, C2-03): the post keeps what it has. */
+  hashtags?: string[];
+  cta?: string | null;
+  visual_direction?: string | null;
   reason?: Reason;
 }
 
@@ -578,9 +583,10 @@ export function parseRevision(text: string, ids: string[], evidence: EvidenceIte
     out.push({
       id, copy,
       pillar: str(p.pillar, 120) || null,
-      hashtags: Array.isArray(p.hashtags) ? (p.hashtags as unknown[]).map((h) => str(h, 80)).filter(Boolean).slice(0, 12) : [],
-      cta,
-      visual_direction: plainStr(p.visual_direction, names, 600) || null,
+      // QA 2 Dec 2026, C2-03: a field the reply leaves out is left out here, so the post keeps what it has.
+      ...("hashtags" in p ? { hashtags: Array.isArray(p.hashtags) ? (p.hashtags as unknown[]).map((h) => str(h, 80)).filter(Boolean).slice(0, 12) : [] } : {}),
+      ...("cta" in p ? { cta } : {}),
+      ...("visual_direction" in p ? { visual_direction: plainStr(p.visual_direction, names, 600) || null } : {}),
       ...(parts ? { reason: buildReason({ type: typeFor(parts.evidence), evidence: parts.evidence, fit: parts.fit }) } : {}),
     });
   }

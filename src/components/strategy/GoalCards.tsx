@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { platformName } from "@/lib/display";
 import { goalFigure, plannedTotal, textLines, type PagePlatform } from "@/lib/strategyView";
-import type { Goal } from "../../../supabase/functions/_shared/strategy/sections";
+import { goalPace, type Goal } from "../../../supabase/functions/_shared/strategy/sections";
 import { withoutNotNow } from "../../../supabase/functions/_shared/strategy/platforms";
 import { TextLines } from "./TextLines";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
@@ -26,8 +26,9 @@ export function PlanTiles({ platforms, pillars }: { platforms: PagePlatform[]; p
   );
 }
 
-function GoalCard({ goal, children }: { goal: Goal; children?: ReactNode }) {
-  const f = goalFigure(goal);
+function GoalCard({ goal, platforms, children }: { goal: Goal; platforms?: PagePlatform[]; children?: ReactNode }) {
+  // A posts-a-week goal states its platform's planned pace, as the deck and the planner do (sections.ts goalPace).
+  const f = goalFigure(goal, goalPace(goal, platforms));
   return (
     <article className="glass-accent p-card space-y-3 min-w-0 break-inside-avoid">
       <h3 className="t-h3">{goal.title}</h3>
@@ -44,7 +45,7 @@ function GoalCard({ goal, children }: { goal: Goal; children?: ReactNode }) {
   );
 }
 
-export function GoalCards(props: SectionProps) {
+export function GoalCards(props: SectionProps & { platforms?: PagePlatform[] }) {
   const e = useSectionEdit(props);
   // A goal on a platform that is not now is not shown; the sheet keeps it as written.
   const shown = withoutNotNow("goals", e.shown, props.notNow);
@@ -58,7 +59,7 @@ export function GoalCards(props: SectionProps) {
       {goals ? (
         // Two or four goals pair up; three sit in one row where the width allows.
         <div className={`grid gap-inner lg:grid-cols-2 ${goals.length === 3 ? "xl:grid-cols-3" : ""}`} data-testid="strategy-goals">
-          {goals.map((g, i) => <GoalCard key={i} goal={g} />)}
+          {goals.map((g, i) => <GoalCard key={i} goal={g} platforms={props.platforms} />)}
         </div>
       ) : (
         <article className="glass-accent p-card min-w-0" data-testid="strategy-goals">

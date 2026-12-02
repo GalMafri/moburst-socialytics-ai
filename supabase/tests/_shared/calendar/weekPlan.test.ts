@@ -512,7 +512,18 @@ describe("revising", () => {
     expect(prompt).toContain('The note: "Less formal"');
     expect(prompt).toContain("[a] 2026-10-27 LinkedIn");
     const out = parseRevision(JSON.stringify({ posts: [{ id: "a", copy: "New copy" }, { id: "a", copy: "Again" }, { id: "zz", copy: "Unknown" }] }), ["a"]);
-    expect(out).toEqual([{ id: "a", copy: "New copy", pillar: null, hashtags: [], cta: null, visual_direction: null }]);
+    // QA 2 Dec 2026, C2-03: a field the reply leaves out is not in what is read back, so the post keeps what it has.
+    expect(out).toEqual([{ id: "a", copy: "New copy", pillar: null }]);
+    expect(parseRevision(JSON.stringify({ posts: [{ id: "a", copy: "New", hashtags: [], cta: "", visual_direction: null }] }), ["a"])).toEqual([{ id: "a", copy: "New", pillar: null, hashtags: [], cta: null, visual_direction: null }]);
+  });
+
+  it("shows a rewrite from a note each post's hashtags, CTA and visual as they stand (QA 2 Dec 2026, C2-03)", () => {
+    const post = { id: "a", date: "2026-10-27", platform: "Instagram", format: "image", pillar: null, copy: "Join our league this fall.", reason: "", hashtags: ["#beerleague", "#hockey"], cta: "Book a tryout", visual: "A captain lifting the cup" };
+    const prompt = revisePrompt({ brand: "Pay The Pyper", voiceBlock: "", note: "Less formal", scope: "untouched", posts: [post], pillars: [], languages: [], evidence: [], others: [] });
+    expect(prompt).toContain("Current hashtags: #beerleague #hockey");
+    expect(prompt).toContain("Current CTA: Book a tryout");
+    expect(prompt).toContain("Current visual: A captain lifting the cup");
+    expect(prompt).toContain("Keep its hashtags, CTA and visual as they stand unless the note asks to change them.");
   });
 
   it("writes a listed display name plainly in a rewritten post's copy and cta", () => {

@@ -180,7 +180,8 @@ describe('a client strategy', () => {
     expect(plan.getByText('Grow engagement per post on Instagram')).toBeInTheDocument();
     expect(plan.getAllByTestId('goal-today')[0]).toHaveTextContent('42 median engagement per post today');
     expect(plan.getByText('Raise it above 42 by Feb 1, 2027')).toBeInTheDocument();
-    expect(plan.getByText('Raise it above 0 by Feb 1, 2027')).toBeInTheDocument();
+    // TikTok's goal is posts a week from 0, and the plan sets TikTok at 3 a week: that pace is its target (QA 2 Dec 2026, S1-03).
+    expect(plan.getByText('Reach 3 a week by Feb 1, 2027')).toBeInTheDocument();
     expect(plan.getByText('Why: Carousels beat the usual 2.7x.')).toBeInTheDocument();
   });
 
@@ -395,7 +396,7 @@ describe('the strategy page: labels, bars and states', () => {
     mount();
     const goals = within(await screen.findByTestId('strategy-goals'));
     expect(goals.getAllByTestId('goal-today')[1]).toHaveTextContent('0.5 posts a week today');
-    expect(goals.getByText('Raise it above 0.5 by Feb 1, 2027')).toBeInTheDocument();
+    expect(goals.getByText('Reach 3 a week by Feb 1, 2027')).toBeInTheDocument();
   });
 
   it('says what a goal with no reading yet measures, and prints no bare figure', () => {

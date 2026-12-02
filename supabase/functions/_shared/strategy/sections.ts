@@ -96,13 +96,46 @@ export function figureWords(metric: GoalMetric, n: number | null): string {
   return Math.abs(n) < 100 ? String(Math.round(n * 10) / 10) : Math.round(n).toLocaleString("en-US");
 }
 
-/** "Median engagement per post: 42 today, above it by Feb 1, 2027". */
-export function targetLine(g: Pick<Goal, "metric" | "direction" | "baseline" | "by" | "platform">): string {
+/**
+ * The one definition of "planned": the posts a week a platform's cadence sets
+ * when the client's plan sets it. The usual pace of other brands
+ * (all_tracked) is a guess about the category, so it is no plan: 0.
+ */
+export function plannedPace(c: { per_week?: unknown; source?: unknown } | null | undefined): number {
+  const n = Number(c?.per_week);
+  return c && Number.isFinite(n) && n > 0 && c.source !== "all_tracked" ? n : 0;
+}
+
+/** A platform row as the strategy stores it, as far as a goal's pace needs it. */
+export type PaceRow = { platform?: unknown; state?: unknown; cadence?: { per_week?: unknown; source?: unknown } | null };
+
+const sameName = (a: unknown, b: unknown) => {
+  const k = (x: unknown) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return !!k(a) && k(a) === k(b);
+};
+
+/**
+ * QA 2 Dec 2026, S1-03: a goal has no target number of its own, so a
+ * posts-a-week goal used to repeat today's figure as its target ("Raise it
+ * above 0"). Its target is the pace the plan sets for its platform, when that
+ * pace is above today's figure; 0 when there is none (the goal keeps its
+ * direction). Not now platforms plan no posts.
+ */
+export function goalPace(g: Pick<Goal, "metric" | "direction" | "baseline" | "platform">, platforms: unknown): number {
+  if (g.metric !== "posts_per_week" || g.direction !== "above" || !Array.isArray(platforms)) return 0;
+  const row = (platforms as PaceRow[]).find((p) => p && sameName(p.platform, g.platform) && p.state !== "not_now");
+  const pace = plannedPace(row?.cadence);
+  return pace > (g.baseline ?? 0) ? pace : 0;
+}
+
+/** "Median engagement per post: 42 today, above it by Feb 1, 2027"; with a planned pace, "LinkedIn posts a week: 0 today, 3 a week by Feb 23, 2027". */
+export function targetLine(g: Pick<Goal, "metric" | "direction" | "baseline" | "by" | "platform">, pace = 0): string {
   const what = metricWords(g.metric);
   const name = `${g.platform} ${what}`;
   const by = dayWords(g.by);
-  if (g.baseline === null) return `${name}: ${g.direction} today's by ${by}`;
-  return `${name}: ${figureWords(g.metric, g.baseline)} today, ${g.direction} it by ${by}`;
+  const target = pace > 0 ? `${figureWords(g.metric, pace)} a week by ${by}` : "";
+  if (g.baseline === null) return target ? `${name}: ${target}` : `${name}: ${g.direction} today's by ${by}`;
+  return `${name}: ${figureWords(g.metric, g.baseline)} today, ${target || `${g.direction} it by ${by}`}`;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -110,8 +143,8 @@ const strs = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []
 const items = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
 const bullets = (xs: string[]) => xs.map((x) => `- ${x}`).join("\n");
 
-/** A section's fields as plain lines. A string (a 2 Nov section or edit) is itself. */
-export function sectionLines(key: string, value: unknown): string {
+/** A section's fields as plain lines. A string (a 2 Nov section or edit) is itself. With the strategy's platforms, a posts-a-week goal states its planned pace (goalPace). */
+export function sectionLines(key: string, value: unknown, opts: { platforms?: unknown } = {}): string {
   if (typeof value === "string") return value.trim();
   if (!value || typeof value !== "object") return "";
   // deno-lint-ignore no-explicit-any
@@ -120,7 +153,7 @@ export function sectionLines(key: string, value: unknown): string {
   const push = (s: string) => { if (s) lines.push(s); };
   if (key === "goals") {
     for (const g of items(v.items)) {
-      push(`- ${str(g.title)}${g.metric && g.by ? ` (${targetLine(g as unknown as Goal)})` : ""}${str(g.why) ? `. Why: ${str(g.why)}` : ""}`);
+      push(`- ${str(g.title)}${g.metric && g.by ? ` (${targetLine(g as unknown as Goal, goalPace(g as unknown as Goal, opts.platforms))})` : ""}${str(g.why) ? `. Why: ${str(g.why)}` : ""}`);
     }
   } else if (key === "audience") {
     push(str(v.who));

@@ -2482,6 +2482,18 @@ describe("content_strategy", () => {
       expect(models).toEqual(["claude-sonnet-5-5"]);
     });
 
+    it("waits for the Sprout read when it fails, so no platform it measures is written as 0 posts a week (QA 2 Dec 2026, S1-04)", async () => {
+      const db = dbWith({ ...tables(), content_strategies: [{ ...stored }] });
+      const rows = await current(db);
+      setUp(db);
+      deps.strategyIO = () => ({ ...io(), gather: async () => ({ ...(await io().gather()), sources: { sprout: "failed" } }) as never });
+      const models = answers(JSON.stringify(draft), clean);
+      expect(await STEPS.content_strategy.run(db, c(), ctx({ rows }))).toMatchObject({ status: "waiting", reason: "sprout_read", recheckMinutes: 60 });
+      expect(models).toEqual([]);
+      // Only the public read's state is kept; the last good strategy stays as it is and no draft is started.
+      expect(db.tables.content_strategies[0]).toMatchObject({ sections: { goals: "The last good goals." }, inputs_key: "old", written_at: stored.written_at, pending: null });
+    });
+
     it("writes a strategy for a client with no Sprout profiles, from its public posts, after the public read", async () => {
       const db = dbWith({ ...tables(), sprout_profiles: [], client_public_profiles: [{ client_id: "c1", platform: "tiktok", handle: "pyper", url: null, source: "person" }] });
       const prospect = c({ primary_platforms: [], field_sources: {} });
