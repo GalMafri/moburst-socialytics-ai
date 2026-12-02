@@ -17,7 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { describeInvokeError, safeToResend } from "@/lib/invokeError";
 import { sendQuietly } from "@/lib/quietSend";
-import type { TlPerson, TlPiece, TlProof } from "@/lib/thoughtLeadership";
+import { postsWithText, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
 
 export type TlActionName =
   | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
@@ -144,9 +144,22 @@ export function useTlPerson(personId: string | undefined) {
   });
 }
 
+/** How many of a person's own posts have text: the count the plan job uses for a short posting history. */
+export function useTlPostCount(personId: string | undefined) {
+  return useQuery({
+    queryKey: ["tl", "post-count", personId],
+    enabled: !!personId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_person_posts").select("text").eq("person_id", personId!);
+      if (error) throw error;
+      return postsWithText((data ?? []) as Array<{ text: string | null }>);
+    },
+  });
+}
+
 const working = (p: TlPiece) => p.status === "drafting" || p.image_source === "pending";
 
-/** A person's pieces by date. Looked at again every 10 seconds while one is being written or its image made, or for two minutes after work was asked for. */
+/** A person's pieces by date. Looked at again every 10 seconds while one is being written or its image made, or until `watchUntil` after work was asked for. */
 export function useTlPieces(personId: string | undefined, watchUntil = 0) {
   return useQuery({
     queryKey: ["tl", "pieces", personId],
@@ -202,12 +215,12 @@ export function useTlOverview(monthStart: string, monthEnd: string) {
   });
 }
 
-/** The client's proof library, without what was removed. */
-export function useTlProof(clientId: string | undefined) {
+/** The client's proof library, without what was removed. Looked at again while a page is being read, or until `watchUntil` after the site was asked to be read again. */
+export function useTlProof(clientId: string | undefined, watchUntil = 0) {
   return useQuery({
     queryKey: ["tl", "proof", clientId],
     enabled: !!clientId,
-    refetchInterval: (q) => ((q.state.data as TlProof[] | undefined)?.some((p) => p.status === "pending") ? 15_000 : false),
+    refetchInterval: (q) => ((q.state.data as TlProof[] | undefined)?.some((p) => p.status === "pending") || Date.now() < watchUntil ? 15_000 : false),
     queryFn: async () => {
       const { data, error } = await supabase.from("tl_proof").select("*").eq("client_id", clientId!).is("removed_at", null).order("created_at", { ascending: false });
       if (error) throw error;
@@ -262,6 +275,23 @@ export function useClientSweep(clientId: string | undefined): { spend: boolean }
 }
 
 export const STUCK_MS = 5 * 60_000;
+
+/**
+ * Work asked for that the screen cannot see start yet: a job waits in line
+ * for up to a minute before it takes its piece, person or site, and a second
+ * press meanwhile queues nothing (one open job each). `ask()` after a press
+ * that was taken holds the control as under way until `state` (what the rows
+ * say) changes, or for 5 minutes, whichever comes first.
+ */
+export function useAsked(state: string, ms = STUCK_MS): { waiting: boolean; ask: () => void } {
+  const [mark, setMark] = useState<{ state: string; until: number } | null>(null);
+  useEffect(() => {
+    if (!mark) return;
+    const t = setTimeout(() => setMark(null), Math.max(0, mark.until - Date.now()));
+    return () => clearTimeout(t);
+  }, [mark]);
+  return { waiting: !!mark && mark.state === state && Date.now() < mark.until, ask: () => setMark({ state, until: Date.now() + ms }) };
+}
 
 /** Sweeps once more (no spend) when a piece has been writing or waiting for its image for 5 minutes while the page is open, so a dead job lets go. */
 export function useStuckSweep(clientId: string | undefined, pieces: TlPiece[] | undefined) {

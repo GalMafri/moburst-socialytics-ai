@@ -10,6 +10,8 @@ export interface FakeState {
   invoked: Array<{ name: string; body: Record<string, unknown> }>;
   answer: (body: Record<string, unknown>) => { data: unknown; error: unknown };
   spend: boolean;
+  /** Tables whose reads have not answered yet (they never resolve while listed). */
+  slow?: Set<string>;
 }
 
 export function fakeState(): FakeState {
@@ -37,7 +39,7 @@ export function makeSupabase(state: FakeState) {
       limit: (n: number) => { limit = n; return q; },
       maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
       single: async () => ({ data: rows()[0] ?? null, error: null }),
-      then: (ok: any, bad: any) => Promise.resolve({ data: rows(), error: null }).then(ok, bad),
+      then: (ok: any, bad: any) => (state.slow?.has(table) ? new Promise(() => undefined) : Promise.resolve({ data: rows(), error: null })).then(ok, bad),
     };
     return q;
   };

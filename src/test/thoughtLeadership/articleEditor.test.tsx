@@ -122,6 +122,16 @@ describe("the article editor", () => {
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.mark_posted", piece_id: "a1", url: "https://www.linkedin.com/pulse/vanity-metrics" } }));
   });
 
+  it("holds Save the link until it is a link on linkedin.com, which is all the server takes", () => {
+    show();
+    const field = screen.getByLabelText("The article's link once it is live");
+    const save = screen.getByRole("button", { name: "Save the link" });
+    fireEvent.change(field, { target: { value: "medium.com/my-article" } });
+    expect(save).toBeDisabled();
+    fireEvent.change(field, { target: { value: "https://www.linkedin.com/pulse/vanity-metrics" } });
+    expect(save).toBeEnabled();
+  });
+
   it("lets the opening be edited, seeded from the piece, and saves it with the edit", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));

@@ -145,6 +145,19 @@ describe("a client's Thought leadership page", () => {
     expect(pageText()).not.toMatch(TOOL_STATE);
   });
 
+  // 2 Dec 2026: "some of the buttons don't work". The site is read in the background, so nothing
+  // in the library changed after the press; the press now shows at once and is not taken twice.
+  it("shows Read the site again as under way once it is asked for, and takes no second press", async () => {
+    who.auth = staff;
+    who.db.answer = () => ({ data: { queued: true }, error: null });
+    at("/clients/c1/thought-leadership");
+    fireEvent.click(await screen.findByRole("button", { name: "Read the site again" }));
+    const held = await screen.findByRole("button", { name: "Reading the site" });
+    expect(held).toBeDisabled();
+    fireEvent.click(held);
+    expect(who.db.invoked.filter((c) => c.body.action === "proof.refresh")).toHaveLength(1);
+  });
+
   it("reads plainly: no dashes and nothing about the tool's own state", async () => {
     who.auth = staff;
     at("/clients/c1/thought-leadership");
