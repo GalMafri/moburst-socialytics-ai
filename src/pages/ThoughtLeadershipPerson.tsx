@@ -92,6 +92,15 @@ const matches = (f: Filter, p: TlPiece) => f === "all"
  * and its headline, so the two never look alike. The headline is cut to a few
  * lines; the whole of it is in the workspace.
  */
+/** A calm stand-in for an article's cover until it has one (owner, 2 Dec 2026: article cards need a visual). */
+function ArticleCover() {
+  return (
+    <span className="flex aspect-[3/1] w-full items-center justify-center rounded-[8px] border border-[rgba(255,255,255,0.06)] bg-gradient-to-br from-primary/10 via-transparent to-info/10" data-testid="article-cover-placeholder" aria-hidden>
+      <FileText className="h-6 w-6 text-muted-foreground" />
+    </span>
+  );
+}
+
 function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
   const title = pieceHeadline(piece);
   const idea = piece.status === "idea";
@@ -108,13 +117,18 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
         )}
       >
         {idea ? (
-          <span className="t-subhead inline-flex items-center gap-1.5 text-info"><Lightbulb className="h-3.5 w-3.5" aria-hidden />{piece.kind === "article" ? "Article idea" : "Idea"}</span>
+          <>
+            <span className="t-subhead inline-flex items-center gap-1.5 text-info"><Lightbulb className="h-3.5 w-3.5" aria-hidden />{piece.kind === "article" ? "Article idea" : "Idea"}</span>
+            {piece.kind === "article" && <ArticleCover />}
+          </>
         ) : hasPicture ? (
           <PieceThumb piece={piece} />
         ) : piece.status === "drafting" ? (
           <span className="flex aspect-video w-full items-center justify-center gap-2 rounded-[8px] border border-primary/15 bg-primary/5" data-testid="piece-writing">
             <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden /><span className="t-label">Writing the draft</span>
           </span>
+        ) : piece.kind === "article" ? (
+          <ArticleCover />
         ) : piece.body ? (
           <span className="glass-inner w-full p-3" data-testid="piece-text-tile">
             <span className="t-label line-clamp-4 whitespace-pre-wrap break-words !text-white/80">{piece.body}</span>

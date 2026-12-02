@@ -113,11 +113,11 @@ export function SummaryRow({ label, text }: { label: string; text: string }) {
 }
 
 /** Why the piece exists, in short lines: angle, why now, topic, date and the proof it rests on. Nothing is said twice. */
-export function PieceContext({ piece, proof }: { piece: TlPiece; proof: EditorProps["proof"] }) {
+export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPiece; proof: EditorProps["proof"]; angleShown?: boolean }) {
   const snap = snapshotOf(piece);
   const link = snap?.url ?? proof?.url ?? null;
   const headline = pieceHeadline(piece);
-  const angle = piece.angle && !sameText(piece.angle, headline) && !sameText(piece.angle, piece.title) ? piece.angle : null;
+  const angle = !angleShown && piece.angle && !sameText(piece.angle, headline) && !sameText(piece.angle, piece.title) ? piece.angle : null;
   const whyNow = piece.why_now && !sameText(piece.why_now, angle ?? headline) ? piece.why_now : null;
   const fact = (snap?.facts ?? [])[0]?.quote;
   return (
@@ -156,16 +156,6 @@ export function PieceContext({ piece, proof }: { piece: TlPiece; proof: EditorPr
   );
 }
 
-/** Save and Cancel at the foot of a form, in view however long the fields grow; drawn on the pop-up glass so text never shows under them. */
-export function EditFooter({ onSave, onCancel, busy }: { onSave: () => void; onCancel: () => void; busy: boolean }) {
-  return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t border-[rgba(255,255,255,0.08)] bg-[rgb(10,11,15)] py-3">
-      <Button size="sm" onClick={onSave} disabled={busy}>Save</Button>
-      <Button size="sm" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
-    </div>
-  );
-}
-
 /** LinkedIn's own row under a post, drawn so the preview reads as the real thing. Not buttons. */
 function LinkedInBar() {
   const items: Array<[typeof ThumbsUp, string]> = [[ThumbsUp, "Like"], [MessageSquare, "Comment"], [Repeat2, "Repost"], [Send, "Send"]];
@@ -196,7 +186,7 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
   const startEdit = () => { setHook(piece.hook ?? ""); setBody(piece.body ?? ""); setEditing(true); };
 
   return (
-    <div className="flex min-w-0 flex-col gap-section" data-testid="piece-workspace">
+    <div className="mx-auto flex w-full min-w-0 max-w-[960px] flex-col gap-section" data-testid="piece-workspace">
       <div role="group" aria-label="Piece actions" className="sticky top-0 z-10 -mx-2 -mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 bg-[rgb(10,11,15)] px-2 py-2">
         <StatusBadge tone={pieceStatusTone(underWay && idea ? "drafting" : piece.status)}>{pieceStatusLabel(underWay && idea ? "drafting" : piece.status, firstName(person.full_name))}</StatusBadge>
         <span className="flex-1" />
@@ -215,8 +205,8 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
         )}
       </div>
 
-      <div className="grid min-w-0 gap-section lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
-        <div className="flex min-w-0 justify-center">
+      <div className="grid min-w-0 gap-section lg:grid-cols-[minmax(0,555px)_minmax(280px,1fr)]">
+        <div className="flex min-w-0 justify-center lg:justify-start">
           <article className="glass-inner w-full max-w-[555px] min-w-0 overflow-hidden !rounded-[12px] p-0" aria-label={idea ? "Idea" : "LinkedIn preview"}>
             <header className="flex min-w-0 items-start gap-3 px-4 pt-4">
               <Avatar name={name} size="lg" />

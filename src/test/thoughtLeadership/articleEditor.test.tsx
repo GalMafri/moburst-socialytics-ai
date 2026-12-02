@@ -173,6 +173,31 @@ describe("the article editor", () => {
     expect((screen.getByLabelText("Section 1") as HTMLTextAreaElement).className).toMatch(/overflow-hidden/);
   });
 
+  it("lays the article out as LinkedIn shows one: a reading column with the title, the author and each section under its heading, the context in the rail", () => {
+    show();
+    const art = screen.getByRole("article", { name: "Article" });
+    expect(art.className).toContain("max-w-[720px]");
+    expect(within(art).getByRole("heading", { level: 2, name: article.title })).toBeTruthy();
+    expect(within(art).getByText("Dana Levi")).toBeTruthy();
+    expect(within(art).getByRole("heading", { level: 3, name: "What we measured" })).toBeTruthy();
+    expect(within(art).getByRole("heading", { level: 3, name: "What changed" })).toBeTruthy();
+    const rail = screen.getByRole("complementary", { name: "About this piece" });
+    expect(within(rail).getByText("Search title")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Piece actions" }).className).toContain("sticky");
+  });
+
+  it("shows an article idea as a short title, the angle on one line and a calm cover until there is one", () => {
+    const idea = { ...article, status: "idea", title: "Why retention beats installs", angle: "Budgets should follow retained users, not installs, in every plan we write for 2027 and beyond", hook: null, sections: [], image_path: null, image_source: null };
+    show(undefined, idea);
+    const art = screen.getByRole("article", { name: "Article" });
+    expect(within(art).getByRole("heading", { level: 2, name: "Why retention beats installs" })).toBeTruthy();
+    expect(within(art).getByText("Article idea")).toBeTruthy();
+    expect(screen.getByTestId("cover-placeholder")).toBeTruthy();
+    expect(screen.getByTestId("summary-The angle").className).toContain("line-clamp-1");
+    // The angle shows once, under the title, not again in the rail.
+    expect(screen.getAllByText(idea.angle)).toHaveLength(1);
+  });
+
   it("reads plainly: no dashes and nothing about the tool's own state", () => {
     show();
     expect(pageText()).not.toMatch(/[—–]/);
