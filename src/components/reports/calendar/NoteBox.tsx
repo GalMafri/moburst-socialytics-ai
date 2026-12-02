@@ -58,9 +58,9 @@ export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, place
             value={logoSpot.value}
             onChange={(e) => logoSpot.onChange(e.target.value)}
             disabled={busy}
-            className="h-9 input-glass rounded-xl text-white px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[rgba(185,224,69,0.3)]"
+            className="h-9 input-glass rounded-xl text-white px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
           >
-            {LOGO_SPOT_CHOICES.map((c) => <option key={c.value} value={c.value} className="bg-[#1a1d23] text-white">{c.label}</option>)}
+            {LOGO_SPOT_CHOICES.map((c) => <option key={c.value} value={c.value} className="bg-popover text-popover-foreground">{c.label}</option>)}
           </select>
         </div>
       )}
