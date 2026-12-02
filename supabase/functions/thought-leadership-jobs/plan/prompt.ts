@@ -3,6 +3,7 @@
 import { COPY_MIN_POSTS } from "../../_shared/voice/voice.ts";
 import { DEFAULT_CADENCE, PLAN_WEEKS } from "../common.ts";
 import { jsonObject } from "../util.ts";
+import { type LengthBand, readStatement, type StatementRead } from "../learn/performance.ts";
 
 export const USED_ANGLES_CAP = 120;
 export const PROOF_PERSON_WEEKS = 8;
@@ -200,7 +201,10 @@ export interface PlanInput {
   /** The person's posts with text; under THIN_POSTS the plan leans on their profile. Unknown: not thin. */
   postCount?: number;
   voice: string | null;
+  /** What performs in the person's posts (only when there were enough posts to tell), each "<statement> (N posts)". */
   performance: string[];
+  /** The person's learned preferences: likes and dislikes from their and the team's edits and notes (tl_pref). */
+  preferences?: string[];
   topics: PlanTopic[];
   field: Array<{ text: string; why: string | null }>;
   options: ProofOption[];
@@ -218,6 +222,49 @@ function source(label: string, lines: string[]): string {
 
 const TOPIC_ORDER: Record<string, number> = { pinned: 0, added: 1, learned: 2 };
 
+const GRAPHIC_FORMATS = new Set(["image", "carousel"]);
+
+/**
+ * What performs in the person's posts, as what to plan more or less of in this plan: topics to give more or fewer
+ * pieces, the substance an angle needs for the length that works, angles that suit the formats that work, and the
+ * article dates when articles do better or worse than posts. Empty when nothing performs either way.
+ */
+export function performancePlan(who: string, performance: string[], slots: Slot[]): string {
+  const statements = performance.map((s) => str(s, 300)).filter(Boolean);
+  if (!statements.length) return "";
+  const reads = statements.map(readStatement).filter((r): r is StatementRead => r !== null);
+  const pieces = slots.length;
+  const lines: string[] = [];
+  const upTopics = reads.filter((r) => r.dimension === "topic" && r.better).map((r) => r.subject);
+  const downTopics = reads.filter((r) => r.dimension === "topic" && !r.better).map((r) => r.subject);
+  for (const t of upTopics) {
+    lines.push(`- Plan more pieces on "${str(t, 80)}" (or the closest of ${who}'s topics above): give it at least ${Math.max(1, Math.ceil(pieces / 3))} of the ${pieces} pieces, with angles that differ.`);
+  }
+  for (const t of downTopics) lines.push(`- Plan at most one piece on "${str(t, 80)}" (or the closest of ${who}'s topics above), and only with a new angle.`);
+  const length = (band: LengthBand) => reads.find((r) => r.dimension === "length" && r.subject === band);
+  if (length("short") && !length("short")!.better) lines.push(`- Plan angles with enough substance for a post of 300 characters or more (a story, steps or a reasoned view); no one-line takes.`);
+  if (length("short")?.better) lines.push("- Plan angles that land in a few lines: one sharp point per post.");
+  if (length("long")?.better) lines.push("- Plan angles with a story or several steps, that carry a long post (over 1,200 characters).");
+  if (length("long") && !length("long")!.better) lines.push("- Plan angles that make one point and fit a post under 1,200 characters.");
+  if (length("medium")?.better) lines.push("- Plan angles that fit a post of 300 to 1,200 characters.");
+  const format = (pred: (r: StatementRead) => boolean) => reads.find((r) => r.dimension === "format" && pred(r));
+  if (format((r) => r.better && GRAPHIC_FORMATS.has(r.subject))) {
+    lines.push("- Plan more angles that show well as a graphic: a framework, a list of steps, a before and after, or a comparison.");
+  }
+  if (format((r) => r.better && r.subject === "text")) lines.push("- Plan angles that stand on words alone: a story or a clear opinion.");
+  if (format((r) => !r.better && r.subject === "link")) lines.push(`- Plan no piece that only shares a link: rest it on ${who}'s own view and say what matters in their words.`);
+  if (slots.some((s) => s.kind === "article")) {
+    const article = format((r) => r.subject === "article");
+    const best = upTopics[0] ? ` on "${str(upTopics[0], 80)}"` : "";
+    if (article && !article.better) lines.push(`- ${who}'s articles do worse than their posts: give the article dates only the strongest claim${best}, one their own posts back, with a title as direct as their best posts.`);
+    if (article?.better) lines.push(`- ${who}'s articles do well: give the article dates their most substantial topics${best}.`);
+  }
+  return [
+    `What performs in ${who}'s own posts, against their nearby posts (use it to choose; never state or quote these figures in a piece):\n${statements.map((s) => `- ${s}`).join("\n")}`,
+    lines.length ? `So, in this plan:\n${lines.join("\n")}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 export function planPrompt(i: PlanInput): string {
   const who = str(i.name, 120) || "this person";
   const kept = i.topics.filter((t) => t.state !== "dropped" && str(t.name, 80)).sort((a, b) => (TOPIC_ORDER[a.state] ?? 3) - (TOPIC_ORDER[b.state] ?? 3));
@@ -231,6 +278,7 @@ export function planPrompt(i: PlanInput): string {
   const cap = proofCap(i.slots.length);
   const posts = i.postCount;
   const thin = typeof posts === "number" && posts < THIN_POSTS;
+  const preferences = (i.preferences ?? []).map((p) => str(p, 300)).filter(Boolean);
   const ownLines = own.map((o) =>
     [`[${o.ref}] ${who}'s own post: ${str(o.title, 300)}${o.url ? ` (${str(o.url, 300)})` : ""}`, ...o.facts.map((f) => `  Post text: "${str(f.quote, 1200)}"`)].join("\n")
   );
@@ -245,7 +293,10 @@ export function planPrompt(i: PlanInput): string {
     thin
       ? `${who} has ${posts === 0 ? "no posts to learn from yet" : `only ${posts} post${posts === 1 ? "" : "s"} to learn from`}: plan from their headline, role, expertise, about and topics${posts ? ", and build on the posts they have" : ""}. These are fewer pieces on purpose: make each one a view ${who} can stand behind, and plan opinion over a company page that does not fit.`
       : "",
-    i.performance.length ? `What performs in ${who}'s posts:\n${i.performance.map((s) => `- ${str(s, 300)}`).join("\n")}` : "",
+    performancePlan(who, i.performance, i.slots),
+    preferences.length
+      ? `What ${who} and the team asked for, learned from their edits and notes. Follow these when choosing topics and angles: favour what they ask for and plan nothing they turned down:\n${preferences.map((p) => `- ${p}`).join("\n")}`
+      : "",
     kept.length
       ? `${who}'s topics, the pinned ones first. Plan every piece on one of these:\n${kept.map((t) => `- ${str(t.name, 80)}${t.state === "pinned" ? " (pinned: give it more pieces)" : ""}${t.why ? `: ${str(t.why, 240)}` : ""}`).join("\n")}`
       : `${who} has no topics yet: plan on what their profile and posts show they can speak on with authority.`,

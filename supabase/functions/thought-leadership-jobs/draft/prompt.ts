@@ -1,6 +1,7 @@
 // The post, article and check prompts and their parsers.
 
 import { jsonObject } from "../util.ts";
+import { type LengthBand, lengthBandOf, readStatement, type StatementRead } from "../learn/performance.ts";
 
 export const SEO_TITLE_MAX = 60;
 export const SEO_DESCRIPTION_MAX = 160;
@@ -31,6 +32,8 @@ export interface WriteInput {
   angle: string | null;
   whyNow: string | null;
   proof: ProofSnapshot | null;
+  /** What performs in the person's posts, only when there were enough to tell (learn/performance.ts performanceStatements). */
+  performance?: string[];
 }
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/[ \t]+/g, " ").trim().slice(0, n) : "");
@@ -48,6 +51,78 @@ export function ownPostsBlock(who: string, posts: string[]): string {
   const kept = posts.map((p) => str(p, 1200)).filter(Boolean).slice(0, SAMPLE_POSTS);
   if (!kept.length) return "";
   return `${who}'s own posts, the sample of how they write. Write the way they write in their own posts: their words, sentence length, openings and stance. Never copy a post:\n${source("own_posts", kept.map((t, n) => `Post ${n + 1}: "${t}"`))}`;
+}
+
+const RANGE: Record<LengthBand, string> = { short: "under 300 characters", medium: "300 to 1,200 characters", long: "over 1,200 characters" };
+const BANDS: LengthBand[] = ["short", "medium", "long"];
+
+/** The format and length statements of what performs (a topic is the plan's choice, not the writer's), read. */
+function shapeStatements(statements: string[] | undefined): Array<{ text: string; read: StatementRead }> {
+  return (statements ?? []).flatMap((s) => {
+    const text = line(s, 300);
+    const read = text ? readStatement(text) : null;
+    return read && read.dimension !== "topic" ? [{ text, read }] : [];
+  });
+}
+
+/** The length to write at: a band that does better, else the nearest band to `from` that does not do worse. */
+function lengthTarget(reads: StatementRead[], from: LengthBand = "medium"): LengthBand | null {
+  const lengths = reads.filter((r) => r.dimension === "length");
+  if (!lengths.length) return null;
+  const better = lengths.find((r) => r.better);
+  if (better) return better.subject as LengthBand;
+  const worse = new Set(lengths.filter((r) => !r.better).map((r) => r.subject));
+  const at = BANDS.indexOf(from);
+  return [...BANDS].filter((b) => !worse.has(b)).sort((a, b) => Math.abs(BANDS.indexOf(a) - at) - Math.abs(BANDS.indexOf(b) - at))[0] ?? null;
+}
+
+/**
+ * What performs in the person's posts, for the writer: the format and length statements, then what they mean for
+ * this piece. Empty when there is none (too few posts to tell, or only topic statements).
+ */
+export function performanceBlock(who: string, kind: "post" | "article", statements: string[] | undefined): string {
+  const kept = shapeStatements(statements);
+  if (!kept.length) return "";
+  const reads = kept.map((k) => k.read);
+  const lines: string[] = [];
+  if (kind === "post") {
+    for (const r of reads.filter((x) => x.dimension === "length" && !x.better)) {
+      lines.push(r.subject === "short"
+        ? `- Write more than 300 characters: ${who}'s short posts do worse.`
+        : r.subject === "long" ? `- Keep it under 1,200 characters: ${who}'s long posts do worse.` : `- Avoid a post of 300 to 1,200 characters: ${who}'s medium-length posts do worse.`);
+    }
+    const target = lengthTarget(reads);
+    if (target) lines.push(`- Aim for a post of ${RANGE[target]}.`);
+    if (reads.some((r) => r.dimension === "format" && r.better && (r.subject === "image" || r.subject === "carousel"))) {
+      lines.push(`- ${who}'s image posts and carousels do better: give the body a shape a graphic can carry, such as clear steps, a short list or a contrast.`);
+    }
+    if (reads.some((r) => r.dimension === "format" && r.better && r.subject === "text")) lines.push(`- ${who}'s text-only posts do better: let the words carry it, as a story or a clear view.`);
+  } else {
+    const article = reads.find((r) => r.dimension === "format" && r.subject === "article");
+    if (article && !article.better) lines.push(`- ${who}'s articles do worse than their posts: make the title and the opening claim as direct and personal as their best posts.`);
+    if (article?.better) lines.push(`- ${who}'s articles do well: keep the article's claim as strong as its title promises.`);
+  }
+  return [
+    `What performs in ${who}'s own posts, from their engagement. Lean toward what does better and away from what does worse in format, length, opening and structure. Never state these figures, or any engagement figure, in the piece:`,
+    ...kept.map((k) => `- ${k.text}`),
+    ...(lines.length ? ["For this piece:", ...lines] : []),
+  ].join("\n");
+}
+
+/**
+ * A post whose length falls in a band the person's posts show does worse: the problem the rules rewrite fixes, with
+ * the length to write at. Null for an article, or when no length statement says the band does worse.
+ */
+export function lengthProblem(who: string, d: Draft, statements: string[] | undefined): string | null {
+  if (d.kind !== "post") return null;
+  const kept = shapeStatements(statements).filter((k) => k.read.dimension === "length");
+  const text = draftText(d);
+  const band = lengthBandOf(text);
+  const worse = kept.find((k) => k.read.subject === band && !k.read.better);
+  if (!worse) return null;
+  const target = lengthTarget(kept.map((k) => k.read), band);
+  if (!target || target === band) return null;
+  return `At ${text.trim().length} characters this is a ${band} post, and ${who}'s ${band} posts do worse ("${worse.text}"). Rewrite it as a post of ${RANGE[target]}, keeping the view and the voice, and stating no figure about engagement.`;
 }
 
 function proofLines(p: ProofSnapshot, who: string): string[] {
@@ -76,6 +151,7 @@ function context(i: WriteInput): string {
     profile,
     SOURCE_RULE,
     i.voiceBlock,
+    performanceBlock(who, i.kind, i.performance),
     i.topic ? `Topic: ${line(i.topic, 120)}` : "",
     `The view this piece argues: ${line(i.angle, 400) || "a view on the topic that is new for them"}`,
     i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "",
@@ -167,8 +243,9 @@ function draftLines(d: Draft): string[] {
   return [`Title: ${d.title}`, "", d.hook, ...d.sections.flatMap((s) => ["", `## ${s.heading}`, s.body])];
 }
 
-export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[]): string {
+export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = []): string {
   const kind = draft.kind === "article" ? "article" : "post";
+  const performs = performanceBlock("the person", draft.kind, performance);
   return [
     `You review a LinkedIn ${kind} drafted for a person to publish as themselves. Judge it only against the material below.`,
     SOURCE_RULE,
@@ -179,6 +256,7 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
     used.length
       ? `Angles the person or their colleagues already used, newest first. Lines starting "rejected:" were turned down:\n${source("used_angles", used.map((a) => `- ${line(a, 300)}`))}`
       : "No angles have been used yet.",
+    performs ? `${performs}\nWhen an answer is no, a note may also point the writer toward what does better for the person.` : "",
     [
       "Answer two questions:",
       "- new_view: does the draft argue a view or lesson that is not one of the used angles or a close rephrasing of one?",
@@ -186,7 +264,7 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
       "- notes: for each no, one short sentence a writer can act on. Empty when both are yes.",
     ].join("\n"),
     'Reply with JSON only: {"new_view":true,"sounds_like":true,"notes":[]}',
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
 
 const bool = (v: unknown): boolean | null => (v === true || v === "true" ? true : v === false || v === "false" ? false : null);

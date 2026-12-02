@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
-import { engagement, performanceOf } from "../../functions/thought-leadership-jobs/learn/performance.ts";
+import { engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
 import { DECIDE, decideAt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
 import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
@@ -97,6 +97,44 @@ describe("performanceOf", () => {
     for (const i of [1, 5, 9, 13, 17]) posts[i] = post(i, 10 + i * 6, 250, "text", "Security");
     const s = performanceOf(posts, NOW).statements.find((x) => /Security/.test(x.text));
     expect(s?.posts).toBe(5);
+  });
+});
+
+// What the plan and the draft read from a stored performance: nothing unless it is enough, and each statement's
+// dimension (format, length or topic), subject and direction, read from its words (rows stored before this change
+// hold only the words).
+describe("performanceStatements and readStatement", () => {
+  it("gives the statements only when the performance is enough", () => {
+    const statements = [{ text: "Carousels get about twice the usual engagement.", posts: 6 }];
+    expect(performanceStatements({ enough: true, statements })).toEqual(statements);
+    expect(performanceStatements({ enough: false, statements })).toEqual([]);
+    expect(performanceStatements({ statements })).toEqual([]);
+    expect(performanceStatements(null)).toEqual([]);
+    expect(performanceStatements({ enough: true, statements: [{ text: " " }, { posts: 3 }] })).toEqual([]);
+  });
+
+  it("reads format, length and topic statements, better or worse", () => {
+    expect(readStatement("Articles get about 87% less engagement than usual.")).toEqual({ dimension: "format", subject: "article", better: false });
+    expect(readStatement("Carousels get about twice the usual engagement.")).toEqual({ dimension: "format", subject: "carousel", better: true });
+    expect(readStatement("Image posts get about 2.5 times the usual engagement.")).toEqual({ dimension: "format", subject: "image", better: true });
+    expect(readStatement("Short posts (under 300 characters) get about 80% less engagement than usual.")).toEqual({ dimension: "length", subject: "short", better: false });
+    expect(readStatement("Medium-length posts (300 to 1,200 characters) get about 45% more engagement than usual.")).toEqual({ dimension: "length", subject: "medium", better: true });
+    expect(readStatement("Long posts (over 1,200 characters) get about half the usual engagement.")).toEqual({ dimension: "length", subject: "long", better: false });
+    expect(readStatement("Posts about Mobile growth get about 60% more engagement than usual.")).toEqual({ dimension: "topic", subject: "Mobile growth", better: true });
+    expect(readStatement("Something else entirely.")).toBeNull();
+  });
+
+  it("reads every statement performanceOf writes", () => {
+    const posts = Array.from({ length: 20 }, (_, i) => post(i, 10 + i * 6, 100, "text", "Hiring"));
+    for (const i of [1, 5, 9, 13, 17]) posts[i] = post(i, 10 + i * 6, 250, "carousel", "Security");
+    for (const s of performanceOf(posts, NOW).statements) expect(readStatement(s.text), s.text).not.toBeNull();
+  });
+
+  it("puts a post's length in the band performanceOf states it in", () => {
+    expect(lengthBandOf("x".repeat(299))).toBe("short");
+    expect(lengthBandOf("x".repeat(300))).toBe("medium");
+    expect(lengthBandOf("x".repeat(1200))).toBe("medium");
+    expect(lengthBandOf("x".repeat(1201))).toBe("long");
   });
 });
 
@@ -227,16 +265,67 @@ describe("runTlLearn", () => {
     expect(p.performance).toMatchObject({ enough: false, statements: [] });
   });
 
-  it("makes no voice call for a person with 3 usable posts and stores voice null (the draft falls back)", async () => {
-    const m = seed({ posts: posts(3) });
+  // Owner, 2 Dec 2026: a person with a thin history (Neria, 4 posts) had no voice at all, so drafts fell back to the
+  // company's. They now get a provisional, lower-confidence voice from what exists, built after the topics.
+  it("builds a provisional voice for a person with 3 usable posts from their posts, profile and topics, after the topics", async () => {
+    const m = seed({ posts: posts(3), person: { expertise: "Incident response at scale", about: "I rebuilt two incident desks and write about what broke." } });
+    const { ask, calls } = fakeAsk();
+    const outcomes = await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(outcomes.at(-1)!.status).toBe("done");
+    expect(calls.map((c) => c.feature)).toEqual(["tl.angles", "tl.topics", "tl.voice"]);
+    const prompt = promptOf(calls[2].body);
+    for (const s of ["Post number 1: what I learned", "Post number 3", "CISO at Acme", "Incident response at scale", "I rebuilt two incident desks", "Zero trust"]) expect(prompt).toContain(s);
+    expect(prompt).toMatch(/provisional/i);
+    expect(prompt).toMatch(/lower-confidence/i);
+    expect(prompt).toMatch(/never add facts about Dana Levi/i);
+    expect(prompt).toMatch(/not shown yet/i);
+    const p = m.rows("tl_people")[0];
+    expect(p.status).toBe("ready");
+    const v = p.voice as { provisional: boolean; post_count: number; platforms: Record<string, { summary: string }>; examples: Record<string, unknown[]> };
+    expect(v.provisional).toBe(true);
+    expect(v.post_count).toBe(3);
+    expect(v.platforms.LinkedIn.summary).toMatch(/^Provisional, from 3 posts and their profile: Plain and direct, first person\.$/);
+    expect(v.examples.LinkedIn.length).toBeGreaterThan(0);
+    expect((p.topics as unknown[]).length).toBeGreaterThan(0);
+    expect(outcomes.at(-1)!.result).toMatchObject({ voice: true, provisional_voice: true });
+  });
+
+  it("builds a provisional voice from the profile's own words when the person has no posts with text", async () => {
+    const m = seed({ posts: [], person: { about: "I rebuilt two incident desks and write about what broke." } });
+    const { ask, calls } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const voiceCall = calls.find((c) => c.feature === "tl.voice")!;
+    expect(promptOf(voiceCall.body)).toMatch(/no posts yet/i);
+    expect((m.rows("tl_people")[0].voice as { provisional: boolean }).provisional).toBe(true);
+  });
+
+  it("makes no voice call and stores voice null when there is nothing written to learn from (no post text, no about)", async () => {
+    const m = seed({ posts: [], person: { about: null } });
     const { ask, calls } = fakeAsk();
     const outcomes = await runAll(m.db, job(), deps(ask, m.db.storage));
     expect(outcomes.at(-1)!.status).toBe("done");
     expect(calls.map((c) => c.feature)).not.toContain("tl.voice");
-    const p = m.rows("tl_people")[0];
-    expect(p.voice).toBeNull();
-    expect(p.status).toBe("ready");
-    expect((p.topics as unknown[]).length).toBeGreaterThan(0);
+    expect(m.rows("tl_people")[0].voice).toBeNull();
+  });
+
+  it("finishes without a voice when the provisional voice call fails on its last attempt, never read_failed", async () => {
+    const m = seed({ posts: posts(3) });
+    const { ask } = fakeAsk({ "tl.voice": "not json" });
+    const state = { stage: "provisional", voice: null, topics: [{ name: "Zero trust" }] };
+    const retry = await runTlLearn(m.db, job({ state }, { attempts: 1, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(retry).toMatchObject({ status: "queued", payload: { state: { stage: "provisional" } } });
+    const last = await runTlLearn(m.db, job({ state }, { attempts: 3, max_attempts: 3 }), deps(ask, m.db.storage));
+    expect(last).toMatchObject({ status: "queued", resetAttempts: true, payload: { state: { stage: "look", voice: null } } });
+    expect(m.rows("tl_people")[0].status).toBe("reading");
+  });
+
+  it("gives a person with enough posts a full voice, never a provisional one", async () => {
+    const m = seed({ posts: posts(6) });
+    const { ask } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const v = m.rows("tl_people")[0].voice as { provisional?: boolean; platforms: Record<string, { summary: string }> };
+    expect(v.provisional).toBeUndefined();
+    expect(v.platforms.LinkedIn.summary).toBe(VOICE.summary);
   });
 
   it("keeps the voice corrections people made when the voice is learned again", async () => {

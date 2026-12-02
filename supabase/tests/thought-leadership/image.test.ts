@@ -9,6 +9,8 @@ import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.
 import { type CallEnv, callFunction, type CallResult } from "../../functions/_shared/invoke.ts";
 import { DEFER_MINUTES, IMAGE_TIMEOUT_MS, runTlImage } from "../../functions/thought-leadership-jobs/imageJob.ts";
 import { IMAGE_BUCKET } from "../../functions/thought-leadership/common.ts";
+import { loadPersonLook } from "../../functions/_shared/design-prompts/personLook.ts";
+import { resolveBrandContext } from "../../functions/generate-post-image/design-prompts/resolveBrand.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
@@ -21,7 +23,10 @@ function seed(o: Seed = {}) {
   const access = new Set(o.access ?? ["u1", "u-person", "u-adder"]);
   return memDb({
     app_settings: [{ key: "tl_spend_approved", value: o.spend === false ? "false" : "true" }],
-    clients: [{ id: "c1", name: "Acme", archived_at: null, thought_leadership_enabled: true, tl_spend_allowed: true }],
+    clients: [{
+      id: "c1", name: "Acme", archived_at: null, thought_leadership_enabled: true, tl_spend_allowed: true,
+      design_style_synthesis: { color_usage: "Acme navy with one orange accent" }, design_references: ["c1/acme-ref.png"],
+    }],
     tl_people: [{ id: "p1", client_id: "c1", full_name: "Dana Levi", archived_at: null, auto_draft: true, user_id: "u-person", created_by: "u-adder", look: null, ...(o.person ?? {}) }],
     tl_pieces: [{
       id: "piece-1", person_id: "p1", client_id: "c1", kind: "post", status: "draft", topic: "Incident response", angle: "Response time tells you more than alert counts",
@@ -217,6 +222,39 @@ describe("runTlImage", () => {
       expect(signals[0]?.aborted).toBe(true);
       expect(out).toMatchObject({ status: "queued", reason: expect.stringMatching(/abort/i) });
       expect(piece(m).image_source).toBe("pending");
+    });
+  });
+
+  // Owner, 2 Dec 2026: designs come from the person. generate-post-image loads the person's look from person_id
+  // (personLook.ts) and resolves the brand with it (resolveBrand.ts); this runs the same two steps on what tl_image sends.
+  describe("the design comes from the person's look and the piece's topic", () => {
+    async function designFrom(m: ReturnType<typeof seed>) {
+      const seen: Array<{ prompt: string; synthesis: unknown; references: string[] }> = [];
+      const { call } = fakeCall(async (body) => {
+        const found = await loadPersonLook(m.db, String(body.person_id), String(body.client_id));
+        if ("error" in found) throw new Error(found.error);
+        const brand = await resolveBrandContext({ supabase: m.db, clientId: String(body.client_id), platform: "LinkedIn", person: found.look });
+        seen.push({ prompt: String(body.prompt), synthesis: brand.synthesis, references: brand.designReferences });
+        return ok({ image_url: DATA_URL });
+      });
+      expect(await runTlImage(m.db, job(), deps(call))).toMatchObject({ status: "done" });
+      return seen[0];
+    }
+
+    it("uses the person's learned look, never the client's, with the piece's topic and point in the brief", async () => {
+      const look = { synthesis: { color_usage: "Near-black with electric blue" }, reference_paths: ["c1/people/p1/look-1-a.png"] };
+      const d = await designFrom(seed({ person: { look } }));
+      expect(d.synthesis).toEqual(look.synthesis);
+      expect(d.references).toEqual(look.reference_paths);
+      expect(d.prompt).toContain("Topic: Incident response.");
+      expect(d.prompt).toContain("Its point: Response time tells you more than alert counts.");
+    });
+
+    it("falls back to the client's look when the person has none", async () => {
+      const d = await designFrom(seed({ person: { look: null } }));
+      expect(d.synthesis).toEqual({ color_usage: "Acme navy with one orange accent" });
+      expect(d.references).toEqual(["c1/acme-ref.png"]);
+      expect(d.prompt).toContain("Topic: Incident response.");
     });
   });
 

@@ -8,6 +8,7 @@ import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/type
 import { stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
+import { performanceStatements } from "../learn/performance.ts";
 import {
   type AnglePiece, type OwnPostRow, parsePlan, piecesInWindow, type PlannedPiece, planPrompt, type PlanTopic, proofCap, proofChoices, type ProofRow, type ProofUse,
   type SlotPiece, openSlots, spreadSlots, STALE_DAYS, THIN_PIECES, THIN_POSTS, usedAngles,
@@ -33,7 +34,8 @@ export interface TlPlanDeps {
 interface PersonRow {
   id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; expertise: string | null; about: string | null; cadence: unknown;
   voice: { overall?: { summary?: string }; platforms?: Record<string, { summary?: string }> } | null;
-  performance: { statements?: Array<{ text?: string; posts?: number }> } | null;
+  performance: { enough?: boolean; statements?: Array<{ text?: string; posts?: number }> } | null;
+  preferences: unknown;
   topics: unknown;
 }
 
@@ -58,10 +60,18 @@ function voiceLine(v: PersonRow["voice"]): string | null {
   return typeof s === "string" && s.trim() ? s.trim() : null;
 }
 
+// Only a performance that was enough to tell (learn/performance.ts): with too few posts the plan hears nothing about it.
 function statements(p: PersonRow["performance"]): string[] {
-  return (Array.isArray(p?.statements) ? p!.statements : []).flatMap((s) =>
-    typeof s?.text === "string" && s.text.trim() ? [`${s.text.trim()}${typeof s.posts === "number" ? ` (${s.posts} posts)` : ""}`] : []
-  );
+  return performanceStatements(p).map((s) => `${s.text}${typeof s.posts === "number" ? ` (${s.posts} posts)` : ""}`);
+}
+
+/** The person's learned likes and dislikes (tl_pref, from edits, notes, pins and drops). */
+function preferenceLines(v: unknown): string[] {
+  const items = v && typeof v === "object" && !Array.isArray(v) ? (v as { items?: unknown }).items : null;
+  return (Array.isArray(items) ? items : []).flatMap((p) => {
+    const text = typeof (p as { pattern_description?: unknown })?.pattern_description === "string" ? (p as { pattern_description: string }).pattern_description.trim() : "";
+    return text ? [text] : [];
+  });
 }
 
 export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Promise<JobOutcome> {
@@ -72,7 +82,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
 
   const stop = await stillRunnable(db, job, {});
   if (stop) return { status: "skipped", reason: stop, payload: base };
-  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, cadence, voice, performance, topics").eq("id", payload.person_id).maybeSingle(), "read the person") as
+  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, cadence, voice, performance, preferences, topics").eq("id", payload.person_id).maybeSingle(), "read the person") as
     PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: base };
 
@@ -123,7 +133,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   const topics = topicsOf(person.topics);
   const prompt = planPrompt({
     name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
-    voice: voiceLine(person.voice), performance: statements(person.performance), postCount,
+    voice: voiceLine(person.voice), performance: statements(person.performance), preferences: preferenceLines(person.preferences), postCount,
     topics, field: field.filter((f) => (f.text ?? "").trim()).map((f) => ({ text: f.text!, why: f.why })), options, usedAngles: angles, slots,
   });
 

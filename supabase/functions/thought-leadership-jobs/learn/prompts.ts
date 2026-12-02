@@ -28,6 +28,61 @@ export function voicePrompt(name: string | null, sample: VoicePost[]): string | 
   ].join("\n\n");
 }
 
+export interface ProvisionalVoiceInput {
+  name: string | null;
+  headline: string | null;
+  role: string | null;
+  expertise: string | null;
+  about: string | null;
+  topics: string[];
+  /** The person's usable posts (voicePosts): fewer than COPY_MIN_POSTS. */
+  posts: VoicePost[];
+}
+
+/** An about short of this, with no post, is too little writing to describe a voice from. */
+export const PROVISIONAL_MIN_ABOUT = 40;
+
+/**
+ * A thin history's voice (fewer than COPY_MIN_POSTS usable posts): a provisional, lower-confidence description from
+ * the posts they have (quote posts carry only their own words) and their profile's words, kept to what that shows.
+ * Null when there is nothing they wrote to describe: no post and too short an about.
+ */
+export function provisionalVoicePrompt(i: ProvisionalVoiceInput): string | null {
+  const about = str(i.about, 1500);
+  if (!i.posts.length && about.length < PROVISIONAL_MIN_ABOUT) return null;
+  const who = nameOf(i.name);
+  const n = i.posts.length;
+  const fields = '"summary":"...","opening":"...","length":"...","structure":"...","emoji":"...","hashtags":"...","cta":"...","person":"...","formality":"...","phrases":["..."]';
+  const profile = [
+    str(i.headline, 300) && `Headline: ${str(i.headline, 300)}`, str(i.role, 200) && `Role: ${str(i.role, 200)}`,
+    str(i.expertise, 300) && `Expertise: ${str(i.expertise, 300)}`, about && `About: ${about}`,
+  ].filter(Boolean).join("\n");
+  const topics = i.topics.map((t) => str(t, 80)).filter(Boolean);
+  return [
+    n
+      ? `${who} has only ${n} LinkedIn post${n === 1 ? "" : "s"} with words of their own, fewer than the ${COPY_MIN_POSTS} a full voice profile needs. Describe how ${who} writes as a provisional, lower-confidence profile, from what exists: their posts below (their own words, including words they added on top of a post they reshared) and the words in their profile.`
+      : `${who} has no posts yet, fewer than the ${COPY_MIN_POSTS} a full voice profile needs. Describe how ${who} writes as a provisional, lower-confidence profile from the words in their profile only: its wording, formality and person.`,
+    `Describe only what this material shows. Where it shows nothing for a field (for example emoji or hashtags), write "not shown yet" rather than guessing. Never add facts about ${who}: no employer, result, number, story or opinion the material does not state.`,
+    profile ? `${who}'s profile:\n${profile}` : "",
+    topics.length ? `${who}'s topics (what they write about, not how; use them only to keep the summary about their own subjects): ${topics.map((t) => `"${t}"`).join(", ")}.` : "",
+    n ? `${who}'s posts:\n${i.posts.map((p) => `- ${p.date} ${p.format}: "${str(p.text, 1500)}"`).join("\n")}` : "",
+    "Give:",
+    [
+      "- summary: one sentence on how they write",
+      "- opening: how posts usually start",
+      "- length: typical length",
+      "- structure: line breaks, lists, paragraphs",
+      "- emoji: whether and how emoji are used",
+      "- hashtags: how many and what kind, and where",
+      "- cta: how posts ask the reader to act, if they do",
+      "- person: \"I\", \"we\", \"you\", or third person",
+      "- formality: how formal or casual",
+      "- phrases: up to 8 words or phrases they repeat (none when nothing repeats)",
+    ].join("\n"),
+    `Reply with JSON only: {"platforms":{"${PLATFORM}":{${fields}}}}`,
+  ].filter(Boolean).join("\n\n");
+}
+
 export function parseVoice(text: string): { linkedin: PlatformVoice | null; overall: PlatformVoice | null } | null {
   const linkedin = parseVoiceProfile(text, [PLATFORM])[PLATFORM] ?? null;
   const overall = parseOverallVoice(text);
