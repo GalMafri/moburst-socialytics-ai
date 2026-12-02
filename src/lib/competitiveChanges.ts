@@ -4,6 +4,7 @@
 // Cadence is per week so periods of different lengths compare fairly.
 
 import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
+import { competitiveReportQuality } from "../../supabase/functions/_shared/competitive/reportEvidence";
 import type { MetricBasis } from "../../supabase/functions/_shared/competitive/reportMetrics";
 import { normalizePlatform, platformLabel } from "@/lib/platform";
 import { displayCompanyName } from "@/lib/companyName";
@@ -105,7 +106,11 @@ export function sameCompany(a: string, b: string): boolean {
 export function aggregatePosts(posts: RawPost[], days: number, clientName?: string): CompanyStats[] {
   // The rate is the one definition: engagements over impressions, summed over
   // the posts that carry an impressions (or, on video, views) figure.
-  type Acc = CompanyStats & { engSum: number; reachEng: number; reach: number; ch: Record<string, number>; mt: Record<string, number> };
+  // A post whose network hides its engagement (Instagram's hidden likes leave
+  // engagementTotal null, publicFeed.ts) has no figure: it counts as a post but
+  // not toward the average or the rate (QA 2 Dec 2026, K1-03: two hidden posts
+  // of four read as "engagement per post fell 50%").
+  type Acc = CompanyStats & { engSum: number; engCount: number; reachEng: number; reach: number; ch: Record<string, number>; mt: Record<string, number> };
   const by = new Map<string, Acc>();
   const needle = lower(clientName || "");
   for (const p of posts || []) {
@@ -119,14 +124,18 @@ export function aggregatePosts(posts: RawPost[], days: number, clientName?: stri
       // client's, used to come back as the client itself, which moves a
       // competitor's posts into the client's own row.
       const isClient = !!needle && sameCompany(name, needle);
-      c = { name, is_client: isClient, post_count: 0, cadence_per_week: 0, engagement_avg: 0, engagement_rate_avg: null, channel_mix: [], media_type_mix: [], engSum: 0, reachEng: 0, reach: 0, ch: {}, mt: {} };
+      c = { name, is_client: isClient, post_count: 0, cadence_per_week: 0, engagement_avg: 0, engagement_rate_avg: null, channel_mix: [], media_type_mix: [], engSum: 0, engCount: 0, reachEng: 0, reach: 0, ch: {}, mt: {} };
       by.set(name, c);
     }
     c.post_count += 1;
-    c.engSum += num(p.engagementTotal);
     const optional = (v: unknown) => (v == null || v === "" ? null : num(v));
-    const reach = postReach({ channel: p.channel, views: optional(p.views ?? p.tiktokViews ?? p.youtubeViews), actual_impressions: optional(p.ownedImpressions), est_impressions: optional(p.estimatedImpressions) });
-    if (reach) { c.reach += reach.value; c.reachEng += num(p.engagementTotal); }
+    const engagement = optional(p.engagementTotal);
+    if (engagement !== null) {
+      c.engSum += engagement;
+      c.engCount += 1;
+      const reach = postReach({ channel: p.channel, views: optional(p.views ?? p.tiktokViews ?? p.youtubeViews), actual_impressions: optional(p.ownedImpressions), est_impressions: optional(p.estimatedImpressions) });
+      if (reach) { c.reach += reach.value; c.reachEng += engagement; }
+    }
     const ch = lower(String(p.channel || "unknown"));
     c.ch[ch] = (c.ch[ch] || 0) + 1;
     const mt = lower(String(p.type || "unknown"));
@@ -139,7 +148,7 @@ export function aggregatePosts(posts: RawPost[], days: number, clientName?: stri
     is_client: c.is_client,
     post_count: c.post_count,
     cadence_per_week: Math.round((c.post_count / span) * 7 * 10) / 10,
-    engagement_avg: c.post_count ? c.engSum / c.post_count : 0,
+    engagement_avg: c.engCount ? c.engSum / c.engCount : 0,
     engagement_rate_avg: engagementRate(c.reachEng, c.reach),
     channel_mix: toMix(c.ch),
     media_type_mix: toMix(c.mt),
@@ -193,7 +202,11 @@ export function pickComparableReport<T extends ReportLike>(current: T, candidate
   const ordered = candidates
     .map((c) => ({ c, p: reportPeriod(c) }))
     .filter((x) => x.p && String(x.c?.report_data?.landscape?.id ?? "") === landscape
-      && sameSourceCoverage(x.c.report_data, current.report_data))
+      && sameSourceCoverage(x.c.report_data, current.report_data)
+      // A held report (its figures failed the checks) was never shared: it is
+      // no baseline (QA 2 Dec 2026, K1-01: a held month of zeros made every
+      // company "post 100% more often").
+      && competitiveReportQuality(x.c.report_data).ready)
     .sort((a, b) => Date.parse(b.p!.end) - Date.parse(a.p!.end) || Date.parse(b.p!.start) - Date.parse(a.p!.start));
   for (const { c, p } of ordered) if (comparablePeriods(p, cur) && similar(p!)) return c;
   return null;
@@ -233,8 +246,11 @@ export function diffCompanies(prev: CompanyStats[], curr: CompanyStats[], max = 
       const rel = a > 0 ? (b - a) / a : b > 0 ? 1 : 0;
       if (Math.abs(b - a) >= 1 && Math.abs(rel) >= 0.3) {
         const up = b > a;
-        const headline = up && a > 0 && b / a >= 1.5 ? `${who} posts ${(b / a).toFixed(1)}× as often` : `${who} posts ${pctText(rel)} ${up ? "more" : "less"} often`;
-        out.push({ company: who, is_client: mine, kind: "cadence", headline, detail: `${b.toFixed(1)} posts a week, ${up ? "up" : "down"} from ${a.toFixed(1)} in the previous period.`, magnitude: Math.abs(rel), direction: up ? "up" : "down", tone: "neutral" });
+        // From no posts at all there is no percentage: any start would read "100% more often" (K1-02).
+        const headline = a === 0 ? `${who} started posting`
+          : up && b / a >= 1.5 ? `${who} posts ${(b / a).toFixed(1)}× as often` : `${who} posts ${pctText(rel)} ${up ? "more" : "less"} often`;
+        const detail = a === 0 ? `${b.toFixed(1)} posts a week, after none in the previous period.` : `${b.toFixed(1)} posts a week, ${up ? "up" : "down"} from ${a.toFixed(1)} in the previous period.`;
+        out.push({ company: who, is_client: mine, kind: "cadence", headline, detail, magnitude: Math.abs(rel), direction: up ? "up" : "down", tone: "neutral" });
       }
     }
     if (p.post_count >= 3 && c.post_count >= 3) {

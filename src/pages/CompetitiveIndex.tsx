@@ -9,6 +9,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { fetchActiveClients } from "@/lib/activeClients";
+import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { formatDateTime } from "@/lib/display";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Section } from "@/components/ui/section";
@@ -66,7 +67,24 @@ export default function CompetitiveIndex() {
   });
 
   const visibleClients = (data || []).filter(c => c.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const selectedClient = visibleClients.find(c => c.id === params.get("client")) || visibleClients[0];
+  const listedClient = visibleClients.find(c => c.id === params.get("client")) || visibleClients[0];
+  // The list reads each client's newest row without its data (large); for the
+  // client on screen, the newest report that passed its checks is read too, so a
+  // held run is never called ready or opened as the latest report (K1-04).
+  const readyReport = useQuery({
+    queryKey: ["competitive-index-ready", listedClient?.id],
+    enabled: !!listedClient && listedClient.report?.status === "complete",
+    queryFn: async () => (await fetchNewestReadyCompetitive<{ id: string; status: string; created_at: string; report_data: unknown }>((from, to) => supabase.from("competitive_reports")
+      .select("id, status, created_at, report_data").eq("client_id", listedClient!.id).eq("status", "complete")
+      .order("created_at", { ascending: false }).order("id").range(from, to))).row,
+  });
+  const completeRun = listedClient?.report?.status === "complete";
+  const selectedClient = listedClient && {
+    ...listedClient,
+    // The report "Latest report" opens: the newest that passed its checks (on a failed read, the newest row as before).
+    readyId: !completeRun ? null : readyReport.isError ? listedClient.report.id : readyReport.data === undefined ? null : readyReport.data?.id ?? null,
+    outcome: completeRun && readyReport.isSuccess ? describeReport(listedClient.report, readyReport.data ?? null) : listedClient.outcome,
+  };
   const chooseClient = (id: string) => setParams(prev => { prev.set("client", id); return prev; }, { replace: true });
   // A set Socialytics reads itself shows its profiles' reads where a RivalIQ-linked set shows its tracking.
   const readProfiles = useReadProfiles(selectedClient && readsPublicly(selectedClient.runnable) ? [selectedClient.id] : []);
@@ -100,8 +118,8 @@ export default function CompetitiveIndex() {
                 description="Competitors and reports for this client only."
                 action={
                   <>
-                    {c.report?.status === "complete" && (
-                      <Button size="sm" onClick={() => navigate(`/clients/${c.id}/competitive/reports/${c.report.id}`)}><FileText /> Latest report</Button>
+                    {c.readyId && (
+                      <Button size="sm" onClick={() => navigate(`/clients/${c.id}/competitive/reports/${c.readyId}`)}><FileText /> Latest report</Button>
                     )}
                     <Button size="sm" variant="outline" onClick={() => navigate(`/clients/${c.id}/competitive`)}><Crosshair /> Edit competitors</Button>
                     <Button

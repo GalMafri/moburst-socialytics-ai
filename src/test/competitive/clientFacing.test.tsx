@@ -92,7 +92,7 @@ it('shows a client a report with insights: what each rests on, and no vendor, id
   expect(document.body.textContent).not.toMatch(/\bF\d\b|–/);
   cleanup(); fixture.staff = true;
   mount(<CompetitiveReportView />); await tick(20); await tick(20);
-  expect(screen.getAllByText(`Based on ${INSIGHTS.facts[0].basis}, from Sprout and RivalIQ.`).length).toBe(2);
+  expect(screen.getAllByText(`Based on ${INSIGHTS.facts[0].basis}, from Sprout and public profiles.`).length).toBe(2);
   expect(screen.getByText(`Based on ${INSIGHTS.facts[1].basis}, from Sprout.`)).toBeInTheDocument();
 });
 
@@ -221,7 +221,8 @@ it('LoadRetry shows only the loading state, never an error or a failure, and tri
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // What a client's page says in its own words: what a figure is, never the pipeline that made it.
 const PIPELINE_WORDS = /source totals|historical counts are unavailable|Dated audience snapshots|collected LinkedIn activity|source snapshots|from September 2, 2026 onward|have been corrected|on this landscape|hidden by the team|tracked accounts|calendar brief|Gaps to fill|landscape/i;
-const earlier = () => ({ id: 'earlier', client_id: 'client', status: 'complete', created_at: '2026-09-01T00:00:00Z', date_range_start: '2026-08-01', date_range_end: '2026-08-31', report_data: { ...complete(), period: { start: '2026-08-01', end: '2026-08-31' } } });
+// August as a whole report that passed its checks: every source's period moved with it (a held report is never the baseline).
+const earlier = () => ({ id: 'earlier', client_id: 'client', status: 'complete', created_at: '2026-09-01T00:00:00Z', date_range_start: '2026-08-01', date_range_end: '2026-08-31', report_data: JSON.parse(JSON.stringify(complete()).replace(/2026-09-01/g, '2026-08-01').replace(/2026-09-30/g, '2026-08-31')) });
 
 it('a client reads a report with no pipeline, developer or internal-rule wording', async () => {
   fixture.prior = [earlier()]; fixture.insights = INSIGHTS; fixture.hideAll = true;

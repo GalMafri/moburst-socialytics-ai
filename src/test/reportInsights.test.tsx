@@ -34,7 +34,7 @@ describe("the report's insights on screen", () => {
   it("names the figures' source to staff", () => {
     const shown = shownSocial({}, row({ kind: "social", summary: null, insights: [{ text: "Reach grew.", facts: ["F2"] }], recommendations: null }), { staff: true });
     render(<InsightGrid items={shown.insights.map((i) => i.text)} basedOn={shown.insights.map((i) => i.basedOn)} />);
-    expect(screen.getByText(`Based on ${FACTS[1].basis}, from Sprout and RivalIQ.`)).toBeInTheDocument();
+    expect(screen.getByText(`Based on ${FACTS[1].basis}, from Sprout and public profiles.`)).toBeInTheDocument();
   });
 
   it("shows a report's own insights with no Based on line", () => {
