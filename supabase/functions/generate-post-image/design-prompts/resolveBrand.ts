@@ -76,21 +76,29 @@ export function footingOf(r: ResolvedBrand): BrandFooting {
 export async function resolveBrandContext(args: BrandArgs & {
   /**
    * A thought leadership person's look (generate-post-image with person_id,
-   * personLook.ts): its synthesis and only its reference paths replace the
-   * client's, and the brand book's colour and type rules are dropped. Brand
-   * identity and everything else still come from the client. Absent or null:
-   * exactly the client's brand, as before.
+   * personLook.ts): the person is the brand. Their synthesis and only their
+   * reference paths are used; nothing of the client's design comes in (no
+   * brand identity, synthesis, references, brand book, pillars, brief or
+   * brand notes), so a person's images never look like their company's posts
+   * (owner, 2 Dec 2026). Only the language and geography of any text stay.
    */
   person?: PersonLookInput | null;
+  /** True for a person's image even when the person has no look yet: a neutral style, still nothing of the client's. */
+  forPerson?: boolean;
 }): Promise<ResolvedBrand> {
   const brand = await resolveClientBrand(args);
-  if (!args.person) return brand;
+  if (!args.person && !args.forPerson) return brand;
   return {
-    ...brand,
-    synthesis: args.person.synthesis,
-    designReferences: [...args.person.referencePaths],
+    brandIdentity: null,
+    synthesis: args.person?.synthesis ?? null,
+    designReferences: [...(args.person?.referencePaths ?? [])],
     brandBookPath: null,
-    source: brand.source === "none" ? "database" : brand.source,
+    pillars: [],
+    briefText: null,
+    brandNotes: null,
+    languages: brand.languages,
+    geo: brand.geo,
+    source: args.person ? "database" : "none",
   };
 }
 
