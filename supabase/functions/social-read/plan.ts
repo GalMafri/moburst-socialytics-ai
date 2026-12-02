@@ -24,6 +24,12 @@
 // is synced and read in the same round. Paid (Firecrawl), charged to the
 // client through the paying desk.
 //
+// The searches for competitors that have no readable profile at all go
+// first, across every client: they are the ones that leave a place blank in a
+// report and hold its automatic swap (2 Dec 2026: the first round spent its
+// budget on competitors that already had other readable profiles, and
+// JustAnswer, Bigo Live and HearMe waited another day).
+//
 // QA 1 Dec 2026: the searches used to run before any read was queued, one
 // after another (each up to about 50 s), so a slow round could reach the
 // function's time limit with nothing queued and every client missed that
@@ -94,13 +100,15 @@ export interface CatchUp {
   bare: BareCompetitor[];
   /** The client's read platforms: those its own profiles are read on, or every read platform when it has none. */
   platforms: string[];
+  /** Selected competitors with no confirmed profile: a report leaves their place blank until one is found. */
+  blocked: string[];
 }
 
 /** The competitor searches a client is owed. Reads only. */
 export async function catchUpSearches(db: Db, clientId: string): Promise<CatchUp> {
   const sources = await readProfileSources(db, clientId);
   const ids = sources.competitors.map((c) => c.id);
-  if (!ids.length) return { profiles: [], bare: [], platforms: [] };
+  if (!ids.length) return { profiles: [], bare: [], platforms: [], blocked: [] };
   const stored = await storedProfiles(db, clientId);
   const profiles = stored.filter((p) => p.competitor_id && ids.includes(p.competitor_id) && p.active && p.confirmed === false
     && SEARCHED_REASONS.has(String(p.confirmed_reason)) && !p.searched_at);
@@ -110,7 +118,8 @@ export async function catchUpSearches(db: Db, clientId: string): Promise<CatchUp
     .filter((c) => !c.profile_searched_at && String(c.name ?? "").trim() && !readableHandles(sources.handles, c.id).length)
     .map(({ profile_searched_at: _s, ...c }) => c);
   const own = [...new Set(stored.filter((p) => !p.competitor_id && p.active).map((p) => p.platform as string))];
-  return { profiles, bare, platforms: own.length ? own : [...READ_PLATFORMS] };
+  const blocked = ids.filter((id) => !stored.some((p) => p.competitor_id === id && p.active && p.confirmed === true));
+  return { profiles, bare, platforms: own.length ? own : [...READ_PLATFORMS], blocked };
 }
 
 /** The estimated cost of one read at the planning pace, the posts asked for capped as the read caps them. */
@@ -175,12 +184,7 @@ export async function planReadRound(db: Db, now: Date, o: RoundOptions): Promise
   // so what was found is read in this round; a failure here never costs the reads already queued.
   const clock = o.clock ?? Date.now;
   const deadline = clock() + (o.searchBudgetMs ?? CATCH_UP_BUDGET_MS);
-  const foundFor: string[] = [];
-  for (const clientId of clients) {
-    const before = searches.found;
-    await catchUp(db, clientId, now, o, searches, { clock, deadline });
-    if (searches.found > before) foundFor.push(clientId);
-  }
+  const foundFor = await catchUp(db, clients, now, o, searches, { clock, deadline });
   for (const clientId of foundFor) {
     try {
       const again = await planClient(db, clientId, now, o);
@@ -261,40 +265,51 @@ function beforeDeadline<T>(work: Promise<T>, clock: () => number, deadline: numb
 }
 
 /**
- * One client's share of the catch-up searches. A search that fails is tried again in a later round; it never fails
- * this one. None starts once the budget's deadline has passed, and one still running then is no longer waited for.
+ * The round's catch-up searches, every client's, the competitors with no readable profile first. A search that fails
+ * is tried again in a later round; it never fails this one. None starts once the budget's deadline has passed, and one
+ * still running then is no longer waited for. Returns the clients whose search found a handle.
  */
-async function catchUp(db: Db, clientId: string, now: Date, o: RoundOptions, searches: ReadRound["searches"], budget: { clock: () => number; deadline: number }) {
-  let due: CatchUp;
-  try {
-    due = await catchUpSearches(db, clientId);
-  } catch (e) {
-    console.warn(`[social-read] could not list the competitor searches of client ${clientId}:`, e instanceof Error ? e.message : String(e));
-    return;
+async function catchUp(db: Db, clients: string[], now: Date, o: RoundOptions, searches: ReadRound["searches"], budget: { clock: () => number; deadline: number }): Promise<string[]> {
+  type Work = { clientId: string; blocking: boolean; run: () => Promise<boolean> };
+  const work: Work[] = [];
+  for (const clientId of clients) {
+    let due: CatchUp;
+    try {
+      due = await catchUpSearches(db, clientId);
+    } catch (e) {
+      console.warn(`[social-read] could not list the competitor searches of client ${clientId}:`, e instanceof Error ? e.message : String(e));
+      continue;
+    }
+    searches.due += due.profiles.length + due.bare.length;
+    if (o.dryRun || !o.findCompetitorProfiles) continue;
+    const find = o.findCompetitorProfiles(clientId);
+    const blocked = new Set(due.blocked);
+    for (const p of due.profiles) work.push({ clientId, blocking: blocked.has(String(p.competitor_id)), run: async () => !!(await searchCompetitorProfile(db, p, find, now)).found });
+    for (const c of due.bare) work.push({ clientId, blocking: blocked.has(c.id), run: async () => (await searchCompetitorWithoutHandles(db, c, due.platforms, find, now)).found.length > 0 });
   }
-  searches.due += due.profiles.length + due.bare.length;
-  if (o.dryRun || !o.findCompetitorProfiles) return;
-  const find = o.findCompetitorProfiles(clientId);
-  const work: Array<() => Promise<boolean>> = [
-    ...due.profiles.map((p) => async () => !!(await searchCompetitorProfile(db, p, find, now)).found),
-    ...due.bare.map((c) => async () => (await searchCompetitorWithoutHandles(db, c, due.platforms, find, now)).found.length > 0),
-  ];
-  for (const run of work) {
-    if (searches.run >= CATCH_UP_SEARCHES) return;
+  // A competitor no profile of which can be read comes first, from every client; the rest keep their order.
+  const ordered = [...work.filter((w) => w.blocking), ...work.filter((w) => !w.blocking)];
+  const foundFor: string[] = [];
+  for (const w of ordered) {
+    if (searches.run >= CATCH_UP_SEARCHES) break;
     if (budget.clock() >= budget.deadline) {
-      console.warn(`[social-read] the catch-up searches used their time; client ${clientId}'s remaining searches wait for the next round`);
-      return;
+      console.warn("[social-read] the catch-up searches used their time; the remaining searches wait for the next round");
+      break;
     }
     searches.run++;
     try {
-      const outcome = await beforeDeadline(run(), budget.clock, budget.deadline);
+      const outcome = await beforeDeadline(w.run(), budget.clock, budget.deadline);
       if (outcome === "timeout") {
-        console.warn(`[social-read] a competitor search of client ${clientId} outran the round's time; it is tried again in a later round`);
-        return;
+        console.warn(`[social-read] a competitor search of client ${w.clientId} outran the round's time; it is tried again in a later round`);
+        break;
       }
-      if (outcome) searches.found++;
+      if (outcome) {
+        searches.found++;
+        if (!foundFor.includes(w.clientId)) foundFor.push(w.clientId);
+      }
     } catch (e) {
-      console.warn(`[social-read] a competitor search of client ${clientId} failed:`, e instanceof Error ? e.message : String(e));
+      console.warn(`[social-read] a competitor search of client ${w.clientId} failed:`, e instanceof Error ? e.message : String(e));
     }
   }
+  return foundFor;
 }

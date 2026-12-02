@@ -5,7 +5,7 @@
 // 1 Dec 2026). Each is searched once, at most CATCH_UP_SEARCHES a round, never
 // in a dry run, and what a search finds is read in the same round.
 import { describe, expect, it, vi } from "vitest";
-import { CATCH_UP_BUDGET_MS, CATCH_UP_SEARCHES, catchUpSearches, planReadRound } from "../../functions/social-read/plan";
+import { CATCH_UP_BUDGET_MS, CATCH_UP_SEARCHES, catchUpSearches, planReadRound, roundClients } from "../../functions/social-read/plan";
 import { memDb } from "./memDb";
 
 const NOW = new Date("2026-12-01T03:00:00.000Z");
@@ -165,5 +165,34 @@ describe("planReadRound's catch-up never costs the reads", () => {
     // The one not started is still owed and runs in the next round.
     const next = await planReadRound(m.db, new Date(NOW.getTime() + 86_400_000), { dryRun: false, findCompetitorProfiles: f.make });
     expect(next.searches).toMatchObject({ due: 1, run: 1 });
+  });
+});
+
+describe("planReadRound's catch-up order", () => {
+  it("searches a competitor with no readable profile first, from any client, before one that has others read", async () => {
+    const m = db();
+    // A second client whose competitor has one profile read and one owed a search, listed first in the round.
+    m.rows("clients").unshift({ id: "c0", name: "BetterBee", website_url: "https://betterbee.com", archived_at: null, demo_job_id: null, exclude_from_reporting: false });
+    m.rows("competitor_sets").unshift({ id: "set0", client_id: "c0", status: "confirmed" });
+    m.rows("competitors").push({ id: "w1", set_id: "set0", client_id: "c0", name: "Woebot", website_url: "https://woebot.io", is_selected: true, profile_searched_at: null });
+    m.rows("competitor_handles").push(
+      { competitor_id: "w1", client_id: "c0", platform: "instagram", handle: "woebot", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 },
+      { competitor_id: "w1", client_id: "c0", platform: "linkedin", handle: "woebot-x", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 },
+    );
+    m.rows("client_public_profiles").push({ client_id: "c0", platform: "instagram", handle: "betterbee", url: null, source: "person" });
+    m.rows("social_profiles").push(
+      { ...profile("own0", null, "instagram", "betterbee", { handle_source: "person", confirmed: true, confirmed_reason: "entered_by_person" }), client_id: "c0" },
+      { ...profile("w-ig", "w1", "instagram", "woebot", { confirmed: true, confirmed_reason: "links_brand_site", last_read_status: "done" }), client_id: "c0" },
+      { ...profile("w-li", "w1", "linkedin", "woebot-x"), client_id: "c0" },
+    );
+    // BetterBee comes first in the round, so the old order searched Woebot first.
+    expect((await roundClients(m.db)).indexOf("c0")).toBeLessThan((await roundClients(m.db)).indexOf("c1"));
+    const f = finder();
+    await planReadRound(m.db, NOW, { dryRun: false, findCompetitorProfiles: f.make });
+    const names = f.calls.map((c) => c.name);
+    // Buzznow's JustAnswer and HearMe have nothing read: they are searched before Woebot, which has Instagram read.
+    expect(names.indexOf("JustAnswer")).toBeLessThan(names.indexOf("Woebot"));
+    expect(names.indexOf("HearMe")).toBeLessThan(names.indexOf("Woebot"));
+    expect(names.indexOf("Woebot")).toBeGreaterThan(-1);
   });
 });
