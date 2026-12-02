@@ -23,13 +23,13 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { tlImageUrl, useAsked, useTlAction } from "@/hooks/useThoughtLeadership";
 import { shortDate } from "@/lib/calendarPosts";
-import { firstName, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusTone, sameText, snapshotOf, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
+import { firstName, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusTone, postOpening, sameText, snapshotOf, type TlOwnPost, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 import { JobProgress } from "./JobProgress";
 import { OutsideSource } from "./ProofLibrary";
 import { PieceActions, PieceImageActions, writingKey } from "./PieceActions";
 
-export interface EditorProps { piece: TlPiece; person: TlPerson; proof: Pick<TlProof, "id" | "url" | "title" | "outside_domain"> | null; viewer: TlViewer; onQueued?: () => void }
+export interface EditorProps { piece: TlPiece; person: TlPerson; proof: Pick<TlProof, "id" | "url" | "title" | "outside_domain"> | null; ownPost?: TlOwnPost | null; viewer: TlViewer; onQueued?: () => void }
 
 /** How long the work usually takes, for the progress bar. */
 export const DRAFT_MS = 120_000;
@@ -95,7 +95,7 @@ function linkLabel(title: string | null, url: string, shown: string | null): str
 const QUOTE_MAX = 240;
 
 /** Why the piece exists, in short lines: angle, why now, topic, date and the proof it rests on. Nothing is said twice. */
-export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPiece; proof: EditorProps["proof"]; angleShown?: boolean }) {
+export function PieceContext({ piece, proof, ownPost = null, who, angleShown = false }: { piece: TlPiece; proof: EditorProps["proof"]; ownPost?: TlOwnPost | null; who: string; angleShown?: boolean }) {
   const snap = snapshotOf(piece);
   const link = snap?.url ?? proof?.url ?? null;
   const headline = pieceHeadline(piece);
@@ -104,6 +104,10 @@ export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPi
   // The proof in one or two lines: its quote when short, else what it shows. A quote can be a whole post (2 Dec 2026).
   const first = (snap?.facts ?? [])[0];
   const fact = first?.quote && first.quote.length <= QUOTE_MAX ? `"${first.quote}"` : first?.claim || null;
+  // A piece built on the person's own post names that post: when, how it opens, and where it is.
+  const own = piece.proof_kind === "own_post" && ownPost ? ownPost : null;
+  const opening = own ? postOpening(own.text) : "";
+  const ownLabel = own ? (own.published_at ? `${who}'s post, ${shortDate(own.published_at.slice(0, 10))}` : `${who}'s post`) : "";
   return (
     <section aria-label="Why this piece" className="min-w-0 space-y-4">
       <h3 className="t-subhead">Why this piece</h3>
@@ -136,6 +140,19 @@ export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPi
           </div>
         </div>
       )}
+      {own && (opening || own.url) && (
+        <div className="space-y-2">
+          <h3 className="t-subhead">Builds on</h3>
+          <div className="glass-inner space-y-2 p-3">
+            {opening && <SummaryRow label={ownLabel} text={opening} />}
+            {own.url && (
+              <a href={own.url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
+                See the post<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+              </a>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -152,7 +169,7 @@ function LinkedInBar() {
   );
 }
 
-export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorProps) {
+export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQueued }: EditorProps) {
   const [editing, setEditing] = useState(false);
   const [hook, setHook] = useState(piece.hook ?? "");
   const [body, setBody] = useState(piece.body ?? "");
@@ -237,7 +254,7 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
           </article>
         </div>
         <aside className="min-w-0 lg:border-l lg:border-[rgba(255,255,255,0.06)] lg:pl-section" aria-label="About this piece">
-          <PieceContext piece={piece} proof={proof} angleShown={idea && !!ideaAngle(piece)} />
+          <PieceContext piece={piece} proof={proof} ownPost={ownPost} who={firstName(person.full_name)} angleShown={idea && !!ideaAngle(piece)} />
         </aside>
       </div>
     </div>

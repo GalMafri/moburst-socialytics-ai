@@ -35,7 +35,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Archive, ArrowLeft, ArrowRight, CalendarPlus, ExternalLink, FileText, Lightbulb, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
-import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
+import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlOwnPost, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -212,6 +212,7 @@ export default function ThoughtLeadershipPerson() {
   const publishedThisMonth = published.filter((x) => inThisMonth(x.published_at)).length;
   const openId = params.get("piece");
   const open = all.find((x) => x.id === openId) ?? null;
+  const ownPost = useTlOwnPost(open?.proof_kind === "own_post" ? open.own_post_id : null);
   const setOpenId = (pieceId: string | null) => {
     const next = new URLSearchParams(params);
     if (pieceId) next.set("piece", pieceId);
@@ -417,8 +418,8 @@ export default function ThoughtLeadershipPerson() {
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-inner py-section sm:px-section">
                 {open.kind === "article"
-                  ? <ArticleEditor key={open.id} piece={open} person={p} proof={proofOf(open)} viewer={viewer} onQueued={watch} />
-                  : <PieceEditor key={open.id} piece={open} person={p} proof={proofOf(open)} viewer={viewer} onQueued={watch} />}
+                  ? <ArticleEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} />
+                  : <PieceEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} />}
               </div>
             </div>
           )}

@@ -17,7 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { describeInvokeError, safeToResend } from "@/lib/invokeError";
 import { sendQuietly } from "@/lib/quietSend";
-import { postsWithText, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
+import { postsWithText, type TlOwnPost, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
 
 export type TlActionName =
   | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
@@ -148,6 +148,19 @@ export function useTlPerson(personId: string | undefined, watchUntil = 0) {
       const { data, error } = await supabase.from("tl_people").select("*").eq("id", personId!).maybeSingle();
       if (error) throw error;
       return (data ?? null) as TlPerson | null;
+    },
+  });
+}
+
+/** The person's own post a piece builds on: its text, date and link. */
+export function useTlOwnPost(postId: string | null | undefined) {
+  return useQuery({
+    queryKey: ["tl", "own-post", postId],
+    enabled: !!postId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_person_posts").select("text, url, published_at").eq("id", postId!).maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as TlOwnPost | null;
     },
   });
 }

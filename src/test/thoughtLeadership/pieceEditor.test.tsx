@@ -26,11 +26,11 @@ const piece = {
 } as any;
 const proof = { id: "pr1", url: "https://news.example.com/acme", title: "Acme case study", outside_domain: true } as any;
 
-function show(props: Partial<{ piece: any; person: any; proof: any; viewer: { id: string | null; staff: boolean } }> = {}) {
+function show(props: Partial<{ piece: any; person: any; proof: any; ownPost: any; viewer: { id: string | null; staff: boolean } }> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={qc}><MemoryRouter>
-      <PieceEditor piece={props.piece ?? piece} person={props.person ?? person} proof={props.proof === undefined ? proof : props.proof} viewer={props.viewer ?? { id: "u-staff", staff: true }} />
+      <PieceEditor piece={props.piece ?? piece} person={props.person ?? person} proof={props.proof === undefined ? proof : props.proof} ownPost={props.ownPost ?? null} viewer={props.viewer ?? { id: "u-staff", staff: true }} />
     </MemoryRouter></QueryClientProvider>,
   );
 }
@@ -283,6 +283,20 @@ describe("the piece editor", () => {
     show({ piece });
     expect(screen.getByTestId("summary-What it shows")).toHaveTextContent('"Acme cut churn 18% in 2026"');
     expect(screen.getByRole("link", { name: /Acme case study/ }).className).not.toContain("break-all");
+  });
+
+  it("shows the person's own post an idea builds on: its date, its opening line and a link", () => {
+    const text = "Your algorithm learns what you reward.\n\nTell it that every completed form is a success, and it will look for more of those.";
+    show({
+      piece: { ...piece, status: "idea", hook: null, body: null, image_path: null, image_source: null, proof_kind: "own_post", proof_id: null, proof_snapshot: null, own_post_id: "op1" },
+      proof: null,
+      ownPost: { text, url: "https://www.linkedin.com/posts/dana-1", published_at: "2026-11-17T14:01:18Z" },
+    });
+    expect(screen.getByText("Builds on")).toBeInTheDocument();
+    expect(screen.getByText("Dana's post, Nov 17")).toBeInTheDocument();
+    expect(screen.getByTestId("summary-Dana's post, Nov 17")).toHaveTextContent("Your algorithm learns what you reward.");
+    expect(screen.queryByText(/Tell it that every completed form/)).toBeNull();
+    expect(screen.getByRole("link", { name: /See the post/ })).toHaveAttribute("href", "https://www.linkedin.com/posts/dana-1");
   });
 
   it("names the source by its site when its title only repeats the proof line", () => {

@@ -10,6 +10,9 @@ import type { Database } from "@/integrations/supabase/types";
 export type TlPerson = Database["public"]["Tables"]["tl_people"]["Row"];
 export type TlPiece = Database["public"]["Tables"]["tl_pieces"]["Row"];
 export type TlProof = Database["public"]["Tables"]["tl_proof"]["Row"];
+export type TlPersonPost = Database["public"]["Tables"]["tl_person_posts"]["Row"];
+/** The person's own post a piece builds on, as the screen shows it. */
+export type TlOwnPost = Pick<TlPersonPost, "text" | "url" | "published_at">;
 export interface TlViewer { id: string | null; staff: boolean }
 export interface Section { heading: string; body: string }
 export interface ProofSnapshot { kind: "proof" | "own_post"; id: string; title: string; url: string | null; facts: Array<{ claim: string; quote: string }> }
@@ -110,6 +113,21 @@ export function pieceHeadline(p: Pick<TlPiece, "title" | "hook" | "angle" | "top
 /** The angle when it is not already the headline: the idea's text under its heading. */
 export function ideaAngle(p: Pick<TlPiece, "title" | "hook" | "angle" | "topic" | "kind">): string | null {
   return p.angle && !sameText(p.angle, pieceHeadline(p)) ? p.angle : null;
+}
+
+const OPENING_MAX = 240;
+
+/**
+ * The opening of a person's post, to show which post a piece builds on: its first paragraph, else its first
+ * sentence, else its first words. 2 Dec 2026: ideas built on the person's own post never said which post.
+ */
+export function postOpening(text: string | null | undefined): string {
+  const para = (text ?? "").trim().split(/\n\s*\n/)[0]?.trim() ?? "";
+  if (para.length <= OPENING_MAX) return para;
+  const sentence = para.split(/(?<=[.!?])\s+/)[0];
+  if (sentence.length <= OPENING_MAX) return sentence;
+  const cut = sentence.slice(0, OPENING_MAX);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : OPENING_MAX)}…`;
 }
 
 /** Pieces with copy that can change hands: written and not yet posted. */
