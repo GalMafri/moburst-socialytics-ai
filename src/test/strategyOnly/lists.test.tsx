@@ -148,7 +148,9 @@ describe("the Competitive analysis page", () => {
   it("shows a strategy-only client its competitors and its competitive reports like any client (1 Dec 2026)", async () => {
     mount(<CompetitiveIndex />, "/competitive?client=c2");
     expect(await screen.findByRole("button", { name: "Edit competitors" })).toBeInTheDocument();
-    for (const name of ["Latest report", "Run competitive analysis", "All runs"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    // "Latest report" opens the newest report that passed its checks, read once the client is on screen (QA 2 Dec 2026, K1-04).
+    expect(await screen.findByRole("button", { name: "Latest report" })).toBeInTheDocument();
+    for (const name of ["Run competitive analysis", "All runs"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.getByText("Last report")).toBeInTheDocument();
     expect(screen.queryByText(SHORT)).not.toBeInTheDocument();
   });
@@ -156,7 +158,7 @@ describe("the Competitive analysis page", () => {
   it("shows a client with an account its reports as before", async () => {
     mount(<CompetitiveIndex />, "/competitive?client=c1");
     expect(await screen.findByRole("button", { name: "Run competitive analysis" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Latest report" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Latest report" })).toBeInTheDocument();
     expect(screen.getByText("Last report")).toBeInTheDocument();
     expect(screen.queryByText(SHORT)).not.toBeInTheDocument();
   });

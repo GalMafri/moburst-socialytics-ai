@@ -65,7 +65,7 @@ describe("basedOn", () => {
   it("joins the cited facts' basis in the order cited, names no vendor to a client, and names the source to staff", () => {
     expect(basedOn(FACTS, ["F2", "F9", "F1"])).toBe(`${FACTS[1].basis}; ${FACTS[0].basis}`);
     expect(basedOn(FACTS, ["F2", "F1"])).not.toMatch(/Sprout|Rival ?IQ/);
-    expect(basedOn(FACTS, ["F2", "F1"], true)).toBe(`${FACTS[1].basis}, from Sprout and RivalIQ; ${FACTS[0].basis}, from Sprout`);
+    expect(basedOn(FACTS, ["F2", "F1"], true)).toBe(`${FACTS[1].basis}, from Sprout and public profiles; ${FACTS[0].basis}, from Sprout`);
   });
 });
 
@@ -102,7 +102,7 @@ describe("shownSocial", () => {
   it("names the source to staff only", () => {
     const fields: InsightFields = { kind: "social", summary: null, insights: [{ text: "Moburst trails on followers.", facts: ["F2"] }], recommendations: [] };
     expect(shownSocial(ai, row(fields)).insights[0].basedOn).not.toMatch(/Sprout|Rival ?IQ/);
-    expect(shownSocial(ai, row(fields), { staff: true }).insights[0].basedOn).toContain("from Sprout and RivalIQ");
+    expect(shownSocial(ai, row(fields), { staff: true }).insights[0].basedOn).toContain("from Sprout and public profiles");
   });
 });
 
@@ -170,7 +170,7 @@ describe("shownCompetitive names no data vendor in the narrative, for every read
   });
 
   it("keeps what staff are told a figure rests on", () => {
-    expect(shownCompetitive(competitive(), row(INSIGHTS), { staff: true }).gaps[0].based_on).toContain("Sprout and RivalIQ");
+    expect(shownCompetitive(competitive(), row(INSIGHTS), { staff: true }).gaps[0].based_on).toContain("Sprout and public profiles");
   });
 
   it("leaves the ordinary word 'sprout' alone and a competitor called Sprout Social named in prose", () => {
@@ -218,7 +218,7 @@ describe("shownCompetitive", () => {
     // Fields the insights don't carry stay the report's own.
     expect(shown.report.ai_analysis.winner_teardown).toEqual([{ competitor: "Rival Co", pattern: "Daily Reels" }]);
     expect(JSON.stringify(shown)).not.toMatch(/"F\d+"/);
-    expect(shownCompetitive(competitive(), row(INSIGHTS), { staff: true }).gaps[0].based_on).toBe(`${FACTS[1].basis}, from Sprout and RivalIQ`);
+    expect(shownCompetitive(competitive(), row(INSIGHTS), { staff: true }).gaps[0].based_on).toBe(`${FACTS[1].basis}, from Sprout and public profiles`);
   });
 
   it("keeps the report's own gaps where the insights have none (the facts in code's words)", () => {

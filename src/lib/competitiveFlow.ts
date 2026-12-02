@@ -1,5 +1,5 @@
 import { formatDate, trackingNotCoveredSentence, trackingWaitSentence, type OnboardingStep } from "@/lib/display";
-import { heldRedo, redoCanStillCome } from "../../supabase/functions/_shared/competitive/reportEvidence";
+import { competitiveReportQuality, heldRedo, redoCanStillCome } from "../../supabase/functions/_shared/competitive/reportEvidence";
 import { recordedTracking } from "../../supabase/functions/_shared/competitive/selectionTracking";
 
 /**
@@ -35,6 +35,8 @@ export type ReportRow = {
   id: string;
   status: string;
   created_at: string;
+  /** Read when known: a complete row whose figures failed the checks is held, not ready. */
+  report_data?: unknown;
 };
 
 /**
@@ -144,9 +146,18 @@ export function stateLine(state: FlowState): string {
 }
 
 /** Step 4: the outcome of the last run, kept apart from the two steps above. */
-export function describeReport(report: ReportRow | null): FlowState {
+export function describeReport(report: ReportRow | null, newestReady?: ReportRow | null): FlowState {
   if (!report) return { headline: "No report run yet", ready: false };
-  if (report.status === "complete") return { headline: "Last report is ready to open", ready: true };
+  if (report.status === "complete") {
+    // A held run (complete, figures failed the checks) is not shared: the last
+    // ready report is what opens, if there is one (QA 2 Dec 2026, K1-04).
+    const held = report.report_data !== undefined
+      ? !competitiveReportQuality(report.report_data).ready
+      : newestReady !== undefined && newestReady?.id !== report.id;
+    if (!held) return { headline: "Last report is ready to open", ready: true };
+    if (newestReady) return { headline: "Last report is ready to open", detail: "The newest analysis is being made again; the report before it opens.", ready: true };
+    return { headline: "The newest analysis is being made again", detail: "It is shared once its figures pass.", ready: false };
+  }
   if (report.status === "running") return { headline: "A report is running now", detail: "It finishes on its own; you can leave this page.", ready: false };
   // A run that did not finish is made again by the product and never listed.
   return { headline: "No report run yet", ready: false };

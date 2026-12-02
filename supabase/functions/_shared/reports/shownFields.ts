@@ -84,10 +84,12 @@ export async function readShownInsights(db: Db, table: ReportTable, reportId: st
   }
 }
 
-const SOURCE_NAMES: Record<FactSource, string> = { sprout: "Sprout", rivaliq: "RivalIQ" };
+// The competitor figures come from the companies' public profiles since Rival
+// IQ left on 1 Dec 2026 (#73); the fact source keeps its stored key.
+const SOURCE_NAMES: Record<FactSource, string> = { sprout: "Sprout", rivaliq: "public profiles" };
 
 /**
- * The data vendors' names as a writer spells them: the names SOURCE_NAMES lists, and "Rival IQ" / "Sprout Social".
+ * The data vendors' names as a writer spells them: RivalIQ / "Rival IQ", Sprout and "Sprout Social".
  * RivalIQ and "Sprout Social" match in any case; the single word Sprout only as "Sprout" or "SPROUT",
  * so the ordinary word "sprout" in "ideas sprout" is left alone.
  */
