@@ -23,7 +23,8 @@ export type TlActionName =
   | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
   | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
-  | "client.switch" | "client.sweep";
+  | "client.switch" | "client.sweep"
+  | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin";
 
 /** The action's answer, or the plain words for why it did not go through (data is null then). */
 type Answer = { ok: boolean; data: Record<string, unknown> | null; message: string | null };
@@ -313,6 +314,35 @@ export function useStuckSweep(clientId: string | undefined, pieces: TlPiece[] | 
     }, Math.max(0, Math.min(...since.current.values()) + STUCK_MS - now));
     return () => clearTimeout(t);
   }, [clientId, pieces, qc]);
+}
+
+/** A person's LinkedIn connection as the server tells it (linkedin.status); never a token. */
+export type TlLinkedIn =
+  | { available: false }
+  | { available: true; connected: boolean; expired: boolean; member_name: string | null; refused: string | null; holds: Record<string, "posting" | "unknown"> };
+
+/**
+ * Whether a person's LinkedIn is connected for posting. Reads as not
+ * available (and the screens show nothing about LinkedIn) while the LinkedIn
+ * app is not set up, and whenever the status cannot be read.
+ */
+export function useTlLinkedIn(personId: string | undefined): TlLinkedIn {
+  const q = useQuery({
+    queryKey: ["tl", "linkedin", personId],
+    enabled: !!personId,
+    retry: false,
+    refetchInterval: (query) => {
+      const d = query.state.data as TlLinkedIn | undefined;
+      return d?.available && Object.values(d.holds ?? {}).includes("posting") ? 10_000 : false;
+    },
+    queryFn: async (): Promise<TlLinkedIn> => {
+      const a = await callTl("linkedin.status", { person_id: personId });
+      const d = a.data as Partial<Extract<TlLinkedIn, { available: true }>> | null;
+      if (!a.ok || d?.available !== true) return { available: false };
+      return { available: true, connected: d.connected === true, expired: d.expired === true, member_name: d.member_name ?? null, refused: d.refused ?? null, holds: d.holds ?? {} };
+    },
+  });
+  return q.data ?? { available: false };
 }
 
 /** The public address of a piece's image in the generated-media bucket. */

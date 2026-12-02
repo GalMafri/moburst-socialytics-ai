@@ -45,6 +45,8 @@ export const NOT_PAID_SECRETS: Record<string, string> = {
   CANVA_CLIENT_SECRET: "Canva Connect is not billed per call",
   MOBTOOLS_TOOL_TOKEN: "gOS Auth Service token (moburst.ai), not metered",
   COST_WEBHOOK_SECRET: "authenticates Apify's run webhooks to cost-apify-webhook, not a provider key",
+  LINKEDIN_CLIENT_ID: "the LinkedAI LinkedIn app's id, for thought leadership sign-in and posting; LinkedIn's member APIs are not billed per call",
+  LINKEDIN_CLIENT_SECRET: "the LinkedAI LinkedIn app's secret, for thought leadership sign-in and posting; LinkedIn's member APIs are not billed per call",
 };
 
 /**
