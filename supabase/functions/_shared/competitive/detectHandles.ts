@@ -87,11 +87,32 @@ export function resultsLinkingSite<T extends { title?: string; description?: str
   return results.filter((r) => `${r.title ?? ""} ${r.description ?? ""}`.toLowerCase().includes(d));
 }
 
+/** A handle as it is compared across platforms: lowercased, letters and digits only (social-read/confirm.ts handleStem). */
+const handleStem = (h: unknown) => String(h ?? "").trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The profiles a search for the brand gave that belong to its site. A result
+ * whose title or description names the site (resultsLinkingSite) is one; so is
+ * a result whose handle is the handle of one of those, of one of the client's
+ * own profiles already confirmed (`own`), or the site's address itself
+ * ("epicstudiosai"). EPIC Studios, 2 Dec 2026: an Instagram result shows the
+ * profile's name and counts, never its link, so its own Instagram, under the
+ * same handle as its TikTok whose bio names epicstudios.ai, was always
+ * dropped. The read confirms each the same way before its posts are read
+ * (social-read/confirm.ts same_handle_as_own, handle_names_site).
+ */
+export function siteProfileResults<T extends { url?: string; title?: string; description?: string }>(results: T[], name: string, domain: string, own: string[] = []): DetectedHandle[] {
+  const named = extractIndexedProfiles(resultsLinkingSite(results, domain), name);
+  const anchors = new Set([...named.map((h) => h.handle), ...own, domain].map(handleStem).filter((s) => s.length >= 4));
+  const sameHandle = extractIndexedProfiles(results.filter((r) => { const hit = classifyUrl(r.url || ""); return !!hit && anchors.has(handleStem(hit.handle)); }), name);
+  return mergeHandles(named, sameHandle);
+}
+
 /** "platform:handle", lowercased: how a handle known to be wrong is named to the lookup. */
 const handleKey = (h: Pick<DetectedHandle, "platform" | "handle">) => `${h.platform}:${String(h.handle ?? "").replace(/^@/, "").toLowerCase()}`;
 
 /** `skip`: results that are a handle known to be wrong are dropped first, so they do not hide the one right profile on their platform. */
-async function searchProfiles(cost: CostContext, name: string, opts: { siteDomain?: string | null; skip?: Set<string> } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
+async function searchProfiles(cost: CostContext, name: string, opts: { siteDomain?: string | null; skip?: Set<string>; own?: string[] } = {}): Promise<{ handles: DetectedHandle[]; ok: boolean }> {
   if (!(await hasKey("firecrawl"))) return { handles: [], ok: false };
   try {
     const response = await firecrawl(cost, "/v1/search", {
@@ -103,7 +124,7 @@ async function searchProfiles(cost: CostContext, name: string, opts: { siteDomai
     const data = await response.json();
     const all: Array<{ url?: string; title?: string; description?: string }> = Array.isArray(data.data) ? data.data : data.data?.web || [];
     const results = opts.skip?.size ? all.filter((r) => { const hit = classifyUrl(r.url || ""); return !hit || !opts.skip!.has(handleKey(hit)); }) : all;
-    return { handles: extractIndexedProfiles(opts.siteDomain ? resultsLinkingSite(results, opts.siteDomain) : results, name), ok: data.success !== false };
+    return { handles: opts.siteDomain ? siteProfileResults(results, name, opts.siteDomain, opts.own) : extractIndexedProfiles(results, name), ok: data.success !== false };
   } catch {
     return { handles: [], ok: false };
   }
@@ -118,7 +139,7 @@ async function searchProfiles(cost: CostContext, name: string, opts: { siteDomai
  * `want`: platforms the caller needs a profile on; one the site does not link
  * is searched for on the web too.
  */
-export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean; skip?: string[]; want?: string[] } = {}) {
+export async function detectForSite(cost: CostContext, websiteUrl: string, brandName?: string, opts: { searchNeedsSite?: boolean; skip?: string[]; want?: string[]; own?: string[] } = {}) {
   const skip = new Set((opts.skip ?? []).map((k) => k.toLowerCase()));
   const keep = (hs: DetectedHandle[]) => (skip.size ? hs.filter((h) => !skip.has(handleKey(h))) : hs);
   const base = normalizeUrl(websiteUrl);
@@ -133,7 +154,7 @@ export async function detectForSite(cost: CostContext, websiteUrl: string, brand
   const websiteHandles = mergeHandles(...groups);
   const neededPlatforms = [...[...skip].map((k) => k.split(":")[0]), ...(opts.want ?? []).map((p) => p.toLowerCase())];
   const searchWanted = !websiteHandles.length || neededPlatforms.some((p) => !websiteHandles.some((h) => h.platform === p));
-  const searched = !searchWanted || !brandName ? { handles: [] as DetectedHandle[], ok: false } : await searchProfiles(cost, brandName, { siteDomain: opts.searchNeedsSite ? siteDomain(base) : null, skip });
+  const searched = !searchWanted || !brandName ? { handles: [] as DetectedHandle[], ok: false } : await searchProfiles(cost, brandName, { siteDomain: opts.searchNeedsSite ? siteDomain(base) : null, skip, own: opts.own });
   const indexed = { ...searched, handles: keep(searched.handles) };
   return {
     handles: mergeHandles(websiteHandles, indexed.handles),
@@ -158,12 +179,13 @@ export interface BrandProfiles { handles: DetectedHandle[]; ok: boolean; searche
 
 /**
  * A client's own profiles when its homepage and RivalIQ gave none (Lital, 26 Nov 2026): a competitor's reads, whose
- * search results must name the client's site; with no website, the search by name alone (extractIndexedProfiles).
+ * search results must name the client's site, or carry the handle of a result that does or of `own` (the client's own
+ * profiles already confirmed: siteProfileResults); with no website, the search by name alone (extractIndexedProfiles).
  */
-export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }, opts: { skip?: string[]; want?: string[] } = {}): Promise<BrandProfiles> {
+export async function findBrandProfiles(cost: CostContext, brand: { name: string; website: string | null }, opts: { skip?: string[]; want?: string[]; own?: string[] } = {}): Promise<BrandProfiles> {
   if (brand.website && validWebsite(brand.website)) {
-    // A searched profile must name the client's own site (resultsLinkingSite).
-    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true, skip: opts.skip, want: opts.want });
+    // A searched profile must name the client's own site, or share a handle with one that does (siteProfileResults).
+    const found = await detectForSite(cost, brand.website, brand.name, { searchNeedsSite: true, skip: opts.skip, want: opts.want, own: opts.own });
     return { handles: found.handles, ok: found.readSucceeded || found.searchedIndex, searched: found.searchedIndex || found.siteAnswered };
   }
   if (!brand.name.trim()) return { handles: [], ok: false, searched: false };

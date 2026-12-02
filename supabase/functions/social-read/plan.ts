@@ -40,6 +40,7 @@
 import { READ_PLATFORMS, readableHandles, SEARCHED_REASONS } from "../_shared/competitive/competitorSwap.ts";
 import { READABLE_SET_STATUSES } from "../_shared/strategy/competitorSet.ts";
 import { type BareCompetitor, type FindCompetitorProfiles, searchCompetitorProfile, searchCompetitorWithoutHandles } from "./competitorSearch.ts";
+import { sharesOwnHandle } from "./confirm.ts";
 import { readProfileSources, type StoredProfile, storedProfiles, syncSocialProfiles } from "./profiles.ts";
 import type { SocialPlatform } from "./readers/index.ts";
 import { FIRST_READ_DAYS, FIRST_READ_MAX_POSTS, fullReadDone, WEEKLY_READ_DAYS, WEEKLY_READ_MAX_POSTS } from "./readJob.ts";
@@ -74,6 +75,8 @@ export interface PlannedRead {
   usd: number;
   /** A profile read before, but never in full: its full read has its own key, so this week's weekly read does not hold it back. */
   refill?: boolean;
+  /** A refused own profile checked once more (toRead): its own key, so the read that refused it this week does not hold it back. */
+  recheck?: boolean;
 }
 
 export interface ReadRound {
@@ -142,8 +145,20 @@ export function isoWeek(d: Date): string {
   return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
 
-/** The profiles a round reads: active, and not known to be unconfirmed. */
-export const toRead = (profiles: StoredProfile[]) => profiles.filter((p) => p.active && p.confirmed !== false);
+/**
+ * The profiles a round reads: active, and not known to be unconfirmed; and, once, the client's own searched profile
+ * refused for want of a link to the site before another own profile under the same handle was confirmed (EPIC Studios,
+ * 2 Dec 2026: both new in one round, the Instagram was checked before the TikTok). Its check then sees the shared
+ * handle (confirm.ts same_handle_as_own); a check after that confirmation is final.
+ */
+export const toRead = (profiles: StoredProfile[]) => profiles.filter((p) => p.active && (p.confirmed !== false || checkedAgain(p, profiles)));
+
+function checkedAgain(p: StoredProfile, all: StoredProfile[]): boolean {
+  if (p.competitor_id || p.handle_source !== "search" || p.confirmed_reason !== "no_link_to_brand") return false;
+  const checked = Date.parse(p.checked_at ?? "") || 0;
+  return all.some((o) => o.id !== p.id && !o.competitor_id && o.active && o.confirmed === true && sharesOwnHandle(p.handle, [o.handle])
+    && (Date.parse(o.confirmed_at ?? "") || 0) > checked);
+}
 
 /**
  * The clients a round covers: active, not a demo or test client, with a
@@ -242,16 +257,19 @@ async function planClient(db: Db, clientId: string, now: Date, o: RoundOptions):
     if (error) throw new Error(`Could not read the earlier reads: ${error.message}`);
     for (const r of (data ?? []) as Array<{ profile_id: string; runs?: unknown }>) doneReads.set(r.profile_id, [...(doneReads.get(r.profile_id) ?? []), r]);
   }
+  const readable = new Set(toRead(planned).map((p) => p.id));
   for (const p of planned) {
     if (deactivated.has(p.id)) continue;
-    if (p.active && p.confirmed === false) { out.unconfirmed++; continue; }
-    if (!toRead([p]).length) continue;
+    if (!readable.has(p.id)) {
+      if (p.active && p.confirmed === false) out.unconfirmed++;
+      continue;
+    }
     const earlier = doneReads.get(p.id) ?? [];
     const first = !fullReadDone(p.platform, earlier);
     const e = readEstimate(p.platform, first);
     if (e.unpricedCheck) out.unpriced++;
     // A profile read before, but never in full (its reels run came later), gets its full read this week even after its weekly one.
-    out.reads.push({ client_id: clientId, profile_id: p.id, platform: p.platform, handle: p.handle, first, usd: Math.round(e.usd * 10_000) / 10_000, ...(first && earlier.length ? { refill: true } : {}) });
+    out.reads.push({ client_id: clientId, profile_id: p.id, platform: p.platform, handle: p.handle, first, usd: Math.round(e.usd * 10_000) / 10_000, ...(first && earlier.length ? { refill: true } : {}), ...(p.confirmed === false ? { recheck: true } : {}) });
   }
   return out;
 }
@@ -261,7 +279,7 @@ async function queueReads(db: Db, reads: PlannedRead[], now: Date, dryRun: boole
   if (dryRun || !reads.length) return 0;
   const week = isoWeek(now);
   const rows = reads.map((r, i) => ({
-    kind: "social_read", client_id: r.client_id, dedupe_key: `social_read:${r.profile_id}:${week}${r.refill ? ":full" : ""}`, priority: 60,
+    kind: "social_read", client_id: r.client_id, dedupe_key: `social_read:${r.profile_id}:${week}${r.refill ? ":full" : ""}${r.recheck ? ":recheck" : ""}`, priority: 60,
     // Spread over a few minutes so one tick does not start every run at once.
     available_at: new Date(now.getTime() + Math.floor((offset + i) / 4) * 60_000).toISOString(), payload: { profile_id: r.profile_id },
   }));

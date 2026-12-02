@@ -63,7 +63,7 @@ import { PostVisual, postType, usePostPreviews, type PostPreview } from "@/compo
 import { useInsightFeedback } from "@/hooks/useInsightFeedback";
 import { measuredEngagements } from "@/lib/trendEngagement";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
-import { Prose } from "@/components/ui/prose";
+import { Prose, SummaryPoints } from "@/components/ui/prose";
 import { Section, SectionNav } from "@/components/ui/section";
 import { ReportDecks } from "@/components/reports/ReportDecks";
 import { IndustryTrendsSection } from "@/components/reports/IndustryTrendsSection";
@@ -580,10 +580,8 @@ export default function ReportView() {
                           </div>
                         )}
                         {summary && (
-                          <div className="space-y-1">
-                            <Prose text={formatNumbersInText(summary)} className="t-secondary" />
-                            {summaryBasis && <p className="t-secondary">Based on {summaryBasis}.</p>}
-                          </div>
+                          // A headline over its points, as the competitive report's summary (SummaryPoints).
+                          <SummaryPoints items={[{ text: formatNumbersInText(summary), basedOn: summaryBasis }]} />
                         )}
                       </div>
                     )}

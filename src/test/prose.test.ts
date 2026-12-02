@@ -36,6 +36,15 @@ describe("splitSentences", () => {
     ]);
   });
 
+  // Bader Law, 2 Dec 2026: "12.9x its usual per post. That one post…" stayed one sentence, because "post." ends in
+  // "st." and the abbreviation "St." matched inside the word. Only a whole word is an abbreviation.
+  it("breaks after a word that only ends like an abbreviation", () => {
+    expect(splitSentences("It drew 12.9x its usual per post. That one post drove the jump.")).toHaveLength(2);
+    expect(splitSentences("Sales grew in Mexico. Reach held.")).toHaveLength(2);
+    expect(splitSentences("It leads on volume. Next is TopDog Law.")).toHaveLength(2);
+    expect(splitSentences("See St. Louis and Acme Co. Ltd. today.")).toHaveLength(1);
+  });
+
   it("does not break mid-clock or mid-percentage", () => {
     expect(splitSentences("Posting peaks at 18:00 UTC (17/31 posts; 55%) every week.")).toHaveLength(1);
   });

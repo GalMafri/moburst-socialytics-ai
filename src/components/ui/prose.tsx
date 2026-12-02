@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { reflowParagraph, withoutUrls } from "@/lib/prose";
+import { reflowParagraph, summaryPoints, withoutUrls } from "@/lib/prose";
 import { nameifyDomains } from "@/lib/companyName";
 
 /**
@@ -100,6 +100,46 @@ export function Prose({ text, className, cards = true }: { text: string | null |
         <Paragraph key={i} text={p} />
       ))}
     </div>
+  );
+}
+
+/**
+ * A report's executive summary, read as points (Lital, 2 Dec 2026: Bader Law's
+ * competitive summary "shows as one big block of text"). Prose keeps a
+ * paragraph under 300 characters whole, and the summary's paragraphs are three
+ * or four sentences of figures just under that, each with its "Based on" line
+ * straight after it: one grey slab. Here every paragraph is a row of its own,
+ * its first sentence (or its label) as the headline and each sentence after it
+ * a bullet, the "Based on" line last in a quieter size, a hairline between
+ * rows. The words are the report's, unchanged (summaryPoints).
+ */
+export function SummaryPoints({ items, className }: { items: Array<{ text: string; basedOn?: string | null }>; className?: string }) {
+  const rows = items.flatMap((item) => {
+    const points = summaryPoints(nameifyDomains(String(item.text ?? "")));
+    return points.map((p, i) => ({ ...p, basedOn: i === points.length - 1 ? item.basedOn ?? "" : "" }));
+  });
+  if (!rows.length) return null;
+  return (
+    <ul className={cn("divide-y divide-[rgba(255,255,255,0.06)]", className)}>
+        {rows.map((row, i) => (
+          <li key={i} className="space-y-2 py-4 first:pt-0 last:pb-0">
+            {row.lead && <p className="t-body font-semibold text-white max-w-[66ch]">{row.label ? row.lead : <Figures text={row.lead} />}</p>}
+            {row.points.length > 1 ? (
+              <ul className="space-y-1.5">
+                {row.points.map((point, j) => (
+                  <li key={j} className="t-body flex gap-3 max-w-[66ch]">
+                    <span aria-hidden className="text-[#b9e045]">•</span>
+                    <span className="min-w-0"><Figures text={point} /></span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              row.points.map((point, j) => <p key={j} className="t-body max-w-[66ch]"><Figures text={point} /></p>)
+            )}
+            {row.basedOn && <p className="t-label">Based on {row.basedOn}.</p>}
+          </li>
+        ))}
+    </ul>
   );
 }
 

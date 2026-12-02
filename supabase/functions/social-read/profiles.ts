@@ -158,6 +158,9 @@ export interface StoredProfile {
   confirmed_reason: string | null;
   last_read_at: string | null;
   last_read_status: string | null;
+  /** When the profile's record was last checked, and when its confirmation last changed (readJob.ts recordProfile). */
+  checked_at?: string | null;
+  confirmed_at?: string | null;
   /** When the competitor's real profile was searched for in place of this handle (competitorSearch.ts). */
   searched_at?: string | null;
 }
@@ -205,7 +208,7 @@ export function profileChanges(wanted: WantedProfile[], stored: StoredProfile[],
   return { insert, update };
 }
 
-const PROFILE_COLUMNS = "id, client_id, competitor_id, platform, handle, url, handle_source, active, confirmed, confirmed_reason, last_read_at, last_read_status, searched_at";
+const PROFILE_COLUMNS = "id, client_id, competitor_id, platform, handle, url, handle_source, active, confirmed, confirmed_reason, last_read_at, last_read_status, searched_at, checked_at, confirmed_at";
 
 export async function storedProfiles(db: Db, clientId: string): Promise<StoredProfile[]> {
   const { data, error } = await db.from("social_profiles").select(PROFILE_COLUMNS).eq("client_id", clientId);
