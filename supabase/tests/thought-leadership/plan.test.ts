@@ -257,6 +257,50 @@ describe("planPrompt puts the person first", () => {
     expect(thin).toMatch(/headline/i);
     expect(planPrompt(input)).not.toMatch(/only 12 posts/i);
   });
+
+  // Owner, 2 Dec 2026: ideas follow what the person and the team asked for in their edits and notes.
+  it("carries the person's learned preferences, so ideas follow their likes and dislikes", () => {
+    const p = planPrompt({ ...input, preferences: ["Never write about crypto", "Favour stories from running the incident desk"] });
+    expect(p).toMatch(/learned from their edits and notes/i);
+    expect(p).toContain("Never write about crypto");
+    expect(p).toContain("Favour stories from running the incident desk");
+    expect(planPrompt(input)).not.toMatch(/edits and notes/i);
+  });
+});
+
+// Owner, 2 Dec 2026: the plan also learns from what the person's own posts show performs, concretely.
+describe("planPrompt uses what performs, concretely", () => {
+  const input = {
+    name: "Dana Levi", headline: "CISO at Acme", role: "CISO", company: "Acme", voice: null, field: [], usedAngles: [], slots: SLOTS, postCount: 40, options: OPTIONS,
+    topics: [{ name: "Zero trust", state: "learned" }, { name: "Hiring", state: "learned" }],
+  };
+  const performance = [
+    "Posts about Zero trust get about twice the usual engagement. (6 posts)",
+    "Posts about Hiring get about 60% less engagement than usual. (5 posts)",
+    "Short posts (under 300 characters) get about 80% less engagement than usual. (9 posts)",
+    "Carousels get about 2.5 times the usual engagement. (5 posts)",
+    "Articles get about 87% less engagement than usual. (5 posts)",
+  ];
+
+  it("turns each statement into what to plan more or less of", () => {
+    const p = planPrompt({ ...input, performance });
+    for (const s of performance) expect(p).toContain(s);
+    expect(p).toMatch(/Plan more pieces on "Zero trust"[^\n]*at least 1 of the 3 pieces/);
+    expect(p).toMatch(/Plan at most one piece on "Hiring"/);
+    expect(p).toMatch(/300 characters or more/);
+    expect(p).toMatch(/show well as a graphic/i);
+    expect(p).toMatch(/article dates?[^\n]*strongest claim[^\n]*"Zero trust"/i);
+    expect(p).toMatch(/never (state|quote)[^\n]*figures?/i);
+  });
+
+  it("says nothing about articles when the plan has no article date", () => {
+    const p = planPrompt({ ...input, performance, slots: SLOTS.filter((s) => s.kind === "post") });
+    expect(p).not.toMatch(/article dates?/i);
+  });
+
+  it("says nothing about performance when there is none", () => {
+    expect(planPrompt({ ...input, performance: [] })).not.toMatch(/performs/i);
+  });
 });
 
 const item = (o: Record<string, unknown>) => ({ kind: "post", date: "2026-12-01", topic: "Zero trust", angle: "An angle", why_now: "Because", proof: "P1", ...o });
@@ -545,5 +589,41 @@ describe("runTlPlan", () => {
     const o = await runTlPlan(m.db, job(), deps(ask));
     expect(o.status).toBe("queued");
     expect(m.rows("tl_pieces")).toHaveLength(0);
+  });
+
+  it("plans from the person's learned preferences (likes and dislikes from edits and notes)", async () => {
+    const m = seed({
+      person: {
+        preferences: {
+          items: [
+            { id: "pref-1", pattern_type: "topics", pattern_description: "Wants no more posts about crypto", times_confirmed: 2, source: "tl_signal", last_confirmed_at: daysAgo(3) },
+            { id: "pref-2", pattern_type: "tone", pattern_description: "No exclamation marks", times_confirmed: 1, source: "tl_signal", last_confirmed_at: daysAgo(1) },
+            { id: "pref-3", pattern_type: "tone", pattern_description: "  ", times_confirmed: 1, source: "tl_signal", last_confirmed_at: daysAgo(1) },
+          ],
+        },
+      },
+    });
+    const { ask, calls } = fakeAsk();
+    await runTlPlan(m.db, job(), deps(ask));
+    const p = promptOf(calls[0].body);
+    expect(p).toContain("Wants no more posts about crypto");
+    expect(p).toContain("No exclamation marks");
+    expect(p).toMatch(/learned from their edits and notes/i);
+  });
+
+  it("plans from what performs when the person's performance is enough, and says nothing about it when it is not", async () => {
+    const statements = [{ text: "Posts about Zero trust get about twice the usual engagement.", posts: 6 }, { text: "Short posts (under 300 characters) get about 80% less engagement than usual.", posts: 9 }];
+    const enough = seed({ person: { performance: { enough: true, statements } } });
+    const a = fakeAsk();
+    await runTlPlan(enough.db, job(), deps(a.ask));
+    const p = promptOf(a.calls[0].body);
+    expect(p).toContain("Posts about Zero trust get about twice the usual engagement. (6 posts)");
+    expect(p).toMatch(/Plan more pieces on "Zero trust"/);
+    expect(p).toMatch(/300 characters or more/);
+
+    const thin = seed({ person: { performance: { enough: false, statements } } });
+    const b = fakeAsk();
+    await runTlPlan(thin.db, job(), deps(b.ask));
+    expect(promptOf(b.calls[0].body)).not.toMatch(/performs/i);
   });
 });

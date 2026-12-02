@@ -13,7 +13,7 @@ import { carried, must } from "../util.ts";
 import type { PersonPost } from "../reader.ts";
 import { engagement, performanceOf } from "./performance.ts";
 import {
-  anglesPrompt, type LearnPost, lookPrompt, mergeTopics, parseAngles, parseLook, parseTopics, parseVoice, PLATFORM, prefPrompt, readableOps, type Signal,
+  anglesPrompt, type LearnPost, lookPrompt, mergeTopics, parseAngles, parseLook, parseTopics, parseVoice, PLATFORM, prefPrompt, provisionalVoicePrompt, readableOps, type Signal,
   topicChoices, topicsPrompt, voicePosts, voicePrompt,
 } from "./prompts.ts";
 
@@ -50,11 +50,13 @@ export interface PersonVoice {
   examples: Record<string, VoiceExample[]>;
   overall?: PlatformVoice;
   corrections?: unknown;
+  /** A thin history's lower-confidence voice, from fewer than COPY_MIN_POSTS posts and the profile. */
+  provisional?: boolean;
 }
 
 export interface PersonLook { synthesis: DesignStyleSynthesis; reference_paths: string[] }
 
-type Stage = "voice" | "angles" | "topics" | "look" | "finish";
+type Stage = "voice" | "angles" | "topics" | "provisional" | "look" | "finish";
 
 export interface TlLearnState {
   stage: Stage;
@@ -106,13 +108,14 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
       case "voice": return await voiceStage(db, job, deps, person, base, now);
       case "angles": return await anglesStage(db, job, deps, person, base, state, now);
       case "topics": return await topicsStage(db, job, deps, person, base, state, now);
+      case "provisional": return await provisionalStage(db, job, deps, person, base, state, now);
       case "look": return await lookStage(job, deps, person, base, state, now);
       case "finish": return await finish(db, job, deps, person, base, state, now);
       default: return { status: "failed", reason: `Unknown learning stage ${String(state.stage)}.`, payload: { ...base, state: null } };
     }
   } catch (e) {
-    // The look is optional: retried, then skipped (learningFailed).
-    if (!(e instanceof NoAnswer) && state.stage !== "look") throw e;
+    // The look and a provisional voice are optional: retried, then skipped (learningFailed).
+    if (!(e instanceof NoAnswer) && state.stage !== "look" && state.stage !== "provisional") throw e;
     return await learningFailed(db, job, person, base, state, e instanceof Error ? e.message : String(e), now);
   }
 }
@@ -128,6 +131,10 @@ async function learningFailed(db: Db, job: ScheduledJob, person: PersonRow, base
     console.warn(`[thought-leadership] learning ${person.id} kept the old look: ${reason}`);
     const { look: _unjudged, ...rest } = state;
     return next(person, base, { ...rest, stage: "finish" }, now);
+  }
+  if (state.stage === "provisional") {
+    console.warn(`[thought-leadership] learning ${person.id} has no provisional voice: ${reason}`);
+    return next(person, base, { ...state, stage: "look", voice: null }, now);
   }
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] learning ${person.id} failed: ${reason}`);
@@ -204,7 +211,29 @@ async function topicsStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person:
   });
   const topics = parseTopics(await call(deps, job, person.client_id, FEATURES.topics, { max_tokens: roomFor(1500), ...userMessage(prompt) }));
   if (!topics.length) throw new NoAnswer("no topic could be read");
-  return next(person, base, { ...state, stage: "look", topics }, now);
+  // The voice stage leaves voice null only for a thin history: it gets a provisional voice, now the topics are known.
+  return next(person, base, { ...state, stage: state.voice == null ? "provisional" : "look", topics }, now);
+}
+
+async function provisionalStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
+  const rows = (await personPosts(db, person.id)).filter((r) => r.published_at);
+  const sample = voicePosts(rows.map(learnPost));
+  const topics = mergeTopics(person.topics, (state.topics ?? []).map((t) => (typeof t === "string" ? { name: t } : t))).filter((t) => t.state !== "dropped").map((t) => t.name);
+  const prompt = provisionalVoicePrompt({ name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, topics, posts: sample });
+  if (!prompt) return next(person, base, { ...state, stage: "look", voice: null }, now);
+  const parsed = parseVoice(await call(deps, job, person.client_id, FEATURES.voice, { max_tokens: roomFor(3000), ...userMessage(prompt) }));
+  const pv = parsed?.linkedin ?? parsed?.overall;
+  if (!pv) throw new NoAnswer("the provisional voice could not be read");
+  const n = sample.length;
+  const best = [...rows].filter((r) => (r.text ?? "").trim().length >= 20).sort((a, b) => engagementOf(b) - engagementOf(a)).slice(0, 3);
+  const voice: PersonVoice = {
+    built_at: now.toISOString(),
+    post_count: n,
+    provisional: true,
+    platforms: { [PLATFORM]: { ...pv, summary: `Provisional, from ${n} post${n === 1 ? "" : "s"} and their profile: ${pv.summary}` } },
+    examples: { [PLATFORM]: best.map((r) => ({ text: (r.text ?? "").trim().slice(0, 600), date: String(r.published_at).slice(0, 10), link: r.url, format: r.format ?? "text" })) },
+  };
+  return next(person, base, { ...state, stage: "look", voice }, now);
 }
 
 const performancePosts = (rows: PostRow[]) =>
@@ -312,7 +341,7 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   return {
     status: "done",
     reason: `Learned from ${rows.length} posts.`,
-    result: { posts: rows.length, voice: !!state.voice, topics: topics.filter((t) => t.state !== "dropped").length, graphics: look?.reference_paths.length ?? 0, statements: perf.statements.length, plan_queued: planQueued },
+    result: { posts: rows.length, voice: !!state.voice, provisional_voice: state.voice?.provisional === true, topics: topics.filter((t) => t.state !== "dropped").length, graphics: look?.reference_paths.length ?? 0, statements: perf.statements.length, plan_queued: planQueued },
     payload: { ...base, state: null },
   };
 }

@@ -287,6 +287,95 @@ describe("runTlDraft", () => {
     expect(calls[0].prompt).toContain("Incident response at scale");
   });
 
+  // Owner, 2 Dec 2026: drafts also learn from what the person's own posts show performs.
+  describe("what performs in the person's posts", () => {
+    const PERFORMANCE = {
+      enough: true, posts: 60,
+      statements: [
+        { text: "Short posts (under 300 characters) get about 80% less engagement than usual.", posts: 9 },
+        { text: "Carousels get about twice the usual engagement.", posts: 6 },
+        { text: "Articles get about 87% less engagement than usual.", posts: 5 },
+        { text: "Posts about Hiring get about 60% less engagement than usual.", posts: 7 },
+      ],
+    };
+    const LONG_POST = post(
+      "I stopped trusting alert counts.",
+      [
+        "For two years our incident desk reported how many alerts it closed each week, and every report looked like progress.",
+        "Then a quiet Tuesday outage taught me that the busiest weeks were often the worst ones, because nobody could tell a real fire from noise.",
+        "So we started timing every response from the first page to the fix, and we put that single number at the top of the weekly review.",
+        "When we did it, we cut response time by 40 percent, and the arguments about which alerts mattered mostly stopped on their own.",
+      ].join("\n\n"),
+    );
+
+    it("gives the writer and the check the format and length statements, with a rule never to state their figures, and no topic statement", async () => {
+      const m = seed({ person: { performance: PERFORMANCE } });
+      const { ask, calls } = fakeAsk([LONG_POST, PASS]);
+      await drive(m, job(), deps(ask), calls);
+      const write = calls[0].prompt;
+      expect(write).toContain("Short posts (under 300 characters) get about 80% less engagement than usual.");
+      expect(write).toContain("Carousels get about twice the usual engagement.");
+      expect(write).not.toContain("Posts about Hiring");
+      expect(write).toMatch(/never state[^\n]*figures?/i);
+      expect(write).toMatch(/more than 300 characters/i);
+      const check = calls.find((c) => c.feature === DRAFT_FEATURES.check)!.prompt;
+      expect(check).toContain("Short posts (under 300 characters) get about 80% less engagement than usual.");
+    });
+
+    it("says nothing about performance when the person's posts are not enough to tell", async () => {
+      const m = seed({ person: { performance: { ...PERFORMANCE, enough: false } } });
+      const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+      await drive(m, job(), deps(ask), calls);
+      for (const c of calls) expect(c.prompt).not.toMatch(/engagement than usual|performs/i);
+    });
+
+    it("rewrites once a post whose length the person's posts show does worse, without a model call to find it", async () => {
+      const m = seed({ person: { performance: PERFORMANCE } });
+      const { ask, calls } = fakeAsk([GOOD_POST, LONG_POST, PASS]);
+      const outs = await drive(m, job(), deps(ask), calls);
+      expect(outs.at(-1)).toMatchObject({ status: "done" });
+      expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+      expect(calls[1].prompt).toMatch(/short post[^\n]*do(es)? worse/i);
+      expect(calls[1].prompt).toMatch(/300 to 1,200 characters/);
+      expect(String(piece(m).body)).toContain("quiet Tuesday outage");
+    });
+
+    it("leaves a post's length alone when no length statement says it does worse", async () => {
+      const m = seed({ person: { performance: { ...PERFORMANCE, statements: PERFORMANCE.statements.slice(1) } } });
+      const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+      await drive(m, job(), deps(ask), calls);
+      expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    });
+
+    it("tells an article's outline that the person's articles do worse than their posts", async () => {
+      const m = seed({ person: { performance: PERFORMANCE }, piece: { kind: "article" } });
+      const { ask, calls } = fakeAsk([outline(), sections(), PASS]);
+      await drive(m, job(), deps(ask), calls);
+      expect(calls[0].prompt).toContain("Articles get about 87% less engagement than usual.");
+      expect(calls[0].prompt).toMatch(/title and (the )?opening claim/i);
+    });
+  });
+
+  // Owner, 2 Dec 2026: a thin-history person (Neria, 4 posts) is written from their own provisional voice, never the company's.
+  it("writes a person with a provisional voice from it and their own posts, never the company's voice", async () => {
+    const provisional = {
+      built_at: daysAgo(1), post_count: 3, provisional: true,
+      platforms: { LinkedIn: { summary: "Provisional, from 3 posts and their profile: Short, plain, first person, ends with a question.", opening: "A plain claim", length: "Short", structure: "", emoji: "not shown yet", hashtags: "not shown yet", cta: "Asks a question", person: "I", formality: "Plain", phrases: [] } },
+      examples: { LinkedIn: [{ text: POST_TEXT, date: "2026-11-10", link: null, format: "text" }] },
+    };
+    const m = seed({ person: { voice: provisional } });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    const p = calls[0].prompt;
+    expect(p).toContain("Short, plain, first person, ends with a question.");
+    expect(p).toMatch(/provisional/i);
+    expect(p).toMatch(/lower-confidence/i);
+    expect(p).toContain(POST_TEXT);
+    expect(p).toContain("No exclamation marks");
+    expect(p).not.toContain("Confident and calm");
+    expect(p).toMatch(/never [^\n]*invent/i);
+  });
+
   it("gives the check only the draft, the proof and the used angles: never the plan's reasoning or this piece's own angle", async () => {
     const m = seed({ pieces: [{ id: "piece-2", person_id: "p2", client_id: "c1", kind: "post", status: "published", angle: "Sam's colleague angle", planned_for: "2026-11-20", created_at: daysAgo(20), hook: "x", body: "Something else entirely about hiring.", hashtags: [] }] });
     const { ask, calls } = fakeAsk([GOOD_POST, PASS]);

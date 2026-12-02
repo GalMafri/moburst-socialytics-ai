@@ -34,12 +34,19 @@ const FORMAT_LABEL: Record<string, string> = {
 
 const WORDS_FORMATS: ReadonlySet<string> = new Set(["text", "image", "carousel"]);
 
-function lengthBand(text: string): string {
+export type LengthBand = "short" | "medium" | "long";
+
+export const LENGTH_LABEL: Record<LengthBand, string> = {
+  short: "Short posts (under 300 characters)", medium: "Medium-length posts (300 to 1,200 characters)", long: "Long posts (over 1,200 characters)",
+};
+
+/** The length band a post's words fall in, as performanceOf states it. */
+export function lengthBandOf(text: string): LengthBand {
   const n = text.trim().length;
-  if (n < 300) return "Short posts (under 300 characters)";
-  if (n <= 1200) return "Medium-length posts (300 to 1,200 characters)";
-  return "Long posts (over 1,200 characters)";
+  return n < 300 ? "short" : n <= 1200 ? "medium" : "long";
 }
+
+const lengthBand = (text: string): string => LENGTH_LABEL[lengthBandOf(text)];
 
 function howMuch(multiple: number): string {
   if (multiple >= 1.75) {
@@ -84,4 +91,41 @@ export function performanceOf(posts: PerformancePost[], now: Date): Performance 
     .slice(0, MAX_STATEMENTS)
     .map((b) => ({ text: `${b.label} get ${howMuch(Math.exp(b.m))}.`, posts: b.posts }));
   return { statements, enough: true };
+}
+
+/**
+ * The statements of a stored performance (tl_people.performance) the plan and the draft may use: none unless it was
+ * enough to tell, so a person with too few posts is told nothing about what performs.
+ */
+export function performanceStatements(p: unknown): Array<{ text: string; posts?: number }> {
+  const v = (p && typeof p === "object" ? p : {}) as { enough?: unknown; statements?: unknown };
+  if (v.enough !== true || !Array.isArray(v.statements)) return [];
+  return (v.statements as Array<{ text?: unknown; posts?: unknown }>).flatMap((s) =>
+    typeof s?.text === "string" && s.text.trim() ? [{ text: s.text.trim(), ...(typeof s.posts === "number" ? { posts: s.posts } : {}) }] : []
+  );
+}
+
+export interface StatementRead { dimension: "format" | "length" | "topic"; subject: string; better: boolean }
+
+const FORMAT_OF = new Map(Object.entries(FORMAT_LABEL).map(([k, v]) => [v.toLowerCase(), k]));
+const LENGTH_OF = new Map((Object.entries(LENGTH_LABEL) as Array<[LengthBand, string]>).map(([k, v]) => [v.toLowerCase(), k]));
+
+/**
+ * What one statement says, read from its words (stored rows hold only the words): its dimension, its subject (a
+ * format key, a length band or a topic) and whether it does better than usual. Null for words it cannot read.
+ * A trailing "(N posts)" is allowed.
+ */
+export function readStatement(text: string): StatementRead | null {
+  const m = /^(.+?) get (about .+?)\.?(?:\s*\(\d+ posts?\))?$/.exec(text.trim());
+  if (!m) return null;
+  const how = m[2];
+  const better = /more engagement|times the usual|twice the usual/.test(how);
+  if (!better && !/less engagement|half the usual/.test(how)) return null;
+  const label = m[1].trim();
+  const topic = /^Posts about (.+)$/.exec(label);
+  if (topic) return { dimension: "topic", subject: topic[1].trim(), better };
+  const length = LENGTH_OF.get(label.toLowerCase());
+  if (length) return { dimension: "length", subject: length, better };
+  const format = FORMAT_OF.get(label.toLowerCase()) ?? (/^(\S+) posts$/i.exec(label)?.[1].toLowerCase() ?? null);
+  return format ? { dimension: "format", subject: format, better } : null;
 }

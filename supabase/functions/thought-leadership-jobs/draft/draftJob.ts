@@ -14,9 +14,10 @@ import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
 import { articleMarkdown } from "../common.ts";
 import { maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
 import {
-  type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline, parsePost,
-  parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
+  type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
+  parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
 } from "./prompt.ts";
+import { performanceStatements } from "../learn/performance.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -56,7 +57,7 @@ interface PieceRow {
 
 interface PersonRow {
   id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; expertise: string | null; about: string | null;
-  voice: (Partial<SocialVoice> & { corrections?: unknown }) | null; preferences: unknown;
+  voice: (Partial<SocialVoice> & { corrections?: unknown; provisional?: boolean }) | null; preferences: unknown; performance: unknown;
 }
 
 const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, image_source, claim_job_id";
@@ -187,7 +188,7 @@ class Context {
 
   private async loadPerson(): Promise<PersonRow> {
     if (this.person) return this.person;
-    const p = must(await this.db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, voice, preferences").eq("id", this.piece.person_id).maybeSingle(), "read the person") as PersonRow | null;
+    const p = must(await this.db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, voice, preferences, performance").eq("id", this.piece.person_id).maybeSingle(), "read the person") as PersonRow | null;
     if (!p) throw new Error("Could not read the person.");
     return (this.person = p);
   }
@@ -210,20 +211,36 @@ class Context {
     return this.piece.kind === "article" ? DRAFT_FEATURES.article : DRAFT_FEATURES.post;
   }
 
+  private performance(person: PersonRow): string[] {
+    return performanceStatements(person.performance).map((s) => s.text);
+  }
+
+  private async ownPosts(person: PersonRow, name: string): Promise<string> {
+    const posts = (must(await this.db.from("tl_person_posts").select("text, published_at").eq("person_id", person.id), "read the posts") ?? []) as
+      Array<{ text: string | null; published_at: string | null }>;
+    return ownPostsBlock(name, posts.filter((p) => p.text?.trim()).sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? ""))).map((p) => p.text!));
+  }
+
   private async voiceBlock(person: PersonRow): Promise<string> {
     const name = person.full_name?.trim() || "the person";
     const preferences = preferencesOf(person.preferences);
     const corrections = correctionLines(person.voice?.corrections);
     const own = ownVoice(person.voice);
     let block: string;
-    if (own) {
+    if (own && person.voice?.provisional === true) {
+      // A thin history (learn's provisional voice): their own, lower-confidence voice and the posts it came from, never the company's.
+      block = [
+        `${name}'s voice below is provisional: learned from only ${own.post_count} post${own.post_count === 1 ? "" : "s"} and their profile, so it is lower-confidence. Write as ${name}, in the first person ("I"), from it and from their own posts. Where it says "not shown yet", write plainly, as ${name} would speak to peers; never borrow a company's voice and never invent anything about ${name}.`,
+        await this.ownPosts(person, name),
+        voicePromptBlock({ brand: name, preferences, social: own, briefTone: null }, { platforms: [PLATFORM] }),
+      ].filter(Boolean).join("\n\n");
+    } else if (own) {
       block = voicePromptBlock({ brand: name, preferences, social: own, briefTone: null }, { platforms: [PLATFORM] });
     } else {
-      // Too few posts for a learned voice: the posts they have lead, the company's voice only fills in the tone.
+      // No voice at all (nothing written to learn from, or not learned since provisional voices began): the posts they
+      // have lead, the company's voice only fills in the tone.
       const company = await (this.deps.loadVoice ?? loadClientVoice)(this.db, this.job.client_id, this.now);
-      const posts = (must(await this.db.from("tl_person_posts").select("text, published_at").eq("person_id", person.id), "read the posts") ?? []) as
-        Array<{ text: string | null; published_at: string | null }>;
-      const sample = ownPostsBlock(name, posts.filter((p) => p.text?.trim()).sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? ""))).map((p) => p.text!));
+      const sample = await this.ownPosts(person, name);
       const brand = company.brand || "the company";
       block = [
         sample
@@ -243,6 +260,7 @@ class Context {
       name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
       voiceBlock: await this.voiceBlock(person),
       kind: this.piece.kind, topic: this.piece.topic, angle: this.piece.angle, whyNow: this.piece.why_now, proof: snapshot,
+      performance: this.performance(person),
     };
   }
 
@@ -317,6 +335,8 @@ class Context {
         ? `These figures are not stated in the proof quotes: ${unbacked.join(", ")}. Remove them, or use only figures the quotes state.`
         : `This is an opinion piece: it may state no percentages, amounts or numbers of 10 or more (years and counts under 10 are fine). Remove: ${unbacked.join(", ")}.`);
     }
+    const length = lengthProblem(name, draft, this.performance(person));
+    if (length) problems.push(length);
     if (draft.kind === "article") {
       if (draft.seo_title.length > SEO_TITLE_MAX) problems.push(`The SEO title is ${draft.seo_title.length} characters; keep it to ${SEO_TITLE_MAX} or fewer.`);
       if (draft.seo_description.length > SEO_DESCRIPTION_MAX) problems.push(`The SEO description is ${draft.seo_description.length} characters; keep it to ${SEO_DESCRIPTION_MAX} or fewer.`);
@@ -356,7 +376,7 @@ class Context {
       colleaguePieces: others.filter((p) => p.person_id !== person.id),
       discarded: others.filter((p) => p.person_id === person.id && p.status === "discarded"),
     });
-    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used), ANSWER.check));
+    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person)), ANSWER.check));
     if (!verdict) throw new NoAnswer("the check could not be read");
     const passed = verdict.new_view && verdict.sounds_like;
     if (!passed && !state.check_rewritten) {
