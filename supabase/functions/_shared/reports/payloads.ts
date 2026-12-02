@@ -11,7 +11,7 @@
 
 import { readsPublicly } from "../competitive/publicFeed.ts";
 import { defaultSproutCustomerId } from "../sprout/customer.ts";
-import { competitiveReportQuality } from "../competitive/reportEvidence.ts";
+import { competitiveReportQuality, fetchNewestReadyCompetitive } from "../competitive/reportEvidence.ts";
 import { readShownInsights, shownCompetitive, type ShownInsightsRow } from "./shownFields.ts";
 import { type CompetitiveLearning, editedSuggestion, learningLines, type SuggestionEdit } from "../competitive/suggestionEdits.ts";
 /**
@@ -179,17 +179,20 @@ export async function buildSocialPayload(args: {
   if (profilesError) throw readFailed("the client's Sprout profiles", profilesError);
   // The newest finished analysis that passed its checks. A held one is never
   // context (clients never see it), so the report reads the previous good one.
-  const completeRuns = async (id?: string): Promise<Array<{ id: string; created_at: string; report_data: unknown }>> => {
-    let q = supabase.from("competitive_reports").select("id, created_at, report_data").eq("client_id", client.id).eq("status", "complete");
-    if (id) q = q.eq("id", id);
-    const { data, error } = await q.order("created_at", { ascending: false }).limit(id ? 1 : 12);
-    if (error) throw error;
-    return data || [];
-  };
+  // QA 2 Dec 2026, R1-04: read page by page until a ready one, as every page
+  // does; a fixed 12 newest rows could all be held and hide the ready one.
+  type CompleteRun = { id: string; created_at: string; report_data: unknown };
+  const completeRuns = () => supabase.from("competitive_reports").select("id, created_at, report_data").eq("client_id", client.id).eq("status", "complete");
   const passed = (r: { report_data: unknown }) => competitiveReportQuality(r.report_data).ready;
-  const pinned = args.competitiveReportId ? await completeRuns(args.competitiveReportId) : null;
-  if (pinned && !pinned.length) throw new Error("The required competitive report is not complete for this client.");
-  const latestCompetitive = (pinned ?? []).find(passed) ?? (await completeRuns()).find(passed) ?? null;
+  let pinned: CompleteRun[] | null = null;
+  if (args.competitiveReportId) {
+    const { data, error } = await completeRuns().eq("id", args.competitiveReportId).limit(1);
+    if (error) throw error;
+    pinned = data || [];
+    if (!pinned!.length) throw new Error("The required competitive report is not complete for this client.");
+  }
+  const latestCompetitive: CompleteRun | null = (pinned ?? []).find(passed)
+    ?? (await fetchNewestReadyCompetitive<CompleteRun>((from, to) => completeRuns().order("created_at", { ascending: false }).order("id").range(from, to))).row;
   const { data: feedback, error: feedbackError } = await supabase
     .from("competitive_insight_feedback")
     .select("insight_key, verdict, gap_text, edited")

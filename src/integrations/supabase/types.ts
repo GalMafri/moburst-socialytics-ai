@@ -6502,6 +6502,7 @@ export type Database = {
           report_id: string
           requested_at: string
           runs: number
+          scheduled: boolean
           status: string
         }[]
       }

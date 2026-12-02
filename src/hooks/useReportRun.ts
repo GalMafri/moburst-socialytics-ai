@@ -16,7 +16,10 @@ import { STUCK_AFTER_MINUTES } from "@/lib/reportRun";
  * A competitive request whose competitors are not tracked yet shows as
  * waiting for tracking, with no time promised.
  * A report a schedule is running counts as running too, so nobody starts a
- * second one beside it.
+ * second one beside it. So does a schedule's run that is open but has made no
+ * report yet (the monthly run waits for the paired competitive analysis on the
+ * 7th): the page says a report for its period is on its way, and run-report
+ * answers a request with that run (QA 2 Dec 2026, R1-01).
  */
 
 export type ReportRunKind = "social" | "competitive";
@@ -32,6 +35,8 @@ export type ReportRunView =
    * starts on its own, so no time is promised.
    */
   | { state: "waiting"; requestedAt: string; range: Range | null }
+  /** A schedule's run is open and has not made its report yet: a report for its period is on its way. */
+  | { state: "scheduled"; requestedAt: string; range: Range | null }
   /** A report is being made. */
   | { state: "running"; reportId: string; startedAt: string; range: Range | null }
   /** It did not finish, or (competitive) did not pass its checks: it runs again on its own at nextAt. */
@@ -49,6 +54,8 @@ interface RequestRow {
   open: boolean;
   runs: number | null;
   next_at: string | null;
+  /** The row is a schedule's open run, not a person's request. */
+  scheduled?: boolean | null;
 }
 interface RunningRow { id: string; created_at: string; date_range_start: string | null; date_range_end: string | null }
 
@@ -65,6 +72,7 @@ export function runView(request: RequestRow | null, running: RunningRow | null, 
   if (request?.open) {
     const range = rangeOf(request.range_start, request.range_end);
     if (request.report_id) return { state: "running", reportId: request.report_id, startedAt: request.requested_at, range };
+    if (request.scheduled) return { state: "scheduled", requestedAt: request.requested_at, range };
     // A competitive request parked with no report: the dispatch waits for tracking (dispatch.ts), whatever it tried before.
     if (kind === "competitive" && (request.status === "waiting" || request.status === "blocked")) return { state: "waiting", requestedAt: request.requested_at, range };
     if ((request.runs ?? 0) > 0 && request.next_at && Date.parse(request.next_at) > Date.now()) return { state: "again", nextAt: request.next_at, range };

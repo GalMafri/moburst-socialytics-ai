@@ -43,7 +43,7 @@ function db(tables: Record<string, unknown[]>) {
       const rows = tables[table] ?? [];
       // deno-lint-ignore no-explicit-any
       const q: any = {};
-      for (const op of ["select", "eq", "neq", "in", "order", "limit"]) q[op] = () => q;
+      for (const op of ["select", "eq", "neq", "in", "order", "limit", "range"]) q[op] = () => q;
       q.maybeSingle = async () => ({ data: rows[0] ?? null, error: null });
       q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok);
       return q;

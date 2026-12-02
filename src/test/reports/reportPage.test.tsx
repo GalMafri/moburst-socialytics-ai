@@ -30,8 +30,10 @@ vi.mock("@/integrations/supabase/client", () => ({
     from: (table: string) => {
       let single = false;
       let win: [number, number] | null = null;
+      let before: string | null = null;
       const q: any = {
         select: () => q, neq: () => q, in: () => q, is: () => q, order: () => q,
+        lte: (_col: string, at: string) => { before = at; return q; },
         limit: (n: number) => { win = [0, n - 1]; return q; },
         range: (from: number, to: number) => { win = [from, to]; return q; },
         eq: (col: string, val: unknown) => { f.eqs.push([table, col, val]); return q; },
@@ -41,7 +43,8 @@ vi.mock("@/integrations/supabase/client", () => ({
             f.reportReads += 1;
             if (f.reportFail) return Promise.resolve({ data: null, error: { message: "network down" } }).then(resolve, reject);
           }
-          const rows = table === "competitive_reports" && win ? f.competitive.slice(win[0], win[1] + 1) : f.competitive;
+          const made = before ? f.competitive.filter((r: any) => r.created_at <= before!) : f.competitive;
+          const rows = table === "competitive_reports" && win ? made.slice(win[0], win[1] + 1) : made;
           const data = table === "reports" && single ? f.report : table === "competitive_reports" ? rows : single ? null : [];
           return Promise.resolve({ data, error: null, count: 0 }).then(resolve, reject);
         },
@@ -125,7 +128,8 @@ describe("report page reads", () => {
   it("includes the newest ready competitive analysis behind a long run of newer held ones", async () => {
     const held = (i: number) => ({ id: `h${i}`, created_at: `2026-11-${String(20 - i).padStart(2, "0")}T00:00:00Z`, report_data: { provider_status: 0, aggregates: { companies: [] } } });
     f.competitive = [...Array.from({ length: 14 }, (_, i) => held(i)), { id: "ready", created_at: "2026-10-01T00:00:00Z", report_data: { aggregates: { companies: [] } } }];
-    f.report = reportRow(baseData({ data_counts: { sprout_top_posts: 4 } }));
+    // A report made after all of them, from before the run recorded which analysis it used (QA 2 Dec 2026, R1-03).
+    f.report = reportRow(baseData({ data_counts: { sprout_top_posts: 4 } }), { created_at: "2026-11-25T08:00:00Z" });
     mount(); await settle();
     await waitFor(() => expect(document.body.textContent).toMatch(/Latest competitive analysis included/));
   });

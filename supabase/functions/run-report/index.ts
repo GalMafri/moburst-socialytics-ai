@@ -26,6 +26,11 @@ import { competitiveRangeError, dayInZone, socialRangeError } from "../_shared/r
 //
 // A report id (an older screen's "Run now" on a run that did not finish)
 // asks for that report's kind and period again, the same way.
+//
+// A schedule's run of the same kind that is open for the client answers a
+// request too, also before it has made its report row (a monthly run waits
+// for the paired competitive analysis on the 7th): a second run beside it
+// would make and pay for the same month twice (QA 2 Dec 2026, R1-01).
 
 import { publicReadsReady } from "../_shared/competitive/publicFeed.ts";
 import { createClient } from "../_shared/supabase.ts";
@@ -103,7 +108,7 @@ Deno.serve(async (req) => {
 
     // An open request, or a report running now, answers this one.
     const waits = waitingFor ? { waiting_for: waitingFor } : {};
-    const existing = await openRequest(admin, clientId, kind);
+    const existing = await openRequest(admin, clientId, kind) ?? await openScheduledRun(admin, clientId, kind);
     if (existing) return json({ ...existing, ...waits });
     const table = kind === "competitive" ? "competitive_reports" : "reports";
     const { data: active } = await admin.from(table).select("id, created_at, date_range_start, date_range_end")
@@ -148,6 +153,30 @@ async function openRequest(admin: any, clientId: string, kind: Kind) {
     .order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (!data) return null;
   return { job_id: data.id, kind, range: data.payload?.range ?? null, requested_at: data.created_at, report_id: data.report_id ?? null, queued: true, resumed: true };
+}
+
+/**
+ * The client's open scheduled run of this kind, waiting or under way, with or
+ * without its report row yet. A scheduled job has no kind of its own: it is
+ * its schedule's report_kind. Its period is the one it recorded, else the one
+ * its schedule gives on the day it runs (run-scheduled-jobs/reports/schedule.ts
+ * rangeForSchedule).
+ */
+// deno-lint-ignore no-explicit-any
+async function openScheduledRun(admin: any, clientId: string, kind: Kind) {
+  const { data } = await admin.from("scheduled_jobs").select("id, created_at, occurrence, report_id, result, report_schedules!inner(report_kind, range_mode)")
+    .eq("kind", "dispatch").eq("client_id", clientId).eq("report_schedules.report_kind", kind).in("status", OPEN)
+    .order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (!data) return null;
+  const range = data.result?.range ?? scheduleRange(data.report_schedules?.range_mode, new Date(data.occurrence ?? data.created_at));
+  return { job_id: data.id, kind, range, requested_at: data.created_at, report_id: data.report_id ?? null, queued: true, resumed: true, scheduled: true };
+}
+
+/** As rangeForSchedule: the previous calendar month, or the first of this month to today. */
+function scheduleRange(mode: string | null | undefined, at: Date): ReportRange {
+  const day = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
+  const y = at.getUTCFullYear(), m = at.getUTCMonth();
+  return mode === "previous_month" ? { start: day(y, m - 1, 1), end: day(y, m, 0) } : { start: day(y, m, 1), end: at.toISOString().slice(0, 10) };
 }
 
 /** The worker runs every minute; asking it now starts the run in seconds. Best effort. */

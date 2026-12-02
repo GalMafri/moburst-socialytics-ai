@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useRealtimeReports } from "@/hooks/useRealtimeReport";
 import { Navigate } from "react-router-dom";
 import { todayInZone } from "@/lib/weekWindow";
-import { newestReadyReport } from "../../supabase/functions/_shared/competitive/reportEvidence";
+import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { socialRangeError } from "../../supabase/functions/_shared/reports/competitiveRange";
 
 // A person's monthly report run. Asking queues it (run-report); the
@@ -83,20 +83,18 @@ export default function RunAnalysis() {
   });
 
   // The latest competitive analysis that passed its checks: the one the
-  // report is built with (payloads.ts reads the same one).
+  // report is built with (payloads.ts reads the same one, the same way).
+  // QA 2 Dec 2026, R1-04: page by page, so held runs never hide a ready one.
   const { data: latestCompetitive } = useQuery({
     queryKey: ["run-competitive-context", id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("competitive_reports")
-        .select("id, created_at, report_data")
-        .eq("client_id", id!)
-        .eq("status", "complete")
-        .order("created_at", { ascending: false })
-        .limit(12);
-      if (error) throw error;
-      return newestReadyReport(data);
-    },
+    queryFn: async () => (await fetchNewestReadyCompetitive((from, to) => supabase
+      .from("competitive_reports")
+      .select("id, created_at, report_data")
+      .eq("client_id", id!)
+      .eq("status", "complete")
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, to))).row,
     enabled: !!id,
   });
 

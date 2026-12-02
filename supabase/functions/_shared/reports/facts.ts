@@ -276,6 +276,9 @@ export function socialFacts(reportData: Any, opts: FactOptions = {}): Fact[] {
     const total = fig.get(`${net}|current|engagements`), count = fig.get(`${net}|posts`);
     if (!net || !valid(value) || !valid(total) || !valid(count) || count <= 0) continue;
     const usual = round1(total / count);
+    // QA 2 Dec 2026, R1-02: a usual that rounds to 0 gives no comparison (it
+    // wrote "Infinityx the platform's usual per post"), so no outlier is drawn.
+    if (usual <= 0) continue;
     // QA 22 Nov 2026 (P47-03): the smoothed ratio decides and scores an
     // outlier; the multiple written is the one its own figures hold (10
     // engagements against 2 per post is 5x), not the smoothed 3.7x.

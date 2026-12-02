@@ -247,10 +247,11 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     expect(c.figures).toMatchObject({ differences: [], onlyReal: [], onlyShadow: [] });
     expect(c.comparison.numbers.differences).toEqual([]);
     expect(c.comparison.text.filter((t) => !t.same)).toEqual(PREVIOUS_MONTH_EDIT);
-    // The stored report (n8n's) kept no post pictures; the app's keeps each one Sprout gave (social.thumbnails.test.ts), and that and the per-network lists by impressions (nodes.ts header) are the only differences.
+    // The stored report (n8n's) kept no post pictures; the app's keeps each one Sprout gave (social.thumbnails.test.ts), and that, the per-network lists by impressions (nodes.ts header)
+    // and the competitive analysis the report was built on (QA 2 Dec 2026, R1-03) are the only differences.
     expect(c.comparison).toMatchObject({ typeMismatches: [], otherDifferences: [], onlyReal: [] });
     expect(c.comparison.onlyShadow.length).toBeGreaterThan(0);
-    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$/.test(k))).toBe(true);
+    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$/.test(k))).toBe(true);
     // The providers were asked what n8n asked them.
     expect(calls.sprout).toEqual(["current", "posts", "previous", "previous_posts"]);
     expect(calls.gamma.filter((c) => c.startsWith("create"))).toHaveLength(1);
@@ -602,5 +603,14 @@ describe("the requests", () => {
   it("are built from the request n8n got, for the Sprout reads too", () => {
     const setupJson = MOBURST.sprout_setup;
     expect(sproutRequests(setupJson, MOBURST.combine).current.body.filters).toEqual(["customer_profile_id.eq(5034995, 5489335, 5719052)", "reporting_period.in(2026-09-01...2026-09-30)"]);
+  });
+});
+
+describe("the competitive analysis a report was built on (QA 2 Dec 2026, R1-03)", () => {
+  it("is recorded on the report as the request carried it, or as none, so the report page shows that one", async () => {
+    const withIt = await run({ mode: "app", reportStatus: "running", request: { ...todaysRequest(), competitive_report_id: "cr-sep" }, tables: TREND_TABLES(), deps: deps({ synthesis: WITH_TRENDS }) });
+    expect(withIt.db.tables.reports[0].report_data.competitive_report_id).toBe("cr-sep");
+    const without = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ synthesis: WITH_TRENDS }) });
+    expect(without.db.tables.reports[0].report_data.competitive_report_id).toBeNull();
   });
 });

@@ -36,8 +36,15 @@ export const PROMPT_EDITS: ReadonlyArray<readonly [string, string]> = [
   ["compare the client against the competitive set where the data supports it (cadence, engagement rate, channel mix, share of voice). (2)", `compare the client against the competitive set where the data supports it (cadence, engagement rate, channel mix, share of voice). ${RATE_NAMING} (2)`],
   [
     "- One claim per field. No preamble, no \"the data shows\", no repeating the client name in every sentence.\n",
-    "- One claim per field. No preamble, no \"the data shows\", no repeating the client name in every sentence.\n- Where you write in English, write American English. Never use an em dash or an en dash.\n",
+    "- One claim per field. No preamble, no \"the data shows\", no repeating the client name in every sentence.\n- Where you write in English, write American English. Never use an em dash or an en dash.\n- Never name a data tool (Sprout, Sprout Social, RivalIQ) in any text you write: say what the figures show.\n",
   ],
+  // QA 2 Dec 2026, L3 and R1-06: the endorsed and suppressed gaps still steer the report, but the team's review is
+  // internal: no client-facing text may narrate it ("No gaps were endorsed this period..."), nor name a data tool.
+  [
+    "were approved by the account team: treat each as a requirement the recommendations must visibly answer at least once, and name it there. suppressed_gaps (if present) were rejected by the team: never propose them or anything equivalent. (4)",
+    "are gaps the team wants answered: treat each as a requirement the recommendations must visibly answer at least once, by acting on the gap itself. suppressed_gaps (if present) are gaps the team ruled out: never propose them or anything equivalent. Both lists are internal working notes. Never mention in any text you write the team's review, endorsement, approval, rejection or suppression of gaps, whether any gap was or was not endorsed, or \"suggested plays\": write about the client's social presence and its competitors only. (4)",
+  ],
+  [" describing how this report responds to the competitive picture, including which endorsed gaps it answers.", " describing how this report responds to the competitive picture."],
   ["- Handle varying brief structures - no predetermined sections", "- Handle varying brief structures: no predetermined sections"],
   ["- Focus on actionable context for content recommendations\n", "- Focus on actionable context for content recommendations\n- Where you write in English, write American English. Never use an em dash or an en dash.\n"],
 ];
@@ -193,7 +200,7 @@ export function synthesisText(json: Any): string {
   const cc = json.competitive_context;
   const competitive = cc
     ? "COMPETITIVE CONTEXT (from the latest competitor analysis of " + (cc.landscape || "the RivalIQ landscape") + ", analyzed " + (cc.analyzed_at || "") + "):\n" + JSON.stringify(cc)
-      + "\n\nUSE IT: (1) In sprout_performance_analysis.key_insights, compare the client against the competitive set where the data supports it (cadence, engagement rate, channel mix, share of voice). " + RATE_NAMING + " (2) pillar_alignment.recommendations and the trend opportunities MUST respond to the competitive picture: the empty posting windows, the winner patterns (in the client's own voice), and the hashtag, format and copy-angle gaps. (3) endorsed_gaps (if present) were approved by the account team: treat each as a requirement the recommendations must visibly answer at least once, and name it there. suppressed_gaps (if present) were rejected by the team: never propose them or anything equivalent. (4) Add a top-level array \"competitive_takeaways\" with 3-5 short, specific sentences (each citing a number or a named competitor) describing how this report responds to the competitive picture, including which endorsed gaps it answers. Do not invent competitor data beyond what is provided.\n\n---\n\n"
+      + "\n\nUSE IT: (1) In sprout_performance_analysis.key_insights, compare the client against the competitive set where the data supports it (cadence, engagement rate, channel mix, share of voice). " + RATE_NAMING + " (2) pillar_alignment.recommendations and the trend opportunities MUST respond to the competitive picture: the empty posting windows, the winner patterns (in the client's own voice), and the hashtag, format and copy-angle gaps. (3) endorsed_gaps (if present) are gaps the team wants answered: treat each as a requirement the recommendations must visibly answer at least once, by acting on the gap itself. suppressed_gaps (if present) are gaps the team ruled out: never propose them or anything equivalent. Both lists are internal working notes. Never mention in any text you write the team's review, endorsement, approval, rejection or suppression of gaps, whether any gap was or was not endorsed, or \"suggested plays\": write about the client's social presence and its competitors only. (4) Add a top-level array \"competitive_takeaways\" with 3-5 short, specific sentences (each citing a number or a named competitor) describing how this report responds to the competitive picture. Do not invent competitor data beyond what is provided.\n\n---\n\n"
     : "";
   const noSprout = Array.isArray(json.sprout?.profiles) && json.sprout.profiles.length
     ? ""
@@ -206,6 +213,7 @@ The page that renders your words already shows the numbers: six KPI tiles with t
 - Write every insight, takeaway and opportunity as a claim of at most 12 words, then a colon, then the evidence in one sentence. Example: "Channel mix is the clearest gap: YouTube took 8 of 24 posts while Reels drove most of the engagement." The report splits on that colon to make a headline, so the claim must stand alone.
 - One claim per field. No preamble, no "the data shows", no repeating the client name in every sentence.
 - Where you write in English, write American English. Never use an em dash or an en dash.
+- Never name a data tool (Sprout, Sprout Social, RivalIQ) in any text you write: say what the figures show.
 - Name a company by its brand name. Where you only have a website, write it as a brand ("reyeslaw.com" becomes "Reyes Law"). Never put a URL in prose.
 - Every recommendation is something the team can start this week: it names the platform, the format, how often, and what to measure.
 
