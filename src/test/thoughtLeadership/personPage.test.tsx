@@ -119,7 +119,9 @@ describe("a person's page", () => {
     // The images carry their own headline: shown whole, never cropped.
     expect(img.className).toMatch(/object-contain/);
     expect(img.className).not.toMatch(/object-cover/);
-    expect(img.parentElement!.className).toMatch(/aspect-square/);
+    // The frame has the images' own 16:9 shape (they are made 2752x1536): no black bars, no crop (2 Dec 2026).
+    expect(img.parentElement!.className).toMatch(/aspect-video/);
+    expect(img.parentElement!.className).not.toMatch(/aspect-square/);
     expect(within(card).getByText("Waiting").closest("div")!.className).toMatch(/text-warning/);
     const other = plan.getByText("What 40k support tickets taught us").closest("button")!;
     expect(within(other).queryByTestId("piece-thumb")).toBeNull();
@@ -134,7 +136,10 @@ describe("a person's page", () => {
     open();
     await screen.findByRole("region", { name: "Figures" });
     const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
-    expect(plan.getAllByRole("list")[0].className).toMatch(/auto-fill/);
+    // Two cards to a row from small screens up, filling the width: a week of two pieces is no longer two narrow
+    // cards and an empty two thirds of the row (2 Dec 2026).
+    expect(plan.getAllByRole("list")[0].className).toMatch(/sm:grid-cols-2/);
+    expect(plan.getAllByRole("list")[0].className).not.toMatch(/auto-fill/);
     const title = plan.getByText(/The case against vanity retention metrics, and what boards/);
     expect(title.className).not.toMatch(/line-clamp|truncate/);
     const ideaCard = title.closest("button")!;
