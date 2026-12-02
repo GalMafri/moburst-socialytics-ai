@@ -323,6 +323,20 @@ describe("runWeekPlan", () => {
     expect(JSON.stringify(m.anthropic.mock.calls[0])).toContain("Facebook");
   });
 
+  // Team sync, 2 Dec 2026: a client set to 7 posts a week got all 7 on one Thursday.
+  it("writes seven posts a week on seven different days, whatever day the planner gave them", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    const thursday = Array.from({ length: 7 }, (_, i) => ({ date: "2026-10-29", platform: "Instagram", posting_time: "12:00", copy: `Post ${i + 1}`, reason_type: "performance", evidence_ids: [] }));
+    m.anthropic.mockResolvedValue({ text: JSON.stringify({ posts: thursday }), raw: {} });
+    const db = fakeDb({ calendar_plans: [plan], clients: [{ ...CLIENT, posting_rhythm: { Instagram: 7 } }] });
+    expect((await runWeekPlan(db, job(), NOW)).status).toBe("done");
+    const rows = db.writes.find((w) => w.table === "calendar_posts" && w.op === "insert")?.value as Array<Record<string, unknown>>;
+    const feed = rows.filter((r) => r.format !== "Story");
+    expect(feed.map((r) => r.post_date).sort()).toEqual(["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01"]);
+    // Each Story keeps its post's day.
+    for (const st of rows.filter((r) => r.format === "Story")) expect(rows.find((r) => r.post_key === st.story_of)?.post_date).toBe(st.post_date);
+  });
+
   it("closes a week that is over quietly, never as a failure", async () => {
     m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
     const db = fakeDb({ calendar_plans: [{ ...plan, week_start: "2026-10-05" }], clients: [CLIENT] });

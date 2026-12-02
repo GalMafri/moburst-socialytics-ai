@@ -366,7 +366,8 @@ describe("parseWeekPlan", () => {
       post({ platform: "Facebook", evidence_ids: ["P1"] }),
       post({ copy: "" }),
     ] }), CTX);
-    expect(posts.map((p) => `${p.post_date} ${p.platform}`)).toEqual(["2026-10-27 Instagram", "2026-10-29 Instagram", "2026-10-27 Facebook"]);
+    // Three posts over seven days take three days (2 Dec 2026): Facebook moves off Instagram's Tuesday to its own usual Wednesday.
+    expect(posts.map((p) => `${p.post_date} ${p.platform}`)).toEqual(["2026-10-27 Instagram", "2026-10-29 Instagram", "2026-10-28 Facebook"]);
   });
 
   it("counts posts people already added toward the rhythm", () => {
@@ -595,5 +596,72 @@ describe("a week's Stories", () => {
       expect(rows.filter((r) => r.format === "Story" && r.story_of).map((r) => r.copy)).toEqual(["IG 0", "IG 1", "IG 2"]);
       expect(rows.filter((r) => r.story_of && r.platform === "Facebook")).toEqual([]);
     });
+  });
+});
+
+// Team sync, 2 Dec 2026: a client set to 7 posts a week got all 7 on one
+// Thursday. The planner's dates are checked in code: a platform posts at most
+// once a day while it has no more posts than days, and no day holds more
+// posts than an even spread needs. Invented brand and posts below.
+describe("spreading the week over its days", () => {
+  const WEEK = { ...CTX, brand: "Hive Goods", monday: "2026-12-07", firstDate: "2026-12-07", existing: [] as WeekContext["existing"] };
+  const DAYS = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+  const reply = (...posts: Array<Record<string, unknown>>) => JSON.stringify({ posts });
+  const on = (date: string, platform: string, n: number) => Array.from({ length: n }, (_, i) => post({ date, platform, copy: `${platform} post ${i + 1}`, evidence_ids: ["P1"], reason_type: "performance" }));
+  const sorted = (posts: PlannedPost[]) => posts.map((p) => p.post_date).sort();
+  const seven = { platform: "Instagram", perWeek: 7, days: ["Thursday"], time: "12:00", average: 7, source: "setting" as const };
+
+  it("puts seven posts a week on seven different days when the planner put them all on one", () => {
+    const posts = parseWeekPlan(reply(...on("2026-12-10", "Instagram", 7)), { ...WEEK, rhythm: [seven] });
+    expect(posts).toHaveLength(7);
+    expect(sorted(posts)).toEqual(DAYS);
+    // The first post keeps the planner's day; the copy and the order stay as the planner wrote them.
+    expect(posts[0]).toMatchObject({ post_date: "2026-12-10", copy: "Instagram post 1", posting_time: "17:00" });
+    expect(posts.map((p) => p.copy)).toEqual(Array.from({ length: 7 }, (_, i) => `Instagram post ${i + 1}`));
+  });
+
+  it("spreads posts of several platforms the planner put on one day", () => {
+    const rhythm = [
+      { platform: "Instagram", perWeek: 3, days: ["Thursday"], time: null, average: 3, source: "setting" as const },
+      { platform: "Facebook", perWeek: 2, days: [], time: null, average: 2, source: "setting" as const },
+      { platform: "LinkedIn", perWeek: 2, days: [], time: null, average: 2, source: "setting" as const },
+    ];
+    const posts = parseWeekPlan(reply(...on("2026-12-10", "Instagram", 3), ...on("2026-12-10", "Facebook", 2), ...on("2026-12-10", "LinkedIn", 2)), { ...WEEK, rhythm });
+    expect(posts).toHaveLength(7);
+    expect(sorted(posts)).toEqual(DAYS);
+  });
+
+  it("keeps the planner's dates when the week is already spread", () => {
+    const posts = parseWeekPlan(reply(post({ date: "2026-12-08" }), post({ date: "2026-12-10" }), post({ date: "2026-12-09", platform: "Facebook", evidence_ids: ["P1"] })), WEEK);
+    expect(posts.map((p) => `${p.post_date} ${p.platform}`)).toEqual(["2026-12-08 Instagram", "2026-12-10 Instagram", "2026-12-09 Facebook"]);
+  });
+
+  it("moves a post to its platform's usual day first", () => {
+    const rhythm = [{ platform: "Instagram", perWeek: 2, days: ["Friday", "Tuesday"], time: null, average: 2, source: "published_8w" as const }];
+    const posts = parseWeekPlan(reply(...on("2026-12-07", "Instagram", 2)), { ...WEEK, rhythm });
+    expect(posts.map((p) => p.post_date)).toEqual(["2026-12-07", "2026-12-11"]);
+  });
+
+  it("uses only the days left in a week that has started, at most two a day for seven posts over four days", () => {
+    const posts = parseWeekPlan(reply(...on("2026-12-10", "Instagram", 7)), { ...WEEK, firstDate: "2026-12-10", rhythm: [seven] });
+    expect(posts).toHaveLength(7);
+    const perDay = new Map<string, number>();
+    for (const p of posts) perDay.set(p.post_date, (perDay.get(p.post_date) ?? 0) + 1);
+    expect([...perDay.keys()].sort()).toEqual(["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
+    expect(Math.max(...perDay.values())).toBe(2);
+  });
+
+  it("leaves the days of posts people added to them, and plans the rest around them", () => {
+    const existing = [{ date: "2026-12-07", platform: "Instagram", copy: "Added by the team" }];
+    const posts = parseWeekPlan(reply(...on("2026-12-07", "Instagram", 6)), { ...WEEK, rhythm: [seven], existing });
+    expect(posts).toHaveLength(6);
+    expect(sorted(posts)).toEqual(DAYS.slice(1));
+  });
+
+  it("tells the planner to spread the week, and never that seven posts usually go on one day", () => {
+    const p = weekPrompt({ ...WEEK, rhythm: [seven] });
+    expect(p).not.toContain("7 posts, usually Thursday");
+    expect(p).toContain("- Instagram: 7 posts, one a day");
+    expect(p).toContain("a platform posts at most once a day");
   });
 });
