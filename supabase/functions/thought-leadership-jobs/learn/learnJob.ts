@@ -200,6 +200,7 @@ async function topicsStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person:
     name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
     pillars: pillarNames(client?.content_pillars), angles, performance: performanceOf(performancePosts(rows), now).statements.map((s) => s.text),
     kept: choices.kept, dropped: choices.dropped, field: field.filter((f) => (f.text ?? "").trim()).map((f) => ({ text: f.text!, why: f.why })),
+    postCount: rows.filter((r) => (r.text ?? "").trim()).length,
   });
   const topics = parseTopics(await call(deps, job, person.client_id, FEATURES.topics, { max_tokens: roomFor(1500), ...userMessage(prompt) }));
   if (!topics.length) throw new NoAnswer("no topic could be read");

@@ -71,19 +71,31 @@ export interface TopicsInput {
   kept: string[];
   dropped: string[];
   field: Array<{ text: string; why: string | null }>;
+  /** The person's posts with text; the angles' count when not given. */
+  postCount?: number;
 }
+
+// Below this many posts, the person's profile carries the topics.
+export const THIN_HISTORY_POSTS = COPY_MIN_POSTS;
 
 export function topicsPrompt(i: TopicsInput): string {
   const who = nameOf(i.name);
   const line = (label: string, v: string | null) => (str(v, 600) ? `${label}: ${str(v, 600)}` : "");
+  const posts = i.postCount ?? i.angles.length;
+  const thin = posts < THIN_HISTORY_POSTS;
   return [
-    `Suggest the thought leadership topics ${who} should write about on LinkedIn: subjects they can speak on with authority, that their audience cares about, and that fit their company's content.`,
+    `Suggest the thought leadership topics ${who} should write about on LinkedIn, as themselves: subjects ${who} already talks about or can speak on from their own role and experience, that their audience cares about. The topics are ${who}'s, never a topic about the company's services, pages or products.`,
     [line("Name", i.name), line("Headline", i.headline), line("Role", i.role), line("Expertise", i.expertise), line("About", i.about), line("Company", i.company)].filter(Boolean).join("\n") || "No profile was typed in.",
-    i.pillars.length ? `The company's content pillars:\n${i.pillars.map((p) => `- ${str(p, 200)}`).join("\n")}` : "The company has no content pillars on file.",
     i.angles.length
-      ? `What ${who}'s past posts said (angle, then topic):\n${i.angles.map((a) => `- ${str(a.angle, 300)}${a.topic ? ` (${str(a.topic, 80)})` : ""}`).join("\n")}`
+      ? `What ${who}'s own posts said (angle, then topic). These come first:\n${i.angles.map((a) => `- ${str(a.angle, 300)}${a.topic ? ` (${str(a.topic, 80)})` : ""}`).join("\n")}`
       : `${who} has no past posts to learn from.`,
+    thin
+      ? `${who} has only ${posts} post${posts === 1 ? "" : "s"}: take the topics from their headline, role, expertise and about first, and from what those posts say.`
+      : "",
     i.performance.length ? `What performs in ${who}'s posts:\n${i.performance.map((s) => `- ${s}`).join("\n")}` : "",
+    i.pillars.length
+      ? `The company's content pillars, as context only: use a pillar only where it overlaps with what ${who} talks about or does:\n${i.pillars.map((p) => `- ${str(p, 200)}`).join("\n")}`
+      : "",
     i.field.length
       ? `What people in this field are discussing on LinkedIn now:\n${i.field.map((f) => `- "${str(f.text, 400)}"${f.why ? ` (${str(f.why, 200)})` : ""}`).join("\n")}`
       : "",
