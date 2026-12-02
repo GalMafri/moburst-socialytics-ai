@@ -13,6 +13,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoadRetry } from "@/components/ui/load-error";
+import { NOT_YET, NotYet } from "@/components/ui/not-yet";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CheckCircle2, Loader2, Play, Plus, RefreshCw, Save, X, CalendarClock, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -175,11 +177,20 @@ export default function ClientSetup() {
   // or only the Sprout accounts when the client's details were written first
   // (QA 22 Nov 2026: a partial save was told as nothing saved).
   const [notSaved, setNotSaved] = useState<"all" | "accounts" | null>(null);
+  // QA 2 Dec 2026, F1-02: a new client the database refused because its brand
+  // is already a client (clients_one_per_brand). The refusal would only come
+  // again, so Save stays off for that name and website, and the page says
+  // which client it is instead of "not saved yet".
+  const [refused, setRefused] = useState<{ name: string; website_url: string; message: string } | null>(null);
   // A new client's id, made once for the life of the form: a second Save
   // after a reply that never came sends the same insert, never a second client
   // (QA 22 Nov 2026).
   const newClientId = useRef<string | null>(null);
   const [notRelearned, setNotRelearned] = useState(false);
+  const [voiceRemoving, setVoiceRemoving] = useState<string | null>(null);
+  // QA 2 Dec 2026, F1-11: the page a button would open while edits are not saved yet, held until the person says to leave.
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+  const [voiceNotRemoved, setVoiceNotRemoved] = useState<string | null>(null);
   const relearnOwed = useRef(false);
 
   const { data: client, refetch: refetchClient, isLoading: clientLoading, isError: clientFailed, error: clientError } = useQuery({
@@ -193,10 +204,11 @@ export default function ClientSetup() {
   });
 
   // The other active clients, so a brand already set up is not made a second time (Parure and Parure La Plee, Nov 2026).
+  // QA 2 Dec 2026, F1-01: demo clients are left out, as the database rule leaves them out (admins can read them).
   const { data: otherClients } = useQuery({
     queryKey: ["clients-for-duplicates"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("clients").select("id, name, website_url").is("archived_at", null);
+      const { data, error } = await supabase.from("clients").select("id, name, website_url").is("archived_at", null).is("demo_job_id", null);
       if (error) throw error;
       return (Array.isArray(data) ? data : []) as Array<{ id: string; name: string | null; website_url: string | null }>;
     },
@@ -288,6 +300,7 @@ export default function ClientSetup() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       setNotSaved(null);
+      setRefused(null);
       // QA 22 Nov 2026: what this save sends, read once. The form can change
       // while the save is on its way; those later edits are not part of it
       // and must stay in the form, unsaved, after it lands.
@@ -303,6 +316,10 @@ export default function ClientSetup() {
         const { error } = await sendQuietly(() => supabase.from("clients").insert({ id: savedId, ...changes, created_by: supabaseUser?.id ?? null } as never), { again: writeResendable });
         // The client's own id taken: an earlier try of this same insert landed.
         const landed = (error as { code?: string; message?: string } | null)?.code === "23505" && /clients_pkey/.test(String((error as { message?: string }).message));
+        // The brand is already a client: the one-per-brand rule refused it.
+        if (error && !landed && (error as { code?: string }).code === "23505") {
+          throw Object.assign(new Error(String((error as { message?: string }).message ?? "")), { part: "duplicate", sent });
+        }
         if (error && !landed) throw error;
       } else if (Object.keys(changes).length) {
         const { error } = await sendQuietly(() => supabase.from("clients").update(changes as never).eq("id", savedId), { again: writeResendable });
@@ -356,6 +373,8 @@ export default function ClientSetup() {
       setNotRelearned(!data.relearnAsked);
       setSavedVersion((v) => v + 1);
       void queryClient.invalidateQueries({ queryKey: ["clients"] });
+      // QA 2 Dec 2026, F1-02: the duplicate check knows the client just saved, so the same brand typed again is caught.
+      void queryClient.invalidateQueries({ queryKey: ["clients-for-duplicates"] });
       void queryClient.invalidateQueries({ queryKey: ["client", isNew ? data.id : id] });
       void queryClient.invalidateQueries({ queryKey: ["sprout-profiles"] });
       // An account added or removed can open or close the client's analytics, reports and sending to Sprout (src/lib/strategyOnly.ts).
@@ -365,10 +384,36 @@ export default function ClientSetup() {
     },
     // The person's changes stay in the form.
     onError: (err) => {
+      const e = err as { part?: string; message?: string; sent?: SetupForm };
+      if (e?.part === "duplicate" && e.sent) {
+        setRefused({ name: e.sent.name, website_url: e.sent.website_url, message: String(e.message ?? "") });
+        // The list may not have had that client yet: read it again so the page names it, with its link.
+        void queryClient.invalidateQueries({ queryKey: ["clients-for-duplicates"] });
+        return;
+      }
       console.warn("[client setup] not saved yet", err);
-      setNotSaved((err as { part?: string })?.part === "accounts" ? "accounts" : "all");
+      setNotSaved(e?.part === "accounts" ? "accounts" : "all");
     },
   });
+
+  // QA 2 Dec 2026, F1-08: removing a learned writing preference is busy while
+  // it is resent quietly, and one that did not get through says it is not
+  // removed yet, as the design preferences beside it do.
+  const removeVoiceLearning = async (learningId: string) => {
+    setVoiceRemoving(learningId);
+    setVoiceNotRemoved(null);
+    const { error } = await sendQuietly(() => supabase.from("brand_voice_learnings").delete().eq("id", learningId), { again: writeResendable });
+    setVoiceRemoving(null);
+    if (error) {
+      console.warn("[client setup] writing preference not removed yet", error);
+      setVoiceNotRemoved(learningId);
+    }
+    // The list shows what the database has.
+    void queryClient.invalidateQueries({ queryKey: ["brand-voice-learnings", id] });
+  };
+
+  // This page's buttons that open another page ask first when edits are not saved yet: leaving drops them.
+  const leave = (path: string) => (dirty ? setLeaveTo(path) : navigate(path));
 
   const set = <K extends keyof SetupForm>(key: K, value: SetupForm[K]) => setForm((f) => ({ ...f, [key]: value }));
   const toggleIn = (key: "primary_platforms" | "geo" | "language", value: string) =>
@@ -408,7 +453,8 @@ export default function ClientSetup() {
   const location = (client?.location ?? null) as { source?: string | null; via?: string | null; locality?: string | null } | null;
   const facts = onboardingFacts(client, onboardingSteps);
   const siteProblem = websiteProblem(form.website_url);
-  const sameClient = existingClient(form, otherClients ?? [], clientId);
+  const sameClient = existingClient(form, otherClients ?? [], clientId, isNew ? null : loaded.current);
+  const refusedNow = refused && refused.name === form.name && refused.website_url === form.website_url ? refused : null;
   const brandReadOn = formatDate(brandStep.row?.done_at);
   const pillarsOn = formatDate(client?.pillars_derived_at);
   const zones = form.timezone && !TIME_ZONES.includes(form.timezone) ? [form.timezone, ...TIME_ZONES] : TIME_ZONES;
@@ -421,11 +467,18 @@ export default function ClientSetup() {
       description={isNew
         ? "A name and a website are all you need."
         : "Details, profiles, brand, competitors and schedules."}
-      meta={notSaved || notRelearned || clientOriginLine(client?.origin) ? (
+      meta={notSaved || refusedNow || notRelearned || clientOriginLine(client?.origin) ? (
         <>
           {/* A client the weekly Sprout onboarding added says so under its name. */}
           <ClientOrigin origin={client?.origin} />
           {notSaved === "all" && <p role="status" className="t-label">Your changes are kept here and are not saved yet.</p>}
+          {refusedNow && (
+            <p role="status" className="t-label">
+              {sameClient
+                ? <>Not saved. {sameClient.name} is already a client.{" "}<Link to={`/clients/${sameClient.id}/setup`} className="underline underline-offset-2">Open {sameClient.name}</Link></>
+                : <>Not saved. {refusedNow.message || "This brand is already a client."}</>}
+            </p>
+          )}
           {notSaved === "accounts" && <p role="status" className="t-label">The client details are saved. The Sprout account changes are kept here and are not saved yet.</p>}
           {notRelearned && !notSaved && <p role="status" className="t-label">Saved. The design style is not set to be learned again from the new references yet.</p>}
         </>
@@ -433,11 +486,11 @@ export default function ClientSetup() {
       actions={
         <>
           {!isNew && (
-            <Button onClick={() => navigate(`/clients/${id}/analyze`)}>
+            <Button onClick={() => leave(`/clients/${id}/analyze`)}>
               <Play /> Run monthly report
             </Button>
           )}
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || (!isNew && !dirty)}>
+          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || !!refusedNow || (!isNew && !dirty)}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
             Save
           </Button>
@@ -657,7 +710,7 @@ export default function ClientSetup() {
               title="Strategy sources"
               description="The content strategy is written from these."
               action={clientId ? (
-                <Button variant="outline" size="sm" onClick={() => navigate(`/clients/${id}/strategy`)}>
+                <Button variant="outline" size="sm" onClick={() => leave(`/clients/${id}/strategy`)}>
                   Open the content strategy
                 </Button>
               ) : undefined}
@@ -753,7 +806,7 @@ export default function ClientSetup() {
               title="Competitive context"
               description="The three closest competitors are chosen automatically. Your notes weigh heavily."
               action={clientId ? (
-                <Button variant="outline" size="sm" onClick={() => navigate(`/clients/${id}/competitive`)}>
+                <Button variant="outline" size="sm" onClick={() => leave(`/clients/${id}/competitive`)}>
                   Open competitors
                 </Button>
               ) : undefined}
@@ -853,14 +906,11 @@ export default function ClientSetup() {
                             </span>
                           </div>
                           <p className="t-body">{learning.pattern_description}</p>
+                          {voiceNotRemoved === learning.id && <NotYet>{NOT_YET.remove}</NotYet>}
                         </div>
                         <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove brand voice learning"
-                          onClick={async () => {
-                            await sendQuietly(() => supabase.from("brand_voice_learnings").delete().eq("id", learning.id), { again: writeResendable });
-                            // The list shows what the database has.
-                            void queryClient.invalidateQueries({ queryKey: ["brand-voice-learnings", id] });
-                          }}>
-                          <X />
+                          disabled={voiceRemoving === learning.id} onClick={() => void removeVoiceLearning(learning.id)}>
+                          {voiceRemoving === learning.id ? <Loader2 className="animate-spin" aria-hidden /> : <X />}
                         </Button>
                       </div>
                     ))}
@@ -894,6 +944,18 @@ export default function ClientSetup() {
             )}
           </TabsContent>
         </Tabs>
+        <ConfirmDialog
+          open={!!leaveTo}
+          onOpenChange={(open) => { if (!open) setLeaveTo(null); }}
+          title="Leave without saving?"
+          description="Your changes on this page are not saved yet. Leaving drops them."
+          confirmLabel="Leave"
+          onConfirm={() => {
+            const path = leaveTo;
+            setLeaveTo(null);
+            if (path) navigate(path);
+          }}
+        />
     </AppLayout>
   );
 }

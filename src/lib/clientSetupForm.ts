@@ -84,18 +84,26 @@ const nameOf = (v: string | null | undefined) => String(v ?? "").trim().replace(
  * The active client the form's client already is: another client with the
  * same website (host and path) or the same name. Parure (16 Nov) and Parure
  * La Plee (30 Nov 2026) were one brand made twice.
+ *
+ * `saved` is an existing client's name and website as saved. As in the
+ * database rule (clients_one_per_brand), a client keeping its own details is
+ * never held back: only a name or website it changed is compared (QA 2 Dec
+ * 2026, F1-01).
  */
 export function existingClient(
   form: { name: string; website_url: string },
   clients: Array<{ id: string; name: string | null; website_url: string | null }>,
   selfId: string | null | undefined,
+  saved?: { name: string; website_url: string } | null,
 ): { id: string; name: string; by: "website" | "name" } | null {
   const others = clients.filter((c) => c.id !== selfId);
   const site = siteOf(form.website_url);
-  const bySite = site ? others.find((c) => siteOf(c.website_url) === site) : undefined;
+  const siteChanged = !saved || site !== siteOf(saved.website_url);
+  const bySite = site && siteChanged ? others.find((c) => siteOf(c.website_url) === site) : undefined;
   if (bySite) return { id: bySite.id, name: String(bySite.name ?? ""), by: "website" };
   const name = nameOf(form.name);
-  const byName = name ? others.find((c) => nameOf(c.name) === name) : undefined;
+  const nameChanged = !saved || name !== nameOf(saved.name);
+  const byName = name && nameChanged ? others.find((c) => nameOf(c.name) === name) : undefined;
   return byName ? { id: byName.id, name: String(byName.name ?? ""), by: "name" } : null;
 }
 

@@ -177,12 +177,13 @@ describe('Trends we track on the Content strategy tab', () => {
     expect(f.reads.find((r) => r.table === 'trend_profiles').filters).toEqual({ client_id: 'c1' });
   });
 
-  it('says suggestions will appear here, when there is no profile yet', async () => {
+  // QA 2 Dec 2026, F1-09: the add boxes are there before the first trends week too.
+  it('says suggestions will appear here, and keeps the add boxes, when there is no profile yet', async () => {
     f.profile = false; f.terms = [];
     mount();
     expect(await screen.findByText('Suggested topics and hashtags appear here.')).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Topics' })).toBeNull();
-    expect(screen.queryByRole('textbox', { name: /^New / })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Topics' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'New topic' })).toBeInTheDocument();
   });
 
   it('offers an add box for a group with nothing in it yet', async () => {

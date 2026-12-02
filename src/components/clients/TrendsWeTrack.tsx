@@ -273,20 +273,24 @@ export function TrendsWeTrack({ clientId }: { clientId: string }) {
         isError
           ? <LoadRetry context="trends we track" error={error} label="Loading trends we track" onRetry={() => refetch()} />
           : <Loading label="Loading trends we track" />
-      ) : !data.hasProfile && terms.length === 0 ? (
-        <EmptyState compact icon={TrendingUp} title="Suggested topics and hashtags appear here." />
       ) : (
-        GROUPS.map((spec) => (
-          <TermGroup
-            key={`${spec.kind}-${spec.platform ?? ""}`}
-            spec={spec}
-            terms={terms.filter((t) => t.kind === spec.kind && (t.platform ?? null) === spec.platform)}
-            rewrites={rewritesFor(spec, data.rewrites)}
-            onAdd={onAdd}
-            onRemove={onRemove}
-            onRestore={onRestore}
-          />
-        ))
+        <>
+          {/* QA 2 Dec 2026, F1-09: before the first trends week there is nothing suggested yet, and the groups
+              keep their add boxes, so the team can set topics and exclusions from the start (trend_term_add
+              takes a person's term with or without a trend profile). */}
+          {!data.hasProfile && terms.length === 0 && <EmptyState compact icon={TrendingUp} title="Suggested topics and hashtags appear here." />}
+          {GROUPS.map((spec) => (
+            <TermGroup
+              key={`${spec.kind}-${spec.platform ?? ""}`}
+              spec={spec}
+              terms={terms.filter((t) => t.kind === spec.kind && (t.platform ?? null) === spec.platform)}
+              rewrites={rewritesFor(spec, data.rewrites)}
+              onAdd={onAdd}
+              onRemove={onRemove}
+              onRestore={onRestore}
+            />
+          ))}
+        </>
       )}
       {notSaved && <p role="status" className="t-label">That change is not saved yet.</p>}
     </SetupSection>

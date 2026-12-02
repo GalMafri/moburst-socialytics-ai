@@ -222,6 +222,12 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
   const whose = ownerLine(step);
   const progress = chosenLine(owner, chosen);
 
+  // QA 2 Dec 2026, F1-04: a client with nothing to show yet (a new client has no id, so nothing is read)
+  // gets no card: an empty box with only its title helps nobody.
+  const hasContent = badges.length > 0 || !!whose || !!progress || !!look || showDesignLines || voiceTiles.length > 0 || notSaved
+    || shown.length > 0 || offered.length > 0 || forOccasion.length > 0 || leftOut.length > 0;
+  if (!hasContent) return null;
+
   const thumb = (e: Shown) => previews[e.path]
     ? <img src={previews[e.path]} alt="" className="aspect-square w-full rounded-[12px] object-contain bg-[rgba(255,255,255,0.04)]" />
     : <div className="aspect-square w-full rounded-[12px] bg-[rgba(255,255,255,0.04)]" />;
