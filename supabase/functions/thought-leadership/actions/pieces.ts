@@ -18,6 +18,8 @@ type Content = Pick<Piece, "title" | "hook" | "body" | "sections" | "hashtags">;
 export const REWRITING = "This piece is being rewritten";
 const CHANGED = "This piece changed while you were working on it. Reload it and try again.";
 const BAD_IMAGE = "Upload a PNG or JPEG image of at most 8 MB.";
+/** The longest article opening: the draft job writes up to this many characters (draft/prompt.ts parseSections). */
+export const ARTICLE_OPENING_MAX = 3000;
 
 async function pieceOf(db: Db, id: string): Promise<Piece> {
   const p = must(await db.from("tl_pieces").select("id, client_id, person_id, kind, status, title, hook, body, sections, hashtags, image_path, image_source, current_version_id, approved_version_id").eq("id", id).maybeSingle(), "read the piece") as Piece | null;
@@ -50,7 +52,10 @@ function textOf(c: Content): string {
 
 function contentAfter(p: Piece, body: Record<string, unknown>): Content {
   const next: Content = { title: p.title, hook: p.hook, body: p.body, sections: p.sections ?? null, hashtags: p.hashtags ?? [] };
-  for (const [k, max] of [["title", 300], ["hook", 1000], ["body", 125_000]] as const) {
+  // An article's opening is drafted at up to 3000 characters; a post's first line stays at 1000.
+  // QA 2 Dec 2026, T1-01: the 1000 cap cut an article's opening on every Save, so an unchanged Save looked like an edit.
+  const hookMax = p.kind === "article" ? ARTICLE_OPENING_MAX : 1000;
+  for (const [k, max] of [["title", 300], ["hook", hookMax], ["body", 125_000]] as const) {
     const v = textField(body, k, max);
     if (v !== undefined) next[k] = v;
   }

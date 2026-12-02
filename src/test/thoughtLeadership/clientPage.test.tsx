@@ -158,6 +158,33 @@ describe("a client's Thought leadership page", () => {
     expect(who.db.invoked.filter((c) => c.body.action === "proof.refresh")).toHaveLength(1);
   });
 
+  // QA 2 Dec 2026, T1-04: a press the server did not take is not shown as under way.
+  it("keeps Read the site again offered when the read was not taken", async () => {
+    who.auth = staff;
+    who.db.answer = (body: Record<string, unknown>) => (body.action === "proof.refresh" ? { data: { queued: false }, error: null } : { data: { ok: true }, error: null });
+    at("/clients/c1/thought-leadership");
+    fireEvent.click(await screen.findByRole("button", { name: "Read the site again" }));
+    await waitFor(() => expect(who.db.invoked.filter((c) => c.body.action === "proof.refresh")).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByRole("button", { name: "Reading the site" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Read the site again" })).toBeEnabled();
+  });
+
+  // QA 2 Dec 2026, T1-05: the server takes at most 10 active people a company.
+  it("holds Add a person with its reason once the company has 10 active people", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people = Array.from({ length: 10 }, (_, i) => ({ id: `q${i}`, client_id: "c1", full_name: `Person ${i}`, role: null, status: "ready", archived_at: null, user_id: null }));
+    at("/clients/c1/thought-leadership");
+    await screen.findByText("Person 9");
+    expect(screen.getByRole("button", { name: /Add a person/ })).toBeDisabled();
+    expect(pageText()).toContain("A company can have at most 10 active people. Archive someone first.");
+    cleanup();
+    who.db.tables.tl_people = who.db.tables.tl_people.slice(0, 9);
+    at("/clients/c1/thought-leadership");
+    await screen.findByText("Person 8");
+    expect(screen.getByRole("button", { name: /Add a person/ })).toBeEnabled();
+  });
+
   it("reads plainly: no dashes and nothing about the tool's own state", async () => {
     who.auth = staff;
     at("/clients/c1/thought-leadership");

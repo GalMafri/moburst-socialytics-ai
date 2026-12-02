@@ -11,6 +11,9 @@ import { type TlAction, type TlCaller, targetOf, TL_ACTIONS } from "../../functi
 import { HttpError, Reply } from "../../functions/thought-leadership/http.ts";
 import { tlActions } from "../../functions/thought-leadership/actions/table.ts";
 import { runTlImage } from "../../functions/thought-leadership-jobs/imageJob.ts";
+import { mergeTopics } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
+import { LIMITS } from "../../functions/thought-leadership/actions/limits.ts";
+import { MAX_PEOPLE } from "../../../src/lib/thoughtLeadership";
 import { IMAGE_BUCKET } from "../../functions/thought-leadership/common.ts";
 import type { CallEnv, CallResult, callFunction } from "../../functions/_shared/invoke.ts";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
@@ -178,6 +181,10 @@ describe("person.add", () => {
     const r = await act(m, "person.add", STAFF_C, { action: "person.add", client_id: A, linkedin_url: "https://www.linkedin.com/in/eleven" });
     expect(r.status).toBe(429);
     expect(m.rows("tl_people")).toHaveLength(11);
+  });
+
+  it("the screen holds Add a person at the same limit the server keeps", () => {
+    expect(MAX_PEOPLE).toBe(LIMITS.people);
   });
 
   it("restores an archived person with the same profile instead of adding a second one", async () => {
@@ -417,6 +424,37 @@ describe("versions and approval", () => {
     expect(String((m.rows("tl_signals").at(-1)!.payload as Row).after)).toContain("New opening.");
   });
 
+  // QA 2 Dec 2026, T1-01: a drafted article's opening runs up to 3000 characters,
+  // and the editor sends the whole opening back on every Save.
+  const longArticle = (m: World, status = "draft") => {
+    const intro = `${"Our churn numbers lied to us for two years and nobody asked why".repeat(24).slice(0, 1499)}.`;
+    const sections = [{ heading: "What did we measure?", body: "Logins." }, { heading: "What should we measure?", body: "Outcomes." }];
+    Object.assign(pieceOf(m, PC_OMER), {
+      kind: "article", status, title: "Vanity metrics", hook: intro, sections, body: [intro, ...sections.map((s) => `## ${s.heading}\n\n${s.body}`)].join("\n\n"),
+      approved_version_id: status === "approved" ? V_OMER : null,
+    });
+    return { intro, sections };
+  };
+
+  it("an edit to one section of an article keeps its whole opening", async () => {
+    const m = world();
+    const { intro, sections } = longArticle(m);
+    expect(intro.length).toBe(1500);
+    const r = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_OMER, title: "Vanity metrics", hook: intro, sections: [sections[0], { ...sections[1], body: "Outcomes, not logins." }] });
+    expect(r.status).toBe(200);
+    expect(String(pieceOf(m, PC_OMER).hook)).toBe(intro);
+    expect(String(m.rows("tl_piece_versions").at(-1)!.hook)).toBe(intro);
+  });
+
+  it("a Save of an approved article with nothing changed makes no version and keeps it approved", async () => {
+    const m = world();
+    const { intro, sections } = longArticle(m, "approved");
+    const r = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_OMER, title: "Vanity metrics", hook: intro, sections });
+    expect(r).toMatchObject({ status: 200, body: { changed: false, status: "approved" } });
+    expect(m.rows("tl_piece_versions")).toHaveLength(2);
+    expect(pieceOf(m, PC_OMER).status).toBe("approved");
+  });
+
   it("send: the linked person's send approves; anyone else's waits", async () => {
     const m = world();
     const staff = await act(m, "piece.send", STAFF_C, { action: "piece.send", piece_id: PC_DANA });
@@ -511,6 +549,24 @@ describe("signals", () => {
     expect(m.rows("tl_signals").map((s) => [s.kind, s.payload])).toEqual([["pin", { topic: "Incident response" }], ["drop", { topic: "Hiring" }]]);
     // One open preferences job: the second signal waits for it.
     expect(jobs(m, "tl_pref")).toHaveLength(1);
+  });
+
+  // QA 2 Dec 2026, T1-02: Unpin and Bring back send "learned"; a topic the person typed in stays theirs.
+  it("a topic added by hand stays added after Pin then Unpin, and after Drop then Bring back, so the next read keeps it", async () => {
+    const m = world();
+    personOf(m, P_OMER)!.topics = [{ name: "Learned one", state: "learned" }];
+    const press = (name: string, state: string) => act(m, "person.update", STAFF_C, { action: "person.update", person_id: P_OMER, topic: { name, state } });
+    for (const [name, state] of [["Pricing", "added"], ["Pricing", "pinned"], ["Pricing", "learned"], ["Hiring", "added"], ["Hiring", "dropped"], ["Hiring", "learned"]]) {
+      expect((await press(name, state)).status).toBe(200);
+    }
+    const topics = personOf(m, P_OMER)!.topics as Row[];
+    expect(topics.filter((t) => t.name !== "Learned one").map((t) => [t.name, t.state])).toEqual([["Pricing", "added"], ["Hiring", "added"]]);
+    // The next read of their posts learns nothing about either.
+    expect(mergeTopics(topics, [{ name: "Something new" }]).map((t) => t.name)).toEqual(expect.arrayContaining(["Pricing", "Hiring"]));
+    // A learned topic unpinned goes back to learned, as before.
+    await press("Learned one", "pinned");
+    await press("Learned one", "learned");
+    expect((personOf(m, P_OMER)!.topics as Row[]).find((t) => t.name === "Learned one")!.state).toBe("learned");
   });
 });
 
@@ -698,6 +754,34 @@ describe("proof", () => {
     finishJobs(m);
     expect((await act(m, "proof.refresh", USER_A_C, { action: "proof.refresh", client_id: A })).status).toBe(429);
     expect((await act(m, "proof.refresh", STAFF_C, { action: "proof.refresh", client_id: A })).status).toBe(202);
+  });
+
+  // QA 2 Dec 2026, T1-04: an added link's read holds the client's one open proof job.
+  it("Read the site again right after a link was added asks the waiting job to read the site too", async () => {
+    const m = world();
+    await act(m, "proof.add", STAFF_C, { action: "proof.add", client_id: A, url: "https://news.example.com/acme-study" });
+    expect(await act(m, "proof.refresh", STAFF_C, { action: "proof.refresh", client_id: A })).toMatchObject({ status: 202, body: { queued: true } });
+    expect(jobs(m, "tl_proof")).toHaveLength(1);
+    expect(jobs(m, "tl_proof")[0].payload).toMatchObject({ site: true });
+    expect(String(jobs(m, "tl_proof")[0].dedupe_key)).toMatch(/^tl_proof:[^:]+:refresh:/);
+  });
+
+  it("a client user's refresh folded into a waiting job still counts toward the week's one", async () => {
+    const m = world();
+    await act(m, "proof.add", USER_A_C, { action: "proof.add", client_id: A, url: "https://news.example.com/acme-study" });
+    expect(await act(m, "proof.refresh", USER_A_C, { action: "proof.refresh", client_id: A })).toMatchObject({ status: 202, body: { queued: true } });
+    finishJobs(m);
+    expect((await act(m, "proof.refresh", USER_A_C, { action: "proof.refresh", client_id: A })).status).toBe(429);
+  });
+
+  it("refuses Read the site again with its reason while a link is being read this moment", async () => {
+    const m = world();
+    await act(m, "proof.add", STAFF_C, { action: "proof.add", client_id: A, url: "https://news.example.com/acme-study" });
+    jobs(m, "tl_proof")[0].status = "running";
+    const r = await act(m, "proof.refresh", STAFF_C, { action: "proof.refresh", client_id: A });
+    expect(r.status).toBe(409);
+    expect(String(r.body.error)).toMatch(/Try again in a few minutes/);
+    expect(jobs(m, "tl_proof")[0].payload).not.toMatchObject({ site: true });
   });
 
   it("removes a proof row softly", async () => {

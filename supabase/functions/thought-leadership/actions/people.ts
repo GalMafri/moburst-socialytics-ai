@@ -10,7 +10,7 @@ import { type ActionDeps, DAY, LIMITS, limitJobs, must, NOT_FOUND, requester, TA
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
-type Topic = { name: string; state: string; why?: string };
+type Topic = { name: string; state: string; why?: string; added?: boolean };
 
 const REFS = "design-references";
 const STATES = ["pinned", "added", "dropped", "learned"];
@@ -58,10 +58,14 @@ function withTopic(current: unknown, change: unknown): { topics: Topic[]; signal
   if (!name || !STATES.includes(state)) throw new HttpError(400, "Say which topic, and whether to pin, add, drop or reset it.");
   const topics = (Array.isArray(current) ? current : []).filter((t) => typeof t?.name === "string").map((t) => ({ ...t })) as Topic[];
   const hit = topics.find((t) => t.name.toLowerCase() === name.toLowerCase());
-  if (hit) hit.state = state;
-  else if (state === "learned") return { topics, signal: null, name };
+  // A topic typed in by hand remembers it (added: true), so Unpin and Bring back ("learned") return it to
+  // "added" and the next read keeps it. QA 2 Dec 2026, T1-02: it became "learned" and the next read dropped it.
+  if (hit) {
+    if (hit.state === "added") hit.added = true;
+    hit.state = state === "learned" && hit.added ? "added" : state;
+  } else if (state === "learned") return { topics, signal: null, name };
   else if (topics.length >= 30) throw new HttpError(429, "A person can have at most 30 topics.");
-  else topics.push({ name, state: state === "pinned" ? "added" : state });
+  else topics.push(state === "dropped" ? { name, state } : { name, state: "added", added: true });
   return { topics, signal: state === "dropped" ? "drop" : state === "learned" ? null : "pin", name: hit?.name ?? name };
 }
 

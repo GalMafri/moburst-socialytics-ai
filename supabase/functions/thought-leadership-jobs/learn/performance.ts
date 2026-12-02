@@ -32,6 +32,8 @@ const FORMAT_LABEL: Record<string, string> = {
   text: "Text-only posts", image: "Image posts", carousel: "Carousels", video: "Video posts", link: "Link posts", article: "Articles",
 };
 
+const WORDS_FORMATS: ReadonlySet<string> = new Set(["text", "image", "carousel"]);
+
 function lengthBand(text: string): string {
   const n = text.trim().length;
   if (n < 300) return "Short posts (under 300 characters)";
@@ -67,7 +69,9 @@ export function performanceOf(posts: PerformancePost[], now: Date): Performance 
   const add = (label: string, r: number) => (bands.get(label) ?? bands.set(label, []).get(label)!).push(r);
   for (const s of scored) {
     add(FORMAT_LABEL[s.p.format] ?? `${s.p.format} posts`, s.ratio);
-    add(lengthBand(s.p.text ?? ""), s.ratio);
+    // Only posts whose words are the post have a length. QA 2 Dec 2026, T2-02: article and video shares with no
+    // words of their own were stated again as "Short posts".
+    if (WORDS_FORMATS.has(s.p.format) && (s.p.text ?? "").trim()) add(lengthBand(s.p.text ?? ""), s.ratio);
     const topic = typeof s.p.topic === "string" ? s.p.topic.trim() : "";
     if (topic) add(`Posts about ${topic}`, s.ratio);
   }

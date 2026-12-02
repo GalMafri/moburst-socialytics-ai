@@ -37,9 +37,9 @@ class FakeClipboardItem {
 }
 const blobText = (b: Blob) => new Promise<string>((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(b); });
 
-function show(viewer = { id: "u-staff", staff: true }) {
+function show(viewer = { id: "u-staff", staff: true }, piece = article) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  return render(<QueryClientProvider client={qc}><MemoryRouter><ArticleEditor piece={article} person={person} proof={null} viewer={viewer} /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={qc}><MemoryRouter><ArticleEditor piece={piece} person={person} proof={null} viewer={viewer} /></MemoryRouter></QueryClientProvider>);
 }
 
 beforeEach(() => {
@@ -82,6 +82,25 @@ describe("the article editor", () => {
     show();
     expect(screen.getByRole("button", { name: "Download cover" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open LinkedIn's editor/ })).toHaveAttribute("href", "https://www.linkedin.com/article/new/");
+  });
+
+  // Owner, 2 Dec 2026: an article put aside is not headed for LinkedIn, so the ways to post it are not offered.
+  it("offers no Copy article, Download cover or LinkedIn's editor for an article put aside; a posted one keeps them", () => {
+    const { unmount } = show(undefined, { ...article, status: "discarded" });
+    expect(screen.queryByRole("button", { name: "Copy article" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download cover" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Open LinkedIn's editor/ })).toBeNull();
+    unmount();
+    show(undefined, { ...article, status: "published", published_url: "https://www.linkedin.com/pulse/vanity-metrics" });
+    expect(screen.getByRole("button", { name: "Copy article" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open LinkedIn's editor/ })).toBeInTheDocument();
+  });
+
+  // QA 2 Dec 2026, T1-01: a drafted opening runs up to 3000 characters.
+  it("takes an opening as long as a drafted one", () => {
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect((screen.getByLabelText("Opening") as HTMLTextAreaElement).maxLength).toBe(3000);
   });
 
   it("saves the cover under the article's title with the image's own extension, even when its address has none", async () => {

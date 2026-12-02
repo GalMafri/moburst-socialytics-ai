@@ -209,6 +209,9 @@ export function isLinkedInUrl(v: string): boolean {
   }
 }
 
+/** The active people a company may have (thought-leadership actions/limits.ts LIMITS.people): a new one past this is refused. */
+export const MAX_PEOPLE = 10;
+
 /** The topics a person may have (thought-leadership actions/people.ts): a new one past this is refused. */
 export const MAX_TOPICS = 30;
 
@@ -280,14 +283,23 @@ function openPlanDates(person: { cadence?: unknown }, pieces: PlanPiece[], now: 
   const day = (p: PlanPiece) => String(p.planned_for).slice(0, 10);
   const passed = (p: PlanPiece) => !!p.date_passed || (["idea", "draft"].includes(p.status) && day(p) < cutoff);
   const live = pieces.filter((p) => p.status !== "discarded" && p.planned_for && !passed(p));
-  const heldPosts = new Set(live.filter((p) => p.kind === "post").map(day));
+  const posts = live.filter((p) => p.kind === "post").map(day);
+  const heldPosts = new Set(posts);
+  // A week (Monday to Sunday) takes new posts only up to its cadence, as in the job. QA 2 Dec 2026, T2-01.
+  const weekOf = (d: string) => { const t = Date.parse(`${d}T00:00:00Z`); return iso(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY_MS); };
+  const perWeek = new Map<string, number>();
+  for (const d of posts) perWeek.set(weekOf(d), (perWeek.get(weekOf(d)) ?? 0) + 1);
+  const perWeekMax = wholeOr(c.posts_per_week, 7, 2);
   const articles = live.filter((p) => p.kind === "article").map(day);
   let open = 0;
   const wednesdays = new Map<string, string[]>();
   for (let i = 1; i <= PLAN_WEEKS * 7; i++) {
     const d = iso(start + i * DAY_MS);
     const weekday = new Date(start + i * DAY_MS).getUTCDay();
-    if (postDays.has(weekday) && !heldPosts.has(d)) open++;
+    if (postDays.has(weekday) && !heldPosts.has(d) && (perWeek.get(weekOf(d)) ?? 0) < perWeekMax) {
+      open++;
+      perWeek.set(weekOf(d), (perWeek.get(weekOf(d)) ?? 0) + 1);
+    }
     if (weekday === 3) wednesdays.set(d.slice(0, 7), [...(wednesdays.get(d.slice(0, 7)) ?? []), d]);
   }
   for (const [month, days] of wednesdays) {

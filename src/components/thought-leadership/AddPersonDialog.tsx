@@ -7,8 +7,11 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTlAction } from "@/hooks/useThoughtLeadership";
+import { MAX_PEOPLE } from "@/lib/thoughtLeadership";
+import { HeldButton } from "./Held";
 
-export function AddPersonDialog({ clientId }: { clientId: string }) {
+/** `active` is how many active people the company has: at the limit the button is held with its reason (QA 2 Dec 2026, T1-05). */
+export function AddPersonDialog({ clientId, active }: { clientId: string; active: number }) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
@@ -28,7 +31,9 @@ export function AddPersonDialog({ clientId }: { clientId: string }) {
 
   return (
     <>
-      <Button size="sm" onClick={() => setOpen(true)}><UserPlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />Add a person</Button>
+      <HeldButton size="sm" onClick={() => setOpen(true)} why={active >= MAX_PEOPLE ? `A company can have at most ${MAX_PEOPLE} active people. Archive someone first.` : null}>
+        <UserPlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />Add a person
+      </HeldButton>
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>

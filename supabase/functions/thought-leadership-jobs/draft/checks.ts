@@ -56,6 +56,10 @@ const FIGURE = new RegExp(
   "giu",
 );
 
+// A bare number right after an acronym (ISO 27001, NIST 800-53) or hyphened to a word (COVID-19), and the
+// numbers chained to it, is part of a name, not a figure. QA 2 Dec 2026, T2-03: they were sent back for a paid rewrite.
+const NAME_BEFORE = /(?:\p{Lu}{2,}[ -]|\p{L}-)(?:\d+[-.])*$/u;
+
 function withoutAddresses(text: string): string {
   return String(text ?? "")
     .replace(/\]\([^)]*\)/g, "] ")
@@ -84,6 +88,7 @@ export function figuresOf(text: string): string[] {
       if (value < 10) continue;
       const isYear = !g.dec && !g.num.includes(",") && /^\d{4}$/.test(g.num) && value >= 1900 && value <= 2100;
       if (isYear) continue;
+      if (NAME_BEFORE.test(s.slice(Math.max(0, (m.index ?? 0) - 40), m.index ?? 0))) continue;
     }
     const figure = `${cur}${String(Number(intPart))}${dec ? `.${dec}` : ""}${mult}${pct}`;
     if (seen.has(figure)) continue;

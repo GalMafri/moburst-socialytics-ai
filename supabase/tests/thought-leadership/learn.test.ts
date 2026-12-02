@@ -80,6 +80,18 @@ describe("performanceOf", () => {
     expect(out.statements.some((s) => /carousel/i.test(s.text))).toBe(false);
   });
 
+  // QA 2 Dec 2026, T2-02: an article or video share's length is not the person's writing, and a post with no words has none.
+  it("puts only posts with words of their own in a length band, so article shares are not stated again as short posts", () => {
+    const words = "I learned this the hard way while building our security team. ".repeat(8); // about 500 characters
+    const posts = [
+      ...Array.from({ length: 20 }, (_, i) => ({ ...post(i, 10 + i * 9, 100), text: words })),
+      ...[0, 1, 2, 3, 4, 5].map((n) => ({ ...post(100 + n, 14 + n * 27, 10, "article"), text: "" })),
+    ];
+    const out = performanceOf(posts, NOW);
+    expect(out.statements.some((s) => /^Articles/.test(s.text))).toBe(true);
+    expect(out.statements.filter((s) => /Short posts/.test(s.text))).toEqual([]);
+  });
+
   it("states a topic band from the posts' topics", () => {
     const posts = Array.from({ length: 20 }, (_, i) => post(i, 10 + i * 6, 100, "text", "Hiring"));
     for (const i of [1, 5, 9, 13, 17]) posts[i] = post(i, 10 + i * 6, 250, "text", "Security");

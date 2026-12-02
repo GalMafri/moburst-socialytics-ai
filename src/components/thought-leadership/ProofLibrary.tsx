@@ -34,7 +34,8 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
   useTlProof(clientId, watchUntil);
   const reading = useAsked(proof.map((p) => `${p.id}:${p.status}:${p.read_at ?? ""}`).join(","));
   const readAgain = async () => {
-    if (!(await run("proof.refresh", { client_id: clientId }))) return;
+    // Shown as under way only when the read was taken. QA 2 Dec 2026, T1-04.
+    if ((await run("proof.refresh", { client_id: clientId }))?.queued !== true) return;
     reading.ask();
     setWatchUntil(Date.now() + STUCK_MS);
   };

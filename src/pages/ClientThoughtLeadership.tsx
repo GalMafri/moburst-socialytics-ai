@@ -41,7 +41,7 @@ export default function ClientThoughtLeadership() {
       title="Thought leadership"
       description={client.data?.name ?? undefined}
       back={isMoburstStaff ? <Button asChild size="sm" variant="ghost"><Link to="/thought-leadership"><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />All clients</Link></Button> : undefined}
-      actions={id && client.data ? <AddPersonDialog clientId={id} /> : undefined}
+      actions={id && client.data ? <AddPersonDialog clientId={id} active={people.data?.length ?? 0} /> : undefined}
     >
       {client.isLoading || people.isLoading || proof.isLoading ? (
         <Loading label="Loading thought leadership" />
