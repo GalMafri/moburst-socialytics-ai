@@ -166,7 +166,14 @@ export function weekPrompt(c: WeekContext): string {
   const dates = weekDates(c.monday).filter((d) => d >= c.firstDate);
   const byKind = (k: EvidenceItem["kind"]) => c.evidence.filter((e) => e.kind === k);
   const section = (title: string, xs: EvidenceItem[]) => (xs.length ? [title, ...xs.map(evidenceLine)].join("\n") : "");
-  const rhythm = c.rhythm.map((r) => `- ${r.platform}: ${r.perWeek} post${r.perWeek === 1 ? "" : "s"}${r.days.length ? `, usually ${r.days.slice(0, Math.max(r.perWeek, 2)).join(", ")}` : ""}${r.time ? ` around ${r.time}` : ""}`);
+  // A platform with as many posts as days posts every day; one whose usual days are fewer than its posts is never told they all go there (2 Dec 2026).
+  const daysWords = (r: RhythmLine) => {
+    if (r.perWeek >= dates.length) return `, one a day${r.perWeek > dates.length ? ", the rest spread evenly" : ""}`;
+    if (!r.days.length) return "";
+    if (r.days.length < r.perWeek) return `, on different days, most often ${r.days.join(", ")}`;
+    return `, usually ${r.days.slice(0, Math.max(r.perWeek, 2)).join(", ")}`;
+  };
+  const rhythm = c.rhythm.map((r) => `- ${r.platform}: ${r.perWeek} post${r.perWeek === 1 ? "" : "s"}${daysWords(r)}${r.time ? ` around ${r.time}` : ""}`);
   // One line for each platform this week posts on that the profile has hashtags for.
   const tagLines = c.rhythm.map((r) => ({ platform: r.platform, tags: c.hashtags[r.platform.toLowerCase()] ?? [] })).filter((t) => t.tags.length)
     .map((t) => `- ${t.platform}: ${t.tags.join(", ")}`);
@@ -199,6 +206,7 @@ export function weekPrompt(c: WeekContext): string {
       byKind("moment").length
         ? "- A post for one of the dated moments above has reason_type \"seasonal\" and its M id in evidence_ids. A seasonal post cites one M id; no other holiday, awareness day or event can carry a post."
         : "- No dated moment checked out for this client this week, so no post is seasonal: don't plan a post for a holiday, awareness day or event.",
+      "- Spread the posts over the dates you can use: a platform posts at most once a day, and no date gets a second post before every date has one.",
       "- At most one post is a test: something the evidence hasn't proven for this client yet, such as a competitor format it hasn't tried. Mark it \"test\": true.",
       "- format \"short video\" is a tall clip (a Reel or a Short); \"video\" is any other clip.",
       "- copy is the full caption, ready to publish, written the way the voice section says.",
@@ -362,7 +370,70 @@ export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "fir
       source: "plan",
     });
   }
-  return out;
+  return spreadDays(out, c);
+}
+
+/**
+ * The week's posts with their days checked in code (team sync, 2 Dec 2026:
+ * a client set to 7 posts a week got all 7 on one Thursday, because the
+ * planner's dates were saved as it wrote them). Over the days the week can
+ * still use:
+ *   * a platform posts at most once a day while it has no more posts than
+ *     days (more only as evenly as the days allow);
+ *   * no day holds more posts than an even spread of the week needs.
+ * Posts people already put on the calendar count and never move. A post that
+ * fits where the planner put it stays there; any other moves to the free day
+ * its platform usually posts on most, else the free day with the fewest
+ * posts nearest the planner's date. Dates are calendar days in the client's
+ * time zone, so nothing here shifts a time. Order, copy and time are kept.
+ */
+export function spreadDays(posts: PlannedPost[], c: Pick<WeekContext, "monday" | "firstDate" | "rhythm" | "existing">): PlannedPost[] {
+  const all = weekDates(c.monday);
+  const dates = all.filter((d) => d >= c.firstDate);
+  if (!dates.length || !posts.length) return posts;
+  const fixed = c.existing.filter((e) => dates.includes(e.date));
+  const key = (p: string) => p.toLowerCase();
+  const load = new Map<string, number>();
+  const platformLoad = new Map<string, number>();
+  const totals = new Map<string, number>();
+  const take = (platform: string, date: string) => {
+    load.set(date, (load.get(date) ?? 0) + 1);
+    platformLoad.set(`${key(platform)}|${date}`, (platformLoad.get(`${key(platform)}|${date}`) ?? 0) + 1);
+  };
+  for (const e of fixed) take(e.platform, e.date);
+  for (const p of [...fixed.map((e) => e.platform), ...posts.map((p) => p.platform)]) totals.set(key(p), (totals.get(key(p)) ?? 0) + 1);
+  const dayCap = Math.ceil((fixed.length + posts.length) / dates.length);
+  const platformCap = (platform: string) => Math.ceil((totals.get(key(platform)) ?? 1) / dates.length);
+  const fits = (platform: string, date: string) =>
+    (load.get(date) ?? 0) < dayCap && (platformLoad.get(`${key(platform)}|${date}`) ?? 0) < platformCap(platform);
+  const usual = new Map(c.rhythm.map((r) => [key(r.platform), r.days]));
+  const usualRank = (platform: string, date: string) => {
+    const i = (usual.get(key(platform)) ?? []).indexOf(WEEKDAYS[all.indexOf(date)]);
+    return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  const distance = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`));
+
+  const day = new Map<PlannedPost, string>();
+  // First the posts that fit where the planner put them, in the reply's order.
+  for (const p of posts) {
+    if (!fits(p.platform, p.post_date)) continue;
+    day.set(p, p.post_date);
+    take(p.platform, p.post_date);
+  }
+  // Then each other post on the best free day; with none free (a full week of people's posts), the least crowded.
+  for (const p of posts) {
+    if (day.has(p)) continue;
+    const ranked = [...dates].sort((a, b) =>
+      Number(!fits(p.platform, a)) - Number(!fits(p.platform, b))
+      || usualRank(p.platform, a) - usualRank(p.platform, b)
+      || (platformLoad.get(`${key(p.platform)}|${a}`) ?? 0) - (platformLoad.get(`${key(p.platform)}|${b}`) ?? 0)
+      || (load.get(a) ?? 0) - (load.get(b) ?? 0)
+      || distance(a, p.post_date) - distance(b, p.post_date)
+      || a.localeCompare(b));
+    day.set(p, ranked[0]);
+    take(p.platform, ranked[0]);
+  }
+  return posts.map((p) => (day.get(p) === p.post_date ? p : { ...p, post_date: day.get(p)! }));
 }
 
 // ── The week's Stories ──────────────────────────────────────────────────────
