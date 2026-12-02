@@ -123,6 +123,10 @@ verify_jwt = false
 [functions.google-auth]
 verify_jwt = false
 
+# LinkedIn sends the browser back here (thought leadership posting) with no JWT; the stored single-use state is the proof.
+[functions.linkedin-auth]
+verify_jwt = false
+
 [functions.competitive-owned-source]
 verify_jwt = false
 

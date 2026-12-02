@@ -4,8 +4,9 @@
  * and mark it as posted. Approval follows the exact version, so the buttons
  * read the piece as the server has it, and waits for an image being made.
  * Paid work shows only while spend is on; Send is only for a person linked to
- * an account. One action leads (Write the draft, Approve, Send or Mark as
- * posted); the rest sit under More.
+ * an account. One action leads (Write the draft, Approve, Send, Post to
+ * LinkedIn when the LinkedIn app is set up, or Mark as posted); the rest sit
+ * under More.
  *
  * The image has its own visible actions beside it (PieceImageActions): New
  * image for a piece with copy (the server makes one only from the words, and
@@ -29,9 +30,10 @@ import { Input } from "@/components/ui/input";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
-import { useAsked, useClientSweep, useTlAction } from "@/hooks/useThoughtLeadership";
+import { useAsked, useClientSweep, useTlAction, useTlLinkedIn } from "@/hooks/useThoughtLeadership";
 import { canApprove, canMarkPosted, firstName, isLinkedInUrl, WORKING, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
 import { HeldButton } from "./Held";
+import { offersLinkedInPost, PostToLinkedIn } from "./LinkedInPosting";
 
 const MAX_IMAGE = 8 * 1024 * 1024;
 
@@ -93,6 +95,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
 }) {
   const { run, busy } = useTlAction();
   const { spend } = useClientSweep(piece.client_id);
+  const linkedin = useTlLinkedIn(person.id);
   const [ask, setAsk] = useState<"copy" | "posted" | "discard" | null>(null);
   const [note, setNote] = useState("");
   const [link, setLink] = useState("");
@@ -145,7 +148,9 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   const approve = canApprove(piece, person, viewer);
   const send = !approve && !!person.user_id && person.user_id !== viewer.id && piece.status === "draft";
   const posted = markPosted && canMarkPosted(piece, person, viewer);
-  const postedLeads = posted && !approve && !send;
+  // Straight to LinkedIn leads an approved post when the LinkedIn app is set up; Mark as posted then sits under More.
+  const toLinkedIn = offersLinkedInPost(piece, person, viewer, linkedin);
+  const postedLeads = posted && !approve && !send && !toLinkedIn;
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -153,6 +158,8 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
         <Button size="sm" onClick={() => void run("piece.approve", ids)} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 aria-hidden />Approve</Button>
       ) : send ? (
         <Button size="sm" onClick={() => void run("piece.send", ids)} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
+      ) : toLinkedIn ? (
+        <PostToLinkedIn piece={piece} person={person} li={linkedin} />
       ) : postedLeads ? (
         <Button size="sm" onClick={() => setAsk("posted")} disabled={!!busy}><Link2 aria-hidden />Mark as posted</Button>
       ) : null}

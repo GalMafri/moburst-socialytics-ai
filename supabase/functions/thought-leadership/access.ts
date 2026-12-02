@@ -12,13 +12,15 @@ export type TlAction =
   | "person.add" | "person.archive" | "person.restore" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
   | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
-  | "client.switch" | "spend.switch" | "client.sweep" | "estimate";
+  | "client.switch" | "spend.switch" | "client.sweep" | "estimate"
+  | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin";
 
 export const TL_ACTIONS: readonly TlAction[] = [
   "person.add", "person.archive", "person.restore", "person.update", "person.link", "person.linkable_users", "person.read", "person.delete",
   "proof.add", "proof.remove", "proof.refresh", "plan.extend",
   "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard",
   "client.switch", "spend.switch", "client.sweep", "estimate",
+  "linkedin.status", "linkedin.connect", "linkedin.disconnect", "piece.post_linkedin",
 ];
 
 export const isTlAction = (v: unknown): v is TlAction => typeof v === "string" && (TL_ACTIONS as readonly string[]).includes(v);
@@ -57,6 +59,7 @@ const ANCHOR: Partial<Record<TlAction, RowKind[]>> = {
   "proof.remove": ["proof"],
   "piece.draft": ["piece"], "piece.edit": ["piece"], "piece.new_copy": ["piece"], "piece.new_image": ["piece"], "piece.upload_image": ["piece"],
   "piece.send": ["piece"], "piece.approve": ["piece"], "piece.mark_posted": ["piece"], "piece.discard": ["piece"],
+  "linkedin.status": ["person"], "linkedin.connect": ["person"], "linkedin.disconnect": ["person"], "piece.post_linkedin": ["piece"],
 };
 
 const NO_CLIENT: string | null = null;
@@ -189,6 +192,11 @@ export function allowed(action: TlAction, caller: TlCaller, t: Target & { member
       return linked && (caller.staff || t.switchOn);
     case "piece.mark_posted":
       return t.linkedUserId === null ? staff : linked && (caller.staff || t.switchOn);
+    // A person's own LinkedIn: staff, or the person themselves while the switch is on; never another client user.
+    case "linkedin.connect":
+    case "linkedin.disconnect":
+    case "piece.post_linkedin":
+      return staff || (linked && t.switchOn);
     default:
       return staff || (t.member && t.switchOn);
   }

@@ -3,6 +3,7 @@
 import type { TlCaller } from "../access.ts";
 import { HttpError } from "../http.ts";
 import type { TlJobKind } from "../jobs.ts";
+import type { LinkedInConfig } from "../../_shared/linkedin/oauth.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -16,6 +17,12 @@ export const NOT_FOUND = "That was not found.";
 
 export interface ActionDeps {
   now(): Date;
+  /** The LinkedAI app, for connecting a person's LinkedIn and posting (actions/linkedin.ts). Absent, or config() null: not set up. */
+  linkedin?: {
+    config(): LinkedInConfig | null;
+    redirectUri(): string;
+    fetch(url: string, init?: RequestInit): Promise<Response>;
+  };
 }
 
 export function must<T>(r: { data: T; error: { message: string } | null }, what: string): T {

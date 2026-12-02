@@ -115,6 +115,7 @@ describe("the actions", () => {
       "proof.add", "proof.remove", "proof.refresh", "plan.extend",
       "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard",
       "client.switch", "spend.switch", "client.sweep", "estimate",
+      "linkedin.status", "linkedin.connect", "linkedin.disconnect", "piece.post_linkedin",
     ].sort());
   });
 });
@@ -142,6 +143,10 @@ describe("allowed", () => {
     // A linked client user acts only while the switch is on, like any client user.
     [["piece.approve"], [false, false, false, false, true, false]],
     [["piece.mark_posted"], [false, false, false, false, true, false]],
+    // Whether a person's LinkedIn is connected reads like the rest of their page.
+    [["linkedin.status"], [true, true, true, false, true, false]],
+    // Their LinkedIn is connected, disconnected and posted to by staff or by the person themselves, never another client user.
+    [["linkedin.connect", "linkedin.disconnect", "piece.post_linkedin"], [true, true, false, false, true, false]],
   ];
 
   it("covers every action", () => {

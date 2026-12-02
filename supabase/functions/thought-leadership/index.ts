@@ -5,11 +5,20 @@ import { sweepStuck } from "./jobs.ts";
 import { allowed, callerFor, isTlAction, sessionToken, sessionUser, standing, type TlActionTable, targetOf } from "./access.ts";
 import { corsHeaders, errorResponse, HttpError, json, Reply } from "./http.ts";
 import { tlActions } from "./actions/table.ts";
+import { callbackUrl, linkedinConfig } from "../_shared/linkedin/oauth.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
-export const ACTIONS: TlActionTable = tlActions({ now: () => new Date() });
+export const ACTIONS: TlActionTable = tlActions({
+  now: () => new Date(),
+  // The LinkedAI app, read when an action runs: nothing LinkedIn shows until both secrets are set.
+  linkedin: {
+    config: () => linkedinConfig((k) => Deno.env.get(k)),
+    redirectUri: () => callbackUrl(Deno.env.get("SUPABASE_URL") ?? ""),
+    fetch: (url, init) => fetch(url, init),
+  },
+});
 
 export interface DoorDeps {
   db: () => Db;

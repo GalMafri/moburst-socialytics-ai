@@ -6,7 +6,8 @@
  * and again once if a piece stays under way for 5 minutes. Paid buttons show
  * only while spend is on. The linked person sees how many pieces wait for
  * their approval. Extend the plan leads; the other person actions sit under
- * More.
+ * More, Connect or Disconnect LinkedIn among them once the LinkedIn app is set
+ * up (LinkedInPosting.tsx).
  *
  * A press that could not do anything is held with its reason (2 Dec 2026,
  * "some of the buttons don't work"): Extend the plan while the person's posts
@@ -24,7 +25,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Archive, ArrowLeft, CalendarPlus, ExternalLink, FileText, Link2, Loader2, PenLine, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
+import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -41,6 +42,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArticleEditor } from "@/components/thought-leadership/ArticleEditor";
 import { HeldButton } from "@/components/thought-leadership/Held";
+import { DisconnectLinkedIn, LinkedInMenuItems, useLinkedInReturn } from "@/components/thought-leadership/LinkedInPosting";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
@@ -130,6 +132,9 @@ export default function ThoughtLeadershipPerson() {
   const { run, busy } = useTlAction();
   const extending = useAsked(String((pieces.data ?? []).length));
   const postCount = useTlPostCount(personId);
+  const linkedin = useTlLinkedIn(personId);
+  const [disconnecting, setDisconnecting] = useState(false);
+  useLinkedInReturn();
 
   const p = person.data;
   const first = firstName(p?.full_name);
@@ -215,6 +220,7 @@ export default function ThoughtLeadershipPerson() {
           <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
             {readItem}
             {isMoburstStaff && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
+            <LinkedInMenuItems person={p} viewer={viewer} li={linkedin} onDisconnect={() => setDisconnecting(true)} />
             <DropdownMenuItem onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
             {deleteItem && <DropdownMenuSeparator />}
             {deleteItem}
@@ -298,6 +304,7 @@ export default function ThoughtLeadershipPerson() {
       </Sheet>
 
       {p && isMoburstStaff && <LinkPersonDialog person={p} open={linking} onOpenChange={setLinking} />}
+      {p && linkedin.available && <DisconnectLinkedIn person={p} open={disconnecting} onOpenChange={setDisconnecting} />}
       {p && (
         <ConfirmDialog
           open={archiving}
