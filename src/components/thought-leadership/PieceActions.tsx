@@ -50,7 +50,7 @@ function useUpload(piece: TlPiece) {
   const upload = async (f: File | undefined) => {
     if (!f) return;
     if (!/^image\/(png|jpeg)$/.test(f.type) || f.size > MAX_IMAGE) return void toast({ title: "Upload a PNG or JPEG image of at most 8 MB." });
-    await run("piece.upload_image", { piece_id: piece.id, image: await readAsDataUrl(f) });
+    await run("piece.upload_image", { piece_id: piece.id, image: await readAsDataUrl(f) }, { done: "Image uploaded" });
   };
   return { upload, busy };
 }
@@ -72,7 +72,7 @@ export function PieceImageActions({ piece, onQueued }: { piece: TlPiece; onQueue
   return (
     <div role="group" aria-label="Image" className="flex flex-wrap items-center gap-2">
       {spend && !idea && (
-        <Button size="sm" variant="outline" disabled={busy || pending} onClick={async () => { if ((await run("piece.new_image", { piece_id: piece.id }))?.queued) onQueued?.(); }}>
+        <Button size="sm" variant="outline" disabled={busy || pending} onClick={async () => { if ((await run("piece.new_image", { piece_id: piece.id }, { done: "Making a new image. It usually takes about a minute." }))?.queued) onQueued?.(); }}>
           <ImagePlus aria-hidden />New image
         </Button>
       )}
@@ -80,13 +80,20 @@ export function PieceImageActions({ piece, onQueued }: { piece: TlPiece; onQueue
         <Upload aria-hidden />Upload image
       </Button>
       <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Image to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
-      {busy && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
+      {busy && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden />}
     </div>
   );
 }
 
-export function PieceActions({ piece, person, viewer, markPosted = true, onQueued, children }: {
+export type Asked = ReturnType<typeof useAsked>;
+
+/** Draft and new copy are one job on the piece: held from the press until the worker takes the piece. */
+export const writingKey = (piece: TlPiece) => `${piece.status}|${piece.updated_at ?? ""}|${piece.current_version_id ?? ""}`;
+
+export function PieceActions({ piece, person, viewer, markPosted = true, onQueued, writing: shared, children }: {
   piece: TlPiece; person: TlPerson; viewer: TlViewer;
+  /** The editor's own hold on Write the draft and New copy, so its preview can show the work under way. */
+  writing?: Asked;
   /** False where the editor has its own field for the live link (articles). */
   markPosted?: boolean;
   /** Called when work was queued, so the page looks again until it lands. */
@@ -101,11 +108,11 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   const [link, setLink] = useState("");
   const first = firstName(person.full_name);
   const ids = { piece_id: piece.id };
-  // Draft and new copy are one job on the piece: held from the press until the worker takes the piece.
-  const writing = useAsked(`${piece.status}|${piece.updated_at ?? ""}|${piece.current_version_id ?? ""}`);
+  const own = useAsked(writingKey(piece));
+  const writing = shared ?? own;
 
   const queue = async (action: "piece.draft" | "piece.new_copy", extra: Record<string, unknown> = {}) => {
-    const answer = await run(action, { ...ids, ...extra });
+    const answer = await run(action, { ...ids, ...extra }, { done: action === "piece.draft" ? "Writing the draft. It usually takes 1 to 3 minutes." : "Writing new copy. It usually takes 1 to 3 minutes." });
     if (answer) writing.ask();
     if (answer?.queued) onQueued?.();
     return answer;
@@ -124,7 +131,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
       description="It leaves the plan and the drafts."
       confirmLabel="Discard the piece"
       destructive={false}
-      onConfirm={async () => { await run("piece.discard", ids); setAsk(null); }}
+      onConfirm={async () => { await run("piece.discard", ids, { done: "Piece discarded" }); setAsk(null); }}
     />
   );
 
@@ -155,9 +162,9 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   return (
     <div className="flex flex-wrap items-center gap-2">
       {approve ? (
-        <Button size="sm" onClick={() => void run("piece.approve", ids)} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 aria-hidden />Approve</Button>
+        <Button size="sm" onClick={() => void run("piece.approve", ids, { done: "Approved" })} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 aria-hidden />Approve</Button>
       ) : send ? (
-        <Button size="sm" onClick={() => void run("piece.send", ids)} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
+        <Button size="sm" onClick={() => void run("piece.send", ids, { done: `Sent to ${first} for approval` })} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
       ) : toLinkedIn ? (
         <PostToLinkedIn piece={piece} person={person} li={linkedin} />
       ) : postedLeads ? (
@@ -172,7 +179,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
         {(spend || (posted && !postedLeads)) && <DropdownMenuSeparator />}
         {discard}
       </MoreMenu>
-      {(busy || writing.waiting) && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
+      {(busy || writing.waiting) && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden />}
       {discardDialog}
 
       <Dialog open={ask === "copy"} onOpenChange={(o) => { if (!o && !busy) setAsk(null); }}>
@@ -198,7 +205,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
           <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.linkedin.com/feed/update/..." aria-label="The post's link on LinkedIn" />
           <DialogFooter>
             <Button variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
-            <Button disabled={!!busy || !isLinkedInUrl(link)} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
+            <Button disabled={!!busy || !isLinkedInUrl(link)} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() }, { done: "Marked as posted" })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

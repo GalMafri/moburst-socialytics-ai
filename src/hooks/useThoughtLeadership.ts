@@ -59,15 +59,21 @@ export async function callTl(action: TlActionName, fields: Record<string, unknow
   return { ok: false, data: null, message: words ??(await describeInvokeError(reply.error, reply.data as { error?: unknown } | null)) };
 }
 
-/** Run an action from a press: a refusal is said in the toast, and every thought leadership read is looked at again. */
+/**
+ * Run an action from a press: a refusal is said in the toast, and every
+ * thought leadership read is looked at again. A press that went through says
+ * so when `done` is given (2 Dec 2026, "the buttons don't do anything": an
+ * approval or a queued job changed nothing a person could see at once).
+ */
 export function useTlAction() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
-  const run = async (action: TlActionName, fields: Record<string, unknown> = {}): Promise<Record<string, unknown> | null> => {
+  const run = async (action: TlActionName, fields: Record<string, unknown> = {}, opts: { done?: string } = {}): Promise<Record<string, unknown> | null> => {
     setBusy(action);
     const answer = await callTl(action, fields);
     setBusy(null);
     if (!answer.ok && answer.message) toast({ title: answer.message });
+    if (answer.ok && opts.done) toast({ title: opts.done });
     void qc.invalidateQueries({ queryKey: ["tl"] });
     return answer.data;
   };
@@ -132,11 +138,12 @@ export function useTlPeople(clientId: string | undefined) {
   });
 }
 
-export function useTlPerson(personId: string | undefined) {
+/** A person. Looked at again every 15 seconds while their posts are being read, or until `watchUntil` after a read was asked for. */
+export function useTlPerson(personId: string | undefined, watchUntil = 0) {
   return useQuery({
     queryKey: ["tl", "person", personId],
     enabled: !!personId,
-    refetchInterval: (q) => ((q.state.data as TlPerson | null | undefined)?.status === "reading" ? 15_000 : false),
+    refetchInterval: (q) => ((q.state.data as TlPerson | null | undefined)?.status === "reading" || Date.now() < watchUntil ? 10_000 : false),
     queryFn: async () => {
       const { data, error } = await supabase.from("tl_people").select("*").eq("id", personId!).maybeSingle();
       if (error) throw error;
@@ -286,14 +293,15 @@ export const STUCK_MS = 5 * 60_000;
  * that was taken holds the control as under way until `state` (what the rows
  * say) changes, or for 5 minutes, whichever comes first.
  */
-export function useAsked(state: string, ms = STUCK_MS): { waiting: boolean; ask: () => void } {
-  const [mark, setMark] = useState<{ state: string; until: number } | null>(null);
+export function useAsked(state: string, ms = STUCK_MS): { waiting: boolean; ask: () => void; since: number | null } {
+  const [mark, setMark] = useState<{ state: string; until: number; at: number } | null>(null);
   useEffect(() => {
     if (!mark) return;
     const t = setTimeout(() => setMark(null), Math.max(0, mark.until - Date.now()));
     return () => clearTimeout(t);
   }, [mark]);
-  return { waiting: !!mark && mark.state === state && Date.now() < mark.until, ask: () => setMark({ state, until: Date.now() + ms }) };
+  const waiting = !!mark && mark.state === state && Date.now() < mark.until;
+  return { waiting, since: waiting ? mark!.at : null, ask: () => setMark({ state, until: Date.now() + ms, at: Date.now() }) };
 }
 
 /** Sweeps once more (no spend) when a piece has been writing or waiting for its image for 5 minutes while the page is open, so a dead job lets go. */

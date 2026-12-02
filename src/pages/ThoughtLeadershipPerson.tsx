@@ -1,13 +1,22 @@
 /**
- * A person's page (spec 7): their figures, the plan and the drafts as a week
- * grid of piece cards, what was posted, and what was learned about their
- * voice and topics. A piece opens in its editor beside the list. Opening the
- * page puts the client's stuck work back in line (client.sweep, no spend),
- * and again once if a piece stays under way for 5 minutes. Paid buttons show
- * only while spend is on. The linked person sees how many pieces wait for
- * their approval. Extend the plan leads; the other person actions sit under
- * More, Connect or Disconnect LinkedIn among them once the LinkedIn app is set
- * up (LinkedInPosting.tsx).
+ * A person's page (spec 7; rebuilt 2 Dec 2026 after the owner's "a wall of
+ * text and a tiny pop up"). The person and where they stand lead, then the
+ * one next thing to do, the figures, and the plan as a week by week board:
+ * written pieces show their image (or the start of their text), ideas are
+ * dashed cards with a bulb so they never pass for drafts. Filters narrow the
+ * board to ideas, drafts, pieces waiting or approved; there is no second
+ * "Drafts" list that looked the same as the plan. Published and Voice and
+ * topics are their own tabs.
+ *
+ * A piece opens in a large workspace over the page (PieceEditor, ArticleEditor)
+ * and its address carries ?piece=, so a link opens it and Back closes it.
+ *
+ * Opening the page puts the client's stuck work back in line (client.sweep,
+ * no spend), and again once if a piece stays under way for 5 minutes. Paid
+ * buttons show only while spend is on. The linked person sees how many pieces
+ * wait for their approval. Extend the plan leads; the other person actions
+ * sit under More, Connect or Disconnect LinkedIn among them once the LinkedIn
+ * app is set up (LinkedInPosting.tsx).
  *
  * A press that could not do anything is held with its reason (2 Dec 2026,
  * "some of the buttons don't work"): Extend the plan while the person's posts
@@ -21,27 +30,29 @@
  * whenever they are not ready, so a read asked for shows at once.
  */
 
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, CalendarPlus, ExternalLink, FileText, Link2, Loader2, PenLine, RefreshCw, Trash2, UserX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Archive, ArrowLeft, ArrowRight, CalendarPlus, ExternalLink, FileText, Lightbulb, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { toast } from "@/hooks/use-toast";
 import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { MoreMenu } from "@/components/ui/more-menu";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArticleEditor } from "@/components/thought-leadership/ArticleEditor";
 import { HeldButton } from "@/components/thought-leadership/Held";
+import { JobProgress } from "@/components/thought-leadership/JobProgress";
 import { DisconnectLinkedIn, LinkedInMenuItems, useLinkedInReturn } from "@/components/thought-leadership/LinkedInPosting";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
@@ -49,16 +60,16 @@ import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
 import {
-  firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, WORKING, type TlPiece,
+  firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, WORKING, type TlPiece,
 } from "@/lib/thoughtLeadership";
+import { cn } from "@/lib/utils";
 
 /** How long the page looks again for work it asked for: as long as a press is held as under way. */
 const WATCH_MS = STUCK_MS;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const pieceTitle = (p: TlPiece) => p.title || p.hook || p.angle || p.topic || "Untitled";
 const dayOf = (iso: string) => DAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
-const kindLabel = (p: TlPiece) => (p.kind === "article" ? "Article" : p.planned_for ? `Post · ${dayOf(p.planned_for)}` : "Post");
+const when = (p: TlPiece) => (p.planned_for ? `${dayOf(p.planned_for)} ${shortDate(p.planned_for)}` : "Not dated");
 
 /** True when an ISO time falls in the current calendar month. */
 function inThisMonth(iso: string | null | undefined, now = new Date()): boolean {
@@ -67,28 +78,69 @@ function inThisMonth(iso: string | null | undefined, now = new Date()): boolean 
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
 }
 
-/** A piece as a calendar card: its whole picture (none when it has none), the day, the whole headline, the topic and its state. */
-function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
-  const title = pieceTitle(piece);
-  const Kind = piece.kind === "article" ? FileText : PenLine;
+type Filter = "all" | "idea" | "draft" | "waiting" | "approved";
+const FILTERS: Array<[Filter, string]> = [["all", "All"], ["idea", "Ideas"], ["draft", "Drafts"], ["waiting", "Waiting"], ["approved", "Approved"]];
+const matches = (f: Filter, p: TlPiece) => f === "all"
+  || (f === "idea" && p.status === "idea")
+  || (f === "draft" && (p.status === "draft" || p.status === "drafting"))
+  || (f === "waiting" && p.status === "waiting_approval")
+  || (f === "approved" && p.status === "approved");
+
+/**
+ * A piece on the board. A written piece shows its image, or the start of its
+ * text as a text post when it has none; an idea is a dashed card with a bulb
+ * and its headline, so the two never look alike. The headline is cut to a few
+ * lines; the whole of it is in the workspace.
+ */
+/** A calm stand-in for an article's cover until it has one (owner, 2 Dec 2026: article cards need a visual). */
+function ArticleCover() {
   return (
-    <li className="min-w-0">
+    <span className="flex aspect-[3/1] w-full items-center justify-center rounded-[8px] border border-[rgba(255,255,255,0.06)] bg-gradient-to-br from-primary/10 via-transparent to-info/10" data-testid="article-cover-placeholder" aria-hidden>
+      <FileText className="h-6 w-6 text-muted-foreground" />
+    </span>
+  );
+}
+
+function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
+  const title = pieceHeadline(piece);
+  const idea = piece.status === "idea";
+  const hasPicture = !!piece.image_path || piece.image_source === "pending";
+  return (
+    <li className="min-w-0" data-kind={idea ? "idea" : "written"}>
       <button
         type="button"
         onClick={onOpen}
-        className="glass-inner hover-lift flex h-full w-full flex-col gap-3 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        aria-label={`Open ${title}`}
+        className={cn(
+          "hover-lift flex h-full w-full flex-col gap-3 rounded-[12px] p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          idea ? "border border-dashed border-info/40 bg-info/5 hover:bg-info/10" : "glass-inner",
+        )}
       >
-        <PieceThumb piece={piece} />
-        <div className="flex w-full items-center justify-between gap-2">
-          <span className="t-label inline-flex min-w-0 items-center gap-1.5">
-            <Kind className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span>{piece.kind === "article" ? "Article" : "Post"}{piece.planned_for ? `, ${dayOf(piece.planned_for)} ${shortDate(piece.planned_for)}` : ""}</span>
+        {idea ? (
+          <>
+            <span className="t-subhead inline-flex items-center gap-1.5 text-info"><Lightbulb className="h-3.5 w-3.5" aria-hidden />{piece.kind === "article" ? "Article idea" : "Idea"}</span>
+            {piece.kind === "article" && <ArticleCover />}
+          </>
+        ) : hasPicture ? (
+          <PieceThumb piece={piece} />
+        ) : piece.status === "drafting" ? (
+          <span className="flex aspect-video w-full items-center justify-center gap-2 rounded-[8px] border border-primary/15 bg-primary/5" data-testid="piece-writing">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden /><span className="t-label">Writing the draft</span>
           </span>
-          <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>
-        </div>
-        <span className="flex w-full min-w-0 flex-col gap-0.5">
-          <span className="t-h4 break-words">{title}</span>
-          {piece.topic && <span className="t-label break-words">{piece.topic}</span>}
+        ) : piece.kind === "article" ? (
+          <ArticleCover />
+        ) : piece.body ? (
+          <span className="glass-inner w-full p-3" data-testid="piece-text-tile">
+            <span className="t-label line-clamp-4 whitespace-pre-wrap break-words !text-white/80">{piece.body}</span>
+          </span>
+        ) : null}
+        <span className="t-h4 line-clamp-3 break-words" title={title}>{title}</span>
+        <span className="mt-auto flex w-full flex-wrap items-center justify-between gap-2">
+          <span className="t-label inline-flex min-w-0 items-center gap-1.5">
+            {piece.kind === "article" && <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+            {when(piece)}
+          </span>
+          {!idea && <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>}
         </span>
       </button>
     </li>
@@ -104,30 +156,38 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
   return [...weeks].sort(([a], [b]) => (a || "9999").localeCompare(b || "9999"));
 }
 
-/**
- * Two cards to a row from small screens up, one on a phone: a week is
- * usually two pieces, so the row is filled, and each image (made 16:9,
- * PieceThumb) shows whole at a readable size. Cards in a row share the
- * tallest card's height. (2 Dec 2026: as many 260px columns as fit left a
- * week of two pieces as two narrow cards and an empty two thirds.)
- */
-const GRID = "grid gap-inner sm:grid-cols-2";
+/** Up to three cards a row on a wide screen, two from small screens, one on a phone. */
+const GRID = "grid gap-inner sm:grid-cols-2 xl:grid-cols-3";
+
+/** The one thing to do next for this person, and the piece it is on. */
+function nextStep(pieces: TlPiece[], viewerIsPerson: boolean, first: string): { piece: TlPiece; what: string } | null {
+  const waiting = pieces.find((p) => p.status === "waiting_approval");
+  if (viewerIsPerson && waiting) return { piece: waiting, what: "Review and approve" };
+  const draft = pieces.find((p) => p.status === "draft");
+  if (draft) return { piece: draft, what: viewerIsPerson ? "Review the draft" : `Review the draft and send it to ${first}` };
+  const approved = pieces.find((p) => p.status === "approved");
+  if (approved) return { piece: approved, what: "Post it" };
+  const idea = pieces.find((p) => p.status === "idea");
+  if (idea) return { piece: idea, what: "Write the draft" };
+  return null;
+}
 
 export default function ThoughtLeadershipPerson() {
   const { id, personId } = useParams();
   const { isMoburstStaff, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
   const [deleting, setDeleting] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
   const viewerId = useSessionUserId();
   const { spend } = useClientSweep(id);
   const [watchUntil, setWatchUntil] = useState(0);
-  const person = useTlPerson(personId);
+  const person = useTlPerson(personId, watchUntil);
   const pieces = useTlPieces(personId, watchUntil);
   useStuckSweep(id, pieces.data);
   const proof = useTlProof(id);
   const waiting = useTlWaiting(personId);
-  const [openId, setOpenId] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
   const { run, busy } = useTlAction();
   const extending = useAsked(String((pieces.data ?? []).length));
@@ -135,6 +195,10 @@ export default function ThoughtLeadershipPerson() {
   const linkedin = useTlLinkedIn(personId);
   const [disconnecting, setDisconnecting] = useState(false);
   useLinkedInReturn();
+  // A read asked for is held as under way until the person's state moves (the job takes it within a minute).
+  const readAsk = useAsked(person.data?.status ?? "");
+  const extendFrom = useRef<number | null>(null);
+  const wasReading = useRef(false);
 
   const p = person.data;
   const first = firstName(p?.full_name);
@@ -145,20 +209,37 @@ export default function ThoughtLeadershipPerson() {
   const published = all.filter((x) => x.status === "published").reverse();
   const waitingAll = all.filter((x) => x.status === "waiting_approval").length;
   const publishedThisMonth = published.filter((x) => inThisMonth(x.published_at)).length;
+  const openId = params.get("piece");
   const open = all.find((x) => x.id === openId) ?? null;
+  const setOpenId = (pieceId: string | null) => {
+    const next = new URLSearchParams(params);
+    if (pieceId) next.set("piece", pieceId);
+    else next.delete("piece");
+    setParams(next, { replace: !pieceId });
+  };
   const viewer = { id: viewerId, staff: !!isMoburstStaff };
+  const isPerson = !!p?.user_id && p.user_id === viewerId;
   const watch = () => setWatchUntil(Date.now() + WATCH_MS);
   const proofOf = (x: TlPiece) => (proof.data ?? []).find((r) => r.id === x.proof_id) ?? null;
   const unread = [person, pieces].find((q) => q.isError && q.data === undefined);
-  const weeks = (rows: TlPiece[]) => byWeek(rows).map(([monday, list]) => (
-    <section key={monday || "undated"} className="space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
-      <h3 className="flex items-baseline gap-3">
-        <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
-        <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
-      </h3>
-      <ul className={GRID}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} onOpen={() => setOpenId(x.id)} />)}</ul>
-    </section>
-  ));
+  const shown = planned.filter((x) => matches(filter, x));
+  const next = nextStep(planned, isPerson, first);
+  const count = (f: Filter) => planned.filter((x) => matches(f, x)).length;
+  const readingNow = !!p && (p.status === "reading" || readAsk.waiting);
+
+  // Say when work asked for from this page lands: the read finished, or the plan grew.
+  useEffect(() => {
+    if (!p) return;
+    if (wasReading.current && !readingNow && p.status === "ready") toast({ title: `Finished reading ${first}'s posts. The voice and topics are up to date.` });
+    wasReading.current = readingNow;
+  }, [p, readingNow, first]);
+  useEffect(() => {
+    const n = pieces.data?.length;
+    if (extendFrom.current === null || n === undefined || n <= extendFrom.current) return;
+    const added = n - extendFrom.current;
+    extendFrom.current = null;
+    toast({ title: added === 1 ? "1 new idea is in the plan" : `${added} new ideas are in the plan` });
+  }, [pieces.data?.length]);
 
   // What the plan job would plan now; unknown until the pieces and the person's posts are read.
   const plan = p && pieces.data && typeof postCount.data === "number" ? planDates(p, all, postCount.data) : null;
@@ -171,7 +252,7 @@ export default function ThoughtLeadershipPerson() {
   const readItem = !p || !spend ? null
     : p.status === "reading" ? <DropdownMenuItem disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />Reading posts now</DropdownMenuItem>
     : readAgainOn ? <DropdownMenuItem disabled><RefreshCw className="h-4 w-4 mr-2" aria-hidden />{`Read posts again on ${formatDate(readAgainOn, { year: false })}`}</DropdownMenuItem>
-    : <DropdownMenuItem onSelect={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>;
+    : <DropdownMenuItem onSelect={async () => { if (await run("person.read", { person_id: p.id })) { readAsk.ask(); watch(); } }}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>;
 
   const deleteItem = isAdmin && (
     <DropdownMenuItem className="text-destructive" onSelect={() => setDeleting(true)}>
@@ -186,15 +267,15 @@ export default function ThoughtLeadershipPerson() {
           <Avatar name={name} size="lg" />
           <span className="min-w-0">
             {name}
-            {p.role && <span className="t-h3 ml-2 font-normal text-[#b1b7c1]">{p.role}</span>}
+            {p.role && <span className="t-h3 ml-2 font-normal text-muted-foreground">{p.role}</span>}
           </span>
         </span>
       ) : "Thought leadership"}
       description={p?.headline ? <span className="break-words">{p.headline}</span> : undefined}
-      meta={p && (p.status !== "ready" || (p.user_id && p.user_id === viewerId && waiting > 0)) ? (
+      meta={p && (p.status !== "ready" || (isPerson && waiting > 0)) ? (
         <span className="flex flex-wrap items-center gap-2">
           {p.status !== "ready" && <StatusBadge tone={personStatusTone(p.status)}>{personStatusLabel(p.status)}</StatusBadge>}
-          {p.user_id && p.user_id === viewerId && waiting > 0 && <Badge>{`${waiting} waiting for ${first}`}</Badge>}
+          {isPerson && waiting > 0 && <Badge>{`${waiting} waiting for ${first}`}</Badge>}
         </span>
       ) : undefined}
       back={<Button asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
@@ -210,6 +291,7 @@ export default function ThoughtLeadershipPerson() {
               onClick={async () => {
                 const answer = await run("plan.extend", { person_id: p.id });
                 if (!answer) return;
+                extendFrom.current = all.length;
                 extending.ask();
                 watch();
               }}
@@ -238,27 +320,65 @@ export default function ThoughtLeadershipPerson() {
         <EmptyState icon={UserX} title="This person is not in the list" description="They may have been removed, or your account may not have access to them." />
       ) : (
         <div className="space-y-section">
+          {readingNow && (
+            <JobProgress
+              label={`Reading ${first}'s posts, then learning the voice and topics`}
+              usually={p.status === "reading" ? "Reading now. Usually a few minutes in all" : "Starting. Usually a few minutes in all"}
+              typicalMs={4 * 60_000}
+              since={readAsk.since}
+            />
+          )}
+          {extending.waiting && !readingNow && (
+            <JobProgress label="Planning the next weeks" usually="New ideas appear on the board below. Usually 1 to 2 minutes" typicalMs={90_000} since={extending.since} />
+          )}
+          {next && (
+            <section aria-label="Next step" className="glass-accent flex flex-wrap items-center gap-4 p-inner">
+              {next.piece.image_path ? <PieceThumb piece={next.piece} className="!w-28 shrink-0" /> : null}
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="t-subhead text-primary">Next: {next.what}</p>
+                <p className="t-h4 line-clamp-2 break-words">{pieceHeadline(next.piece)}</p>
+                <p className="t-label">{when(next.piece)}</p>
+              </div>
+              <Button size="sm" onClick={() => setOpenId(next.piece.id)}>Open<ArrowRight aria-hidden /></Button>
+            </section>
+          )}
           <section aria-label="Figures">
-          <StatGrid min={180}>
-            <StatCard label="Planned" value={planned.length} />
-            <StatCard label="Drafts" value={drafts.length} />
-            {/* Only a linked person approves; nothing of anyone else ever waits. QA 2 Dec 2026, L6. */}
-            {p.user_id && <StatCard label="Waiting for approval" value={waitingAll} />}
-            <StatCard label="Published this month" value={publishedThisMonth} />
-          </StatGrid>
+            <StatGrid min={180}>
+              <StatCard label="Planned" value={planned.length} />
+              <StatCard label="Drafts" value={drafts.length} />
+              {/* Only a linked person approves; nothing of anyone else ever waits. QA 2 Dec 2026, L6. */}
+              {p.user_id && <StatCard label="Waiting for approval" value={waitingAll} />}
+              <StatCard label="Published this month" value={publishedThisMonth} />
+            </StatGrid>
           </section>
           <Tabs defaultValue="plan">
             <TabsList>
               <TabsTrigger value="plan">Plan</TabsTrigger>
-              <TabsTrigger value="drafts">Drafts</TabsTrigger>
               <TabsTrigger value="published">Published</TabsTrigger>
               <TabsTrigger value="voice">Voice and topics</TabsTrigger>
             </TabsList>
             <TabsContent value="plan" className="space-y-section mt-section">
-              {planned.length === 0 ? <EmptyState compact title="Nothing planned yet" /> : weeks(planned)}
-            </TabsContent>
-            <TabsContent value="drafts" className="space-y-section mt-section">
-              {drafts.length ? weeks(drafts) : <EmptyState compact title="No drafts yet" />}
+              {planned.length === 0 ? <EmptyState compact title="Nothing planned yet" /> : (
+                <>
+                  <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
+                    {FILTERS.map(([f, label]) => (
+                      <Button key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} aria-pressed={filter === f} onClick={() => setFilter(f)}
+                        className={cn("rounded-full", filter === f && "!text-white")}>
+                        {label}<span className="t-label tabular-nums">{count(f)}</span>
+                      </Button>
+                    ))}
+                  </div>
+                  {shown.length === 0 ? <EmptyState compact title="Nothing here this time" /> : byWeek(shown).map(([monday, list]) => (
+                    <section key={monday || "undated"} className="space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
+                      <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                        <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
+                        <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
+                      </h3>
+                      <ul className={GRID}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} onOpen={() => setOpenId(x.id)} />)}</ul>
+                    </section>
+                  ))}
+                </>
+              )}
             </TabsContent>
             <TabsContent value="published" className="mt-section">
               {published.length ? (
@@ -267,7 +387,7 @@ export default function ThoughtLeadershipPerson() {
                     <li key={x.id} className="glass-inner flex min-w-0 flex-col gap-3 p-3">
                       <PieceThumb piece={x} />
                       <span className="t-label">{formatDate(x.published_at, { year: false })}</span>
-                      <span className="t-h4 break-words">{pieceTitle(x)}</span>
+                      <button type="button" className="t-h4 line-clamp-3 break-words text-left hover:underline" onClick={() => setOpenId(x.id)}>{pieceHeadline(x)}</button>
                       {x.published_url && (
                         <a href={x.published_url} target="_blank" rel="noopener noreferrer" className="t-link mt-auto inline-flex items-center gap-1">
                           Open on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden />
@@ -285,23 +405,24 @@ export default function ThoughtLeadershipPerson() {
         </div>
       )}
 
-      <Sheet open={!!open} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto overflow-x-hidden sm:max-w-4xl">
+      <Dialog open={!!open} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
+        <DialogContent className="h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[1280px] gap-0 p-0 sm:h-[calc(100dvh-3rem)] sm:w-[calc(100%-3rem)]">
           {open && p && (
-            <>
-              <SheetHeader>
-                <SheetTitle className="pr-8 break-words">{pieceTitle(open)}</SheetTitle>
-                <SheetDescription>{open.planned_for ? `${kindLabel(open)}, ${shortDate(open.planned_for)}` : kindLabel(open)}</SheetDescription>
-              </SheetHeader>
-              <div className="mt-section">
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="border-b border-[rgba(255,255,255,0.06)] px-inner pb-4 pr-14 pt-8 sm:px-section">
+                <p className="t-label">{open.kind === "article" ? "Article" : "LinkedIn post"} for {name}, {when(open)}</p>
+                <DialogTitle className="t-h3 mt-1 line-clamp-2 break-words !leading-[24px]">{pieceHeadline(open)}</DialogTitle>
+                <DialogDescription className="sr-only">{`The ${open.kind === "article" ? "article" : "post"} as it will look, with what can be done with it.`}</DialogDescription>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto px-inner py-section sm:px-section">
                 {open.kind === "article"
                   ? <ArticleEditor key={open.id} piece={open} person={p} proof={proofOf(open)} viewer={viewer} onQueued={watch} />
                   : <PieceEditor key={open.id} piece={open} person={p} proof={proofOf(open)} viewer={viewer} onQueued={watch} />}
               </div>
-            </>
+            </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       {p && isMoburstStaff && <LinkPersonDialog person={p} open={linking} onOpenChange={setLinking} />}
       {p && linkedin.available && <DisconnectLinkedIn person={p} open={disconnecting} onOpenChange={setDisconnecting} />}
