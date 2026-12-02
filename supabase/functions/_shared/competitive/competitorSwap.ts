@@ -27,10 +27,19 @@
 //     until one can be read or none is left (the last one then stays). A
 //     competitor swapped out of a set is never chosen for it again
 //     (swapped_out_at), so a set never flips back.
+//   * When no proposed company is left for an unreadable place, more are
+//     proposed for the client (identify.ts proposeMoreCompetitors: the same
+//     identification, leaving out every company the set holds, swapped out
+//     ones included), added to the same set unselected, and the swap goes on
+//     with them. At most once in MORE_CANDIDATES_DAYS per set, whatever the
+//     answer, so a client with few real competitors is not paid for daily
+//     (2 Dec 2026: such a place used to stay blank for good).
 //
 // A swap changes which companies the next monthly report compares, and
-// nothing else. The only paid call is the swapped-in competitor's profile
-// lookup (Firecrawl, through the paying desk in detectCompetitorHandles).
+// nothing else. The paid calls are the swapped-in competitor's profile
+// lookup (Firecrawl, through the paying desk in detectCompetitorHandles) and,
+// when the proposals are used up, the identification (Anthropic, through the
+// paying desk).
 
 import { readerHandle } from "./profileAddress.ts";
 
@@ -147,12 +156,27 @@ export function planSwaps(competitors: SwapCompetitor[], handles: SwapHandle[], 
   return plan;
 }
 
+/** How often a set has more companies proposed when its proposals are used up. */
+export const MORE_CANDIDATES_DAYS = 30;
+
+/** When more companies were last proposed for a set, and how many were added (an identification that failed says why). */
+export interface MoreRecord { set_id: string; at: string; added: number; error?: string }
+
+export interface MoreCandidates {
+  /** The last time more were proposed for the client's set, if any. */
+  last: MoreRecord | null;
+  /** Propose more companies for the set, leaving out these, add them to it unselected, and answer how many were added. */
+  ask(setId: string, exclude: Array<{ name: string; website_url: string | null }>): Promise<number>;
+}
+
 export interface SwapResult {
   set_id: string | null;
   /** person: the set is a person's, and nothing was looked at. */
   owner: "system" | "person" | "none";
   swapped: Array<{ out: string; in: string; rank: number }>;
   left: Array<{ name: string; why: string }>;
+  /** More companies proposed in this run, when the proposals were used up. */
+  more?: MoreRecord;
 }
 
 const COMPETITOR_COLUMNS = "id, client_id, name, website_url, similarity_score, is_selected, selected_rank, profile_searched_at, swapped_out_at, replaces";
@@ -170,16 +194,9 @@ async function currentSet(db: Db, clientId: string): Promise<{ id: string; confi
 
 export type DetectFor = (c: { id: string; client_id: string; name: string; website_url: string | null }) => Promise<unknown>;
 
-/**
- * Swap each selected competitor of the client's automatically chosen set that
- * has no readable profile after its search for the next proposed company.
- * `detect` looks up the profiles of a competitor swapped in.
- */
-export async function swapUnreadableCompetitors(db: Db, clientId: string, now: Date, detect: DetectFor): Promise<SwapResult> {
-  const set = await currentSet(db, clientId);
-  if (!set) return { set_id: null, owner: "none", swapped: [], left: [] };
-  if (set.confirmed_by) return { set_id: set.id, owner: "person", swapped: [], left: [] };
-  const competitors = (must(await db.from("competitors").select(COMPETITOR_COLUMNS).eq("set_id", set.id), "read the set's competitors") ?? []) as SwapCompetitor[];
+/** The set's competitors, and the handles and read profiles of the selected ones. */
+async function readSet(db: Db, clientId: string, setId: string) {
+  const competitors = (must(await db.from("competitors").select(COMPETITOR_COLUMNS).eq("set_id", setId), "read the set's competitors") ?? []) as SwapCompetitor[];
   const ids = competitors.filter((c) => c.is_selected).map((c) => c.id);
   let handles: SwapHandle[] = [];
   let profiles: SwapProfile[] = [];
@@ -191,18 +208,70 @@ export async function swapUnreadableCompetitors(db: Db, clientId: string, now: D
     handles = must(h, "read the competitors' handles") ?? [];
     profiles = must(p, "read the competitors' read profiles") ?? [];
   }
-  const plan = planSwaps(competitors, handles, profiles);
-  const result: SwapResult = { set_id: set.id, owner: "system", swapped: [], left: plan.left.map((l) => ({ name: l.competitor.name, why: l.why })) };
-  for (const s of plan.swaps) {
-    // A person may have taken the set over since it was read: theirs from then on.
+  return { competitors, handles, profiles };
+}
+
+/** Whether more may be proposed for the set now: never before, for another set, or MORE_CANDIDATES_DAYS ago. */
+export function moreDue(last: MoreRecord | null, setId: string, now: Date): boolean {
+  if (!last || last.set_id !== setId) return true;
+  const at = Date.parse(last.at);
+  return !Number.isFinite(at) || now.getTime() - at >= MORE_CANDIDATES_DAYS * 86_400_000;
+}
+
+/**
+ * Swap each selected competitor of the client's automatically chosen set that
+ * has no readable profile after its search for the next proposed company.
+ * `detect` looks up the profiles of a competitor swapped in. With `more`, a
+ * place no proposed company is left for has more proposed (see the header).
+ */
+export async function swapUnreadableCompetitors(db: Db, clientId: string, now: Date, detect: DetectFor, more?: MoreCandidates): Promise<SwapResult> {
+  const set = await currentSet(db, clientId);
+  if (!set) return { set_id: null, owner: "none", swapped: [], left: [] };
+  if (set.confirmed_by) return { set_id: set.id, owner: "person", swapped: [], left: [] };
+  const result: SwapResult = { set_id: set.id, owner: "system", swapped: [], left: [] };
+  let read = await readSet(db, clientId, set.id);
+  let plan = planSwaps(read.competitors, read.handles, read.profiles);
+  if (!(await applySwaps(db, clientId, set.id, plan, now, detect, result))) return result;
+  if (more && plan.left.some((l) => l.why === "no_candidate") && moreDue(more.last, set.id, now)) {
+    // A person may have taken the set over meanwhile: theirs from then on, and nothing more is proposed for it.
     const again = await currentSet(db, clientId);
     if (!again || again.id !== set.id || again.confirmed_by) {
       result.owner = again?.confirmed_by ? "person" : result.owner;
-      break;
+      result.left = plan.left.map((l) => ({ name: l.competitor.name, why: l.why }));
+      return result;
+    }
+    const exclude = read.competitors.map((c) => ({ name: c.name, website_url: c.website_url }));
+    result.more = { set_id: set.id, at: now.toISOString(), added: 0 };
+    try {
+      result.more.added = await more.ask(set.id, exclude);
+      console.log(`[competitors] set ${set.id} had no proposed company left; ${result.more.added} more proposed`);
+    } catch (e) {
+      result.more.error = e instanceof Error ? e.message : String(e);
+      console.warn(`[competitors] more companies could not be proposed for set ${set.id}; asked again in ${MORE_CANDIDATES_DAYS} days:`, result.more.error);
+    }
+    if (result.more.added > 0) {
+      read = await readSet(db, clientId, set.id);
+      plan = planSwaps(read.competitors, read.handles, read.profiles);
+      if (!(await applySwaps(db, clientId, set.id, plan, now, detect, result))) return result;
+    }
+  }
+  result.left = plan.left.map((l) => ({ name: l.competitor.name, why: l.why }));
+  return result;
+}
+
+/** Makes the plan's swaps; false when a person took the set over before one of them (result.owner then says so). */
+async function applySwaps(db: Db, clientId: string, setId: string, plan: SwapPlan, now: Date, detect: DetectFor, result: SwapResult): Promise<boolean> {
+  result.left = plan.left.map((l) => ({ name: l.competitor.name, why: l.why }));
+  for (const s of plan.swaps) {
+    // A person may have taken the set over since it was read: theirs from then on.
+    const again = await currentSet(db, clientId);
+    if (!again || again.id !== setId || again.confirmed_by) {
+      result.owner = again?.confirmed_by ? "person" : result.owner;
+      return false;
     }
     await swapOne(db, s, now);
     result.swapped.push({ out: s.out.name, in: s.in.name, rank: s.rank });
-    console.log(`[competitors] ${s.out.name} has no readable profile; ${s.in.name} takes rank ${s.rank} in set ${set.id}`);
+    console.log(`[competitors] ${s.out.name} has no readable profile; ${s.in.name} takes rank ${s.rank} in set ${setId}`);
     // Its profiles for the next round of reads; a lookup that fails is tried again by the read round's search.
     try {
       await detect({ id: s.in.id, client_id: s.in.client_id, name: s.in.name, website_url: s.in.website_url });
@@ -210,7 +279,7 @@ export async function swapUnreadableCompetitors(db: Db, clientId: string, now: D
       console.warn("[competitors] profile lookup of a swapped-in competitor failed", s.in.name, e instanceof Error ? e.message : e);
     }
   }
-  return result;
+  return true;
 }
 
 /** The place changes hands: the rank is freed first (one competitor per rank in a set), then taken. */
