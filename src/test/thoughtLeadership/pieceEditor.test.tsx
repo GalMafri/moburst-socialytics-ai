@@ -250,36 +250,42 @@ describe("the piece editor", () => {
     expect(screen.getByRole("button", { name: "Mark as posted" })).toBeInTheDocument();
   });
 
-  it("shows the image above the copy, with the person's avatar", () => {
+  it("shows the post as LinkedIn does: the person, the copy, then the image", () => {
     show();
     const preview = screen.getByRole("article", { name: "LinkedIn preview" });
     const img = within(preview).getByRole("img", { name: "Image for Dana Levi's post" });
     expect(img).toHaveAttribute("src", "https://media.example/c1/tl/pc1-1.png");
     const hook = within(preview).getByText("We stopped A/B testing onboarding.");
-    expect(img.compareDocumentPosition(hook) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hook.compareDocumentPosition(img) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(preview).getByText("DL")).toBeInTheDocument();
   });
 
-  it("folds a long body behind Show more", () => {
+  it("shows the whole post body, never folded behind Show more", () => {
     show({ piece: { ...piece, body: "A line that goes on. ".repeat(30) } });
-    const body = screen.getByText(/A line that goes on\./);
-    expect(body.className).toMatch(/line-clamp-6/);
-    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
-    expect(body.className).not.toMatch(/line-clamp/);
-    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
-    expect(body.className).toMatch(/line-clamp-6/);
-    expect(screen.getByRole("button", { name: "Show more" })).toHaveAttribute("aria-expanded", "false");
+    const body = screen.getByTestId("post-body");
+    expect(body.className).not.toMatch(/line-clamp|truncate/);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
-  it("shows the angle, why now and topic in full, wrapped, with no tooltip standing in for the text", () => {
-    show({ piece: { ...piece, why_now: "The Q4 planning season starts and budgets are set for the year ahead" } });
-    for (const el of [screen.getByText("Retention is a pricing problem"), screen.getByText(/The Q4 planning season starts/), screen.getByText("Product-led growth")]) {
-      expect(el.className).not.toMatch(/truncate|line-clamp/);
-      expect(el.closest(".truncate")).toBeNull();
-      fireEvent.focus(el);
-    }
+  it("shows a short angle, why now and topic whole, and a long one on one line that opens on a press", () => {
+    const long = "The Q4 planning season starts and budgets are set for the year ahead, so boards ask what retention really costs";
+    show({ piece: { ...piece, why_now: long } });
+    for (const el of [screen.getByText("Retention is a pricing problem"), screen.getByText("Product-led growth")]) expect(el.className).not.toMatch(/truncate|line-clamp/);
+    const row = screen.getByTestId("summary-Why now");
+    expect(row.className).toMatch(/line-clamp-1/);
+    const toggle = screen.getByRole("button", { name: "Why now: show all" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(row.className).not.toMatch(/line-clamp/);
+    expect(screen.getByRole("button", { name: "Why now: show less" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("never says the same thing twice: an angle equal to the headline is not repeated beside it", () => {
+    const words = "Most onboarding tests measure the wrong week, and the churn they cause shows up three months later in renewals";
+    show({ piece: { ...piece, status: "idea", hook: null, body: null, title: words, angle: words, image_path: null, image_source: null } });
+    expect(screen.getAllByText(words)).toHaveLength(1);
+    expect(screen.queryByText("Angle")).toBeNull();
   });
 
   it("shows the person's whole headline under their name, never cut to one line", () => {
@@ -330,9 +336,12 @@ describe("the piece editor", () => {
     try {
       show({ piece: { ...piece, status: "draft", body: "Line\n".repeat(40) } });
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      // Save and Cancel take the toolbar's place at the top, pinned there, so no text scrolls under them.
       const footer = screen.getByRole("button", { name: "Save" }).parentElement!;
+      expect(footer).toBe(screen.getByRole("group", { name: "Piece actions" }));
       expect(footer.className).toMatch(/sticky/);
-      expect(footer.className).toMatch(/bottom-0/);
+      expect(footer.className).toMatch(/top-0/);
+      expect(footer.className).not.toMatch(/-mb-/);
       expect(within(footer).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
       const body = screen.getByLabelText("Body") as HTMLTextAreaElement;
       expect(body.style.height).toBe("480px");

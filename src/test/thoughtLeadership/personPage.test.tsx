@@ -141,7 +141,11 @@ describe("a person's page", () => {
     const other = plan.getByText("What 40k support tickets taught us").closest("button")!;
     expect(within(other).queryByTestId("piece-thumb")).toBeNull();
     expect(within(other).queryByTestId("piece-thumb-empty")).toBeNull();
-    expect(within(plan.getByText("The case against vanity retention metrics").closest("button")!).getByText("Idea").closest("div")!.className).toMatch(/text-info/);
+    // An idea is a dashed card with a bulb, never one that passes for a draft.
+    const idea = plan.getByText("The case against vanity retention metrics").closest("li")!;
+    expect(idea).toHaveAttribute("data-kind", "idea");
+    expect(idea.querySelector("button")!.className).toMatch(/border-dashed/);
+    expect(within(idea).getByText("Article idea").className).toMatch(/text-info/);
   });
 
   it("lines a week's cards up in columns of one width, shows whole titles, and shows no empty box for a piece without an image", async () => {
@@ -155,8 +159,10 @@ describe("a person's page", () => {
     // cards and an empty two thirds of the row (2 Dec 2026).
     expect(plan.getAllByRole("list")[0].className).toMatch(/sm:grid-cols-2/);
     expect(plan.getAllByRole("list")[0].className).not.toMatch(/auto-fill/);
+    // A long headline is cut to three lines on the card; the whole of it is its tooltip and the workspace's.
     const title = plan.getByText(/The case against vanity retention metrics, and what boards/);
-    expect(title.className).not.toMatch(/line-clamp|truncate/);
+    expect(title.className).toMatch(/line-clamp-3/);
+    expect(title).toHaveAttribute("title", who.db.tables.tl_pieces[2].title);
     const ideaCard = title.closest("button")!;
     expect(within(ideaCard).queryByTestId("piece-thumb-empty")).toBeNull();
     expect(ideaCard.querySelector(".animate-spin")).toBeNull();
@@ -236,10 +242,11 @@ describe("a person's page", () => {
     expect(pageText()).not.toMatch(/ahead of their date/);
   });
 
-  it("has the four tabs and the week's plan", async () => {
+  it("has the three tabs and the week's plan, with no Drafts tab that repeats the plan", async () => {
     who.auth = staff;
     open();
-    for (const tab of ["Plan", "Drafts", "Published", "Voice and topics"]) expect(await screen.findByRole("tab", { name: tab })).toBeInTheDocument();
+    for (const tab of ["Plan", "Published", "Voice and topics"]) expect(await screen.findByRole("tab", { name: tab })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Drafts" })).toBeNull();
     expect(screen.getAllByText("Why we stopped A/B testing onboarding").length).toBeGreaterThan(0);
     expect(screen.getAllByText("The case against vanity retention metrics").length).toBeGreaterThan(0);
   });

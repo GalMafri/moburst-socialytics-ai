@@ -76,6 +76,26 @@ export function personStatusTone(status: string): Tone {
   }
 }
 
+const plainText = (s: string | null | undefined) => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * True when two passages say the same thing: equal, or one holds the other.
+ * An idea's title is often its whole angle (2 Dec 2026: a 40 word title shown
+ * again, word for word, as the Angle beside it).
+ */
+export function sameText(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = plainText(a);
+  const y = plainText(b);
+  if (!x || !y) return false;
+  return x === y || (x.length > 40 && y.includes(x)) || (y.length > 40 && x.includes(y));
+}
+
+/** What a piece is called on a card and in its workspace: the opening line once written, else its title, angle or topic. */
+export function pieceHeadline(p: Pick<TlPiece, "title" | "hook" | "angle" | "topic" | "kind">): string {
+  if (p.kind === "article") return p.title || p.hook || p.angle || p.topic || "Untitled";
+  return p.hook || p.title || p.angle || p.topic || "Untitled";
+}
+
 /** Pieces with copy that can change hands: written and not yet posted. */
 export const WORKING = ["draft", "waiting_approval", "approved"];
 
