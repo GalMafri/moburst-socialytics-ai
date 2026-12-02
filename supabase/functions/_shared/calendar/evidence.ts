@@ -361,13 +361,12 @@ export const RATE_EPOCH = "2026-01-05";
 /**
  * Posts a platform gets in the week that starts on a Monday, by a fixed rule
  * with no state: week w, counted in whole weeks from RATE_EPOCH, gets
- * floor(rate*(w+1)) - floor(rate*w) posts, at most 7. So the weeks average
+ * floor(rate*(w+1)) - floor(rate*w) posts, at most 7, so the weeks average
  * the rate: 0.5 a week posts every other week, 0.25 every fourth, 2.6 a week
- * is 2 some weeks and 3 others. QA 2 Dec 2026, C2-02: a rate of 0.75 or more
- * used to be rounded the same way every week, so a strategy of 2.6 + 0.9 +
- * 0.9 (4.4 a week) planned 5 every week.
- * WEEKLY_RATE is the pace that counts as a weekly habit when the rhythm picks
- * between the client's 8-week and 90-day pace (resolveRhythm).
+ * is 2 some weeks and 3 others. A weekly habit (WEEKLY_RATE or more, such as
+ * Moburst's Instagram at 0.88) posts at least once every week.
+ * QA 2 Dec 2026, C2-02: a rate of WEEKLY_RATE or more used to be rounded the
+ * same way every week, so 2.6 a week planned 3 every week.
  */
 export const WEEKLY_RATE = 0.75;
 export function postsInWeek(rate: number, monday: string): number {
@@ -375,7 +374,8 @@ export function postsInWeek(rate: number, monday: string): number {
   const w = Math.floor((Date.parse(`${monday}T00:00:00Z`) - Date.parse(`${RATE_EPOCH}T00:00:00Z`)) / (7 * DAY_MS));
   // The small margin keeps float error (0.29 * 100 = 28.999…) from moving a post a week.
   const floor = (x: number) => Math.floor(x + 1e-9);
-  return Math.min(7, floor(rate * (w + 1)) - floor(rate * w));
+  const spread = Math.min(7, floor(rate * (w + 1)) - floor(rate * w));
+  return rate >= WEEKLY_RATE ? Math.max(1, spread) : spread;
 }
 
 /**
@@ -628,7 +628,8 @@ export interface ResolvedRhythm {
  *     resolves at all, every platform with a median across tracked companies
  *     is planned (but those the strategy leaves out), so a plan always has
  *     platforms;
- *   * each rate is spread over the weeks so they average it (postsInWeek);
+ *   * each rate is spread over the weeks so they average it, a weekly habit
+ *     posting at least once every week (postsInWeek);
  *   * usual days and hour from the client's own posts, else its competitors';
  *   * staff's setting overrides per platform (0 removes one).
  */
