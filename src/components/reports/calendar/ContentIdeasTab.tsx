@@ -310,6 +310,8 @@ export function ContentIdeasTab({
           onCopySaved={(updated) => {
             setActivePost(updated);
             qc.invalidateQueries({ queryKey: ["post-iterations", clientId] });
+            // QA 2 Dec 2026, C1-03: the calendar row changed too (its visual, its Idea), so the board reads it again.
+            qc.invalidateQueries({ queryKey: ["calendar-posts", clientId] });
           }}
           iteration={activeIteration}
           postIterations={activePostIterations}

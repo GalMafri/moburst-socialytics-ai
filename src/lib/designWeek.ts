@@ -206,6 +206,48 @@ export function weekProgress(run: WeekRun, requests: Map<string, Pick<DesignRequ
   return { total: counted.length, ready, active };
 }
 
+/**
+ * How many of the week's posts are designed (QA 2 Dec 2026, C3-01): every post with a chosen design, however it was
+ * made, and every post any of the week's runs designed. Counting only the newest run's ready posts said "1 post
+ * designed" for a week pressed twice, and "4" for a week whose 7 posts all showed Designed. `postKeys` are the week's
+ * posts as the calendar holds them now; a post a run designed that has since left the week is not counted.
+ */
+export function weekDesignedCount(
+  runs: WeekRun[],
+  week: string,
+  requests: Map<string, Pick<DesignRequest, "status">>,
+  chosen: Iterable<string>,
+  postKeys?: string[],
+): number {
+  const designed = new Set(chosen);
+  for (const run of runs) {
+    if (run.week_start !== week) continue;
+    for (const p of run.posts) {
+      if (p.state === "started" && p.request_id && requests.get(p.request_id)?.status === "ready") designed.add(p.post_key);
+    }
+  }
+  if (!postKeys) return designed.size;
+  const inWeek = new Set(postKeys);
+  return [...designed].filter((key) => inWeek.has(key)).length;
+}
+
+/** The week's posts that have a chosen design (a design with media, marked as the one in use). */
+export async function fetchChosenDesigns(clientId: string, postKeys: string[]): Promise<string[]> {
+  if (!postKeys.length) return [];
+  const { data, error } = await supabase.from("post_iterations")
+    .select("calendar_post_key, media_urls")
+    .eq("client_id", clientId)
+    .in("calendar_post_key", postKeys)
+    .eq("is_selected", true)
+    .not("media_urls", "is", null)
+    .is("rejected_at", null)
+    .is("archived_at", null);
+  if (error) throw error;
+  // A row with an empty media list is a copy revision, not a design.
+  const designs = (data ?? []).filter((r) => (r.media_urls ?? []).length > 0);
+  return [...new Set(designs.map((r) => r.calendar_post_key).filter((k): k is string => !!k))];
+}
+
 /** Where a post waiting in a running week stands: queued for design, waiting for its copy, or a video waiting for video credits. */
 export function weekStateOf(runs: WeekRun[], postKey: string | undefined): "queued" | "copy" | "credits" | null {
   if (!postKey) return null;

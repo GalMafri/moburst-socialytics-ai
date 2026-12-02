@@ -177,7 +177,7 @@ describe('the week band', () => {
     expect(f.invokes).toEqual([]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Stop planning' }).at(-1)!);
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ status: 'canceled' })));
-    expect(f.invokes).toEqual([{ name: 'calendar-posts', action: 'stop_plan', plan_id: 'plan-9' }]);
+    expect(f.invokes).toEqual([{ name: 'calendar-posts', action: 'stop_plan', plan_id: 'plan-9', intent: 'stop' }]);
   });
 
   it('asks nothing of the server until the question is answered yes', async () => {
@@ -203,7 +203,7 @@ describe('the week band', () => {
     expect(screen.getByText(/Posts nobody has edited, designed or scheduled leave the calendar\. Posts someone worked on stay/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove the plan' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(expect.objectContaining({ status: 'canceled' })));
-    expect(f.invokes).toEqual([{ name: 'calendar-posts', action: 'stop_plan', plan_id: 'plan-9' }]);
+    expect(f.invokes).toEqual([{ name: 'calendar-posts', action: 'stop_plan', plan_id: 'plan-9', intent: 'remove' }]);
   });
 
   it('opens the revise dialog from the More menu', async () => {

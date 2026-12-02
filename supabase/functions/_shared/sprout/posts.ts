@@ -111,9 +111,13 @@ export async function listBrandPosts(profileIds: string[], o: ReadOptions): Prom
   return (await readPostPages(profileIds, o, { fields: POST_FIELDS, metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"] })).map(toPost);
 }
 
-/** The posts in the window oldest first: a post just published, with no impressions yet, is never the one a page limit leaves out. */
+/**
+ * The posts in the window newest first: a post just published, with no impressions yet, is never the one a page
+ * limit leaves out. QA 2 Dec 2026, C3-04: read oldest first, a window holding more than the pages allow lost its
+ * newest posts, the very ones the sent-post sweep looks for.
+ */
 export async function listRecentPosts(profileIds: string[], o: ReadOptions): Promise<SproutPost[]> {
-  return (await readPostPages(profileIds, o, { fields: POST_FIELDS, metrics: ["lifetime.impressions"], sort: ["created_time:asc"] })).map(toPost);
+  return (await readPostPages(profileIds, o, { fields: POST_FIELDS, metrics: ["lifetime.impressions"], sort: ["created_time:desc"] })).map(toPost);
 }
 
 /** The profiles' posts as Sprout sends them, with the owned source's fields and metrics and the profile picture, newest first. */

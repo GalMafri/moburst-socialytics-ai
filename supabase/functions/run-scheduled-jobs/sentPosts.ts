@@ -9,7 +9,7 @@
 //
 // Every 30 minutes (from the tick's start), for sent posts whose time passed
 // in the last 30 days, newest first, within a minute's budget:
-//   - one read per profile, oldest post first (listRecentPosts), so a post
+//   - one read per profile, newest post first (listRecentPosts), so a post
 //     just published is never the one a page limit leaves out; a profile whose
 //     read fails is skipped and tried next sweep;
 //   - a pair counts when the published post came after the draft was made and
@@ -53,7 +53,7 @@ export const postKey = (p: SproutPost): string => p.perma_link || `${p.profile_i
 
 export interface SentDeps {
   now(): Date;
-  /** One profile's published posts in the window, oldest first (listRecentPosts). */
+  /** One profile's published posts in the window, newest first (listRecentPosts). */
   listPosts(sproutProfileIds: string[], o: { since: Date; until: Date; customerId?: string }): Promise<SproutPost[]>;
 }
 
