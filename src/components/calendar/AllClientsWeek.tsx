@@ -11,7 +11,7 @@ import { isStoryPost, isTextOnlyFormat } from "@/lib/platform";
 import { platformName } from "@/lib/display";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Clock, ImageOff } from "lucide-react";
+import { Clock } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { PlatformBadge } from "@/lib/platform-config";
 import { readAll } from "@/lib/readAll";
@@ -106,9 +106,7 @@ export function AllClientsWeek({ posts, week }: { posts: ClientPost[]; week: str
                   <p className="t-label">Text post</p>
                 ) : filmed.has(p.post_key) ? (
                   <p className="t-label">Filmed video</p>
-                ) : (
-                  <p className="t-label inline-flex items-center gap-1"><ImageOff className="h-3 w-3" aria-hidden />No design yet</p>
-                )}
+                ) : null /* QA 2 Dec 2026: no design, nothing in its place (as the client calendar and TL cards). */}
                 <p className="t-label font-semibold !text-white break-words">{p.client_name}</p>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <PlatformBadge platform={p.platform} size="sm" />

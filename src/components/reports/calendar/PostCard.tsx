@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { formatLabel, isStoryPost, isTextOnlyFormat } from "@/lib/platform";
 import { Badge } from "@/components/ui/badge";
 import { PlatformBadge } from "@/lib/platform-config";
-import { CalendarDays, Clock, FileText, FlaskConical, ImagePlus, Lightbulb, Loader2, Swords, TrendingUp, Zap } from "lucide-react";
+import { CalendarDays, Clock, FileText, FlaskConical, Lightbulb, Loader2, Swords, TrendingUp, Zap } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import { cardAspectFor } from "@/lib/tileAspect";
 import { reasonWords, type PostReason } from "@/lib/calendarPosts";
@@ -83,6 +83,14 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
   const designing = isPreparing(designRequest, isMoburstStaff);
   // Waiting its turn in a week being designed (the week's design button).
   const weekState = useWeekStateForPost(post as { _calendarPostKey?: string });
+  // Where a post with no design stands, in a short line beside its status (it used to fill an empty design box).
+  // A text post's format badge already says so.
+  const designNote = thumb || designing || isTextOnlyFormat(post.format) ? null
+    : designRequest?.status === "needs_filming" ? "Filmed video"
+    : weekState ? (weekState === "copy" ? "Designed once its copy is written" : weekState === "credits" ? "Made once there are enough video credits" : "Queued for design")
+    // The last one asked for ended without a design.
+    : endedWithoutDesign(designRequest) && designRequest ? stageLine(designRequest)
+    : null;
 
   // The card is a container with one button that covers it and opens the post.
   // The status chip is a button of its own beside it, lifted above the cover, so
@@ -98,9 +106,11 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
       {/* What the card shows lies over the button and lets clicks through; only a chip that is a button takes them
           (PostStatusChip). A reason pill takes the hover (and focus) for its tooltip, the only place its words are, and a click on it opens the post. */}
       <div className="relative pointer-events-none flex flex-col space-y-3">
-      {/* Thumbnail / empty state / generating overlay, in the shape the post is seen in on its platform. */}
-      <div data-testid="post-card-media" className={`relative w-full rounded-[12px] overflow-hidden ${thumb ? aspect : "h-16"}`}>
-        {thumb ? (
+      {/* The design, in the shape the post is seen in on its platform. QA 2 Dec 2026 (live, Bader Law): a post with
+          no design shows nothing in its place, as the thought leadership cards (#98); while one is being made, only a
+          small spinner. A regeneration keeps the design on view with a corner pill. */}
+      {thumb ? (
+        <div data-testid="post-card-media" className={`relative w-full rounded-[12px] overflow-hidden ${aspect}`}>
           <div className="w-full h-full bg-[rgba(255,255,255,0.04)]">
             {isVideo ? (
               <video src={thumb} className="w-full h-full object-cover" muted preload="metadata" />
@@ -108,46 +118,18 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
               <img src={thumb} alt="" className="w-full h-full object-cover" />
             )}
           </div>
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-[rgba(255,255,255,0.04)] border border-dashed border-white/10 group-hover:border-primary/40 transition-colors">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              {isTextOnlyFormat(post.format) ? (
-                <span className="t-label">Text post</span>
-              ) : designRequest?.status === "needs_filming" ? (
-                <span className="t-label">Filmed video</span>
-              ) : weekState && !designing ? (
-                <>
-                  <Clock className="h-4 w-4" />
-                  <span className="t-label">{weekState === "copy" ? "Designed once its copy is written" : weekState === "credits" ? "Made once there are enough video credits" : "Queued for design"}</span>
-                </>
-              ) : endedWithoutDesign(designRequest) && designRequest ? (
-                // The last one asked for ended without a design: the card says so, not "No design yet".
-                <span className="t-label">{stageLine(designRequest)}</span>
-              ) : (
-                <>
-                  <ImagePlus className="h-4 w-4" />
-                  <span className="t-label">No design yet</span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* A design being prepared on the server. When the post already has
-            one (a regeneration), it stays visible with a corner pill. */}
-        {designing && designRequest && !thumb && (
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center gap-2 text-white">
-            <Loader2 className="h-4 w-4 animate-spin text-[#b9e045]" />
-            <span className="t-h4">{designRequest.kind === "carousel" ? "Preparing carousel" : "Preparing design"}</span>
-          </div>
-        )}
-        {designing && designRequest && thumb && (
-          <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 text-white t-badge">
-            <Loader2 className="h-3 w-3 animate-spin text-[#b9e045]" aria-hidden />
-            New version
-          </span>
-        )}
-      </div>
+          {designing && designRequest && (
+            <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 text-white t-badge">
+              <Loader2 className="h-3 w-3 animate-spin text-[#b9e045]" aria-hidden />
+              New version
+            </span>
+          )}
+        </div>
+      ) : designing && designRequest ? (
+        <div data-testid="post-card-making" className="flex h-12 w-full items-center justify-center rounded-[12px] border border-primary/15 bg-primary/5">
+          <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
+        </div>
+      ) : null}
 
       {/* Badges row */}
       <div className="flex items-center gap-2 flex-wrap">
@@ -219,7 +201,7 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
       )}
 
       {/* Status (or in-flight pill) */}
-      <div className="pt-3 border-t border-white/[0.06]">
+      <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div className="inline-flex">
         {designing && designRequest ? (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[rgba(185,224,69,0.10)] text-[#b9e045] t-badge tracking-[-0.2px]">
@@ -230,6 +212,12 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
           <PostStatusChip status={status} sendState={sendState} onToggleApproved={onToggleApproved} />
         )}
         </div>
+        {designNote && (
+          <p className="t-label inline-flex items-center gap-1.5 min-w-0">
+            {weekState && <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+            {designNote}
+          </p>
+        )}
       </div>
       </div>
     </div>
