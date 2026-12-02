@@ -88,12 +88,13 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
 }
 
 /**
- * Cards sit in columns of one width (as many 260px columns as fit), the same
- * in every week, so a square image shows whole at a readable size and a week
- * of two pieces does not stretch them across the page. Cards in a row share
- * the tallest card's height.
+ * Two cards to a row from small screens up, one on a phone: a week is
+ * usually two pieces, so the row is filled, and each image (made 16:9,
+ * PieceThumb) shows whole at a readable size. Cards in a row share the
+ * tallest card's height. (2 Dec 2026: as many 260px columns as fit left a
+ * week of two pieces as two narrow cards and an empty two thirds.)
  */
-const GRID = "grid gap-inner grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]";
+const GRID = "grid gap-inner sm:grid-cols-2";
 
 export default function ThoughtLeadershipPerson() {
   const { id, personId } = useParams();

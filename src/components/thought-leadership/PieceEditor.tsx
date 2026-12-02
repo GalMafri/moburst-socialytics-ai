@@ -35,8 +35,9 @@ export function PieceImage({ piece, alt, className }: { piece: TlPiece; alt: str
 }
 
 /**
- * A card's picture: the piece's image whole, in a square frame on a dark
- * ground (the images are designed with their headline in them, so nothing is
+ * A card's picture: the piece's image whole, in a 16:9 frame (the images'
+ * own shape, made 2752x1536) on a dark ground; another shape shows whole
+ * too (the images are designed with their headline in them, so nothing is
  * cropped). A piece without an image shows nothing in its place; a spinner
  * band shows only while an image is being made.
  */
@@ -52,7 +53,7 @@ export function PieceThumb({ piece, className }: { piece: TlPiece; className?: s
     );
   }
   return (
-    <div className={cn("relative aspect-square w-full overflow-hidden rounded-[8px] bg-black", className)}>
+    <div className={cn("relative aspect-video w-full overflow-hidden rounded-[8px] bg-black", className)}>
       <img src={url} alt="" className="h-full w-full object-contain" data-testid="piece-thumb" />
       {making && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/60">
