@@ -90,7 +90,7 @@ export function pictureSchemas(storage: string) {
 
   const transcodeBody = z.strictObject({ ...meta, picture: stored, quality: z.int().min(1).max(100), out: stored });
 
-  const titleReadBody = z.strictObject({ ...meta, layer: stored, out: stored });
+  const titleReadBody = z.strictObject({ ...meta, layer: stored, out: stored, clean: stored.optional() });
 
   const logoSetBody = z.strictObject({ ...meta, logo: stored, site: z.array(stored).max(6).optional(), person: stored.optional(), out: z.strictObject({ other: stored, white: stored }) });
 

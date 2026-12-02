@@ -592,6 +592,33 @@ describe("POST /api/picture/title-read", () => {
     expect(puts["read.jpg"].bytes.equals(Buffer.from(await encodeJpeg(expected.read!, READ_JPEG_QUALITY)))).toBe(true);
   });
 
+  it("writes the cleaned layer to its link and answers clean when the layer was washed around its lettering", async () => {
+    const layer = raster(40, 30);
+    for (let i = 0; i < layer.data.length; i += 4) layer.data.set([250, 250, 250, 80], i);
+    for (let y = 12; y < 18; y++) for (let x = 10; x < 30; x++) layer.data.set([255, 255, 255, 255], (y * 40 + x) * 4);
+    const layerPng = await encodePng(layer);
+    const { puts, call } = harness({ "layer.png": layerPng });
+    const { status, json } = await call("title-read", { ...meta, layer: `${GET}layer.png`, out: `${PUT}read.jpg`, clean: `${PUT}clean.png` });
+
+    const expected = titleRead(await decodeRaster(layerPng));
+    expect(expected.box).toEqual({ x: 10, y: 12, width: 20, height: 6 });
+    expect(status).toBe(200);
+    expect(json).toEqual({ ok: true, result: { layer: { width: 40, height: 30 }, box: expected.box, read: { width: 20, height: 15 }, clean: true }, ms: 5 });
+    expect(puts["clean.png"].contentType).toBe("image/png");
+    expect(puts["clean.png"].bytes.equals(Buffer.from(await encodePng(expected.clean!)))).toBe(true);
+    expect(puts["read.jpg"].bytes.equals(Buffer.from(await encodeJpeg(expected.read!, READ_JPEG_QUALITY)))).toBe(true);
+  });
+
+  it("writes no cleaned layer, and answers clean false, when the layer is clear around its lettering", async () => {
+    const layer = raster(40, 30);
+    for (let y = 12; y < 18; y++) for (let x = 10; x < 30; x++) layer.data.set([255, 255, 255, 255], (y * 40 + x) * 4);
+    const { puts, call } = harness({ "layer.png": await encodePng(layer) });
+    const { status, json } = await call("title-read", { ...meta, layer: `${GET}layer.png`, out: `${PUT}read.jpg`, clean: `${PUT}clean.png` });
+    expect(status).toBe(200);
+    expect(json).toEqual({ ok: true, result: { layer: { width: 40, height: 30 }, box: { x: 10, y: 12, width: 20, height: 6 }, read: { width: 20, height: 15 }, clean: false }, ms: 5 });
+    expect(Object.keys(puts)).toEqual(["read.jpg"]);
+  });
+
   it("answers a null box and writes nothing for an empty layer", async () => {
     const { puts, call } = harness({ "layer.png": await encodePng(raster(40, 30)) });
     const { status, json } = await call("title-read", { ...meta, layer: `${GET}layer.png`, out: `${PUT}read.jpg` });

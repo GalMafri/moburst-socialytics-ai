@@ -300,8 +300,13 @@ export type FinishRequest = PictureMeta & { picture: string; logo: string; rect:
 export type FinishResult = { picture: Size; output: Size; bytes: number };
 export type TranscodeRequest = PictureMeta & { picture: string; quality: number; out: string };
 export type TranscodeResult = { size: Size; bytes: number };
-export type TitleReadRequest = PictureMeta & { layer: string; out: string };
-export type TitleReadResult = { layer: Size; box: Rect | null; read: Size | null };
+/**
+ * `clean` (since 2 Dec 2026): where the title layer cleaned to its lettering alone goes. With it, a wash the image
+ * model laid over the layer and marks far from the words are left out, the box and the read-back are the cleaned
+ * layer's, and the answer's `clean` says whether a cleaned layer was written (false: the layer was clear already).
+ */
+export type TitleReadRequest = PictureMeta & { layer: string; out: string; clean?: string };
+export type TitleReadResult = { layer: Size; box: Rect | null; read: Size | null; clean?: boolean };
 
 /** `logo` is the stored file, `site` up to six of the website's logo files, `person` a person's second file, `out` where the two made copies go. */
 export type LogoSetRequest = PictureMeta & { logo: string; site?: string[]; person?: string; out: { other: string; white: string } };

@@ -335,9 +335,12 @@ export function pictureRoutes(deps: PictureRouteDeps): Hono {
 
   route("title-read", titleReadBody, async (body, io) => {
     const layer = await io.input("layer", body.layer);
-    const { box, read } = titleRead(layer);
+    // With a link for it, the layer is cleaned to its lettering alone (title.ts) and the cleaned layer written there
+    // when cleaning changed it; a call without one is answered as before 2 Dec 2026.
+    const { box, read, clean } = titleRead(layer, !!body.clean);
     if (read) await io.output("out", body.out, read, READ_JPEG);
-    return { layer: sizeOf(layer), box, read: read ? sizeOf(read) : null };
+    if (clean && body.clean) await io.output("clean", body.clean, clean, PNG);
+    return { layer: sizeOf(layer), box, read: read ? sizeOf(read) : null, ...(body.clean ? { clean: !!clean } : {}) };
   });
 
   route("logo-set", logoSetBody, async (body, io) => {

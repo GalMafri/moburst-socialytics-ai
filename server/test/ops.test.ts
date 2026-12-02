@@ -229,7 +229,7 @@ describe("titleRead", () => {
   });
 
   it("gives no box and no read-back for an empty layer", () => {
-    expect(titleRead(raster(1088, 1936))).toEqual({ box: null, read: null });
+    expect(titleRead(raster(1088, 1936))).toEqual({ box: null, read: null, clean: null });
   });
 });
 

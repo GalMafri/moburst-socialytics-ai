@@ -144,6 +144,30 @@ describe("a title that is no good", () => {
   });
 });
 
+describe("a title layer the image model did not leave clear around its lettering", () => {
+  // 2 Dec 2026, Bader Law's TikTok video (post_iterations 2a1bce89): the layer came back with a white,
+  // see-through wash over all of it, and the video laid that wash over most of the footage.
+  it("asks the picture service for a cleaned layer, and the video uses that layer when one was written", async () => {
+    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
+    const seen: string[][] = [];
+    const cleaned = fakes({ locate: async (layer, read, clean) => {
+      seen.push([layer, read, clean]);
+      return { ...FOUND, result: { ...FOUND.result, clean: true } };
+    } });
+    expect(await pass(r, cleaned.deps)).toBe(true);
+    expect(seen).toEqual([["c1/canva-finish/job-1/hook-1.png", "c1/canva-finish/job-1/hook-1-read.jpg", "c1/canva-finish/job-1/hook-1-clean.png"]]);
+    expect(r.row).toMatchObject({ step: "frame" });
+    expect(r.row.state).toMatchObject({ title_ok: true, hooks: 1, hook_path: "c1/canva-finish/job-1/hook-1-clean.png", hook_box: FOUND.result.box });
+  });
+
+  it("keeps the drawn layer when nothing had to be cleaned", async () => {
+    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
+    const clear = fakes({ locate: async () => ({ ...FOUND, result: { ...FOUND.result, clean: false } }) });
+    expect(await pass(r, clear.deps)).toBe(true);
+    expect(r.row.state).toMatchObject({ title_ok: true, hook_path: "c1/canva-finish/job-1/hook-1.png" });
+  });
+});
+
 describe("a title that shows the copy's words passes the check, however its lettering is set", () => {
   // QA 22 Nov 2026 (P54-03): these were drawn again, paid each time, and the video ended after MAX_HOOKS.
   async function check(copy: string[], read: string[]) {
