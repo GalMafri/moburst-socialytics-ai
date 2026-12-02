@@ -24,7 +24,10 @@ describe("the report's insights on screen", () => {
   it("shows each insight with its Based on line and no fact ids or vendors to a client", () => {
     const shown = shownSocial({}, row({ kind: "social", summary: null, insights: [{ text: "Reach grew.", facts: ["F1", "F2"] }], recommendations: null }));
     render(<InsightGrid items={shown.insights.map((i) => i.text)} basedOn={shown.insights.map((i) => i.basedOn)} />);
-    expect(screen.getByText(`Based on ${FACTS[0].basis}; ${FACTS[1].basis}.`)).toBeInTheDocument();
+    // Several sources are listed one to a line under "Based on" (BasedOn, UI pass 2 Dec 2026).
+    expect(screen.getByText("Based on")).toBeInTheDocument();
+    expect(screen.getByText(FACTS[0].basis)).toBeInTheDocument();
+    expect(screen.getByText(FACTS[1].basis)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/\bF\d\b|Sprout|Rival ?IQ/);
   });
 

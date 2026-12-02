@@ -17,7 +17,9 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-10 w-full items-center justify-between input-glass rounded-xl text-white placeholder:text-[rgba(255,255,255,0.4)] px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[rgba(185,224,69,0.3)] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      // The chosen value wraps onto a second line rather than being cut to one
+      // ("Moburst Global Brand Part…" named nothing); the box grows with it.
+      "flex min-h-10 h-auto w-full items-center justify-between gap-2 text-left input-glass rounded-xl text-white placeholder:text-[rgba(255,255,255,0.4)] px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-[rgba(185,224,69,0.3)] disabled:cursor-not-allowed disabled:opacity-50 [&>span]:min-w-0 [&>span]:break-words [&>svg]:shrink-0",
       className,
     )}
     {...props}
@@ -66,7 +68,7 @@ const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        "relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded-[16px] border border-[rgba(255,255,255,0.08)] border-t-[rgba(255,255,255,0.14)] bg-[rgba(10,11,15,0.94)] [backdrop-filter:blur(60px)_saturate(1.4)] text-white shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+        "relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height,24rem))] min-w-[8rem] max-w-[calc(100vw-1rem)] overflow-hidden rounded-[16px] border border-[rgba(255,255,255,0.08)] border-t-[rgba(255,255,255,0.14)] bg-[rgba(10,11,15,0.94)] [backdrop-filter:blur(60px)_saturate(1.4)] text-white shadow-md data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         position === "popper" &&
           "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
         className,

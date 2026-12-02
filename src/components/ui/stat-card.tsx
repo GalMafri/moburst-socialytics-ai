@@ -119,7 +119,7 @@ export function StatCard({
     <>
         <p className="t-label uppercase tracking-wider flex items-center gap-1.5 min-w-0 [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0">
           {icon}
-          <span className="truncate">{label}</span>
+          <span className="min-w-0 break-words">{label}</span>
         </p>
         <p className={compact ? "t-h2 tabular-nums" : "t-stat tabular-nums"}>{value}</p>
         {(change || delta?.previous || sub) && (
