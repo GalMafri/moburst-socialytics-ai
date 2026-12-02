@@ -323,8 +323,8 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
             <p className="t-label">The client's logo file, best as a PNG with a transparent background.</p>
             {refusedLogo && <p className="t-secondary" role="status">{refusedLogo} is not a PNG, JPG or WebP image, so the current logo stays.</p>}
             {logo.pending && !logo.uploading && (
-              <div className="flex items-center gap-2" role="status">
-                <span className="t-secondary truncate">{logo.pending.name} is not uploaded yet.</span>
+              <div className="flex flex-wrap items-center gap-2" role="status">
+                <span className="t-secondary min-w-0 break-words">{logo.pending.name} is not uploaded yet.</span>
                 <Button variant="outline" size="sm" onClick={() => void logo.again()}>Upload</Button>
               </div>
             )}
@@ -359,8 +359,8 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
               {notRemoved && <p className="t-secondary" role="status">Your team's file is not removed yet.</p>}
               {refusedOther && <p className="t-secondary" role="status">{refusedOther} is not a PNG, JPG or WebP image, so nothing changes.</p>}
               {otherWaiting && (
-                <div className="flex items-center gap-2" role="status">
-                  <span className="t-secondary truncate">{otherWaiting} is not uploaded yet.</span>
+                <div className="flex flex-wrap items-center gap-2" role="status">
+                  <span className="t-secondary min-w-0 break-words">{otherWaiting} is not uploaded yet.</span>
                   <Button variant="outline" size="sm" onClick={() => void (other.pending ? other.again() : unnamed ? nameOther(unnamed.name, unnamed.path) : null)}>Upload</Button>
                 </div>
               )}

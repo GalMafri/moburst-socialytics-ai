@@ -171,10 +171,10 @@ function TermGroup({ spec, terms, rewrites, onAdd, onRemove, onRestore }: {
         <ul className="space-y-2">
           {terms.map((t) => (
             <li key={t.id} className="flex flex-wrap items-start gap-x-3 gap-y-1">
-              <Badge variant="outline" className="gap-1.5 pr-1 t-body py-1">
-                {t.term}
+              <Badge variant="outline" className="gap-1.5 pr-1 t-body py-1 max-w-full text-left [overflow-wrap:anywhere]">
+                <span className="min-w-0">{t.term}</span>
                 <button type="button" aria-label={`Remove ${spec.noun} ${t.term}`} onClick={() => void onRemove(t.id)}
-                  className="rounded-full p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  className="shrink-0 rounded-full p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                   <X className="h-3 w-3" />
                 </button>
               </Badge>

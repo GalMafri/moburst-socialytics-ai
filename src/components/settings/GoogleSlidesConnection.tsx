@@ -100,9 +100,9 @@ export function GoogleSlidesConnection({ signInResult = null }: { signInResult?:
         <LoadRetry context="google connection" error={error} label="Checking the Google connection" onRetry={() => refetch()} />
       ) : connected ? (
         <div className="glass-inner p-inner space-y-1.5">
-          <p className="t-h4 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-[#b9e045]" aria-hidden="true" />
-            Connected as {data?.account_email ?? DECK_ACCOUNT}
+          <p className="t-h4 flex items-start gap-2 [overflow-wrap:anywhere]">
+            <CheckCircle2 className="h-4 w-4 mt-[3px] shrink-0 text-[#b9e045]" aria-hidden="true" />
+            <span className="min-w-0">Connected as {data?.account_email ?? DECK_ACCOUNT}</span>
           </p>
           {data?.connected_at && <p className="t-label">Signed in on {formatDate(data.connected_at)}.</p>}
         </div>

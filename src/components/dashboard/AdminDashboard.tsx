@@ -57,7 +57,7 @@ function PageTile({ icon: Icon, label, onClick }: { icon: typeof Settings; label
       <span className="h-8 w-8 shrink-0 rounded-full bg-[rgba(255,255,255,0.06)] flex items-center justify-center" aria-hidden>
         <Icon className="h-4 w-4 text-[#b1b7c1]" />
       </span>
-      <span className="t-label !text-white font-medium truncate">{label}</span>
+      <span className="t-label !text-white font-medium min-w-0 break-words">{label}</span>
     </button>
   );
 }

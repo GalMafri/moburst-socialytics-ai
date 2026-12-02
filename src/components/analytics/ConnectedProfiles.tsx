@@ -43,7 +43,7 @@ export function ConnectedProfiles({ profiles }: Props) {
           {profiles.map((p, i) => (
             <div key={i} className="flex items-center gap-2 min-w-0">
               <PlatformBadge platform={getDisplayPlatform(p.network)} />
-              {p.name && <span className="t-body truncate">{p.name}</span>}
+              {p.name && <span className="t-body min-w-0 break-words">{p.name}</span>}
             </div>
           ))}
         </div>

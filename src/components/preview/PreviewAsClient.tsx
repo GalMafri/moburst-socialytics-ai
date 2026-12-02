@@ -35,7 +35,7 @@ export function PreviewAsClient() {
           <span className="group-data-[collapsible=icon]:hidden">Preview as a client</span>
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         {/* The choice reads the clients only once the dialog is open, and starts empty each time. */}
         <ClientChoice starting={starting} onStarting={setStarting} onClose={() => setOpen(false)} />
       </DialogContent>

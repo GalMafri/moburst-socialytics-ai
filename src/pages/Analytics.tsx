@@ -573,9 +573,7 @@ export default function Analytics() {
 
                 {/* Month over month comparison from the latest report */}
                 {!viewWindow && comparison && Object.keys(comparison.changes).length > 0 && (
-                  <Section id="mom" title="Month over month" meta="Latest report">
-                  <Card>
-                    <CardContent className="pt-5">
+                  <Section layout="card" id="mom" title="Month over month" meta="Latest report">
                       <div className="grid gap-inner [grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))]">
                         {Object.entries(comparison.changes).map(([key, val]: [string, any]) => {
                           const current = val?.current ?? 0;
@@ -610,16 +608,13 @@ export default function Analytics() {
                           );
                         })}
                       </div>
-                    </CardContent>
-                  </Card>
                   </Section>
                 )}
 
                 {/* Performance over time — Per-metric line charts */}
                 {chartData.length >= 1 && chartData.some((d) => d.impressions > 0 || d.reactions > 0) && (
-                  <Section id="over-time" title="Performance over time" meta={`${filtered.length} report${filtered.length !== 1 ? "s" : ""}`}>
-                  <Card>
-                    <CardContent className="pt-5 space-y-6">
+                  <Section layout="card" id="over-time" title="Performance over time" meta={`${filtered.length} report${filtered.length !== 1 ? "s" : ""}`}>
+                  <div className="space-y-6">
                       {/* Impressions chart (separate — it dominates if combined) */}
                       {chartData.some((d) => d.impressions > 0) && (
                         <div>
@@ -772,16 +767,13 @@ export default function Analytics() {
                           )}
                         </div>
                       )}
-                    </CardContent>
-                  </Card>
+                  </div>
                   </Section>
                 )}
 
                 {/* Engagement rate trend */}
                 {chartData.length > 1 && chartData.some((d) => d.engagement_rate > 0) && (
-                  <Section id="engagement-rate" title={<>{SPROUT_RATE_LABEL} trend</>} description={<>{SPROUT_RATE_NOTE}.</>}>
-                  <Card>
-                    <CardContent className="pt-5">
+                  <Section layout="card" id="engagement-rate" title={<>{SPROUT_RATE_LABEL} trend</>} description={<>{SPROUT_RATE_NOTE}.</>}>
                       <div className="h-56">
                         <ResponsiveContainer width="100%" height="100%">
                           <LineChart data={chartData}>
@@ -820,8 +812,6 @@ export default function Analytics() {
                           </LineChart>
                         </ResponsiveContainer>
                       </div>
-                    </CardContent>
-                  </Card>
                   </Section>
                 )}
 
@@ -837,9 +827,7 @@ export default function Analytics() {
 
                 {/* Report history: part of Performance, and only when the window holds a report. */}
                 {filtered.length > 0 && (
-                <Section id="history" title="Report history" meta={countOf(filtered.length, "report")}>
-                <Card>
-                  <CardContent>
+                <Section layout="card" id="history" title="Report history" meta={countOf(filtered.length, "report")}>
                     <div className="space-y-2">
                       {[...filtered].reverse().map((r: any) => {
                         const rawRd = r.report_data;
@@ -871,8 +859,6 @@ export default function Analytics() {
                         );
                       })}
                     </div>
-                  </CardContent>
-                </Card>
                 </Section>
                 )}
               </TabsContent>
@@ -1040,6 +1026,8 @@ function LiveSproutSection({
   const posts: any[] = data?.top_posts || [];
   // The top posts' own picture (from Sprout) and type are the hint that lets the preview be kept.
   const { previews } = usePostPreviews(posts.map((p) => ({ url: p.permalink, image: p.thumbnail_url, mediaType: p.media_type })));
+  // A caption shows three lines, and the whole of it one press away.
+  const [openCaption, setOpenCaption] = useState<number | null>(null);
   if (isLoading) return <Loading label={`Loading figures for ${rangeLabel}`} />;
   if (error) return <LoadRetry context="live Sprout figures" error={error} label={`Loading figures for ${rangeLabel}`} onRetry={onRetry} />;
   if (!data) return null;
@@ -1076,15 +1064,13 @@ function LiveSproutSection({
       </div>
 
       {Array.isArray(data.by_profile) && data.by_profile.length > 0 && (
-        <Section id={idPrefix ? `${idPrefix}-by-profile` : undefined} title="By profile" meta={rangeLabel}>
-        <Card>
-          <CardContent>
+        <Section layout="card" id={idPrefix ? `${idPrefix}-by-profile` : undefined} title="By profile" meta={rangeLabel}>
             <div className="grid gap-inner [grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))]">
               {data.by_profile.map((p: any) => (
                 <div key={p.profile_id} className="glass-inner p-inner space-y-2">
                   <div className="flex items-center gap-2">
                     {p.network && <PlatformBadge platform={p.network} size="sm" />}
-                    <span className="t-h4 truncate">{p.name}</span>
+                    <span className="t-h4 min-w-0 break-words">{p.name}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {reportsMeasure(p.network, "impressions") && <div><p className="t-h3 tabular-nums">{fmtVal(p.impressions || 0)}</p><p className="t-label">Impressions</p></div>}
@@ -1094,15 +1080,11 @@ function LiveSproutSection({
                 </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
         </Section>
       )}
 
       {posts.length > 0 && (
-        <Section id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by reach`}>
-        <Card>
-          <CardContent>
+        <Section layout="card" id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by reach`}>
             <div className="grid gap-inner md:grid-cols-2">
               {posts.slice(0, 6).map((p: any, i: number) => (
                 <div key={i} className="flex gap-4 glass-inner p-inner">
@@ -1112,7 +1094,23 @@ function LiveSproutSection({
                       {p.network_type ? <PlatformBadge platform={p.network_type} size="sm" /> : <span />}
                       <span className="t-secondary">{formatDate(p.posted_at)}</span>
                     </div>
-                    <p className="t-body line-clamp-3 whitespace-pre-line">{p.text ? cleanText(p.text) : "No caption."}</p>
+                    {(() => {
+                      const caption = p.text ? cleanText(p.text) : "";
+                      if (!caption) return <p className="t-body">No caption.</p>;
+                      const captionOpen = openCaption === i;
+                      const long = caption.length > 160 || caption.split("\n").length > 3;
+                      return (
+                        <div className="space-y-1">
+                          <p className={`t-body whitespace-pre-line break-words${long && !captionOpen ? " line-clamp-3" : ""}`}>{caption}</p>
+                          {long && (
+                            <button type="button" aria-expanded={captionOpen} onClick={() => setOpenCaption(captionOpen ? null : i)}
+                              className="t-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-[8px]">
+                              {captionOpen ? "Show less" : "Read the whole caption"}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="flex items-center gap-4 t-secondary">
                       {(() => {
                         // Views on YouTube, impressions where the network reports them.
@@ -1132,8 +1130,6 @@ function LiveSproutSection({
                 </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
         </Section>
       )}
     </div>

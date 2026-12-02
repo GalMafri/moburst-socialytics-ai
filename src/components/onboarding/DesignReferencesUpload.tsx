@@ -105,8 +105,8 @@ export function DesignReferencesUpload({
         </label>
         {skipped.length > 0 && <p className="t-secondary" role="status">{skipped.join(", ")} {skipped.length === 1 ? "is not a PNG or JPG file" : "are not PNG or JPG files"}, so {skipped.length === 1 ? "it was" : "they were"} left out.</p>}
         {pending.length > 0 && !uploading && (
-          <div className="flex items-center gap-2" role="status">
-            <span className="t-secondary truncate">{pending.length === 1 ? `${pending[0].name} is` : `${pending.length} files are`} not uploaded yet.</span>
+          <div className="flex flex-wrap items-center gap-2" role="status">
+            <span className="t-secondary min-w-0 break-words">{pending.length === 1 ? `${pending[0].name} is` : `${pending.length} files are`} not uploaded yet.</span>
             <Button variant="outline" size="sm" onClick={() => void send(pending)}>Upload</Button>
           </div>
         )}

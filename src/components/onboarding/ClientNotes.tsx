@@ -252,8 +252,8 @@ export function ClientNotes({ clientId, clientName, brandNotes, timeZone }: {
           <p className="t-secondary" role="status">The first {NOTE_FILES_AT_ONCE} files were added. Drop the other {overflow} next.</p>
         )}
         {pending.length > 0 && !uploading && (
-          <div className="flex items-center gap-2" role="status">
-            <span className="t-secondary truncate">{pending.map((f) => f.name).join(", ")} {pending.length === 1 ? "is" : "are"} not uploaded yet.</span>
+          <div className="flex flex-wrap items-center gap-2" role="status">
+            <span className="t-secondary min-w-0 break-words">{pending.map((f) => f.name).join(", ")} {pending.length === 1 ? "is" : "are"} not uploaded yet.</span>
             <Button variant="outline" size="sm" onClick={() => void sendFiles(pending)}>Upload</Button>
           </div>
         )}
@@ -298,7 +298,7 @@ export function ClientNotes({ clientId, clientName, brandNotes, timeZone }: {
                       <FileText className="h-4 w-4 mt-1 shrink-0 text-muted-foreground" aria-hidden="true" />
                       <div className="min-w-0 flex-1 space-y-1">
                         <button type="button" aria-label={`Open ${note.title}`} aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : note.id)}
-                          className="t-body text-left truncate max-w-full hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                          className="t-body text-left max-w-full break-words hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                           {note.title}
                         </button>
                         <p className="t-label">{noteAddedLine(note, zone)}</p>

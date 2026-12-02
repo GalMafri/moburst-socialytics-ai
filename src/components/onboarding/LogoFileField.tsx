@@ -49,7 +49,7 @@ export function LogoFileField({ clientId, clientName, logoUrl, onChange }: { cli
           <div className="h-12 w-28 rounded bg-background flex items-center justify-center overflow-hidden">
             <img src={logoUrl} alt={`${clientName} logo`} className="max-h-10 max-w-24 object-contain" />
           </div>
-          <span className="t-secondary flex-1 truncate">Logo on file</span>
+          <span className="t-secondary flex-1">Logo on file</span>
           <Button variant="outline" size="sm" onClick={() => input.current?.click()} disabled={uploading}>
             {uploading ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Upload className="h-3 w-3 mr-1" />}Replace
           </Button>
@@ -67,8 +67,8 @@ export function LogoFileField({ clientId, clientName, logoUrl, onChange }: { cli
       )}
       {refused && <p className="t-secondary" role="status">{refused} is not a PNG, JPG or WebP file under 5 MB, so the current logo stays.</p>}
       {pending && !uploading && (
-        <div className="flex items-center gap-2" role="status">
-          <span className="t-secondary truncate">{pending.name} is not uploaded yet.</span>
+        <div className="flex flex-wrap items-center gap-2" role="status">
+          <span className="t-secondary min-w-0 break-words">{pending.name} is not uploaded yet.</span>
           <Button variant="outline" size="sm" onClick={() => void again()}>Upload</Button>
         </div>
       )}
