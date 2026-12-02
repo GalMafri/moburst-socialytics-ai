@@ -78,7 +78,7 @@ function Body({ text }: { text: string }) {
   );
 }
 
-export function ArticleEditor({ piece, person, proof, viewer, onQueued }: EditorProps) {
+export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, onQueued }: EditorProps) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(piece.title ?? "");
   const [hook, setHook] = useState(piece.hook ?? "");
@@ -210,7 +210,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
           {piece.published_url && (
             <a href={piece.published_url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex items-center gap-1">Open the article on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden /></a>
           )}
-          <PieceContext piece={piece} proof={proof} angleShown={idea && !!summary} />
+          <PieceContext piece={piece} proof={proof} ownPost={ownPost} who={firstName(person.full_name)} angleShown={idea && !!summary} />
           {(piece.seo_title || piece.seo_description) && (
             <dl className="divide-y divide-[rgba(255,255,255,0.06)]">
               {piece.seo_title && <SummaryRow label="Search title" text={piece.seo_title} />}
