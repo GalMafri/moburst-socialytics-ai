@@ -52,8 +52,12 @@ export interface TitleDeps {
   store(path: string, png: Uint8Array): Promise<void>;
   /** Holds the job for the picture call, which may outlast the pass's lease. */
   renewLease(): Promise<void>;
-  /** The picture service finds the lettering on the stored layer and writes the picture its words are read from. */
-  locate(layerPath: string, readPath: string): Promise<{ result: TitleReadResult; ms: number }>;
+  /**
+   * The picture service finds the lettering on the stored layer and writes the picture its words are read from,
+   * and, when the layer was not clear around its lettering (a wash, a stray mark), the layer cleaned to its
+   * lettering alone at cleanPath (result.clean true).
+   */
+  locate(layerPath: string, readPath: string, cleanPath: string): Promise<{ result: TitleReadResult; ms: number }>;
   /** The vision model reads that picture's words; null when its answer cannot be read. */
   read(readPath: string): Promise<string[] | null>;
   /** Saves the job's step and state to its row. */
@@ -94,15 +98,20 @@ export async function runTitleCheck(deps: TitleDeps, job: VideoJob, after: strin
   await deps.renewLease();
   // The picture service finds where the lettering is on its layer and lays it over a mid-grey ground, so light and dark lettering both show.
   const readPath = `${baseOf(job)}/hook-${s.hooks}-read.jpg`;
+  // The layer cleaned to its lettering alone, written by the service only when the image model left more than the
+  // words on it (2 Dec 2026: a white, see-through wash over Bader Law's whole title layer covered most of the video).
+  const cleanPath = `${baseOf(job)}/hook-${s.hooks}-clean.png`;
   let found: { result: TitleReadResult; ms: number };
   try {
-    found = await deps.locate(s.hook_path, readPath);
+    found = await deps.locate(s.hook_path, readPath, cleanPath);
   } catch (e) {
     if (e instanceof PictureError && e.why === "unusable") return again(`the picture service could not work with the title (${e.message})`);
     throw e;
   }
   notePicture(s, "title-read", found.ms);
   if (!found.result.box) return again("the title came back empty");
+  // The box and the read-back are the cleaned layer's, so the video lays that layer over the footage.
+  if (found.result.clean) s.hook_path = cleanPath;
   const { box, layer } = hookBoxOf(found.result);
   s.hook_box = box;
   s.hook_layer = layer;

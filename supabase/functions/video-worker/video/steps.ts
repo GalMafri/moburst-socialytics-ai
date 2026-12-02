@@ -550,11 +550,12 @@ function titleDeps(admin: any, job: VideoJob): TitleDeps {
     },
     renewLease: () => renewJobLease(admin, job, new Date(), MODEL_LEASE_MS),
     save: () => saveJobProgress(admin, job),
-    locate: async (layerPath, readPath) => callPicture(admin, "title-read", {
+    locate: async (layerPath, readPath, cleanPath) => callPicture(admin, "title-read", {
       job: job.id,
       step: "title_check",
       layer: await signedRead(admin, BUCKET, layerPath),
       out: await signedWrite(admin, BUCKET, readPath),
+      clean: await signedWrite(admin, BUCKET, cleanPath),
     }),
     read: async (readPath) => {
       const result = await askVision({
