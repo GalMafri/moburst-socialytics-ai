@@ -165,6 +165,16 @@ describe("proofOptions", () => {
     expect(out.map((o) => o.title)).toEqual(["Acme wins award"]);
   });
 
+  it("never builds on a post the audience saw in the last two weeks (owner, 2 Dec 2026: an idea repeated the day-old post it was built on)", () => {
+    const fresh = [
+      { id: "post-new", text: "Your website can be perfectly optimized while the rest of the internet tells a different story.", angle: "Audit the sources AI cites", url: "https://linkedin.test/new", published_at: daysAgo(1) },
+      { id: "post-13", text: "A post from thirteen days ago about pricing pages and churn.", angle: "Pricing pages", url: "https://linkedin.test/13", published_at: daysAgo(13) },
+      ...OWN,
+    ];
+    const own = proofOptions([], fresh, [], NOW).filter((o) => o.kind === "own_post").map((o) => o.title);
+    expect(own).toEqual(["Growing a team changes the job"]);
+  });
+
   it("counts a piece planned ahead as a use, and the person's own use within 8 weeks", () => {
     const recent = [
       { proof_id: "pr-2", own_post_id: null, planned_for: "2026-12-20", created_at: daysAgo(1), mine: false },

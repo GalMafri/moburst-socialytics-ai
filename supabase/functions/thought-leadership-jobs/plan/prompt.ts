@@ -10,6 +10,11 @@ export const PROOF_PERSON_WEEKS = 8;
 export const PROOF_COMPANY_WEEKS = 3;
 export const STALE_DAYS = 7;
 export const OWN_POST_OPTIONS = 15;
+/**
+ * A post the audience saw in the last two weeks is not built on: a piece resting on it reads as a repeat
+ * (2 Dec 2026: an idea built on Gilad Bechar's day-old post came back with the same figure and the same advice).
+ */
+export const OWN_POST_MIN_DAYS = 14;
 // A person with fewer posts than a voice needs has a thin history: their plan holds at most THIN_PIECES pieces
 // in the window, planned from their profile, topics and the posts they have.
 export const THIN_POSTS = COPY_MIN_POSTS;
@@ -169,7 +174,8 @@ export function proofChoices(proof: ProofRow[], ownPosts: OwnPostRow[], recentUs
   const options: ProofOption[] = [];
   const ids = new Map<string, { kind: "proof" | "own_post"; id: string }>();
   // The person's own posts first: they are what the plan builds on. Company pages follow, as supporting evidence.
-  const posts = ownPosts.filter((p) => str(p.text, 20) && !blocked.has(`post:${p.id}`))
+  const freshSince = now.getTime() - OWN_POST_MIN_DAYS * DAY;
+  const posts = ownPosts.filter((p) => str(p.text, 20) && !blocked.has(`post:${p.id}`) && !(Date.parse(String(p.published_at ?? "")) > freshSince))
     .sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? ""))).slice(0, OWN_POST_OPTIONS);
   posts.forEach((p, i) => {
     const ref = `O${i + 1}`;
