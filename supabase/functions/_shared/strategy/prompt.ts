@@ -25,7 +25,7 @@ export interface StoredStrategy {
   written_at?: string | null;
   /** Text per section (2 Nov) or fields per section (3 Nov). */
   sections: Record<string, unknown> | null;
-  platforms: Array<{ platform: string; state: string }> | null;
+  platforms: Array<{ platform: string; state: string; cadence?: { per_week?: unknown; source?: unknown } | null }> | null;
   pillars: Array<{ name: string }> | null;
 }
 
@@ -39,13 +39,15 @@ function capped(text: string, n: number): string {
 
 /** The block from a stored strategy and people's versions of its sections. */
 export function strategyBlock(s: StoredStrategy, edits: Array<{ section_key: string; text: string; value?: unknown }>): string {
-  const mine = new Map(edits.map((e) => [e.section_key, sectionLines(e.section_key, editShown(e.section_key, e, s.sections?.[e.section_key]))] as const).filter(([, lines]) => lines));
-  const text = (key: string) => mine.get(key) ?? sectionLines(key, s.sections?.[key]);
+  // The team's not now list wins over the written states (platforms.ts withTeamNotNow).
+  const platforms = withTeamNotNow<NonNullable<StoredStrategy["platforms"]>[number]>(s.platforms, teamNotNow(edits, s.sections));
+  // A posts-a-week goal states its platform's planned pace, as on the page and in the deck (sections.ts goalPace).
+  const lines = (key: string, value: unknown) => sectionLines(key, value, { platforms });
+  const mine = new Map(edits.map((e) => [e.section_key, lines(e.section_key, editShown(e.section_key, e, s.sections?.[e.section_key]))] as const).filter(([, l]) => l));
+  const text = (key: string) => mine.get(key) ?? lines(key, s.sections?.[key]);
   const oneLine = (t: string) => t.replace(/\s*\n+\s*/g, " ");
   const part = (title: string, body: string) => (body ? `${title}:\n${body}` : "");
   const pillars = (s.pillars ?? []).map((p) => ({ name: p.name, text: text(pillarSectionKey(p.name)) })).filter((p) => p.text);
-  // The team's not now list wins over the written states (platforms.ts withTeamNotNow).
-  const platforms = withTeamNotNow<{ platform: string; state: string }>(s.platforms, teamNotNow(edits, s.sections));
   const posting = platforms.filter((p) => p.state === "posting").map((p) => ({ name: p.platform, text: text(platformSectionKey(p.platform, "posting")) })).filter((p) => p.text);
   const block = [
     "The client's content strategy, as the team keeps it:",

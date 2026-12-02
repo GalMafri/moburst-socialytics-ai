@@ -422,10 +422,22 @@ const input = (over: Partial<RhythmInput>): RhythmInput => ({
   setting: null, monday: "2026-10-26", now: NOW, timeZone: "America/New_York", ...over,
 });
 const perWeek = (lines: Array<{ platform: string; perWeek: number }>) => Object.fromEntries(lines.map((l) => [l.platform, l.perWeek]));
+/** n Mondays from 26 Oct 2026. */
+const mondays = (n: number) => Array.from({ length: n }, (_, i) => new Date(Date.parse("2026-10-26T00:00:00Z") + i * 7 * DAY).toISOString().slice(0, 10));
+/** Each platform's posts over the weeks (QA 2 Dec 2026, C2-02: a rate is spread over the weeks, so n weeks hold n times it, give or take one post). */
+const totals = (weeks: Array<{ applied: Array<{ platform: string; perWeek: number }> }>) =>
+  weeks.reduce<Record<string, number>>((sum, r) => { for (const l of r.applied) sum[l.platform] = (sum[l.platform] ?? 0) + l.perWeek; return sum; }, {});
 const sources = (lines: Array<{ platform: string; source: string }>) => Object.fromEntries(lines.map((l) => [l.platform, l.source]));
 
 describe("postsInWeek", () => {
-  it("rounds a rate of one a week or more, at most 7", () => {
+  it("spreads a rate of a weekly habit over the weeks too, at least 1 and at most 7 a week (QA 2 Dec 2026, C2-02)", () => {
+    const weeks = (rate: number, n: number) => Array.from({ length: n }, (_, i) => postsInWeek(rate, new Date(Date.parse("2026-10-26T00:00:00Z") + i * 7 * DAY).toISOString().slice(0, 10)));
+    // 2.6 a week is 2 some weeks and 3 others, 26 posts in 10 weeks, never 3 every week.
+    expect(weeks(2.6, 10).reduce((a, b) => a + b, 0)).toBe(26);
+    expect(new Set(weeks(2.6, 10))).toEqual(new Set([2, 3]));
+    // A weekly habit under one a week (Moburst's Instagram at 0.88) posts every week.
+    expect(weeks(0.88, 10)).toEqual(Array(10).fill(1));
+    expect(weeks(3, 4)).toEqual([3, 3, 3, 3]);
     expect(postsInWeek(2.875, "2026-10-26")).toBe(3);
     expect(postsInWeek(2.13, "2026-10-26")).toBe(2);
     expect(postsInWeek(21.88, "2026-10-26")).toBe(7);
@@ -467,23 +479,31 @@ describe("storyRhythm", () => {
 });
 
 describe("resolveRhythm", () => {
-  it("keeps Bader's learned rhythm from its last 8 weeks exactly (Facebook 7, YouTube 4, Instagram 3, LinkedIn 2, TikTok 2)", () => {
+  it("keeps Bader's learned rhythm from its last 8 weeks (Facebook 7, YouTube 4, Instagram 2.88, LinkedIn 2.13, TikTok 1.75): the next 8 weeks hold as many posts", () => {
     const posts = [...spread("Facebook", 175), ...spread("YouTube", 32), ...spread("Instagram", 23), ...spread("LinkedIn", 17), ...spread("TikTok", 14)];
-    for (const monday of ["2026-10-26", "2026-11-02", "2026-11-09"]) {
-      const r = resolveRhythm(input({ own: posts, monday }));
-      expect(perWeek(r.applied)).toEqual({ Facebook: 7, YouTube: 4, Instagram: 3, LinkedIn: 2, TikTok: 2 });
+    const weeks = mondays(8).map((monday) => resolveRhythm(input({ own: posts, monday })));
+    // QA 2 Dec 2026, C2-02: a rate above one a week is spread over the weeks, so they keep its pace, never rounded the same way every week.
+    const sum = totals(weeks);
+    for (const l of weeks[0].applied) expect(Math.abs(sum[l.platform] - Math.min(7, l.average) * 8), l.platform).toBeLessThan(1);
+    for (const r of weeks) {
+      expect(perWeek(r.applied)).toMatchObject({ Facebook: 7, YouTube: 4 });
       expect(new Set(Object.values(sources(r.applied)))).toEqual(new Set(["published_8w"]));
-      expect(perWeek(r.applied)).toEqual(perWeek(rhythmFromPosts(posts, NOW, "America/New_York")));
       expect(r.needsAllTracked).toBe(false);
       expect(r.sources.platforms).toBe("published_90d");
     }
+    // The voice profile's description of the rhythm rounds each pace.
+    expect(perWeek(rhythmFromPosts(posts, NOW, "America/New_York"))).toEqual({ Facebook: 7, YouTube: 4, Instagram: 3, LinkedIn: 2, TikTok: 2 });
   });
 
-  it("keeps Moburst's LinkedIn 3 and Instagram 1 (0.88 a week is a weekly habit), and posts its Facebook (0.25 a week) every fourth week", () => {
+  it("keeps Moburst's LinkedIn at 2.63 a week (2 or 3) and Instagram 1 (0.88 a week is a weekly habit), and posts its Facebook (0.25 a week) every fourth week", () => {
     const posts = [...spread("LinkedIn", 21), ...spread("Instagram", 7), ...spread("Facebook", 2)];
     const weeks = ["2026-10-26", "2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30", "2026-12-07", "2026-12-14"]
       .map((monday) => resolveRhythm(input({ own: posts, monday })));
-    for (const r of weeks) expect(perWeek(r.applied)).toMatchObject({ LinkedIn: 3, Instagram: 1 });
+    for (const r of weeks) expect(perWeek(r.applied)).toMatchObject({ Instagram: 1 });
+    // QA 2 Dec 2026, C2-02: LinkedIn's 21 posts in 8 weeks are spread, 2 or 3 a week, about 21 in the next 8.
+    const linkedIn = weeks.map((r) => perWeek(r.applied).LinkedIn);
+    expect(new Set(linkedIn)).toEqual(new Set([2, 3]));
+    expect(Math.abs(linkedIn.reduce((a, b) => a + b, 0) - 21)).toBeLessThanOrEqual(1);
     expect(weeks.map((r) => perWeek(r.applied).Facebook ?? 0)).toEqual([0, 1, 0, 0, 0, 1, 0, 0]);
     expect(weeks[0].learned.find((l) => l.platform === "Facebook")).toMatchObject({ average: 0.25, perWeek: 0, source: "published_8w" });
     expect(weeks[0].learned.find((l) => l.platform === "Instagram")).toMatchObject({ average: 0.88, perWeek: 1 });
@@ -522,8 +542,8 @@ describe("resolveRhythm", () => {
     const competitors = { weeks: 10, posts: [...tracked("benchapp", "Instagram", 20), ...tracked("teamsnap", "Instagram", 10), ...tracked("teamsnap", "Facebook", 30)] };
     const r = resolveRhythm(input({ own: [], primaryPlatforms: ["instagram", "facebook"], competitors, allTracked: null }));
     expect(r.needsAllTracked).toBe(false);
-    // BenchApp 2 a week, TeamSnap 1 a week: the median is 1.5, planned as 2.
-    expect(r.learned.find((l) => l.platform === "Instagram")).toMatchObject({ source: "competitors", average: 1.5, perWeek: 2, time: "17:00" });
+    // BenchApp 2 a week, TeamSnap 1 a week: the median is 1.5, planned 1 or 2 a week (QA 2 Dec 2026, C2-02).
+    expect(r.learned.find((l) => l.platform === "Instagram")).toMatchObject({ source: "competitors", average: 1.5, perWeek: postsInWeek(1.5, "2026-10-26"), time: "17:00" });
     expect(r.learned.find((l) => l.platform === "Facebook")).toMatchObject({ source: "competitors", average: 3 });
     expect(r.learned.find((l) => l.platform === "Instagram")?.days.length).toBeGreaterThan(0);
     expect(r.sources).toMatchObject({ platforms: "primary_platforms", competitor_weeks: 10, competitor_companies: 2 });
@@ -535,7 +555,7 @@ describe("resolveRhythm", () => {
     expect(first.needsAllTracked).toBe(true);
     const second = resolveRhythm(input({ primaryPlatforms: ["Instagram", "TikTok"], competitors }));
     expect(sources(second.learned)).toEqual({ Instagram: "competitors", TikTok: "all_tracked" });
-    expect(perWeek(second.applied)).toEqual({ Instagram: 2, TikTok: 2 });
+    expect(perWeek(second.applied)).toEqual({ Instagram: 2, TikTok: postsInWeek(ALL_TRACKED.TikTok, "2026-10-26") });
   });
 
   it("leaves out a platform no source has a rate for, and plans every tracked platform when nothing resolves", () => {
@@ -544,7 +564,7 @@ describe("resolveRhythm", () => {
     expect(some.sources.unrated).toEqual(["X"]);
     const none = resolveRhythm(input({ primaryPlatforms: ["X"] }));
     expect(none.sources.platforms).toBe("all_tracked");
-    expect(perWeek(none.applied)).toEqual({ Instagram: 3, Facebook: 2, LinkedIn: 2, TikTok: 2, YouTube: 2 });
+    expect(perWeek(none.applied)).toEqual(Object.fromEntries(Object.entries(ALL_TRACKED).map(([p, rate]) => [p, postsInWeek(rate, "2026-10-26")])));
     expect(resolveRhythm(input({ primaryPlatforms: [] })).applied).toHaveLength(5);
     expect(resolveRhythm(input({ primaryPlatforms: null, allTracked: null })).needsAllTracked).toBe(true);
   });
@@ -591,7 +611,7 @@ describe("resolveRhythm with a content strategy", () => {
 
   it("keeps planning a posting platform that went quiet at the strategy's pace before the fallbacks", () => {
     const r = resolveRhythm(input({ own: [], strategy: strategy(["Facebook", "posting", 1.5]) }));
-    expect(r.learned).toEqual([expect.objectContaining({ platform: "Facebook", source: "strategy", average: 1.5, perWeek: 2 })]);
+    expect(r.learned).toEqual([expect.objectContaining({ platform: "Facebook", source: "strategy", average: 1.5, perWeek: postsInWeek(1.5, "2026-10-26") })]);
   });
 
   it("plans a platform the client posts on that the strategy does not name, at its own pace", () => {

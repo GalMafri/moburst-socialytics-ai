@@ -720,8 +720,11 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
       .eq("client_id", client.id).gte("post_date", addDays(week, -21)).lte("post_date", addDays(week, 27)).order("post_date");
     if (nearError) throw new Error(`Could not read the posts around the week: ${nearError.message}`);
     const inWeek = (d: string) => d >= week && d <= addDays(week, 6);
-    // Stories never count toward the feed rhythm: they are left out of the posts people added.
-    const existing = (weekPosts ?? []).filter((p: any) => inWeek(p.post_date) && !p.plan_id && !isStoryPost(p)).map((p: any) => ({ date: p.post_date, platform: p.platform, copy: p.copy || "" }));
+    // Every feed post already in the week counts toward its platform's posts: the posts people added, and
+    // (QA 2 Dec 2026, C2-01) a post moved here from another week, which keeps the plan_id of the week it was
+    // planned in. This plan has no posts yet (writtenSoFar above), so any plan_id here is another week's.
+    // Stories never count toward the feed rhythm.
+    const existing = (weekPosts ?? []).filter((p: any) => inWeek(p.post_date) && p.plan_id !== plan.id && !isStoryPost(p)).map((p: any) => ({ date: p.post_date, platform: p.platform, copy: p.copy || "" }));
     const recent = (weekPosts ?? []).filter((p: any) => !inWeek(p.post_date) && p.copy).map((p: any) => ({ date: p.post_date, platform: p.platform, copy: p.copy }));
     const ctx = {
       brand: String(client.name),
@@ -922,6 +925,8 @@ export async function runWeekRevise(admin: Db, job: WeekJob, now = new Date()): 
       id: p.id, date: p.post_date, platform: p.platform, format: p.format, pillar: p.pillar,
       // A post written again shows neither its earlier copy nor its earlier reason: both may come from an outside post.
       copy: pending.scope === "replan" ? "" : p.copy || "", reason: fresh ? "" : reasonWords(p.reasons),
+      // A rewrite from a note sees the hashtags, CTA and Visual line it keeps unless the note changes them (QA 2 Dec 2026, C2-03).
+      ...(fresh ? {} : { hashtags: Array.isArray(p.hashtags) ? p.hashtags : [], cta: p.cta ?? null, visual: p.visual_direction ?? null }),
     });
     // The copy checks (copyChecks.ts): fresh posts against the week's outside posts, a rewrite against the outside posts its posts cite.
     const outside = gathered ? gathered.outside : [...new Map(targets.flatMap((p) => outsideFromReasons(p.reasons)).map((o) => [`${o.id}|${o.text}`, o])).values()];
@@ -991,7 +996,12 @@ export async function runWeekRevise(admin: Db, job: WeekJob, now = new Date()): 
     for (const r of revised) {
       if (workedSince.has(String(r.id))) continue;
       const was = targets.find((p) => p.id === r.id)!;
-      const patch: Record<string, unknown> = { copy: r.copy, hashtags: r.hashtags, cta: r.cta, visual_direction: r.visual_direction, ...(r.pillar ? { pillar: r.pillar } : {}), ...(r.reason ? { reasons: [r.reason] } : {}) };
+      // QA 2 Dec 2026, C2-03: a field the reply left out keeps the post's own value in a rewrite from a note; a post written fresh has only what the reply gave.
+      const orKept = (given: unknown, had: unknown, none: unknown) => (given !== undefined ? given : fresh ? none : had ?? none);
+      const patch: Record<string, unknown> = {
+        copy: r.copy, hashtags: orKept(r.hashtags, was.hashtags, []), cta: orKept(r.cta, was.cta, null), visual_direction: orKept(r.visual_direction, was.visual_direction, null),
+        ...(r.pillar ? { pillar: r.pillar } : {}), ...(r.reason ? { reasons: [r.reason] } : {}),
+      };
       // Only if nobody changed the copy or moved the post since it was read, and it is still the plan's.
       const { data: updated, error: updateError } = await admin.from("calendar_posts").update(patch).eq("id", r.id).eq("copy", was.copy ?? "").is("touched_at", null).eq("plan_id", plan.id).select("id");
       if (updateError) throw new Error(`Could not rewrite a post: ${updateError.message}`);

@@ -19,7 +19,7 @@
 import { bodyLines, cardTextWidth, DECK_LAYOUT } from "./deckLayout.ts";
 import { mixChart, startChart, type RankedRow } from "./charts.ts";
 import { publicWindowLine, type PlatformFigures } from "../../_shared/strategy/basis.ts";
-import { avoidSourceWords, dayWords, editShown, targetLine, type Goal } from "../../_shared/strategy/sections.ts";
+import { avoidSourceWords, dayWords, editShown, goalPace, targetLine, type Goal } from "../../_shared/strategy/sections.ts";
 import { notNowKeys, pillarSectionKey, platformSectionKey, teamNotNow, withoutNotNow, withTeamNotNow, type Cadence } from "../../_shared/strategy/platforms.ts";
 import type { CompanyFigures } from "../../_shared/strategy/publicRead.ts";
 
@@ -185,7 +185,7 @@ export function planDeck(stored: DeckInput, measure: Measure): DeckPlan {
   // 2. The plan.
   const goals = shown("goals");
   cardSlides("Strategy | The Plan", `What we commit to by ${dayWords(to)}`, asCards(goals, "OUR GOALS", () => items((goals as Any)?.items).map((g: Goal) => ({
-    label: str(g.title), body: `${g.metric ? targetLine(g) : ""}${str(g.why) ? `\n\nWhy: ${str(g.why)}` : ""}`.trim(),
+    label: str(g.title), body: `${g.metric ? targetLine(g, goalPace(g, input.platforms)) : ""}${str(g.why) ? `\n\nWhy: ${str(g.why)}` : ""}`.trim(),
   }))), { max: 4 });
 
   // 3. Where we start.
@@ -240,7 +240,7 @@ export function planDeck(stored: DeckInput, measure: Measure): DeckPlan {
     const v = shown(platformSectionKey(p.platform, state));
     const goal = goalItems.find((g) => g.platform === p.platform && g.metric);
     const cards = asCards(v, "OUR PLAN", () => [
-      { label: "OUR ROLE", body: [str((v as Any)?.role), cadenceWords(p.cadence) ? `Cadence: ${cadenceWords(p.cadence)}` : "", goal ? `Measure: ${targetLine(goal)}` : ""].filter(Boolean).join("\n\n") },
+      { label: "OUR ROLE", body: [str((v as Any)?.role), cadenceWords(p.cadence) ? `Cadence: ${cadenceWords(p.cadence)}` : "", goal ? `Measure: ${targetLine(goal, goalPace(goal, input.platforms))}` : ""].filter(Boolean).join("\n\n") },
       { label: "WHAT WE POST", body: bullets(strs((v as Any)?.post)) },
       { label: "HOW WE CHECK", body: [str((v as Any)?.checks?.day_30) ? `At 30 days: ${str((v as Any).checks.day_30)}` : "", str((v as Any)?.checks?.day_90) ? `At 90 days: ${str((v as Any).checks.day_90)}` : ""].filter(Boolean).join("\n\n") },
     ].filter((c) => c.body));

@@ -93,7 +93,7 @@ export function StrategyBody({ clientId, client, logo, strategy, edits, posts, o
 
       <Section index={1} id="strategy-plan" title="The plan">
         <PlanTiles platforms={platforms} pillars={pillars.length} />
-        <GoalCards {...section("goals")} />
+        <GoalCards {...section("goals")} platforms={platforms} />
       </Section>
 
       <Section index={2} id="strategy-start" title="Where we start">
@@ -199,7 +199,7 @@ export default function ClientStrategy() {
       actions={id ? (
         <div className="flex flex-wrap items-start gap-2">
           <ClientSwitcher value={id} />
-          {s && <StrategyExports clientId={id} client={name} writtenAt={s.written_at} newestEdit={newestEdit(edits.data ?? [])} contentRef={contentRef} />}
+          {s && <StrategyExports key={id} clientId={id} client={name} writtenAt={s.written_at} newestEdit={newestEdit(edits.data ?? [])} edits={edits.data?.length} contentRef={contentRef} />}
         </div>
       ) : undefined}
     >
@@ -211,7 +211,8 @@ export default function ClientStrategy() {
         <EmptyState icon={Compass} title="No strategy yet" description="The strategy appears here as soon as it is written." />
       ) : (
         <div ref={contentRef} className="space-y-section">
-          <StrategyBody clientId={id!} client={name} logo={logo} strategy={s} edits={edits.data ?? []} posts={posts.data ?? []} onSaved={() => edits.refetch()} sites={sites} />
+          {/* QA 2 Dec 2026, S1-01: keyed by the client, so a client switch starts every card afresh. */}
+          <StrategyBody key={id} clientId={id!} client={name} logo={logo} strategy={s} edits={edits.data ?? []} posts={posts.data ?? []} onSaved={() => edits.refetch()} sites={sites} />
         </div>
       )}
     </AppLayout>

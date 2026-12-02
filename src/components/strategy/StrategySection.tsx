@@ -19,7 +19,7 @@
  * says it is not saved yet.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pencil } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -81,12 +81,27 @@ export function useSectionEdit({ clientId, sectionKey, product, edit, competitor
   // shown until the page's own read of people's versions catches up.
   const [saved, setSaved] = useState<{ edit: StrategyEdit | null } | null>(null);
   useEffect(() => setSaved(null), [edit?.text, edit?.edited_at]);
+  const [earlier, setEarlier] = useState<Array<Record<string, unknown>>>([]);
+  // QA 2 Dec 2026, S1-01: the sheet, its form and the last save belong to the client they were opened for.
+  // Moving to another client (the switcher, or browser Back to a client already loaded) closes the sheet and
+  // drops what was typed and saved, and a save still on its way for the earlier client is not shown here.
+  const [forClient, setForClient] = useState(clientId);
+  if (forClient !== clientId) {
+    setForClient(clientId);
+    setOpen(false);
+    setForm({});
+    setSaving(false);
+    setNotSaved(false);
+    setSaved(null);
+    setEarlier([]);
+  }
+  const shownClient = useRef(clientId);
+  useEffect(() => { shownClient.current = clientId; }, [clientId]);
   const current = saved ? saved.edit ?? undefined : edit;
   // A person's typed words over the latest write's numbers, dates and worked posts.
   const shown = shownValue(product, current);
   // Goals a person wrote that match none of the latest write's goals: shown in the sheet and kept in what is saved until the person removes them.
   const orphans = useMemo(() => (sectionKey === "goals" && current ? orphanGoalItems(product, current.value) : []), [sectionKey, product, current]);
-  const [earlier, setEarlier] = useState<Array<Record<string, unknown>>>([]);
   const earlierGoals = earlier.map((g) => ({ title: String(g.title ?? "").trim(), why: String(g.why ?? "").trim() }));
   const competitorSet = useCompetitorSet(clientId, open && kindOf(sectionKey) === "positioning");
   // The form starts from the version shown when it has fields, else from the product's fields.
@@ -105,6 +120,8 @@ export function useSectionEdit({ clientId, sectionKey, product, edit, competitor
       () => supabase.rpc("strategy_section_save", { p_client: clientId, p_key: sectionKey, p_text: text, p_value: value as never }),
       { again: writeResendable },
     );
+    // The page moved to another client while this save was on its way: the answer is that client's no more.
+    if (shownClient.current !== clientId) return;
     setSaving(false);
     if (error) {
       console.warn("[strategy] not saved yet", sectionKey, error);

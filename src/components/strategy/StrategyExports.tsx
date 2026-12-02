@@ -26,12 +26,14 @@ export interface DeckExport {
   url: string | null;
   strategy_written_at: string;
   edits_at: string | null;
+  /** How many people's versions there were when the deck was asked for; absent for decks asked for before 2 Dec 2026. */
+  edits_count?: number | null;
   made_at: string | null;
   created_at: string;
 }
 
 /** What the deck button says and does, from Google's state, the exports and the strategy. */
-export function deckState(a: { connected: boolean | null; exports: DeckExport[]; writtenAt: string; newestEdit: string | null }):
+export function deckState(a: { connected: boolean | null; exports: DeckExport[]; writtenAt: string; newestEdit: string | null; edits?: number }):
   | { kind: "not_connected"; url?: string; on?: string } | { kind: "failed"; url?: string; on?: string } | { kind: "making" } | { kind: "made"; url: string; on: string } | { kind: "stale"; url: string; on: string } | { kind: "none" } {
   const latest = a.exports[0];
   if (latest && (latest.status === "queued" || latest.status === "making")) return { kind: "making" };
@@ -41,15 +43,22 @@ export function deckState(a: { connected: boolean | null; exports: DeckExport[];
   // The newest deck failed: say so, and keep an earlier deck that can still be opened.
   if (latest?.status === "failed") return done ? { kind: "failed", url: done.url as string, on: madeOn(done.made_at ?? done.created_at) } : { kind: "failed" };
   if (!done) return { kind: "none" };
-  const changed = Date.parse(done.strategy_written_at) !== Date.parse(a.writtenAt) || (!!a.newestEdit && (!done.edits_at || Date.parse(a.newestEdit) > Date.parse(done.edits_at)));
+  // QA 2 Dec 2026, S1-02: the deck matches the page while the people's versions are the ones it was asked with.
+  // Handing a section back deletes its version, so the newest time can move backwards or go away, and with an
+  // older section handed back only the count shows it: any difference makes the deck out of date.
+  const editsMoved = (a.newestEdit ? Date.parse(a.newestEdit) : null) !== (done.edits_at ? Date.parse(done.edits_at) : null);
+  const editsCounted = typeof done.edits_count === "number" && typeof a.edits === "number" && done.edits_count !== a.edits;
+  const changed = Date.parse(done.strategy_written_at) !== Date.parse(a.writtenAt) || editsMoved || editsCounted;
   return { kind: changed ? "stale" : "made", url: done.url as string, on: madeOn(done.made_at ?? done.created_at) };
 }
 
-export function StrategyExports({ clientId, client, writtenAt, newestEdit, contentRef }: {
+export function StrategyExports({ clientId, client, writtenAt, newestEdit, edits, contentRef }: {
   clientId: string;
   client: string;
   writtenAt: string;
   newestEdit: string | null;
+  /** How many people's versions the page shows. */
+  edits?: number;
   contentRef: RefObject<HTMLDivElement>;
 }) {
   const [asking, setAsking] = useState(false);
@@ -66,7 +75,7 @@ export function StrategyExports({ clientId, client, writtenAt, newestEdit, conte
     queryKey: ["strategy-exports", clientId],
     queryFn: async () => {
       const { data, error } = await supabase.from("content_strategy_exports")
-        .select("id, status, url, strategy_written_at, edits_at, made_at, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(5);
+        .select("id, status, url, strategy_written_at, edits_at, edits_count, made_at, created_at").eq("client_id", clientId).order("created_at", { ascending: false }).limit(5);
       if (error) throw error;
       return (data ?? []) as DeckExport[];
     },
@@ -74,7 +83,7 @@ export function StrategyExports({ clientId, client, writtenAt, newestEdit, conte
     refetchInterval: (q) => ((q.state.data ?? []).some((e: DeckExport) => e.status === "queued" || e.status === "making") ? 5000 : false),
   });
 
-  const state = deckState({ connected: google.data ? google.data.connected : null, exports: exports.data ?? [], writtenAt, newestEdit });
+  const state = deckState({ connected: google.data ? google.data.connected : null, exports: exports.data ?? [], writtenAt, newestEdit, edits });
   // A request that still did not get through after the quiet resends leaves the button for another press, with no
   // on-screen note (Lital, 26 Nov 2026); the reason goes to the console.
   const ask = async () => {

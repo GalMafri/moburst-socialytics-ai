@@ -97,6 +97,15 @@ describe("the slides", () => {
   });
 
   // Lital, 1 Dec 2026: the team's not now list wins in the deck as on the page.
+  it("gives a posts-a-week goal its platform's planned pace as the target, on its card and its platform's measure (QA 2 Dec 2026, S1-03)", () => {
+    const pace = { title: "Launch TikTok", why: "Captains watch short video.", platform: "TikTok", metric: "posts_per_week", direction: "above", baseline: 0, by: "2027-02-01" };
+    const base = input(3, 3);
+    const plan = planDeck({ ...base, sections: { ...base.sections, goals: { items: [pace] } } }, measure);
+    const texts = plan.slides.flatMap((s) => Object.values(s.text));
+    expect(texts.some((t) => t.startsWith("TikTok posts a week: 0 today, 2 a week by Feb 1, 2027"))).toBe(true);
+    expect(texts.some((t) => t.includes("Measure: TikTok posts a week: 0 today, 2 a week by Feb 1, 2027"))).toBe(true);
+  });
+
   it("leaves out a platform the team put on the not now list: no slide, no goal card, no place in where", () => {
     const base = input(3, 2);
     // TikTok (the second platform) is new as written, with a goal and a place in where.

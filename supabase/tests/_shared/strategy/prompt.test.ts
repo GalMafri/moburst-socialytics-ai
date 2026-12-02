@@ -84,6 +84,12 @@ describe("the strategy block", () => {
     expect(block.length).toBeLessThanOrEqual(STRATEGY_BLOCK_CHARS);
   });
 
+  it("gives a posts-a-week goal its platform's planned pace as the target, as the page and the deck do (QA 2 Dec 2026, S1-03)", () => {
+    const goal = { title: "Show up on LinkedIn", why: "Buyers look there.", platform: "LinkedIn", metric: "posts_per_week", direction: "above", baseline: 0, by: "2027-02-01" };
+    const block = strategyBlock(stored({ shape: 2, sections: { goals: { items: [goal] } }, platforms: [{ platform: "LinkedIn", state: "new", cadence: { per_week: 3, source: "competitors" } }] }), []);
+    expect(block).toContain("- Show up on LinkedIn (LinkedIn posts a week: 0 today, 3 a week by Feb 1, 2027). Why: Buyers look there.");
+  });
+
   it("gives a person's edited goals their targets from the latest write", () => {
     const goal = (platform: string, metric: string, baseline: number) => ({ title: `Latest ${platform}`, why: "Because.", platform, metric, direction: "above", baseline, by: "2027-02-01" });
     const block = strategyBlock(stored({ shape: 2, sections: { goals: { items: [goal("Instagram", "median_engagement", 42), goal("LinkedIn", "followers", 900)] } } }), [
