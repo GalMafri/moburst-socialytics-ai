@@ -57,7 +57,7 @@ export default function AnalyticsIndex() {
                 <CardContent className="flex items-center gap-3">
                   <ClientLogo client={c} />
                   <div className="min-w-0">
-                    <div className="t-h4 truncate">{c.name}</div>
+                    <div className="t-h4 break-words">{c.name}</div>
                     <div className="t-secondary">{strategyOnlyShort(!isClient)}</div>
                   </div>
                 </CardContent>
@@ -72,7 +72,7 @@ export default function AnalyticsIndex() {
                 <CardContent className="flex items-center gap-3">
                   <ClientLogo client={c} />
                   <div className="min-w-0">
-                    <div className="t-h4 truncate">{c.name}</div>
+                    <div className="t-h4 break-words">{c.name}</div>
                     <div className="t-link inline-flex items-center gap-1">View analytics <ArrowRight className="h-3 w-3" aria-hidden /></div>
                   </div>
                 </CardContent>

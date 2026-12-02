@@ -45,7 +45,7 @@ function ClientCell({ client }: { client: { name: string; logo_url?: string | nu
   return (
     <span className="flex min-w-0 items-center gap-3">
       <ClientLogo client={client} size="compact" className="max-w-[4rem]" />
-      <span className="truncate">{client.name}</span>
+      <span className="min-w-0 break-words">{client.name}</span>
     </span>
   );
 }

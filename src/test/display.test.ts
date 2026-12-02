@@ -297,11 +297,11 @@ describe("what the product read from a client's social profiles (onboarding from
   it("says why tracking has not started, as a plain fact, and carries no competitor names of its own", () => {
     const chosen = { step: "competitors", status: "done", result: { selected: ["Toast", "ChowNow", "Square"], chosen_from: "posts" } };
     expect(onboardingFacts(olo(), [chosen, { step: "tracking", status: "waiting", result: { waiting_for: "client_website" } }]).competitors)
-      .toEqual({ tracking: "RivalIQ follows companies by their website, so tracking starts once the client's website is found." });
+      .toEqual({ tracking: "Tracking starts once the client's website is found." });
     expect(onboardingFacts(olo({ website_url: "https://olo.com" }), [chosen, { step: "tracking", status: "waiting", result: { waiting_for: "rivaliq_full" } }]).competitors.tracking)
-      .toBe("The RivalIQ plan is full. Tracking starts when a place opens.");
+      .toBe("The tracking plan is full. Tracking starts when a place opens.");
     expect(onboardingFacts(olo({ website_url: "https://www.moburst.com/services/organic/podcast-booking/" }), [chosen, { step: "tracking", status: "waiting", result: { waiting_for: "own_site" } }]).competitors.tracking)
-      .toBe("RivalIQ follows companies by their website, and the client's website is a page on another client's site, so tracking starts once the client has a site of its own.");
+      .toBe("The client's website is a page on another client's site, so tracking starts once the client has a site of its own.");
     // A chosen competitor whose website does not allow tracking: the wait is on the selection, and the page says which one.
     const site = { website_url: "https://northwindbikes.example" };
     expect(onboardingFacts(olo(site), [chosen, { step: "tracking", status: "waiting", result: { waiting_for: "site_refused", set_id: "s1", refused: ["Tailspin Cycles"] } }]).competitors.tracking)

@@ -111,7 +111,7 @@ export function EditSheet({ e, title }: { e: SectionEditor; title: string }) {
           })}
         </div>
         {e.notSaved && <p role="status" className="t-label">Your changes are kept here and are not saved yet.</p>}
-        <SheetFooter className="flex-wrap gap-2 sm:justify-start">
+        <SheetFooter className="flex-wrap gap-2 sm:justify-start sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-3 border-t border-[rgba(255,255,255,0.08)] bg-[rgba(10,11,15,0.94)] [backdrop-filter:blur(60px)_saturate(1.4)]">
           <Button onClick={() => void e.save()} disabled={e.saving || !!e.issue}>
             {e.saving ? <Loader2 className="animate-spin" /> : <Save />}
             Save

@@ -109,7 +109,7 @@ it('shows a client a plain status and no landscape, vendor or internal wording',
   expect(screen.getByRole('heading', { name: 'QA client vs. the field' })).toBeInTheDocument();
   expect(screen.getByText('Ready')).toBeInTheDocument();
   expect(screen.queryByText('complete')).toBeNull();
-  expect(screen.queryByText(/RivalIQ ·/)).toBeNull();
+  expect(screen.queryByText(/Competitor tracking ·|RivalIQ/)).toBeNull();
   expect(screen.queryByText(/Re-run|Run the analysis again/)).toBeNull();
   expect(document.body.textContent).not.toMatch(banned);
   expect(document.body.textContent).not.toMatch(/\bset avg\b/);
@@ -123,7 +123,7 @@ it('names no data vendor to a client, even where the figures come from one', asy
   expect(document.body.innerHTML).not.toMatch(/Rival ?IQ|Sprout/);
 });
 
-it('shows a client no held report at all, and staff the fact with its source named', async () => {
+it('shows a client no held report at all, and staff the fact, with no vendor named', async () => {
   fixture.data = { ...complete(), provider_status: 2 };
   mount(<CompetitiveReportView />); await tick(20); await tick(20);
   expect(screen.getByText('Report not available')).toBeInTheDocument();
@@ -131,13 +131,15 @@ it('shows a client no held report at all, and staff the fact with its source nam
   expect(document.body.textContent).not.toMatch(banned);
   cleanup(); fixture.staff = true;
   mount(<CompetitiveReportView />); await tick(20); await tick(20);
-  expect(screen.getByText(/RivalIQ had not finished collecting/)).toBeInTheDocument();
+  expect(screen.getByText(/These profiles had not finished being collected/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/Rival ?IQ/i);
 });
 
 it('still shows staff the landscape and sources', async () => {
   fixture.staff = true;
   mount(<CompetitiveReportView />); await tick(20);
-  expect(screen.getByText(/RivalIQ · QA client$/)).toBeInTheDocument();
+  expect(screen.getByText(/^Competitor tracking · QA client$/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/Rival ?IQ/i);
   expect(screen.getByText('LinkedIn collected')).toBeInTheDocument();
 });
 
@@ -251,7 +253,7 @@ it('a suggestion the team is implementing reads "In the content plan", on the re
   mount(<CompetitiveSnapshot clientId="client" />, '/x', '/x'); await tick(20); await tick(20);
   expect(screen.getByText('In the content plan')).toBeInTheDocument();
   expect(screen.getByText('Suggested tests')).toBeInTheDocument();
-  expect(screen.getByText(/Proposed test:/)).toBeInTheDocument();
+  expect(screen.getByText('Proposed test')).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/Gaps to fill|calendar brief|Play:/);
 });
 

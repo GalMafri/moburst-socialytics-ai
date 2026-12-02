@@ -69,7 +69,7 @@ Save to Socialytics as the work happens:
 ```
 Send this project's knowledge to Socialytics for [Client name] (client id [client id]).
 1. List every file in this project's knowledge with its name and the date it covers, taken from its name or its text.
-2. Leave out Socialytics' own reports and exports of Sprout or RivalIQ data, and tell me which files you left out.
+2. Leave out Socialytics' own reports and exports of Sprout or competitor-tracking data, and tell me which files you left out.
 3. Oldest first, save each other file with socialytics_note_save: the file name as title, its date, and its full text exactly as written. Send a file longer than 20,000 characters in parts cut at paragraph breaks, titled "[name] (part 1 of 3)" and so on.
 4. Save this project's instructions, without the Socialytics lines, as one note titled "Project instructions".
 5. If you can see only part of a file, save what you can see and add "(partial)" to its title.

@@ -107,7 +107,7 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
                     <div key={m.key} className="min-w-0">
                       <p className="t-h2 tabular-nums">{compactNumber(m.current)}</p>
                       {m.percent != null && <p className={`t-label font-semibold ${m.percent > 0 ? "!text-success" : m.percent < 0 ? "!text-destructive" : ""}`}>{formatPercentChange(m.percent)}</p>}
-                      <p className="t-label truncate">{m.label}</p>
+                      <p className="t-label break-words">{m.label}</p>
                     </div>
                   ))}
                 </div>
@@ -169,10 +169,10 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
             <ul className="divide-y divide-white/[0.06]">
               {actions.map((a) => (
                 <li key={a.key}>
-                  <Link to={a.href} className="flex items-center gap-3 py-2.5 group">
-                    {a.tone === "attention" ? <CircleAlert className="h-4 w-4 shrink-0 text-warning" /> : <Info className="h-4 w-4 shrink-0 text-muted-foreground" />}
-                    <span className="t-body flex-1">{a.text}</span>
-                    <ArrowRight className="h-4 w-4 shrink-0 opacity-50 group-hover:opacity-100" />
+                  <Link to={a.href} className="flex items-start gap-3 py-2.5 group">
+                    {a.tone === "attention" ? <CircleAlert className="h-4 w-4 mt-1 shrink-0 text-warning" /> : <Info className="h-4 w-4 mt-1 shrink-0 text-muted-foreground" />}
+                    <span className="t-body min-w-0 flex-1 break-words">{a.text}</span>
+                    <ArrowRight className="h-4 w-4 mt-1 shrink-0 opacity-50 group-hover:opacity-100" />
                   </Link>
                 </li>
               ))}

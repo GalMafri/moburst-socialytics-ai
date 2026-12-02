@@ -94,9 +94,9 @@ export function BrandBookUpload({
         <div className="space-y-2">
           <Label className="t-secondary">{`Upload a file (PDF, PNG or JPG, up to ${BRAND_BOOK_MAX_TEXT})`}</Label>
           {uploadedFileName ? (
-            <div className="glass-inner flex items-center gap-2 p-3">
-              <FileText className="h-4 w-4 text-primary" />
-              <span className="t-body flex-1 truncate">{uploadedFileName}</span>
+            <div className="glass-inner flex flex-wrap items-center gap-2 p-3">
+              <FileText className="h-4 w-4 shrink-0 text-primary" />
+              <span className="t-body min-w-[8rem] flex-1 break-all">{uploadedFileName}</span>
               <Button variant="ghost" size="sm" onClick={handleRemoveFile} aria-label="Remove the uploaded brand book">
                 <X className="h-3 w-3" aria-hidden="true" />
               </Button>
@@ -116,8 +116,8 @@ export function BrandBookUpload({
           )}
           {refused && <p className="t-secondary" role="status">{refused}</p>}
           {pending && !uploading && (
-            <div className="flex items-center gap-2" role="status">
-              <span className="t-secondary truncate">{pending.name} is not uploaded yet.</span>
+            <div className="flex flex-wrap items-center gap-2" role="status">
+              <span className="t-secondary min-w-0 break-words">{pending.name} is not uploaded yet.</span>
               <Button variant="outline" size="sm" onClick={() => void again()}>Upload</Button>
             </div>
           )}

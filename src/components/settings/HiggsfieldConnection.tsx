@@ -98,9 +98,9 @@ export function HiggsfieldConnection() {
           </div>
         ) : linked ? (
           <div className="glass-inner p-inner space-y-1.5">
-            <p className="t-h4 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-[#b9e045]" aria-hidden="true" />
-              Account linked as {data?.account_email ?? "an unnamed account"}
+            <p className="t-h4 flex items-start gap-2 [overflow-wrap:anywhere]">
+              <CheckCircle2 className="h-4 w-4 mt-[3px] shrink-0 text-[#b9e045]" aria-hidden="true" />
+              <span className="min-w-0">Account linked as {data?.account_email ?? "an unnamed account"}</span>
             </p>
             {data?.linked_at && (
               <p className="t-label">Signed in on {formatDate(data.linked_at)}.</p>

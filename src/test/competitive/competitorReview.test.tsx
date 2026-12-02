@@ -111,7 +111,7 @@ describe("a saved-profiles read that failed", () => {
 });
 
 describe("the candidate cards", () => {
-  it("show a confirmed set's figures, and each reason on one line with the whole of it kept", async () => {
+  it("show a confirmed set's figures, and each reason in full, wrapped, never cut off (UI pass, 2 Dec 2026)", async () => {
     const why = "A data-driven growth marketing agency serving startups to enterprise clients with similar full-funnel app and digital growth services";
     resetDb({
       clients: [{ id: "client", name: "Client" }],
@@ -125,7 +125,7 @@ describe("the candidate cards", () => {
     expect(screen.getByText("Proposed").closest("div")!.parentElement!.textContent).toBe("Proposed4");
     const reasons = screen.getAllByText(why);
     expect(reasons).toHaveLength(4);
-    for (const r of reasons) expect(r.className).toMatch(/truncate/);
+    for (const r of reasons) expect(r.className).not.toMatch(/truncate|line-clamp/);
     const card = screen.getAllByText("Company a").map((e) => e.closest(".glass-inner")).find((c) => c?.querySelector("img"))!;
     expect(within(card as HTMLElement).getByText(why)).toBeInTheDocument();
     expect(card.querySelector("img")).toHaveAttribute("src", "https://www.google.com/s2/favicons?domain=a.example&sz=32");

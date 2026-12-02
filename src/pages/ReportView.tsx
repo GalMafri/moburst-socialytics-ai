@@ -64,6 +64,8 @@ import { useInsightFeedback } from "@/hooks/useInsightFeedback";
 import { measuredEngagements } from "@/lib/trendEngagement";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { Prose, SummaryPoints } from "@/components/ui/prose";
+import { PostCaption } from "@/components/reports/PostCaption";
+import { BasedOn } from "@/components/reports/BasedOn";
 import { Section, SectionNav } from "@/components/ui/section";
 import { ReportDecks } from "@/components/reports/ReportDecks";
 import { IndustryTrendsSection } from "@/components/reports/IndustryTrendsSection";
@@ -715,7 +717,7 @@ export default function ReportView() {
                             {pillarRecs.map((r, i) => (
                               <li key={i} className="t-body flex gap-2">
                                 <span className="text-primary">•</span>
-                                <span>{r}{pillarRecsBasis?.[i] && <span className="block t-secondary">Based on {pillarRecsBasis[i]}.</span>}</span>
+                                <div className="min-w-0 space-y-1.5"><span className="block">{r}</span>{pillarRecsBasis?.[i] && <BasedOn text={pillarRecsBasis[i]} />}</div>
                               </li>
                             ))}
                           </ul>
@@ -803,7 +805,7 @@ function ActionCard({ action, onOpen, extra }: { action: { source: string; title
       <button type="button" onClick={onOpen} className="text-left space-y-2.5 group flex flex-col flex-1">
         <span className="inline-flex items-center gap-1.5 t-subhead">{icon} Recommendation · {action.source}</span>
         <p className="t-h3 leading-snug">{action.title}</p>
-        {action.detail && <p className="t-body">{action.detail}</p>}
+        {action.detail && <Prose text={action.detail} cards={false} />}
         <span className="mt-auto inline-flex items-center gap-1 t-link group-hover:underline self-start">{action.href ? "Open the competitive report" : action.source === "Performance" ? "See the pillar detail" : action.source === "Trends" ? "Open the trends section" : "Open the competitive section"} <ArrowRight className="h-3.5 w-3.5" /></span>
       </button>
       {extra}
@@ -889,7 +891,7 @@ function PostCard({ post, preview }: { post: any; preview?: PostPreview | null }
             {formatDate(post.posted_at)}
           </span>
         </div>
-        <p className="t-body line-clamp-3 whitespace-pre-line">{cleanText(post.text || post.content)}</p>
+        <PostCaption text={cleanText(post.text || post.content)} />
         {/* The figure the post is ranked by, and the client's Sprout rate: Sprout engagements divided by Sprout impressions. */}
         <p className="t-label tabular-nums">
           {(sproutEngagements(post) ?? 0).toLocaleString()} engagements
@@ -980,7 +982,7 @@ function PlatformPerformanceCard({ platform }: { platform: any }) {
             <span style={{ color: getPlatformColor(platform.network) }} className="inline-flex shrink-0">
               <PlatformIcon platform={platform.network} className="h-5 w-5" />
             </span>
-            <span className="truncate">{name}</span>
+            <span className="min-w-0 break-words">{name}</span>
           </h3>
           {typeof platform.post_count === "number" && platform.post_count > 0 && (
             <span className="t-label whitespace-nowrap pt-1">
@@ -989,7 +991,7 @@ function PlatformPerformanceCard({ platform }: { platform: any }) {
           )}
         </div>
         {handles.length > 0 && (
-          <p className="t-label truncate" title={handles.join(", ")}>
+          <p className="t-label break-words">
             {handles.map((h) => (h.startsWith("@") ? h : `@${h}`)).join(" · ")}
           </p>
         )}
@@ -1188,14 +1190,14 @@ function TrendsSection({
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
                             <div className="h-8 w-8 rounded-full flex items-center justify-center t-badge shrink-0" style={{ backgroundColor: `${platformColor}22`, color: platformColor }}>{(post.author || "?")[0]?.toUpperCase()}</div>
-                            <span className="t-body font-medium truncate">@{post.author}</span>
+                            <span className="t-body font-medium min-w-0 break-all">@{post.author}</span>
                           </div>
                           {/* Staff only, and kept out of a PDF they export for the client. sl.color is a
                               text-color class; it used to be passed as a style value, which the browser ignored. */}
                           {sl && <Badge data-print="hide" variant="outline" className={`t-label shrink-0 ${sl.color}`} title={getScoreExplanation(platform)}>Score: {Number(post.engagement_score).toLocaleString()} {sl.label}</Badge>}
                           {engagements != null && <Badge variant="outline" className="t-label shrink-0" title="Likes, comments and shares on this post">{engagements.toLocaleString()} engagements</Badge>}
                         </div>
-                        <p className="t-body line-clamp-4 whitespace-pre-line">{cleanText(post.caption)}</p>
+                        <PostCaption text={cleanText(post.caption)} />
                         {/* A hashtag has no spaces to wrap at, so one long enough (#fyppppp…) runs past the card unless it may break mid-word. */}
                         {Array.isArray(post.hashtags) && post.hashtags.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 min-w-0">{post.hashtags.slice(0, 6).map((h: string) => <span key={h} className="t-label text-primary max-w-full break-all">{h.startsWith("#") ? h : `#${h}`}</span>)}</div>
