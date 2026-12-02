@@ -80,7 +80,7 @@ export function StrategyDocUpload({
           <div className="glass-inner p-3 flex items-center gap-2">
             <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
             <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <span className="t-body truncate">{name}</span>
+            <span className="t-body min-w-0 break-all">{name}</span>
             <Button
               variant="ghost"
               size="icon-sm"
@@ -102,8 +102,8 @@ export function StrategyDocUpload({
         )}
         {refused && <p className="t-secondary" role="status">{refused} is not a PDF, TXT or Markdown file under 4 MB.</p>}
         {pending && !uploading && (
-          <div className="flex items-center gap-2" role="status">
-            <span className="t-secondary truncate">{pending.name} is not uploaded yet.</span>
+          <div className="flex flex-wrap items-center gap-2" role="status">
+            <span className="t-secondary min-w-0 break-words">{pending.name} is not uploaded yet.</span>
             <Button variant="outline" size="sm" onClick={() => void again()}>Upload</Button>
           </div>
         )}

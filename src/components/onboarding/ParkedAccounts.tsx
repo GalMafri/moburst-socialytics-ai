@@ -15,10 +15,10 @@ export function ParkedAccounts({ accounts, onAddBack }: { accounts: ParkedAccoun
       <ul className="space-y-3">
         {accounts.map((account) => (
           <li key={String(account.sprout_profile_id)} className="space-y-1">
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
               <PlatformIcon platform={account.network_type ?? ""} className="h-4 w-4 shrink-0" />
-              <span className="t-body truncate">{account.profile_name}</span>
-              {account.native_name && <span className="t-label truncate">@{account.native_name}</span>}
+              <span className="t-body min-w-0 break-words">{account.profile_name}</span>
+              {account.native_name && <span className="t-label min-w-0 break-all">@{account.native_name}</span>}
               <Button variant="outline" size="sm" className="ml-auto shrink-0" onClick={() => onAddBack(account)} aria-label={`Add ${account.profile_name ?? "this account"} back`}>
                 Add it back
               </Button>

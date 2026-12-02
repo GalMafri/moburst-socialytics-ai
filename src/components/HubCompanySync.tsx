@@ -215,7 +215,7 @@ export function HubCompanySync() {
                   <div key={c.id} data-hub-row={c.name} className="grid gap-x-4 gap-y-2 px-inner py-3 sm:grid-cols-2 sm:items-center">
                     <div className="flex items-center gap-3 min-w-0">
                       <ClientLogo client={c} size="compact" />
-                      <p className="t-body font-medium text-white truncate">{c.name}</p>
+                      <p className="t-body font-medium text-white min-w-0 break-words">{c.name}</p>
                     </div>
                     <div className="min-w-0">
                       {editingId === c.id ? (
@@ -226,7 +226,7 @@ export function HubCompanySync() {
                             onChange={(e) => setEditingValue(e.target.value)}
                             placeholder="Hub company name"
                             aria-label={`Hub company name for ${c.name}`}
-                            className="h-9 min-w-0 flex-1"
+                            className="h-9 min-w-[10rem] flex-1"
                             autoFocus
                           />
                           <datalist id={`hub-companies-${c.id}`}>
@@ -260,7 +260,7 @@ export function HubCompanySync() {
                             ) : null
                           ) : null}
                           {c.hub_company_name ? (
-                            <span className="t-body text-white truncate">{c.hub_company_name}</span>
+                            <span className="t-body text-white min-w-0 break-words">{c.hub_company_name}</span>
                           ) : (
                             <StatusPill tone="warning">Not set</StatusPill>
                           )}

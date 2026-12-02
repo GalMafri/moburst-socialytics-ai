@@ -199,7 +199,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
         )}
       </div>
 
-      <ol className="grid gap-inner md:grid-cols-3" aria-label="Chosen competitors">
+      <ol className="grid gap-inner sm:grid-cols-2 xl:grid-cols-3" aria-label="Chosen competitors">
         {Array.from({ length: MAX_CHOSEN }, (_, index) => {
           const slot = shown[index];
           if (!slot) {
@@ -228,10 +228,10 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
                   ? <Favicon url={site} className="h-8 w-8 p-1" />
                   : <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-white/10 t-label !text-white" aria-hidden>{name.slice(0, 2).toUpperCase()}</span>}
                 <div className="min-w-0 flex-1">
-                  <p className="t-h4 truncate" title={name}>{name}</p>
+                  <p className="t-h4 break-words" title={name}>{name}</p>
                   {site && (
-                    <a href={site} target="_blank" rel="noreferrer" className="t-label hover:text-white hover:underline underline-offset-2 block truncate">
-                      <SiteHost url={site} />
+                    <a href={site} target="_blank" rel="noreferrer" className="t-label hover:text-white hover:underline underline-offset-2 block break-all">
+                      <SiteHost url={site} className="whitespace-normal break-all" />
                     </a>
                   )}
                 </div>
@@ -276,7 +276,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
                     value={handleText}
                     onChange={(e) => setHandleText(e.target.value)}
                     placeholder="handle or profile link"
-                    className="h-9 min-w-0 flex-1"
+                    className="h-9 min-w-[12rem] flex-1"
                     onKeyDown={(e) => {
                       if (e.key === "Enter") { e.preventDefault(); handleSave.mutate(editing); }
                       if (e.key === "Escape") setEditingHandle(null);
@@ -319,8 +319,8 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
                     className="glass-inner w-full p-2 flex items-center gap-2 text-left min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                     {c.website_url ? <Favicon url={c.website_url} /> : <span className="h-5 w-5 shrink-0 rounded-[8px] bg-white/10" aria-hidden />}
                     <span className="min-w-0 flex-1">
-                      <span className="block t-body truncate">{displayCompanyName(c.name)}</span>
-                      {c.website_url && <SiteHost url={c.website_url} className="block t-label" />}
+                      <span className="block t-body break-words">{displayCompanyName(c.name)}</span>
+                      {c.website_url && <SiteHost url={c.website_url} className="block t-label whitespace-normal break-all" />}
                     </span>
                     {typeof c.similarity_score === "number" && <StatusPill className="shrink-0">{Math.round(c.similarity_score * 100)}%</StatusPill>}
                   </button>

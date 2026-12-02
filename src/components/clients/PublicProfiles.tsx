@@ -72,7 +72,7 @@ export function PublicProfiles({ clientId }: { clientId: string }) {
               <PlatformIcon platform={r.platform} className="h-4 w-4 shrink-0" />
               <span className="t-body">{platformName(r.platform)}</span>
               {/* A provider's id is no name: the platform alone names the profile. */}
-              {!isRawProfileId(r.handle) && <span className="t-label truncate">@{r.handle}</span>}
+              {!isRawProfileId(r.handle) && <span className="t-label min-w-0 break-all">@{r.handle}</span>}
               <Badge variant="outline">{SOURCE[r.source] ?? ""}</Badge>
               <span className="ml-auto flex items-center gap-1">
                 {r.url && <a href={r.url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex items-center gap-1">Open <ExternalLink className="h-3 w-3" aria-hidden /></a>}

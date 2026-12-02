@@ -687,9 +687,9 @@ export default function ClientSetup() {
                   <div className="space-y-3">
                     {form.content_pillars.map((pillar, index) => (
                       <div key={index} className="glass-inner p-inner space-y-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="t-h4">{pillar.name}</span>
-                          <Button variant="ghost" size="icon-sm" onClick={() => set("content_pillars", form.content_pillars.filter((_, i) => i !== index))} aria-label={`Remove pillar ${pillar.name}`}>
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="t-h4 min-w-0 break-words pt-1">{pillar.name}</span>
+                          <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => set("content_pillars", form.content_pillars.filter((_, i) => i !== index))} aria-label={`Remove pillar ${pillar.name}`}>
                             <X />
                           </Button>
                         </div>
@@ -718,10 +718,10 @@ export default function ClientSetup() {
                   </FieldHead>
                   <div className="flex flex-wrap gap-2 mb-2">
                     {form.social_keywords.map((k) => (
-                      <Badge key={k} variant="outline" className="gap-1.5 pr-1 t-body py-1">
-                        {k}
+                      <Badge key={k} variant="outline" className="gap-1.5 pr-1 t-body py-1 max-w-full text-left [overflow-wrap:anywhere]">
+                        <span className="min-w-0">{k}</span>
                         <button type="button" aria-label={`Remove keyword ${k}`} onClick={() => set("social_keywords", form.social_keywords.filter((x) => x !== k))}
-                          className="rounded-full p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                          className="shrink-0 rounded-full p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                           <X className="h-3 w-3" />
                         </button>
                       </Badge>
@@ -843,8 +843,8 @@ export default function ClientSetup() {
                   <div className="space-y-3">
                     {voiceLearnings.map((learning) => (
                       <div key={learning.id} className="glass-inner flex items-start justify-between gap-3 p-inner">
-                        <div className="flex-1 space-y-1">
-                          <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <Badge variant="secondary">{PATTERN_LABELS[learning.pattern_type] ?? "Other"}</Badge>
                             <span className="t-secondary">
                               {learning.times_confirmed > 1 ? `Confirmed ${learning.times_confirmed} times` : "Seen once"}
@@ -1043,10 +1043,10 @@ function SproutProfileSelector({ assigned, parked, selected, onChange }: {
           <p className="t-subhead">Connected</p>
           <ul className="space-y-1.5">
             {current.map((profile) => (
-              <li key={String(profile.id)} className="flex items-center gap-2 min-w-0">
+              <li key={String(profile.id)} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                 <PlatformIcon platform={profile.network_type || profile.network_display} className="h-4 w-4 shrink-0" />
-                <span className="t-body truncate">{profile.name}</span>
-                {profile.native_name && <span className="t-label truncate">@{profile.native_name}</span>}
+                <span className="t-body min-w-0 break-words">{profile.name}</span>
+                {profile.native_name && <span className="t-label min-w-0 break-all">@{profile.native_name}</span>}
                 {profile.missing && <span className="t-label shrink-0">No longer listed in Sprout</span>}
                 {profile.native_link && (
                   <a href={profile.native_link} target="_blank" rel="noopener noreferrer" className="t-label text-primary ml-auto shrink-0">Open</a>

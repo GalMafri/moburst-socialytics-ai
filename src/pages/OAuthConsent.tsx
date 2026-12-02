@@ -130,7 +130,7 @@ export default function OAuthConsent() {
             <>
               <h1 className="t-h1 text-white">Connect Claude to Socialytics</h1>
               <p className="t-secondary">Claude will be able to read reports, analytics, trends, the calendar, client notes and the strategy of the clients you can see, and start work for them. It asks you before anything that costs money.</p>
-              <p className="t-label">Signed in as {view.email}. After you choose, you'll go back to {view.host}.</p>
+              <p className="t-label [overflow-wrap:anywhere]">Signed in as {view.email}. After you choose, you'll go back to {view.host}.</p>
               <div className="flex justify-center gap-3 pt-2">
                 <Button variant="outline" disabled={view.busy} onClick={() => decide(false)}>Cancel</Button>
                 <Button disabled={view.busy} onClick={() => decide(true)}>Allow</Button>

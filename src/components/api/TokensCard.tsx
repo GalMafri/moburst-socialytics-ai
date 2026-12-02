@@ -216,7 +216,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
     // Kept open while a key is being made, and while the key is shown only Done closes it.
     <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : !sending && !created && close())}>
       <DialogContent
-        className={cn("max-w-lg", created && "[&>button]:hidden")}
+        className={cn("max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto", created && "[&>button]:hidden")}
         onInteractOutside={(e) => { if (created) e.preventDefault(); }}
         onEscapeKeyDown={(e) => { if (created) e.preventDefault(); }}
       >
@@ -338,7 +338,7 @@ export function TokensCard() {
 
   return (
     <Card>
-      <CardHeader className="flex-row items-start justify-between gap-4 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-start justify-between gap-4 space-y-0">
         <div className="space-y-1">
           <CardTitle>Tokens</CardTitle>
           <p className="t-label">Read only or read and write, up to {LIFETIME_DAYS} days.</p>
@@ -383,17 +383,17 @@ export function TokensCard() {
                 const status = statusOf(r);
                 return (
                   <TableRow key={`${r.tool ? "t" : "p"}-${r.id}`} data-key-row={r.name} className={cn(status !== "active" && "opacity-70")}>
-                    <TableCell className="font-medium text-white">{r.name}</TableCell>
-                    <TableCell className="font-mono t-label">{r.prefix}…</TableCell>
+                    <TableCell className="font-medium text-white min-w-[10rem] break-words">{r.name}</TableCell>
+                    <TableCell className="font-mono t-label whitespace-nowrap">{r.prefix}…</TableCell>
                     <TableCell>{r.tool ? <span><Badge variant="outline">Tool key</Badge> <span className="t-label">{scopeLabel(r.scopes, true)}</span></span> : scopeLabel(r.scopes)}</TableCell>
-                    <TableCell>{r.companies?.length ? r.companies.join(", ") : "All companies"}</TableCell>
+                    <TableCell className="min-w-[10rem] break-words">{r.companies?.length ? r.companies.join(", ") : "All companies"}</TableCell>
                     <TableCell>
-                      <div>{r.createdBy ?? "Unknown"}</div>
+                      <div className="break-all">{r.createdBy ?? "Unknown"}</div>
                       <div className="t-label">{formatDate(r.createdAt)}</div>
                     </TableCell>
-                    <TableCell>{r.lastUsed ? formatDate(r.lastUsed) : "Never"}</TableCell>
-                    <TableCell>{r.expires ? formatDate(r.expires) : "Never"}</TableCell>
-                    <TableCell><Badge className={STATUS[status].className} data-state-badge>{STATUS[status].label}</Badge></TableCell>
+                    <TableCell className="whitespace-nowrap">{r.lastUsed ? formatDate(r.lastUsed) : "Never"}</TableCell>
+                    <TableCell className="whitespace-nowrap">{r.expires ? formatDate(r.expires) : "Never"}</TableCell>
+                    <TableCell className="whitespace-nowrap"><Badge className={STATUS[status].className} data-state-badge>{STATUS[status].label}</Badge></TableCell>
                     <TableCell className="text-right">
                       {status === "active" && (
                         <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setToRevoke(r)} aria-label={`Revoke ${r.name}`}>
