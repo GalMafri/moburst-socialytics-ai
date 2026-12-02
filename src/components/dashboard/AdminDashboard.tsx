@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Plus, Play, Calendar, BarChart3, MoreVertical, Archive, RotateCcw, Trash2, Crosshair, Users, Settings, FileText, Loader2 } from "lucide-react";
 import { PlatformBadge } from "@/lib/platform-config";
-import { isActiveClient, LOGO_SURFACE_SELECT } from "@/lib/activeClients";
+import { isActiveClient, isDemoClient, LOGO_SURFACE_SELECT } from "@/lib/activeClients";
+import { rememberClient, rememberedClient } from "@/lib/rememberedClient";
 import { formatDate } from "@/lib/display";
 import { ClientOrigin } from "@/components/clients/ClientOrigin";
 import { SproutSyncButton, SproutSyncLine } from "@/components/dashboard/SproutSync";
@@ -176,10 +177,25 @@ export function AdminDashboard() {
     return matchesSearch && (showArchived ? !isActiveClient(c) : isActiveClient(c));
   });
 
-  const selectedClient = filtered?.find(c => c.id === params.get("client")) || filtered?.[0];
-  const chooseClient = (id: string) => setParams(prev => { prev.set("client", id); return prev; }, { replace: true });
+  // The client in the address, else the one last chosen in this tab (the sidebar's Dashboard link and the logo
+  // carry no ?client=), else the first real client: a demo is listed with its badge but never opened on by
+  // default (QA 2 Dec 2026, F2-05, F2-06).
+  const linked = params.get("client");
+  const selectedClient = filtered?.find(c => c.id === linked)
+    || filtered?.find(c => c.id === rememberedClient())
+    || filtered?.find(c => !isDemoClient(c))
+    || filtered?.[0];
+  const chooseClient = (id: string) => {
+    rememberClient(id);
+    setParams(prev => { prev.set("client", id); return prev; }, { replace: true });
+  };
+  // A client opened by a link is the one chosen, too.
+  useEffect(() => {
+    if (linked && clients?.some((c) => c.id === linked)) rememberClient(linked);
+  }, [linked, clients]);
 
-  const active = (clients ?? []).filter(isActiveClient);
+  // The tiles and the header count the agency's clients: a demo client is a prospect's (QA 2 Dec 2026, F2-05).
+  const active = (clients ?? []).filter((c) => isActiveClient(c) && !isDemoClient(c));
   // The tiles describe the active clients; an archived client's reports are not theirs,
   // and a strategy-only client's stored monthly reports are not shown anywhere. Its
   // competitor reports are, as every client's are (1 Dec 2026: 14 November competitor
@@ -264,11 +280,13 @@ export function AdminDashboard() {
           {(selectedClient ? [selectedClient] : []).map((client: any) => {
             // PostgREST returns an embedded resource in no particular order, so
             // pick the newest row here rather than trusting reports[0].
-            const lastReport = (client.reports ?? []).reduce(
+            // Finished reports only: a run that failed or is still running is not a report (QA 2 Dec 2026, F2-08).
+            const finished = (client.reports ?? []).filter((r: { status?: string | null }) => r.status === "completed");
+            const lastReport = finished.reduce(
               (newest: any, r: any) => (!newest || new Date(r.created_at) > new Date(newest.created_at) ? r : newest),
               null,
             );
-            const reportCount = client.reports?.length ?? 0;
+            const reportCount = finished.length;
             const closed = !client.archived_at && strategyOnly.has(client.id);
             return (
               <Card key={client.id}>

@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { LoadRetry } from "@/components/ui/load-error";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useActiveClients } from "@/lib/activeClients";
+import { isDemoClient, useActiveClients } from "@/lib/activeClients";
 import { useIdentitySwitch } from "@/hooks/useRolePreview";
 import { notStartedSentence, ROLE_PREVIEW_KEY, startRolePreview, stopRolePreview, type RolePreview } from "@/lib/rolePreview";
 
@@ -49,11 +49,14 @@ function ClientChoice({ starting, onStarting, onClose }: { starting: boolean; on
   const [notStarted, setNotStarted] = useState<string | null>(null);
   /** A preview of another client that is already open for this person; the chosen one has not started. */
   const [openElsewhere, setOpenElsewhere] = useState<RolePreview | null>(null);
-  // The same list every client picker reads: the active clients this person can see.
-  const clients = useActiveClients<{ id: string; name: string }>("id, name");
+  // The same list every client picker reads: the active clients this person can see, less demo clients.
+  // QA 2 Dec 2026, F2-03: a demo is shown to admins only, so in its preview (the client role) it and its rows
+  // are hidden and the preview was an empty account. It is not offered.
+  const clients = useActiveClients<{ id: string; name: string; demo_job_id: string | null }>("id, name, demo_job_id");
+  const offered = clients.data?.filter((c) => !isDemoClient(c));
   const switchIdentity = useIdentitySwitch();
   const queryClient = useQueryClient();
-  const chosen = clients.data?.find((c) => c.id === clientId);
+  const chosen = offered?.find((c) => c.id === clientId);
 
   const start = async () => {
     if (!clientId) return;
@@ -121,7 +124,7 @@ function ClientChoice({ starting, onStarting, onClose }: { starting: boolean; on
               <SelectValue placeholder={clients.isLoading ? "Loading the clients" : "Choose a client"} />
             </SelectTrigger>
             <SelectContent>
-              {(clients.data ?? []).map((c) => (
+              {(offered ?? []).map((c) => (
                 <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
               ))}
             </SelectContent>

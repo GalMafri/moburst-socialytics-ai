@@ -14,6 +14,15 @@ export function isActiveClient(row: { archived_at?: string | null } | null | und
 }
 
 /**
+ * True for a client made for a product demo (QA 2 Dec 2026, F2-03, F2-05). A demo is a prospect's, never one of
+ * the agency's clients: the Dashboard lists it with its Demo badge but does not count it or open on it, and the
+ * client preview does not offer it (row access shows a demo to admins only, so its preview would be empty).
+ */
+export function isDemoClient(row: { demo_job_id?: string | null } | null | undefined): boolean {
+  return !!row?.demo_job_id;
+}
+
+/**
  * The client's logo surface: the stored logo copy and the background its
  * designs put the logo on. Every read of clients for display carries it, so
  * every screen that draws a client's logo draws it on the same surface.

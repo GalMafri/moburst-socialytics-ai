@@ -16,6 +16,7 @@ import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StrategyOnlyNotice } from "@/components/clients/StrategyOnly";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
+import { rememberClient, rememberedClient } from "@/lib/rememberedClient";
 
 /**
  * What a client user sees before its account is linked to a client: the
@@ -42,7 +43,10 @@ export function ClientDashboard() {
   // The viewer's clients by the one rule the Calendar and Analytics tabs
   // share (src/lib/activeClients.ts): several are chosen between here.
   const matchingClients = viewerClients(allClients, { company: user?.company, isGosSession });
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  // The company last chosen in this tab, so a way back to "/" (the sidebar's Dashboard link, the logo) keeps it
+  // (QA 2 Dec 2026, F2-06).
+  const [pickedId, setPickedId] = useState<string | null>(rememberedClient);
+  const pick = (id: string) => { rememberClient(id); setPickedId(id); };
   const firstClient = matchingClients.find((c) => c.id === pickedId) ?? matchingClients[0];
   const clientId = firstClient?.id;
   // A strategy-only client (no active account in Sprout): the one sentence stands where its overview and report links would.
@@ -91,7 +95,7 @@ export function ClientDashboard() {
         actions={matchingClients.length > 1 ? (
           <div className="flex flex-wrap gap-2" role="group" aria-label="Client">
             {matchingClients.map((c) => (
-              <Button key={c.id} size="sm" variant={c.id === clientId ? "default" : "outline"} aria-pressed={c.id === clientId} onClick={() => setPickedId(c.id)}>
+              <Button key={c.id} size="sm" variant={c.id === clientId ? "default" : "outline"} aria-pressed={c.id === clientId} onClick={() => pick(c.id)}>
                 {c.name}
               </Button>
             ))}

@@ -12,6 +12,9 @@ if (typeof window !== "undefined") {
   // the first kept the screens of its earlier tests: Trends counted 7 example posts for 5, Usage found "No data"
   // twice (29 Nov 2026). This setup file runs for each test file, so the cleanup holds in any pool.
   afterEach(() => cleanup());
+  // What a screen kept for the tab (the Dashboard's last chosen client, rememberedClient.ts) is not carried
+  // from one test to the next (2 Dec 2026).
+  afterEach(() => { try { window.sessionStorage.clear(); } catch { /* no storage */ } });
 }
 
 if (typeof window !== "undefined") Object.defineProperty(window, "matchMedia", {
