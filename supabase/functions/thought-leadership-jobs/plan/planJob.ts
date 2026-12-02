@@ -164,7 +164,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
     const hit = p.proof_ref === "opinion" ? null : ids.get(p.proof_ref) ?? null;
     return {
       person_id: person.id, client_id: job.client_id, kind: p.kind, status: "idea", planned_for: p.planned_for, date_passed: false,
-      topic: p.topic || null, angle: p.angle, why_now: p.why_now || null,
+      topic: p.topic || null, angle: p.angle, title: p.heading ?? null, why_now: p.why_now || null,
       proof_kind: hit ? hit.kind : "opinion", proof_id: hit?.kind === "proof" ? hit.id : null, own_post_id: hit?.kind === "own_post" ? hit.id : null,
       drafted_by: null, created_at: at, updated_at: at,
     };

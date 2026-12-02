@@ -324,15 +324,27 @@ export function planPrompt(i: PlanInput): string {
       "- kind and date: exactly as listed.",
       "- topic: one of the topics above.",
       `- angle: one sentence stating the view or lesson ${who} argues from their own experience, new against the used angles.`,
+      `- heading: a short heading for the idea, ${HEADING_WORDS} words at most, saying its point in ${who}'s plain words. Never the topic's name: two ideas on one topic need different headings.`,
       "- why_now: one sentence on why this suits now.",
       `- proof: the ref the piece rests on, each ref at most once in the plan: an own post it builds on (such as ${own[0]?.ref ?? "O1"}), a company page that backs it (such as ${pages[0]?.ref ?? "P1"}), or "opinion" for a piece from ${who}'s view and experience that states no figures or results. Prefer an own post to a company page, and opinion to a page that does not fit.`,
       "An article is a longer piece with a stronger claim than a post.",
     ].join("\n"),
-    'Reply with JSON only: {"pieces":[{"kind":"post","date":"YYYY-MM-DD","topic":"...","angle":"...","why_now":"...","proof":"O1"}]}',
+    'Reply with JSON only: {"pieces":[{"kind":"post","date":"YYYY-MM-DD","topic":"...","angle":"...","heading":"...","why_now":"...","proof":"O1"}]}',
   ].filter(Boolean).join("\n\n");
 }
 
-export interface PlannedPiece { kind: PieceKind; planned_for: string; topic: string; angle: string; why_now: string; proof_ref: string }
+/** An idea's heading, shown on the board until its draft has an opening line. 2 Dec 2026: a long idea was headed by its topic, so two ideas on one topic looked the same. */
+export const HEADING_WORDS = 10;
+const HEADING_MAX = 90;
+
+export interface PlannedPiece { kind: PieceKind; planned_for: string; topic: string; angle: string; heading?: string; why_now: string; proof_ref: string }
+
+/** The model's heading when it is short and says more than the topic's name. */
+function headingOf(raw: unknown, topic: string): string | undefined {
+  const h = str(raw, 400).replace(/\s+/g, " ").trim();
+  if (!h || h.length > HEADING_MAX || h.toLowerCase() === topic.trim().toLowerCase()) return undefined;
+  return h;
+}
 
 // maxProof: company-page pieces kept, in the reply's order; the rest are dropped, never turned into opinion.
 export function parsePlan(text: string, slots: Slot[], options: ProofOption[], dropped: string[] = [], maxProof = proofCap(slots.length)): PlannedPiece[] {
@@ -360,7 +372,8 @@ export function parsePlan(text: string, slots: Slot[], options: ProofOption[], d
     if (pages.has(ref)) pageCount++;
     taken.add(slot);
     if (ref !== "opinion") cited.add(ref);
-    out.push({ kind, planned_for: date, topic, angle, why_now: str(r?.why_now, 400), proof_ref: ref });
+    const heading = headingOf(r?.heading, topic);
+    out.push({ kind, planned_for: date, topic, angle, ...(heading ? { heading } : {}), why_now: str(r?.why_now, 400), proof_ref: ref });
   }
   return out;
 }
