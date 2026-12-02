@@ -111,6 +111,10 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
           <span className="t-subhead inline-flex items-center gap-1.5 text-info"><Lightbulb className="h-3.5 w-3.5" aria-hidden />{piece.kind === "article" ? "Article idea" : "Idea"}</span>
         ) : hasPicture ? (
           <PieceThumb piece={piece} />
+        ) : piece.status === "drafting" ? (
+          <span className="flex aspect-video w-full items-center justify-center gap-2 rounded-[8px] border border-primary/15 bg-primary/5" data-testid="piece-writing">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden /><span className="t-label">Writing the draft</span>
+          </span>
         ) : piece.body ? (
           <span className="glass-inner w-full p-3" data-testid="piece-text-tile">
             <span className="t-label line-clamp-4 whitespace-pre-wrap break-words !text-white/80">{piece.body}</span>
@@ -391,7 +395,7 @@ export default function ThoughtLeadershipPerson() {
         <DialogContent className="h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[1280px] gap-0 p-0 sm:h-[calc(100dvh-3rem)] sm:w-[calc(100%-3rem)]">
           {open && p && (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="border-b border-[rgba(255,255,255,0.06)] px-inner pb-4 pr-14 pt-inner sm:px-section">
+              <div className="border-b border-[rgba(255,255,255,0.06)] px-inner pb-4 pr-14 pt-8 sm:px-section">
                 <p className="t-label">{open.kind === "article" ? "Article" : "LinkedIn post"} for {name}, {when(open)}</p>
                 <DialogTitle className="t-h3 mt-1 line-clamp-2 break-words !leading-[24px]">{pieceHeadline(open)}</DialogTitle>
                 <DialogDescription className="sr-only">{`The ${open.kind === "article" ? "article" : "post"} as it will look, with what can be done with it.`}</DialogDescription>
