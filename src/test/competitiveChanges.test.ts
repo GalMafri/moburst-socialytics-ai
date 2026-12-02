@@ -85,12 +85,13 @@ describe("aggregatePosts", () => {
 describe("pickComparableReport", () => {
   it("rejects reports collected from a different source or company set", () => {
     const report = (start: string, end: string, companies: any[]) => ({report_data:{landscape:{id:'one'},period:{start,end},aggregates:{companies}}});
-    const companies = [{company_id:'client'}, {company_id:'peer',linkedin_metrics:{provider:'apify/harvestapi',profile_url:'https://www.linkedin.com/company/peer'}}];
-    const current = report('2026-09-01','2026-09-30',companies);
+    // Whole LinkedIn figures for the period (a report whose LinkedIn coverage is incomplete is held, never a baseline).
+    const companies = (start: string, end: string) => [{company_id:'client'}, {company_id:'peer',linkedin_metrics:{provider:'apify/harvestapi',profile_url:'https://www.linkedin.com/company/peer',coverage:'complete',period:{start,end},posts:2,engagement:5}}];
+    const current = report('2026-09-01','2026-09-30',companies('2026-09-01','2026-09-30'));
     const old = report('2026-08-01','2026-08-31',[{company_id:'client'},{company_id:'peer'}]);
     expect(pickComparableReport(current,[old])).toBeNull();
-    expect(pickComparableReport(current,[report('2026-08-01','2026-08-31',companies.slice(1))])).toBeNull();
-    expect(pickComparableReport(current,[report('2026-08-01','2026-08-31',companies)])).not.toBeNull();
+    expect(pickComparableReport(current,[report('2026-08-01','2026-08-31',companies('2026-08-01','2026-08-31').slice(1))])).toBeNull();
+    expect(pickComparableReport(current,[report('2026-08-01','2026-08-31',companies('2026-08-01','2026-08-31'))])).not.toBeNull();
   });
   it("picks the newest earlier report on the same landscape whose period sits before this one", () => {
     const cur = { report_data: { landscape: { id: "587615" }, period: { start: "2026-09-01", end: "2026-09-30" } } };
