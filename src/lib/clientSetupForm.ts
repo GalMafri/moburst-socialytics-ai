@@ -46,6 +46,59 @@ export const EMPTY_FORM: SetupForm = {
   design_references: [], brand_identity: null, brief_text: "", competitor_seed_notes: "", posting_rhythm: {},
 };
 
+const WEBSITE_PROBLEM = "Enter a web address, like https://example.com, or leave this empty.";
+
+/**
+ * What is wrong with a website as typed, or null when it is a web address or
+ * empty (a client with no website). Client setup took any text before 2 Dec
+ * 2026, and "www.parure.appParure La Plee" left every step that reads the
+ * site with nothing to read.
+ */
+export function websiteProblem(value: string): string | null {
+  const s = value.trim();
+  if (!s) return null;
+  if (/\s/.test(s)) return WEBSITE_PROBLEM;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return WEBSITE_PROBLEM;
+    const labels = url.hostname.split(".");
+    const tld = labels[labels.length - 1];
+    if (labels.length < 2 || labels.some((l) => !/^[a-z0-9-]+$/i.test(l)) || !/^[a-z]{2,}$/i.test(tld)) return WEBSITE_PROBLEM;
+    return null;
+  } catch {
+    return WEBSITE_PROBLEM;
+  }
+}
+
+/** A website as one comparable key: host without www, and the path without a trailing slash; null when it is not an address. */
+function siteOf(value: string | null | undefined): string | null {
+  const s = String(value ?? "").trim();
+  if (!s || websiteProblem(s)) return null;
+  const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
+  return `${url.hostname.toLowerCase().replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "").toLowerCase()}`;
+}
+
+const nameOf = (v: string | null | undefined) => String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * The active client the form's client already is: another client with the
+ * same website (host and path) or the same name. Parure (16 Nov) and Parure
+ * La Plee (30 Nov 2026) were one brand made twice.
+ */
+export function existingClient(
+  form: { name: string; website_url: string },
+  clients: Array<{ id: string; name: string | null; website_url: string | null }>,
+  selfId: string | null | undefined,
+): { id: string; name: string; by: "website" | "name" } | null {
+  const others = clients.filter((c) => c.id !== selfId);
+  const site = siteOf(form.website_url);
+  const bySite = site ? others.find((c) => siteOf(c.website_url) === site) : undefined;
+  if (bySite) return { id: bySite.id, name: String(bySite.name ?? ""), by: "website" };
+  const name = nameOf(form.name);
+  const byName = name ? others.find((c) => nameOf(c.name) === name) : undefined;
+  return byName ? { id: byName.id, name: String(byName.name ?? ""), by: "name" } : null;
+}
+
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",") : []).map((s) => s.trim()).filter(Boolean);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 

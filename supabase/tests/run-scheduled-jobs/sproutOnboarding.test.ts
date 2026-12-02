@@ -148,6 +148,18 @@ describe("the Sprout onboarding job", () => {
     expect([decisions(a.results).Olo, decisions(b.results).Olo].sort()).toEqual(["created", "taken"]);
   });
 
+  it("says a brand is already a client when the database finds one a person made meanwhile (one brand, one client, 2 Dec 2026)", async () => {
+    const db = world();
+    const rpc = db.rpc.bind(db);
+    db.rpc = async (name, args) => (name === "sprout_onboard_client" && args.p_name === "Olo"
+      ? { data: { created: false, reason: "exists", client_id: "person-olo" }, error: null }
+      : rpc(name, args));
+    const out = await runSproutOnboardingJob(db, job(), deps());
+    const olo = (out.result as { results: Array<{ brand: string; decision: string; reason: string; client_id: string | null }> }).results.find((r) => r.brand === "Olo")!;
+    expect(olo).toMatchObject({ decision: "taken", client_id: "person-olo", reason: "Not created: Olo is already a client." });
+    expect(db.tables.clients.filter((c) => c.name === "Olo" && !c.demo_job_id)).toHaveLength(0);
+  });
+
   it("works within its time and queues itself a minute later with the brands left", async () => {
     const db = world();
     let t = 0;

@@ -10,7 +10,7 @@
 // something up.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoadRetry } from "@/components/ui/load-error";
 import { CheckCircle2, Loader2, Play, Plus, RefreshCw, Save, X, CalendarClock, Users } from "lucide-react";
@@ -36,7 +36,7 @@ import { ParkedAccounts } from "@/components/onboarding/ParkedAccounts";
 import { parkedAccounts, type ParkedAccount } from "@/lib/parkedAccounts";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import { clientOriginLine, countryNames, declinedBrandLine, formatDate, languageNames, locationOrigin, onboardingFacts, platformName, scheduleAwaitsTracking, scheduleLines, timeZoneName, type OnboardingStep } from "@/lib/display";
-import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, rebaseForm, setByOf, type SetupForm } from "@/lib/clientSetupForm";
+import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, existingClient, rebaseForm, setByOf, websiteProblem, type SetupForm } from "@/lib/clientSetupForm";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 import { useLifecycleStep } from "@/hooks/useLifecycleStep";
 import { type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
@@ -190,6 +190,17 @@ export default function ClientSetup() {
       return data as Row | null;
     },
     enabled: !!clientId,
+  });
+
+  // The other active clients, so a brand already set up is not made a second time (Parure and Parure La Plee, Nov 2026).
+  const { data: otherClients } = useQuery({
+    queryKey: ["clients-for-duplicates"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("clients").select("id, name, website_url").is("archived_at", null);
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []) as Array<{ id: string; name: string | null; website_url: string | null }>;
+    },
+    staleTime: 60_000,
   });
 
   // The lifecycle steps this page offers to run again. When one finishes, the page reads what it wrote.
@@ -396,6 +407,8 @@ export default function ClientSetup() {
 
   const location = (client?.location ?? null) as { source?: string | null; via?: string | null; locality?: string | null } | null;
   const facts = onboardingFacts(client, onboardingSteps);
+  const siteProblem = websiteProblem(form.website_url);
+  const sameClient = existingClient(form, otherClients ?? [], clientId);
   const brandReadOn = formatDate(brandStep.row?.done_at);
   const pillarsOn = formatDate(client?.pillars_derived_at);
   const zones = form.timezone && !TIME_ZONES.includes(form.timezone) ? [form.timezone, ...TIME_ZONES] : TIME_ZONES;
@@ -424,7 +437,7 @@ export default function ClientSetup() {
               <Play /> Run monthly report
             </Button>
           )}
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || (!isNew && !dirty)}>
+          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || (!isNew && !dirty)}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
             Save
           </Button>
@@ -469,9 +482,24 @@ export default function ClientSetup() {
                     {facts.website && <Origin about="the website check">{facts.website}</Origin>}
                   </FieldHead>
                   <div className="flex gap-2 items-start flex-wrap sm:flex-nowrap">
-                    <Input id="client-website" value={form.website_url} onChange={(e) => set("website_url", e.target.value)} placeholder="https://example.com" />
+                    <Input
+                      id="client-website"
+                      value={form.website_url}
+                      onChange={(e) => set("website_url", e.target.value)}
+                      placeholder="https://example.com"
+                      aria-invalid={siteProblem ? true : undefined}
+                      aria-describedby={siteProblem ? "client-website-problem" : undefined}
+                      className={siteProblem ? "border-destructive ring-1 ring-destructive/60" : undefined}
+                    />
                     {clientId && <StepRefresh step={brandStep} working="Reading the website" />}
                   </div>
+                  {siteProblem && <p id="client-website-problem" className="t-label text-destructive">{siteProblem}</p>}
+                  {!siteProblem && sameClient && (
+                    <p className="t-label">
+                      {sameClient.name} is already a client with this {sameClient.by}.{" "}
+                      <Link to={`/clients/${sameClient.id}/setup`} className="underline underline-offset-2">Open {sameClient.name}</Link>
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">

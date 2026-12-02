@@ -378,7 +378,10 @@ async function decide(db: Db, brand: Brand, members: Brand[], looked: Evaluated[
   const made = (data ?? {}) as { created?: boolean; reason?: string; client_id?: string };
   if (!made.created) {
     return { ...out, decision: "taken", client_id: made.client_id ?? null,
-      reason: made.reason === "removed" ? "Not created: a person removed one of its profiles from a client meanwhile." : "Not created: another run assigned one of its profiles meanwhile." };
+      // "exists": an active client with its name or website, made meanwhile (one brand, one client: 20261202100000_clients_one_per_brand.sql).
+      reason: made.reason === "removed" ? "Not created: a person removed one of its profiles from a client meanwhile."
+        : made.reason === "exists" ? `Not created: ${brand.name} is already a client.`
+        : "Not created: another run assigned one of its profiles meanwhile." };
   }
   created.push(String(made.client_id));
   remember(String(made.client_id));
