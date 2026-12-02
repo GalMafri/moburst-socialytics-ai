@@ -285,6 +285,13 @@ describe("the piece editor", () => {
     expect(screen.getByRole("link", { name: /Acme case study/ }).className).not.toContain("break-all");
   });
 
+  it("names the source by its site when its title only repeats the proof line", () => {
+    const claim = "Most AI citations go to third-party sites";
+    show({ piece: { ...piece, proof_snapshot: { ...piece.proof_snapshot, title: claim, facts: [{ claim, quote: "x ".repeat(200) }] } } });
+    expect(screen.getAllByText(claim)).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /news\.example\.com/ })).toBeTruthy();
+  });
+
   it("heads a long idea with its topic and shows the angle whole under it, once", () => {
     const angle = "When CMOs actually run the third-party citation audit, the bigger problem is usually being described wrongly by old reviews, so correcting what AI already cites beats chasing new mentions.";
     show({ piece: { ...piece, status: "idea", hook: null, body: null, title: null, angle, topic: "AI search visibility", image_path: null, image_source: null } });

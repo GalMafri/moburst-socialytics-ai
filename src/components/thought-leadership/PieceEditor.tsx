@@ -85,6 +85,12 @@ export function SummaryRow({ label, text }: { label: string; text: string }) {
   );
 }
 
+/** The source link's words: its title, or the site's name when the title only repeats the line above it. */
+function linkLabel(title: string | null, url: string, shown: string | null): string {
+  if (title && !sameText(title, shown)) return title;
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return title || url; }
+}
+
 /** Longest quote shown in the rail; a longer one is summed up by its claim. */
 const QUOTE_MAX = 240;
 
@@ -124,7 +130,7 @@ export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPi
             {fact && <SummaryRow label="What it shows" text={fact} />}
             {link && (
               <a href={link} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
-                {snap?.title || proof?.title || link}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                {linkLabel(snap?.title || proof?.title || null, link, fact)}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
               </a>
             )}
           </div>
