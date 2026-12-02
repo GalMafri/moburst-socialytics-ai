@@ -43,6 +43,7 @@ import { buildPublicSources, loadPublicSources } from "../competitive/publicSour
 import { clientFiguresFromStoredPosts } from "../../competitive/storedFigures.ts";
 import { completedCompetitiveReport } from "../../competitive/reportWriter.ts";
 import { withCompetitiveEvidenceLimits } from "../../competitive/reportEvidence.ts";
+import { COMPETITIVE_REPORT_FEATURES } from "../reportFeatures.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -170,7 +171,7 @@ export function competitivePipeline(_deps: CompetitiveDeps = {}): PipelineDefini
         async build(ctx) {
           return { body: analysisRequest(await need(ctx, "aggregates"), requestOf(ctx).team_preferences) };
         },
-        feature: "report.competitive.analysis",
+        feature: COMPETITIVE_REPORT_FEATURES.analysis,
         saveAs: "analysis.answer",
         next: "parse",
       }),
@@ -196,7 +197,7 @@ export function competitivePipeline(_deps: CompetitiveDeps = {}): PipelineDefini
           const answer = await need<{ text: string }>(ctx, "analysis.answer");
           return { body: repairRequest(answer.text, String(ctx.state.repair_error ?? "")) };
         },
-        feature: "report.competitive.repair",
+        feature: COMPETITIVE_REPORT_FEATURES.repair,
         saveAs: "analysis.repaired",
         next: "parse_repair",
       }),

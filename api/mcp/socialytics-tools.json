@@ -797,8 +797,7 @@
           }
         },
         "required": [
-          "client_id",
-          "kind"
+          "client_id"
         ],
         "type": "object"
       },

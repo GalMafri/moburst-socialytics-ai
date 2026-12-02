@@ -69,17 +69,29 @@ const STATUS: Record<Status, { label: string; className: string }> = {
   expired: { label: "Expired", className: "border-transparent bg-warning/15 text-warning" },
 };
 
+/**
+ * The status of the server's reply, as both key hooks carry it (error.context.status); none when no reply came.
+ * QA 2 Dec 2026, A1-02: read the same way for a personal key and a tool key, so both are handled alike.
+ */
+const replyStatus = (error: unknown): number | null => {
+  const s = (error as { context?: { status?: unknown } } | null)?.context?.status;
+  return typeof s === "number" ? s : null;
+};
 /** What the dialog says when a key is not made: the server's own sentence for a refusal written for the person, else where it stands. */
 function notMadeLine(error: unknown): string {
-  if (error instanceof PersonalKeyError && (error.status === 400 || error.status === 409)) return error.message;
+  const status = replyStatus(error);
+  if (error instanceof Error && (status === 400 || status === 409)) return error.message;
   return "No key yet. The name you typed is kept.";
 }
-/** A personal create is sent again only when the server provably did no work: a rate limit (429) or a service not up (503). */
-const createResendable = (error: unknown) => error instanceof PersonalKeyError && (error.status === 429 || error.status === 503);
+/** A create is sent again only when the server provably did no work: a rate limit (429) or a service not up (503). */
+const createResendable = (error: unknown) => [429, 503].includes(replyStatus(error) ?? 0);
 /** No reply, or a gateway's reply: the key may have been made and its reply lost. Never sent again; the list is read again instead. */
 function unconfirmed(error: unknown): boolean {
-  if (error instanceof PersonalKeyError) return error.status === 502 || error.status === 504;
-  return error != null;
+  if (error == null) return false;
+  const status = replyStatus(error);
+  // A personal key refused before it was sent (signed out) carries no status and made nothing.
+  if (status !== null || error instanceof PersonalKeyError) return status === 502 || status === 504;
+  return true;
 }
 const UNCONFIRMED_LINE = "The new key is not confirmed yet. Check your keys below before making another.";
 
@@ -176,12 +188,21 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
     const expires = endOfDay === null ? null : new Date(isTool ? endOfDay : Math.min(endOfDay, Date.now() + LIFETIME_DAYS * 86_400_000)).toISOString();
     if (isTool) {
       const input = { name: name.trim(), scopes: KEY_SCOPES.map((s) => s.id).filter((s) => toolScopes.includes(s)), company_slugs: allCompanies ? [] : companies, expires_at: expires };
-      // A new key each time, so it is sent again only when it never reached the server.
-      const { data, error } = await sendQuietly(() => tool.mutateAsync(input).then((d) => ({ data: d, error: null }), (err: unknown) => ({ data: null, error: err })));
+      // A new key each time: sent again only when the server provably made none, as for a personal key.
+      const { data, error } = await sendQuietly(
+        () => tool.mutateAsync(input).then((d) => ({ data: d, error: null }), (err: unknown) => ({ data: null, error: err })),
+        { again: createResendable },
+      );
       setSending(false);
       if (error || !data) {
         console.warn("[api key] tool key not made yet", error);
-        setLine("No key yet. The name you typed is kept.");
+        if (unconfirmed(error)) {
+          // The key may exist: the page reads the list again and says to look there first.
+          close();
+          onUnconfirmed();
+          return;
+        }
+        setLine(notMadeLine(error));
         return;
       }
       tool.reset();
@@ -408,7 +429,7 @@ export function TokensCard() {
           </Table>
         )}
       </CardContent>
-      <CreateTokenDialog open={creating} onOpenChange={setCreating} onUnconfirmed={() => { setNotice(UNCONFIRMED_LINE); void mine.refetch(); }} />
+      <CreateTokenDialog open={creating} onOpenChange={setCreating} onUnconfirmed={() => { setNotice(UNCONFIRMED_LINE); void mine.refetch(); if (isAdmin) void tools.refetch(); }} />
       <AlertDialog open={!!toRevoke} onOpenChange={(o) => !o && setToRevoke(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
