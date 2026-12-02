@@ -188,7 +188,7 @@ export default function ClientCalendar() {
             {(showPlanBand || designable || elsewhere.length > 0) && (
               <>
                 {showPlanBand && <WeekPlanBand plan={weekPlan!} today={today} canAct={active} hasPosts={inWeek.length > 0} onChanged={planChanged} />}
-                {designable && <DesignWeekBand clientId={id!} clientName={clientContext.client_name ?? null} week={week} />}
+                {designable && <DesignWeekBand clientId={id!} clientName={clientContext.client_name ?? null} week={week} postKeys={inWeek.map((p) => p.post_key)} />}
                 {elsewhere.map((p) => (
                   <button
                     key={p.id}

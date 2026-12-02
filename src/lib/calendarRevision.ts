@@ -12,6 +12,7 @@ export interface CopyRevision {
   post_copy?: string | null; platform?: string | null; hashtags?: string[] | null;
   cta?: string | null; version?: number; created_at?: string | null;
   media_urls?: string[] | null;
+  visual_direction?: string | null; source?: string | null;
 }
 
 export function applyCopyRevisions(post: CalendarPost, revisions: CopyRevision[]): CalendarPost {
@@ -24,8 +25,15 @@ export function applyCopyRevisions(post: CalendarPost, revisions: CopyRevision[]
   if (latest && (latest.version || 0) < (post._copyVersion || 0)) return post;
   const original = post._originalCopy ?? postCopyOf(post);
   if (!latest) return { ...post, _originalCopy: original };
+  // QA 2 Dec 2026, C1-03: a save that wrote a new "Visual:" (Regenerate visual or copy) carries it here too, and a
+  // regeneration drops the planner's "Idea:", which described what was replaced. The calendar row read before the
+  // save still holds the old ones, and the next design was made from that old visual.
+  const visual = matching.find((r) => r.visual_direction?.trim())?.visual_direction;
+  const regenerated = matching.some((r) => r.source === "regeneration");
   return {
     ...post, copy: latest.post_copy ?? original,
+    ...(visual ? { visual_direction: visual } : {}),
+    ...(regenerated ? { rationale: null } : {}),
     hashtags: latest.hashtags ?? post.hashtags,
     CTA: latest.cta ?? post.CTA, cta: latest.cta ?? post.cta,
     _originalCopy: original, _copyVersion: latest.version || 1,

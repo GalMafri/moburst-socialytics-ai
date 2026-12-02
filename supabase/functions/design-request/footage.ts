@@ -63,8 +63,11 @@ export async function footageFor(d: FootageDeps, body: Row): Promise<Answer> {
   // client's posts, say) was answered in place of the clip's, so the clip was
   // used by nothing. The clip the person filmed wins: that video stops, the
   // way Stop stops it (cancel.ts), and one is made from the clip.
+  // QA 2 Dec 2026, C3-03: the same for a video still being made from an
+  // earlier clip. A second clip uploaded meanwhile (a better take) is the one
+  // the person wants; the same clip sent again keeps its video.
   const { data: open } = await d.db.from("design_requests").select("id, footage_path").eq("client_id", clientId).eq("calendar_post_key", postKey).eq("status", "preparing").maybeSingle();
-  if (open && !open.footage_path) {
+  if (open && open.footage_path !== path) {
     const at = new Date().toISOString();
     await d.db.from("canva_finish_jobs").update({ status: "canceled", lease_until: null, updated_at: at })
       .eq("design_request_id", open.id).in("status", ["queued", "running"]);

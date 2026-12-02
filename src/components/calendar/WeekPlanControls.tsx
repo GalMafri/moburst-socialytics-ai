@@ -175,7 +175,9 @@ export function WeekPlanBand({ plan, today, canAct, hasPosts, onChanged }: {
     if (!stillApplies) return setAsking(null);
     const removing = asking === "remove";
     notYet.clear();
-    const data = await queueCalendarWork({ action: "stop_plan", plan_id: plan.id });
+    // QA 2 Dec 2026, C1-01: say which button was pressed, so a stop that reaches
+    // a plan which finished meanwhile leaves it planned (calendar_stop_plan's intent).
+    const data = await queueCalendarWork({ action: "stop_plan", plan_id: plan.id, intent: removing ? "remove" : "stop" });
     setAsking(null);
     if (!data) notYet.say(removing ? NOT_YET.remove : NOT_YET.stop);
     onChanged(answeredPlan(data));

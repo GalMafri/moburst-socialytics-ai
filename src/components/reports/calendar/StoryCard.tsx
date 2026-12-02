@@ -46,18 +46,21 @@ export function StoryCard({ post, iteration, status, onOpen, onToggleApproved }:
           className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
         <div className="relative pointer-events-none flex items-start gap-3">
-        <div className="relative w-12 shrink-0 aspect-[9/16] rounded-[8px] overflow-hidden">
-          {thumb ? (
+        {/* QA 2 Dec 2026: a Story with no design shows no empty frame; while one is being made, only a small spinner. */}
+        {thumb ? (
+          <div data-story-thumb className="relative w-12 shrink-0 aspect-[9/16] rounded-[8px] overflow-hidden">
             <img src={thumb} alt="" className="w-full h-full object-cover bg-black" />
-          ) : (
-            <div className="w-full h-full border border-dashed border-white/15 group-hover:border-primary/40 transition-colors" />
-          )}
-          {designing && (
-            <span className="absolute inset-0 flex items-center justify-center bg-black/60">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b9e045]" aria-hidden />
-            </span>
-          )}
-        </div>
+            {designing && (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/60">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b9e045]" aria-hidden />
+              </span>
+            )}
+          </div>
+        ) : designing ? (
+          <div data-story-making className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[8px] border border-primary/15 bg-primary/5">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
+          </div>
+        ) : null}
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex items-center gap-2">
             <p className="t-label font-semibold !text-white">{name}</p>

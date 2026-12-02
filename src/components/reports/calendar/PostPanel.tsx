@@ -447,6 +447,8 @@ export function PostPanel({
                 <>
                   <p className="t-h4">{videoDesigns ? "Video" : isCarouselPost ? "Carousel" : "Design"}</p>
                   <PostDesign
+                    // QA 2 Dec 2026, C1-02: one per post, so a Regenerate note typed for one post never stays open on the next.
+                    key={post._calendarPostKey}
                     versions={versions}
                     preparing={preparingDesigns ? designRequest : null}
                     notMade={endedWithoutDesign(designRequest) ? designRequest : null}

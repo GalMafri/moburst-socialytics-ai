@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { formatDateTime, platformName, sproutDraftLine, timeZoneName } from "@/lib/display";
+import { formatDateTime, platformKey, platformName, sproutDraftLine, timeZoneName } from "@/lib/display";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -30,18 +30,6 @@ interface SchedulePostModalProps {
   generatedMediaUrls?: string[];
   clientTimezone?: string;
 }
-
-const platformToNetworkTypes: Record<string, string[]> = {
-  instagram: ["instagram", "fb_instagram_account"],
-  tiktok: ["tiktok"],
-  facebook: ["facebook"],
-  linkedin: ["linkedin", "linkedin_company"],
-  "twitter/x": ["twitter"],
-  twitter: ["twitter"],
-  youtube: ["youtube"],
-  pinterest: ["pinterest"],
-  threads: ["threads"],
-};
 
 export interface ScheduledRow { id: string; platform?: string | null; post_content?: string | null; scheduled_time?: string | null; status?: string | null; calendar_post_key?: string | null; sprout_post_id?: string | null; created_at?: string | null }
 
@@ -190,8 +178,9 @@ export function SchedulePostModal({
   const [mode, setMode] = useState<"schedule" | "now">("schedule");
   const mediaSignature = JSON.stringify(generatedMediaUrls);
 
-  const postPlatform = (post?.platform || "").toLowerCase();
-  const matchingNetworkTypes = platformToNetworkTypes[postPlatform] || [postPlatform];
+  // QA 2 Dec 2026, C1-04: a profile matches the post by network, keyed one way for both (Sprout's "twitter" and the
+  // calendar's "X" are one network). A hand-kept list of names had no "x", so no X post found its profile.
+  const postNetwork = platformKey(post?.platform);
 
   // Sprout's own data for the profiles, when it answers; the assigned rows are enough without it.
   const { data: apiProfiles } = useQuery({
@@ -225,7 +214,7 @@ export function SchedulePostModal({
   const sendState = sendStateOf(sentState, useSendClock(sentState));
   const heldOnPress = heldOn !== null && rowKey(scheduled) === heldOn;
 
-  const assignedForPlatform = (dbProfiles || []).filter((p: any) => matchingNetworkTypes.includes((p.network_type || "").toLowerCase()));
+  const assignedForPlatform = (dbProfiles || []).filter((p: any) => !!postNetwork && platformKey(p.network_type) === postNetwork);
   const displayProfiles = assignedForPlatform.map((dbP: any) => {
     const apiMatch = (apiProfiles || []).find((ap: any) => String(ap.id) === String(dbP.sprout_profile_id));
     return apiMatch ?? { ...dbP, id: dbP.sprout_profile_id, name: dbP.profile_name };

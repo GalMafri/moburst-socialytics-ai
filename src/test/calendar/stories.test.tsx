@@ -256,13 +256,14 @@ describe('the all-clients week', () => {
   };
   const post = (over: any) => ({ id: over.key, post_key: over.key, client_id: 'c1', client_name: 'Pay The Pyper', platform: 'LinkedIn', format: 'Single image', post_date: '2026-11-05', posting_time: null, copy: 'Copy', story_of: null, created_at: '2026-11-01T00:00:00Z', ...over });
 
-  it('says No design yet for a post without a design, and nothing about accounts not being connected', async () => {
+  // QA 2 Dec 2026: a post without a design shows nothing in its place (no "No design yet"), as the TL cards.
+  it('shows nothing for a post without a design, and nothing about accounts not being connected', async () => {
     week([post({ key: 'post:a' })]);
-    expect(await screen.findByText('No design yet')).toBeInTheDocument();
-    // Let every query of the week settle before looking for the old label.
+    expect(await screen.findByRole('button', { name: /^Open .*post$/ })).toBeInTheDocument();
+    // Let every query of the week settle before looking for the old labels.
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText(/Accounts not connected/i)).toBeNull();
-    expect(screen.getByText('No design yet')).toBeInTheDocument();
+    expect(screen.queryByText('No design yet')).toBeNull();
   });
 
   it("puts 6:00 PM before 10:00 PM and shows each time in one form with the client's zone", () => {

@@ -189,9 +189,12 @@ describe('the post card on the board', () => {
     expect(screen.queryByText(/logo check/)).toBeNull();
   });
 
-  it('still says No design yet for a post nobody asked a design for', async () => {
+  // QA 2 Dec 2026: a post with no design shows nothing in its place (no "No design yet" box), as the TL cards.
+  it('shows nothing where the design goes for a post nobody asked a design for', async () => {
     card(postA);
-    expect(await screen.findByText('No design yet')).toBeInTheDocument();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.queryByText('No design yet')).toBeNull();
+    expect(screen.queryByTestId('post-card-media')).toBeNull();
   });
 });
 

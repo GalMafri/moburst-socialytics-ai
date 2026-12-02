@@ -122,14 +122,14 @@ describe("the sent-posts sweep, after the QA hunt", () => {
     expect(out).toMatchObject({ published: ["c2-post"], skipped: ["7001"] });
   });
 
-  it("SP-4: reads Sprout oldest first, so a post just published is never cut by the page limit", async () => {
+  it("SP-4: reads Sprout newest first, so a post just published is never cut by the page limit", async () => {
     let sort: unknown = null;
     const fetchImpl = (async (_url: string, init: RequestInit) => {
       sort = JSON.parse(String(init.body)).sort;
       return new Response(JSON.stringify({ data: [{ text: COPY, created_time: "2026-11-28T12:00:00Z", customer_profile_id: 7001 }], paging: { total_pages: 1 } }), { status: 200 });
     }) as unknown as typeof fetch;
     const posts = await listRecentPosts(["7001"], { since: new Date("2026-11-20T00:00:00Z"), until: new Date("2026-11-28T14:00:00Z"), fetchImpl, token: async () => "t", sleep: async () => {} });
-    expect(sort).toEqual(["created_time:asc"]);
+    expect(sort).toEqual(["created_time:desc"]);
     expect(posts[0]).toMatchObject({ profile_id: "7001", created_time: "2026-11-28T12:00:00Z" });
   });
 

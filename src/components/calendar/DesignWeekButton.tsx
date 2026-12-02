@@ -19,17 +19,28 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { designRequestsQuery, weekRunsQuery } from "@/components/reports/calendar/DesignRequestsContext";
 import {
-  buttonLabel, designWeek, doneLine, filmingLine, postsToDesign, previewLine, previewWeek, progressLine, stopWeek, waitingLine, weekMinutes, weekProgress,
+  buttonLabel, designWeek, doneLine, fetchChosenDesigns, filmingLine, postsToDesign, previewLine, previewWeek, progressLine, stopWeek, waitingLine, weekDesignedCount, weekMinutes, weekProgress,
 } from "@/lib/designWeek";
 
-export function DesignWeekBand({ clientId, clientName, week }: { clientId: string; clientName: string | null; week: string }) {
+export function DesignWeekBand({ clientId, clientName, week, postKeys }: {
+  clientId: string; clientName: string | null; week: string;
+  /** The week's posts as the calendar shows them, so the band counts the week's designed posts. */
+  postKeys?: string[];
+}) {
   const { isMoburstStaff } = useAuth();
   const qc = useQueryClient();
   const { data: runs = [] } = useQuery(weekRunsQuery(clientId));
   // The week's newest run (runs come newest first).
   const run = runs.find((r) => r.week_start === week) ?? null;
   const { data: requests = [] } = useQuery(designRequestsQuery(clientId, run?.status === "running"));
-  const progress = run ? weekProgress(run, new Map(requests.map((r) => [r.id, r]))) : null;
+  const requestById = new Map(requests.map((r) => [r.id, r]));
+  const progress = run ? weekProgress(run, requestById) : null;
+  // The week's posts with a chosen design. Under "post-iterations", so every change to a design reads it again.
+  const { data: chosen = [] } = useQuery({
+    queryKey: ["post-iterations", clientId, "week-designed", week, postKeys ?? []],
+    enabled: !!postKeys?.length,
+    queryFn: () => fetchChosenDesigns(clientId, postKeys!),
+  });
   // What a press would design, for staff; asked again as the week moves on.
   const { data: preview } = useQuery({
     queryKey: ["design-week-preview", clientId, week, run?.id ?? null, run?.status ?? null, run?.posts.length ?? 0, progress?.ready ?? 0],
@@ -57,7 +68,7 @@ export function DesignWeekBand({ clientId, clientName, week }: { clientId: strin
   const offered = isMoburstStaff && !!counts && n > 0;
   const stoppable = isMoburstStaff && run?.status === "running" && run.posts.some((p) => p.state === "queued");
   const active = !!progress?.active;
-  const designed = !active && progress && progress.ready > 0 ? progress.ready : 0;
+  const designed = active ? 0 : weekDesignedCount(runs, week, requestById, chosen, postKeys);
   const filming = offered ? filmingLine(counts!.filming) : null;
   const waiting = isMoburstStaff && preview?.code === "not_set_up" ? waitingLine(preview.waiting_for, preview.client_name ?? clientName) : null;
 
