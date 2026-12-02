@@ -34,16 +34,21 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName;
  * 768px screen with Save below the fold). The pop-up is the scroll container,
  * so no screen has to wrap its body in anything: the header sticks to the top,
  * the footer to the bottom, each on the pop-up glass (the popover surface,
- * rgba(10,11,15), made all but opaque: at 0.94 white text scrolling under
+ * rgb(10,11,15), made opaque: at 0.94 or even 0.98 white text scrolling under
  * the buttons still showed through on a phone) with a hairline between it and
  * the body, as a Section card's header has. They reach to the pop-up's edges
  * through its 24px padding (p-6), and their sticky offsets equal that padding,
  * so they meet the edge whichever way the browser measures it.
+ *
+ * The pin, the padding on the outer side and the cover are !important: a
+ * screen that pinned its own footer before this (bottom-0, py-3, a 0.94
+ * background) would otherwise win the class merge and stop 24px short of the
+ * edge, with the scrolled body showing in the strip under the buttons.
  */
 export const POPUP_HEADER =
-  "sticky -top-6 z-10 -mx-6 -mt-6 px-6 pt-6 pb-4 pr-14 border-b border-[rgba(255,255,255,0.06)] bg-[rgba(10,11,15,0.98)] [backdrop-filter:blur(60px)_saturate(1.4)]";
+  "sticky !-top-6 z-10 -mx-6 !-mt-6 px-6 !pt-6 pb-4 pr-14 border-b border-[rgba(255,255,255,0.06)] !bg-[rgb(10,11,15)] [backdrop-filter:blur(60px)_saturate(1.4)]";
 export const POPUP_FOOTER =
-  "sticky -bottom-6 z-10 -mx-6 -mb-6 mt-auto px-6 pt-4 pb-6 gap-2 border-t border-[rgba(255,255,255,0.06)] bg-[rgba(10,11,15,0.98)] [backdrop-filter:blur(60px)_saturate(1.4)]";
+  "sticky !-bottom-6 z-10 -mx-6 !-mb-6 mt-auto px-6 pt-4 !pb-6 !gap-2 border-t border-[rgba(255,255,255,0.06)] !bg-[rgb(10,11,15)] [backdrop-filter:blur(60px)_saturate(1.4)]";
 
 /**
  * The close button: first on screen (order-first) but last in the DOM, so the

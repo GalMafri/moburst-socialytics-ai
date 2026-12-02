@@ -98,6 +98,25 @@ describe("pop-ups fit the window and keep their actions in view", () => {
     expect(cls(screen.getByRole("button", { name: "Close" }))).toContain("sticky");
   });
 
+  // A footer pinned at bottom-0 inside the 24px padding left a strip under the
+  // buttons where the scrolled body showed through (calendar helper, 2 Dec
+  // 2026). The pin, the padding under the buttons and the cover are held with
+  // !important, so a screen that pins its own footer the old way (bottom-0,
+  // py-3, a see-through background) still meets the edge.
+  it.each([
+    ["DialogFooter", DialogFooter],
+    ["SheetFooter", SheetFooter],
+    ["AlertDialogFooter", AlertDialogFooter],
+  ] as const)("%s reaches the bottom edge whatever a screen passes", (_name, Footer) => {
+    render(
+      <Footer className="gap-2 sm:gap-0 sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-3 bg-[rgba(10,11,15,0.94)]">
+        <button type="button">Save</button>
+      </Footer>,
+    );
+    const footer = screen.getByText("Save").parentElement;
+    expect(cls(footer)).toEqual(expect.arrayContaining(["!-bottom-6", "!-mb-6", "!pb-6", "!bg-[rgb(10,11,15)]", "!gap-2"]));
+  });
+
   it("AlertDialog: capped to the window, scrolls inside, actions stay put", () => {
     render(
       <AlertDialog open>
