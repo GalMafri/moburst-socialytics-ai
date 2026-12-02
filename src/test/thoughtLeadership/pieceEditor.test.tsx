@@ -274,6 +274,17 @@ describe("the piece editor", () => {
     expect(screen.queryByRole("button", { name: /show all/ })).toBeNull();
   });
 
+  it("sums up a long proof quote by its claim and keeps a short quote", () => {
+    const long = "Your website can be perfectly optimized while AI cites everyone else. ".repeat(6);
+    show({ piece: { ...piece, proof_snapshot: { ...piece.proof_snapshot, facts: [{ claim: "Most AI citations go to third-party sites", quote: long }] } } });
+    expect(screen.getByTestId("summary-What it shows")).toHaveTextContent("Most AI citations go to third-party sites");
+    expect(screen.queryByText(long.trim(), { exact: false })).toBeNull();
+    cleanup();
+    show({ piece });
+    expect(screen.getByTestId("summary-What it shows")).toHaveTextContent('"Acme cut churn 18% in 2026"');
+    expect(screen.getByRole("link", { name: /Acme case study/ }).className).not.toContain("break-all");
+  });
+
   it("heads a long idea with its topic and shows the angle whole under it, once", () => {
     const angle = "When CMOs actually run the third-party citation audit, the bigger problem is usually being described wrongly by old reviews, so correcting what AI already cites beats chasing new mentions.";
     show({ piece: { ...piece, status: "idea", hook: null, body: null, title: null, angle, topic: "AI search visibility", image_path: null, image_source: null } });

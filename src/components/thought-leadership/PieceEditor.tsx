@@ -85,6 +85,9 @@ export function SummaryRow({ label, text }: { label: string; text: string }) {
   );
 }
 
+/** Longest quote shown in the rail; a longer one is summed up by its claim. */
+const QUOTE_MAX = 240;
+
 /** Why the piece exists, in short lines: angle, why now, topic, date and the proof it rests on. Nothing is said twice. */
 export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPiece; proof: EditorProps["proof"]; angleShown?: boolean }) {
   const snap = snapshotOf(piece);
@@ -92,7 +95,9 @@ export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPi
   const headline = pieceHeadline(piece);
   const angle = !angleShown && piece.angle && !sameText(piece.angle, headline) && !sameText(piece.angle, piece.title) ? piece.angle : null;
   const whyNow = piece.why_now && !sameText(piece.why_now, angle ?? headline) ? piece.why_now : null;
-  const fact = (snap?.facts ?? [])[0]?.quote;
+  // The proof in one or two lines: its quote when short, else what it shows. A quote can be a whole post (2 Dec 2026).
+  const first = (snap?.facts ?? [])[0];
+  const fact = first?.quote && first.quote.length <= QUOTE_MAX ? `"${first.quote}"` : first?.claim || null;
   return (
     <section aria-label="Why this piece" className="min-w-0 space-y-4">
       <h3 className="t-subhead">Why this piece</h3>
@@ -116,9 +121,9 @@ export function PieceContext({ piece, proof, angleShown = false }: { piece: TlPi
         <div className="space-y-2">
           <h3 className="t-subhead flex items-center gap-2">Proof{proof?.outside_domain && <OutsideSource />}</h3>
           <div className="glass-inner space-y-2 p-3">
-            {fact && <SummaryRow label="Quote" text={`"${fact}"`} />}
+            {fact && <SummaryRow label="What it shows" text={fact} />}
             {link && (
-              <a href={link} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-all">
+              <a href={link} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
                 {snap?.title || proof?.title || link}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
               </a>
             )}
