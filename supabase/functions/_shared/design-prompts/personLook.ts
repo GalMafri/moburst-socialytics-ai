@@ -27,6 +27,23 @@ export const NO_PEOPLE_RULE =
   "This image shows no realistic people, faces or events: no photographs or lifelike renderings of anyone, real or invented. " +
   "Express the idea with graphic, typographic, illustrative or abstract visuals only.";
 
+/**
+ * What a person's reference images are, said before them (in place of the
+ * calendar's "the client's own published designs"): the person's own posts,
+ * whose design language the image keeps, while this post's idea decides what
+ * is shown, so the person's images differ from post to post.
+ */
+export const PERSON_REFERENCES_NOTE =
+  "These are images from this person's own LinkedIn posts: they are the brand here. Keep their design language (typography, colour, " +
+  "surfaces, how type and image share the canvas) so the new image looks like it came from the same person. Do not repeat their objects, " +
+  "scenes, metaphors or words: this post has its own idea, and the image shows THAT idea with a visual made for it. " +
+  "Ignore any logo, monogram, watermark or lockup you see in them: this image has none.";
+
+/** The style of a person's image while the person has no look of their own: neutral, and never the company's. */
+export const NEUTRAL_PERSON_STYLE =
+  "## Style\nThis person has no visual history yet. Use a clean, neutral editorial style: a light or soft-toned ground, one restrained accent colour, " +
+  "a simple sans-serif, generous space and one clear visual for this post's idea. Do not imitate any company's branding.";
+
 export function withNoPeopleRule(prompt: string): string {
   return `${prompt}\n\n## People\n${NO_PEOPLE_RULE}`;
 }

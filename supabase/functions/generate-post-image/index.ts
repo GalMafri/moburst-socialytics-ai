@@ -9,7 +9,7 @@ import { imageAspectRatio, platformDesignSpec} from '../_shared/design-prompts/a
 import { brandFootingAdvice, footingOf, resolveBrandContext } from "./design-prompts/resolveBrand.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { type MediaBackend, mediaBackendFor } from "../_shared/higgsfield/backend.ts";
-import { loadPersonLook, type PersonLookInput, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
+import { loadPersonLook, NEUTRAL_PERSON_STYLE, PERSON_REFERENCES_NOTE, type PersonLookInput, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
 import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
@@ -213,6 +213,7 @@ Deno.serve(async (req) => {
         brandBookPath: brand_book_file_path,
       },
       person: personLook,
+      forPerson: !!personId,
     });
     const footing = footingOf(brand);
 
@@ -290,7 +291,8 @@ Deno.serve(async (req) => {
     // ── Build the design prompt ──
     let aspectRatio = imageAspectRatio(platform, format);
     // Rules learned from this client's rejected designs, if any.
-    const learnings = await loadDesignLearnings(brandDb, client_id || client_context?.client_id);
+    // A person's image follows the person alone: the client's review rules are about the client's brand.
+    const learnings = personId ? null : await loadDesignLearnings(brandDb, client_id || client_context?.client_id);
     let designPrompt = creative ? creativeImagePrompt(creative.plan, creative_frame_index, typeof creative_correction === "string" ? creative_correction : "", platformDesignSpec(platform, format)) : buildImagePrompt({
       basePrompt: prompt,
       noText: render_text === false,
@@ -308,6 +310,7 @@ Deno.serve(async (req) => {
       slideContext: slide_context,
       variantAngle: variant_angle || null,
     });
+    if (personId && !personLook) designPrompt = `${designPrompt}\n\n${NEUTRAL_PERSON_STYLE}`;
     if (personId) designPrompt = withNoPeopleRule(designPrompt);
 
     console.log("[generate-post-image] prompt (first 2000 chars):", designPrompt.slice(0, 2000));
@@ -323,6 +326,7 @@ Deno.serve(async (req) => {
 
       contentParts.push({
         text: creative ? "These are the selected REAL CLIENT REFERENCES. Preserve their brand identity and design language while creating the new subject and composition specified below. Their campaign imagery and words must not be reused." :
+          personId ? PERSON_REFERENCES_NOTE :
           "These are the client's own published designs. Match their visual SYSTEM exactly — the same layout zones, " +
           "the same colour fields in the same proportions, the same photographic treatment, the same placement of type — " +
           "so the new image looks like the same designer made it. Do not copy their photographs or their words; " +

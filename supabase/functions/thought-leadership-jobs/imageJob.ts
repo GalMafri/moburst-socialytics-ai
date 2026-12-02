@@ -23,13 +23,13 @@ export interface TlImageDeps {
 }
 
 interface PieceRow {
-  id: string; client_id: string; person_id: string; kind: "post" | "article"; status: string; topic: string | null; angle: string | null;
+  id: string; client_id: string; person_id: string; kind: "post" | "article"; status: string; topic: string | null; angle: string | null; why_now: string | null;
   title: string | null; hook: string | null; body: string | null; sections: unknown; hashtags: string[] | null;
   image_path: string | null; image_source: string | null; current_version_id: string | null; approved_version_id: string | null;
 }
 interface VersionRow { title: string | null; hook: string | null; body: string | null; sections: unknown; hashtags: string[] | null }
 
-const PIECE_COLUMNS = "id, client_id, person_id, kind, status, topic, angle, title, hook, body, sections, hashtags, image_path, image_source, current_version_id, approved_version_id";
+const PIECE_COLUMNS = "id, client_id, person_id, kind, status, topic, angle, why_now, title, hook, body, sections, hashtags, image_path, image_source, current_version_id, approved_version_id";
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
@@ -64,12 +64,43 @@ async function actingUser(db: Db, clientId: string, candidates: Array<string | n
   return null;
 }
 
+/**
+ * How this piece's image is laid out, within the person's own design language
+ * (it is sent as the calendar's variant angle). Taken in turn along the
+ * person's plan by date, so neighbouring pieces differ, and moved on by the
+ * images the piece already had, so New image brings another layout. 2 Dec
+ * 2026: every piece of a person came out as the same card.
+ */
+export const LAYOUTS = [
+  "Let one large visual metaphor for this post's point fill most of the canvas, with the headline kept compact.",
+  "Let the headline lead, set large, with a small supporting visual for the point.",
+  "Put the visual on one side and the headline on the other, in two clear halves.",
+  "Show the point as a simple diagram or contrast (before and after, two paths, cause and effect) drawn in the person's style.",
+  "Crop in close on one detail of the metaphor so it fills the frame, with the headline over a calm area.",
+  "Show the point with two objects in tension (big against small, full against empty), staged side by side.",
+] as const;
+
+export function layoutFor(position: number, made: number): string {
+  return LAYOUTS[(Math.max(0, position) + Math.max(0, made)) % LAYOUTS.length];
+}
+
+/** The piece's place in the person's plan by date (discarded pieces left out) and how many images it had before. */
+async function placeOf(db: Db, piece: PieceRow): Promise<{ position: number; made: number }> {
+  const rows = must(await db.from("tl_pieces").select("id, planned_for, status").eq("person_id", piece.person_id), "read the person's pieces") as
+    Array<{ id: string; planned_for: string | null; status: string }> | null;
+  const plan = (rows ?? [])
+    .filter((r) => r.status !== "discarded" || r.id === piece.id)
+    .sort((a, b) => String(a.planned_for ?? "9999").localeCompare(String(b.planned_for ?? "9999")) || a.id.localeCompare(b.id));
+  return { position: Math.max(0, plan.findIndex((r) => r.id === piece.id)), made: Number(/-(\d+)\.png$/.exec(piece.image_path ?? "")?.[1] ?? 0) };
+}
+
 function briefOf(piece: PieceRow): { prompt: string; copy: string } {
   const what = piece.kind === "article" ? "the cover image of a LinkedIn article" : "the image of a LinkedIn post";
   const lines = [`Design ${what} for a thought leadership piece.`];
   if (piece.topic) lines.push(`Topic: ${piece.topic}.`);
   if (piece.angle) lines.push(`Its point: ${piece.angle}.`);
-  lines.push("Show the idea as a graphic, not a scene.");
+  if (piece.why_now) lines.push(`Why it matters now: ${piece.why_now}.`);
+  lines.push("Show this post's own point through a visual metaphor made for it, not one reused from the person's other posts.");
   const copy = piece.kind === "article"
     ? [piece.title, piece.hook].filter((s): s is string => !!str(s)).join("\n\n")
     : [piece.hook, piece.body].filter((s): s is string => !!str(s)).join("\n\n");
@@ -142,9 +173,11 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   }
 
   const { prompt, copy } = briefOf(piece);
+  const place = await placeOf(db, piece);
   const res = await deps.call("generate-post-image", {
     client_id: job.client_id, platform: "linkedin", format: piece.kind === "article" ? "article" : "single_image", prompt, post: { copy }, person_id: piece.person_id,
-  }, { ...deps.env, actAs: user, fetchImpl: timedFetch(deps.env.fetchImpl, deps.timeoutMs ?? IMAGE_TIMEOUT_MS) });
+    variant_angle: layoutFor(place.position, place.made),
+  },{ ...deps.env, actAs: user, fetchImpl: timedFetch(deps.env.fetchImpl, deps.timeoutMs ?? IMAGE_TIMEOUT_MS) });
 
   const data = (res.data && typeof res.data === "object" ? res.data : {}) as { image_url?: unknown; error?: unknown; code?: unknown };
   if (data.code === REFERENCE_PIPELINE_V1) {

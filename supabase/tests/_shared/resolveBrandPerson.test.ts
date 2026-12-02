@@ -14,6 +14,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { resolveBrandContext } from "../../functions/generate-post-image/design-prompts/resolveBrand.ts";
+import { buildImagePrompt } from "../../functions/generate-post-image/design-prompts/buildImagePrompt.ts";
 import { loadPersonLook, NO_PEOPLE_RULE, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../../functions/_shared/design-prompts/personLook.ts";
 
 const ROW = {
@@ -65,9 +66,33 @@ describe("resolveBrandContext without a person (the calendar's path)", () => {
 describe("resolveBrandContext with a person look", () => {
   const person = { synthesis: LOOK_SYNTHESIS, referencePaths: ["c1/people/p1/look-1-a.png", "c1/people/p1/look-1-b.png"] };
 
-  it("uses the person's synthesis and only the person's reference paths, drops the brand book, keeps the rest", async () => {
-    const out = await resolveBrandContext({ supabase: clientsDb, clientId: "c1", platform: "LinkedIn", person });
-    expect(out).toEqual({ ...TODAY, synthesis: LOOK_SYNTHESIS, designReferences: person.referencePaths, brandBookPath: null });
+  // The person is the brand: nothing of the client's design comes in (owner, 2 Dec 2026), only the language and geography of any text.
+  const PERSON_ONLY = { brandIdentity: null, pillars: [], briefText: null, brandNotes: null, brandBookPath: null, languages: TODAY.languages, geo: TODAY.geo };
+
+  it("uses the person's synthesis and only the person's reference paths, and nothing of the client's brand", async () => {
+    const out = await resolveBrandContext({ supabase: clientsDb, clientId: "c1", platform: "LinkedIn", person, forPerson: true });
+    expect(out).toEqual({ ...PERSON_ONLY, synthesis: LOOK_SYNTHESIS, designReferences: person.referencePaths, source: "database" });
+  });
+
+  it("gives a person with no look of their own nothing of the client's brand either", async () => {
+    const out = await resolveBrandContext({ supabase: clientsDb, clientId: "c1", platform: "LinkedIn", person: null, forPerson: true });
+    expect(out).toEqual({ ...PERSON_ONLY, synthesis: null, designReferences: [], source: "none" });
+  });
+
+  it("puts none of the client's colours, references, brand book or notes into a person's image prompt", async () => {
+    for (const p of [person, null]) {
+      const brand = await resolveBrandContext({ supabase: clientsDb, clientId: "c1", platform: "LinkedIn", person: p, forPerson: true });
+      const prompt = buildImagePrompt({
+        basePrompt: "Design the image of a LinkedIn post. Its point: response time beats alert counts.", platform: "linkedin", format: "single_image",
+        brandIdentity: brand.brandIdentity, synthesis: brand.synthesis, pillars: brand.pillars, briefText: brand.briefText, brandNotes: brand.brandNotes,
+        languages: brand.languages, geo: brand.geo, post: { copy: "I stopped trusting alert counts." },
+      });
+      const sent = JSON.stringify({ prompt, refs: brand.designReferences, book: brand.brandBookPath });
+      for (const client of ["Navy fields", "orange accent", "Bold flat colour", "Inter", "Never use red", "Acme sells", "Practical security", "manual-1", "harvest-1", "book.pdf"]) {
+        expect(sent).not.toContain(client);
+      }
+      if (p) expect(prompt).toContain("Black and white with one yellow highlight");
+    }
   });
 
   it("ignores references and a brand book the caller sends", async () => {
@@ -109,7 +134,7 @@ describe("loadPersonLook", () => {
     expect(asked).toEqual([{ table: "tl_people", column: "id", value: "p1" }]);
   });
 
-  it("gives no look for a person without one (the company's look is used)", async () => {
+  it("gives no look for a person without one (a neutral style is used, never the company's)", async () => {
     const { db } = peopleDb([{ id: "p1", client_id: "c1", look: null }, { id: "p2", client_id: "c1", look: { synthesis: null, reference_paths: [] } }]);
     expect(await loadPersonLook(db, "p1", "c1")).toEqual({ look: null });
     expect(await loadPersonLook(db, "p2", "c1")).toEqual({ look: null });
@@ -146,6 +171,13 @@ describe("generate-post-image takes person_id as an opt-in", () => {
     expect(src).toMatch(/const backend: MediaBackend = personId \? "gemini" : await mediaBackendFor\(brandDb, client_id \|\| client_context\?\.client_id\)/);
     expect(src).toMatch(/const creative = creative_plan_id && !personId \? await loadCreativePlan\(brandDb, creative_plan_id, resolvedClientId\) : null/);
     expect(src).toMatch(/if \(personId\) designPrompt = withNoPeopleRule\(designPrompt\)/);
+  });
+
+  it("treats the person as the brand: no client brand, no client review rules, the person's own posts as references, a neutral style without a look", () => {
+    expect(src).toMatch(/forPerson: !!personId/);
+    expect(src).toMatch(/const learnings = personId \? null : await loadDesignLearnings\(/);
+    expect(src).toMatch(/personId \? PERSON_REFERENCES_NOTE :/);
+    expect(src).toMatch(/if \(personId && !personLook\) designPrompt = `\$\{designPrompt\}\\n\\n\$\{NEUTRAL_PERSON_STYLE\}`/);
   });
 
   it("refuses a first-pipeline client with the same status and message, plus a stable code", () => {
