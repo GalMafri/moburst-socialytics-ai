@@ -1,7 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Supabase doubles model heterogeneous response shapes. */
 // Deleting a calendar post from its panel: one server function archives the
 // post, its Story and their designs (20261113100720_calendar_delete_post.sql);
-// the button never deletes the table's row itself.
+// the button never deletes the table's row itself. Moving it is one server
+// function too, which takes its Story to the new date with it
+// (20261202160000_calendar_move_post_with_story.sql; QA 2 Dec 2026, C1-05).
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -42,6 +44,31 @@ const confirmDelete = async () => {
 
 beforeEach(() => { f.rpcs.length = 0; f.tableCalls.length = 0; f.rpcAnswer = { data: null, error: null }; f.success.mockClear(); });
 afterEach(cleanup);
+
+const moveTo = async (day: string) => {
+  fireEvent.click(screen.getByRole("button", { name: "Move to another date" }));
+  fireEvent.change(await screen.findByLabelText("New date"), { target: { value: day } });
+  fireEvent.click(screen.getByRole("button", { name: "Move post" }));
+};
+
+describe("Move post", () => {
+  it("calls the server function with the post and the new date, and updates no table row itself", async () => {
+    const onDone = mount();
+    await moveTo("2026-11-18");
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(f.rpcs).toEqual([{ name: "calendar_move_post", args: { p_post: POST, p_date: "2026-11-18" } }]);
+    expect(f.tableCalls.filter((c) => c.endsWith(".update"))).toEqual([]);
+    expect(f.success).toHaveBeenCalledWith("Post moved");
+  });
+
+  it("says the post keeps its date when the call gets no answer", async () => {
+    f.rpcAnswer = { data: null, error: { message: "network", code: "08006" } };
+    const onDone = mount();
+    await moveTo("2026-11-18");
+    expect(await screen.findByText("Not moved yet. The post keeps its current date.")).toBeTruthy();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+});
 
 describe("Delete this post", () => {
   it("calls the server function with the post and deletes no table row itself", async () => {

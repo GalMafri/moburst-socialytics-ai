@@ -1,7 +1,8 @@
 /**
- * Move a calendar post to another date, or delete it (staff). Its copy edits
- * and designs stay attached to it when it moves, and a moved post counts as
- * worked on, so a newer plan keeps it on the calendar.
+ * Move a calendar post to another date, or delete it (staff). Its Story moves
+ * and is deleted with it. Its copy edits and designs stay attached to it when
+ * it moves, and a moved post counts as worked on, so a newer plan keeps it on
+ * the calendar.
  */
 
 import { useState } from "react";
@@ -41,9 +42,10 @@ function PostActions({ postId, clientId, date, onDone }: Props) {
     if (!moveTo || moveTo === date) return;
     setMoving(true);
     setNotMoved(false);
-    // calendar_posts is not in the generated types yet.
+    // One server function moves the post and its Story to the new date and marks both as worked on;
+    // asked again it finds them there (QA 2 Dec 2026, C1-05: the Story used to stay on the old day).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await sendQuietly(() => (supabase.from("calendar_posts" as never) as any).update({ post_date: moveTo, touched_at: new Date().toISOString() }).eq("id", postId), { again: writeResendable });
+    const { error } = await sendQuietly(() => (supabase.rpc as any)("calendar_move_post", { p_post: postId, p_date: moveTo }), { again: writeResendable });
     setMoving(false);
     refresh();
     if (error) {
