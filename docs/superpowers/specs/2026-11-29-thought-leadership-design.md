@@ -167,11 +167,11 @@ Linking an account (section 7): the picker lists users who have signed in and ca
 
 ### 8.2 Reading (Apify, paid)
 
-- Posts: `harvestapi/linkedin-profile-posts` (its Apify id pinned in `APIFY_ACTORS.owned`, after checking `cost_unclaimed_runs` that no other Moburst tool runs it), the last 12 months, at most 100 posts, original posts only. Stored per post: date, link, text, format, reactions, comments, reposts. Up to 8 post images are copied during the read job as candidates, from LinkedIn's media hosts only, into `design-references/<clientId>/people/<personId>/candidates/`, because LinkedIn's image links expire. None of them is used as a reference until the learning job has kept it as a graphic (8.3).
+- Posts: `harvestapi/linkedin-profile-posts` (its Apify id pinned in `APIFY_ACTORS.owned`, after checking `cost_unclaimed_runs` that no other Moburst tool runs it), the last 12 months, at most 100 posts: original posts and quote posts (a reshare with the person's own words, stored as their words only), never bare reposts (2 Dec 2026). Stored per post: date, link, text, format, reactions, comments, reposts. Up to 8 post images are copied during the read job as candidates, from LinkedIn's media hosts only, into `design-references/<clientId>/people/<personId>/candidates/`, because LinkedIn's image links expire. None of them is used as a reference until the learning job has kept it as a graphic (8.3).
 - Profile: the person's name and headline come with the posts' author block; role, expertise and about are typed in when adding them. A profile actor can be added later, priced and listed first.
 - Every run goes through `paid.fetch` with `costCtx({ clientId, feature: "tl.read", actor, executionId: job.id })`, so the cost webhook records it.
 - A failed read is retried and recorded as failed, never as "no posts". The person stays `reading` until learning finishes, then becomes `ready`; a read or learning that fails sets `read_failed` and staff can retry.
-- A person with fewer than 5 usable posts (`COPY_MIN_POSTS`) gets a voice from their typed profile and their company's voice, kept in the first person. The screen shows the voice it has, with no note about why.
+- A person with fewer than 5 usable posts (`COPY_MIN_POSTS`) gets a voice from the posts they have, their typed profile and, for tone only, their company's voice, kept in the first person. Their plan holds at most 4 pieces in the four weeks, built on their profile, topics and posts, with company pages in at most a third of any plan (2 Dec 2026). The screen shows the voice it has, with no note about why.
 
 ### 8.3 Learning (`tl_learn`)
 

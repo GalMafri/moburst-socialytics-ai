@@ -55,8 +55,10 @@ export function slugOf(url: string): string | null {
 
 export const profileUrl = (slug: string): string => `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
 
+// Quote posts (a reshare with the person's own words) are theirs; bare reposts are not. Same inputs as the company
+// readers (social-read/readers/linkedin.ts). Quote posts count toward maxPosts, so the cost per read is unchanged.
 export const postsInput = (slug: string, since: string, max: number) => ({
-  targetUrls: [profileUrl(slug)], maxPosts: max, postedLimitDate: since, includeReposts: false, scrapeReactions: false, scrapeComments: false,
+  targetUrls: [profileUrl(slug)], maxPosts: max, postedLimitDate: since, includeReposts: false, includeQuotePosts: true, scrapeReactions: false, scrapeComments: false,
 });
 
 export function isLinkedInMediaUrl(url: string): boolean {
@@ -92,7 +94,17 @@ const decoded = (v: string): string => {
   }
 };
 
-// others: posts by someone else.
+// A bare repost: LinkedIn's "reposted this" header, or the reposter named on someone else's post.
+const bareRepost = (r: Any): boolean => !!r.repostedBy || /reposted this/i.test(str(obj(r.header).text));
+
+// A quote post: the person's own item, the reshared post as an object in `repost`, and words of their own on top.
+const quotePost = (r: Any, mine: boolean): boolean => {
+  const own = str(r.content);
+  return mine && !!own && Object.keys(obj(r.repost)).length > 0 && own !== str(obj(r.repost).content);
+};
+
+// others: posts by someone else (reshares never count). A quote post (the person's words over a reshared post in
+// `repost`) is the person's post, with their words only; a reshare with no words of their own is skipped.
 export function personPosts(items: unknown, slug: string): { posts: PersonPost[]; author: { name: string | null; headline: string | null }; others: number } {
   const posts: PersonPost[] = [];
   const author = { name: null as string | null, headline: null as string | null };
@@ -101,9 +113,10 @@ export function personPosts(items: unknown, slug: string): { posts: PersonPost[]
   if (!Array.isArray(items)) return { posts, author, others };
   for (const r of items as Any[]) {
     if (!r || typeof r !== "object" || r.error || r.type !== "post") continue;
-    if (r.repost || r.repostedBy || /reposted this/i.test(str(obj(r.header).text))) continue;
+    if (bareRepost(r)) continue;
     const a = obj(r.author);
     const ids = [decoded(str(a.publicIdentifier)), slugOf(str(a.linkedinUrl)) ?? ""].filter(Boolean);
+    if (r.repost && !quotePost(r, ids.includes(wanted))) continue;
     if (!ids.includes(wanted)) {
       if (ids.length) others++;
       continue;

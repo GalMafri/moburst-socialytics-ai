@@ -9,8 +9,8 @@ import { stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import {
-  type AnglePiece, type OwnPostRow, parsePlan, type PlannedPiece, planPrompt, type PlanTopic, proofChoices, type ProofRow, type ProofUse, type SlotPiece, openSlots, STALE_DAYS,
-  usedAngles,
+  type AnglePiece, type OwnPostRow, parsePlan, piecesInWindow, type PlannedPiece, planPrompt, type PlanTopic, proofCap, proofChoices, type ProofRow, type ProofUse,
+  type SlotPiece, openSlots, spreadSlots, STALE_DAYS, THIN_PIECES, THIN_POSTS, usedAngles,
 } from "./prompt.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -31,7 +31,7 @@ export interface TlPlanDeps {
 }
 
 interface PersonRow {
-  id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; cadence: unknown;
+  id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; expertise: string | null; about: string | null; cadence: unknown;
   voice: { overall?: { summary?: string }; platforms?: Record<string, { summary?: string }> } | null;
   performance: { statements?: Array<{ text?: string; posts?: number }> } | null;
   topics: unknown;
@@ -72,7 +72,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
 
   const stop = await stillRunnable(db, job, {});
   if (stop) return { status: "skipped", reason: stop, payload: base };
-  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, cadence, voice, performance, topics").eq("id", payload.person_id).maybeSingle(), "read the person") as
+  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, cadence, voice, performance, topics").eq("id", payload.person_id).maybeSingle(), "read the person") as
     PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: base };
 
@@ -92,10 +92,17 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   }
 
   const mine = all.filter((p) => p.person_id === person.id);
-  const slots = openSlots(person, mine, now);
-  if (!slots.length) return { status: "done", reason: "No open dates in the next four weeks.", result: { slots: 0, written: 0, date_passed: passed }, payload: base };
-
   const ownPosts = (must(await db.from("tl_person_posts").select("id, text, angle, url, published_at").eq("person_id", person.id), "read the posts") ?? []) as OwnPostRow[];
+  const postCount = ownPosts.filter((p) => (p.text ?? "").trim()).length;
+  // A thin history gets fewer pieces (THIN_PIECES in the window, spread out), never dates filled with company pages.
+  const thin = postCount < THIN_POSTS;
+  const open = openSlots(person, mine, now);
+  const slots = thin ? spreadSlots(open, THIN_PIECES - piecesInWindow(mine, now)) : open;
+  if (!slots.length) {
+    const reason = thin && open.length ? `A short history: the next four weeks already hold ${THIN_PIECES} pieces.` : "No open dates in the next four weeks.";
+    return { status: "done", reason, result: { slots: 0, written: 0, date_passed: passed, thin }, payload: base };
+  }
+
   const proof = ((must(await db.from("tl_proof").select("id, person_id, title, url, status, removed_at, facts").eq("client_id", job.client_id).eq("status", "read").is("removed_at", null), "read the proof") ?? []) as
     Array<ProofRow & { person_id: string | null }>).filter((p) => p.person_id == null || p.person_id === person.id);
   const client = must(await db.from("clients").select("name").eq("id", job.client_id).maybeSingle(), "read the client") as { name: string | null } | null;
@@ -115,7 +122,8 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   });
   const topics = topicsOf(person.topics);
   const prompt = planPrompt({
-    name: person.full_name, headline: person.headline, role: person.role, company: client?.name ?? null, voice: voiceLine(person.voice), performance: statements(person.performance),
+    name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
+    voice: voiceLine(person.voice), performance: statements(person.performance), postCount,
     topics, field: field.filter((f) => (f.text ?? "").trim()).map((f) => ({ text: f.text!, why: f.why })), options, usedAngles: angles, slots,
   });
 
@@ -131,7 +139,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
     }
     const text = answerText(reply);
     if (!text.trim()) throw new NoAnswer(replySample(reply) || "the reply was empty");
-    planned = parsePlan(text, slots, options, topics.filter((t) => t.state === "dropped").map((t) => t.name));
+    planned = parsePlan(text, slots, options, topics.filter((t) => t.state === "dropped").map((t) => t.name), proofCap(slots.length));
     if (!planned.length) throw new NoAnswer("no planned piece could be read");
   } catch (e) {
     if (!(e instanceof NoAnswer)) throw e;
@@ -155,7 +163,10 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   return {
     status: "done",
     reason: `Planned ${rows.length} of ${slots.length} open date(s).`,
-    result: { slots: slots.length, written: rows.length, date_passed: passed, options: options.length, used_angles: angles.length },
+    result: {
+      slots: slots.length, written: rows.length, date_passed: passed, options: options.length, used_angles: angles.length, thin,
+      own_post: rows.filter((r) => r.proof_kind === "own_post").length, proof: rows.filter((r) => r.proof_kind === "proof").length,
+    },
     payload: base,
   };
 }

@@ -253,6 +253,33 @@ describe("runTlDraft", () => {
     expect(calls[0].prompt).toContain("No exclamation marks");
   });
 
+  it("writes a person with too few posts for a voice from their own posts, inside a source block, before the company's tone", async () => {
+    const m = seed({ person: { voice: null } });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    const p = calls[0].prompt;
+    expect(p).toContain(POST_TEXT);
+    expect(p.indexOf(POST_TEXT)).toBeGreaterThan(p.indexOf("<source_material"));
+    expect(p.indexOf(POST_TEXT)).toBeLessThan(p.indexOf("Confident and calm"));
+    expect(p).toMatch(/their own posts/i);
+  });
+
+  it("treats a company page as supporting evidence for the person's view, never the subject", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toMatch(/supporting evidence/i);
+    expect(calls[0].prompt).toMatch(/never [^\n]*about the page/i);
+  });
+
+  it("gives the writer the person's typed about and expertise even when they have a voice", async () => {
+    const m = seed({ person: { about: "I rebuilt two incident desks and write about what broke.", expertise: "Incident response at scale" } });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toContain("I rebuilt two incident desks and write about what broke.");
+    expect(calls[0].prompt).toContain("Incident response at scale");
+  });
+
   it("gives the check only the draft, the proof and the used angles: never the plan's reasoning or this piece's own angle", async () => {
     const m = seed({ pieces: [{ id: "piece-2", person_id: "p2", client_id: "c1", kind: "post", status: "published", angle: "Sam's colleague angle", planned_for: "2026-11-20", created_at: daysAgo(20), hook: "x", body: "Something else entirely about hiring.", hashtags: [] }] });
     const { ask, calls } = fakeAsk([GOOD_POST, PASS]);

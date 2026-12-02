@@ -41,11 +41,39 @@ describe("the actor and its input", () => {
       targetUrls: ["https://www.linkedin.com/in/jane-doe"], maxPosts: 100, postedLimitDate: "2026-08-28", includeReposts: false, scrapeReactions: false, scrapeComments: false,
     });
   });
+  it("asks for quote posts (a reshare with the person's own words) and never bare reposts, as the company readers do", () => {
+    expect(postsInput("jane-doe", "2026-08-28", 100)).toMatchObject({ includeReposts: false, includeQuotePosts: true });
+  });
+});
+
+describe("personPosts and reshares", () => {
+  const ORIGINAL = { type: "post", id: "8800", content: "The original author's long post about attribution.", author: { publicIdentifier: "other-person", name: "Other Person" }, postedAt: { date: "2026-11-01T00:00:00.000Z" } };
+  const own = (o: Record<string, unknown>) => ({
+    type: "post", id: "8801", linkedinUrl: "https://www.linkedin.com/posts/jane-doe_quote-activity-8801", content: "My take: attribution is a budget question before it is a data one.",
+    author: { publicIdentifier: "jane-doe", name: "Jane Doe", info: "CMO at Example Co" }, postedAt: { date: "2026-11-05T10:00:00.000Z" }, engagement: { likes: 12, comments: 3, shares: 1 }, ...o,
+  });
+
+  it("keeps a quote post as the person's own post, with only their words", () => {
+    const r = personPosts([own({ repost: ORIGINAL })], "jane-doe");
+    expect(r.posts.map((p) => p.key)).toEqual(["8801"]);
+    expect(r.posts[0].text).toBe("My take: attribution is a budget question before it is a data one.");
+    expect(r.posts[0].text).not.toContain("original author");
+    expect(r.posts[0]).toMatchObject({ format: "text", reactions: 12, comments: 3, reposts: 1 });
+  });
+
+  it("skips a reshare that carries no words of the person's own, and a plain repost", () => {
+    const bare = personPosts([own({ id: "8802", content: "", repost: ORIGINAL }), own({ id: "8803", content: "   ", repost: ORIGINAL })], "jane-doe");
+    expect(bare.posts).toEqual([]);
+    expect(bare.others).toBe(0);
+    const plain = personPosts([{ ...ORIGINAL, id: "8804", repostedBy: { publicIdentifier: "jane-doe" }, header: { text: "Jane Doe reposted this" } }], "jane-doe");
+    expect(plain.posts).toEqual([]);
+    expect(plain.others).toBe(0);
+  });
 });
 
 describe("personPosts", () => {
   const r = personPosts(items, "jane-doe");
-  it("drops reposts and other people's posts", () => {
+  it("drops plain reposts and other people's posts", () => {
     expect(r.posts.map((p) => p.key)).toEqual(["7001", "7002", "7003", "7004", "7005"]);
   });
   it("maps formats", () => {

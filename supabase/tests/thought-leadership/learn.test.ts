@@ -10,7 +10,7 @@ import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
 import { engagement, performanceOf } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
-import { DECIDE, decideAt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
+import { DECIDE, decideAt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
 import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -562,5 +562,30 @@ describe("prefPrompt and the shared merge prompt", () => {
 
   it("refuses to build the prompt when the marker is gone, with an error the job records, never a quietly broken prompt", () => {
     expect(() => decideAt(["Intro", "Rules", "What happened"])).toThrow(/merge prompt/);
+  });
+});
+
+// ── Topics come from the person ─────────────────────────────────────────────
+
+describe("topicsPrompt", () => {
+  const base = {
+    name: "Dana Levi", headline: "CISO at Acme", role: "CISO", expertise: "Incident response", about: "I rebuilt two incident desks.", company: "Acme",
+    pillars: ["Acme managed services", "Acme product news"], performance: [], kept: [], dropped: [], field: [],
+    angles: [{ angle: "Alert counts hide what matters", topic: "Incident metrics" }, { angle: "Hiring for calm beats hiring for speed", topic: "Security hiring" }],
+  };
+
+  it("grounds topics in what the person says, with the company's pillars as context only", () => {
+    const p = topicsPrompt(base);
+    expect(p.indexOf("Alert counts hide what matters")).toBeLessThan(p.indexOf("Acme managed services"));
+    expect(p).not.toMatch(/fit their company's content/i);
+    expect(p).toMatch(/pillars[^\n]*only where/i);
+    expect(p).toMatch(/never a topic about the company's (services|pages|products)/i);
+  });
+
+  it("asks a person with few posts for topics from their headline, role, expertise and about", () => {
+    const p = topicsPrompt({ ...base, angles: base.angles.slice(0, 1) });
+    expect(p).toMatch(/only 1 post/i);
+    expect(p).toMatch(/headline, role, expertise and about/i);
+    expect(topicsPrompt({ ...base, angles: Array.from({ length: 6 }, (_, i) => ({ angle: `A${i}`, topic: null })) })).not.toMatch(/only 6 post/i);
   });
 });

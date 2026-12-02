@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import { DEFAULT_CADENCE, PLAN_WEEKS } from "../../functions/thought-leadership/common.ts";
 import {
-  openSlots, parsePlan, planPrompt, type ProofOption, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, STALE_DAYS,
+  openSlots, parsePlan, planPrompt, type ProofOption, proofCap, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, STALE_DAYS, THIN_PIECES, THIN_POSTS,
   USED_ANGLES_CAP, usedAngles,
 } from "../../functions/thought-leadership-jobs/plan/prompt.ts";
 import { PLAN_FEATURE, runTlPlan } from "../../functions/thought-leadership-jobs/plan/planJob.ts";
@@ -29,6 +29,8 @@ describe("the plan's numbers", () => {
     expect(PROOF_PERSON_WEEKS).toBe(8);
     expect(PROOF_COMPANY_WEEKS).toBe(3);
     expect(STALE_DAYS).toBe(7);
+    expect(THIN_POSTS).toBe(5);
+    expect(THIN_PIECES).toBe(4);
   });
 });
 
@@ -126,14 +128,14 @@ const PROOF = [
 const OWN = [{ id: "post-1", text: "What I learned when our team grew from 5 to 50 people.", angle: "Growing a team changes the job", url: "https://linkedin.test/1", published_at: daysAgo(20) }];
 
 describe("proofOptions", () => {
-  it("offers read proof with facts and the person's own posts, as refs", () => {
+  it("offers the person's own posts first, then read proof with facts, as refs", () => {
     const out = proofOptions(PROOF, OWN, [], NOW);
     expect(out.map((o) => [o.ref, o.kind, o.title])).toEqual([
+      ["O1", "own_post", "Growing a team changes the job"],
       ["P1", "proof", "Acme cuts response time"],
       ["P2", "proof", "Acme wins award"],
-      ["O1", "own_post", "Growing a team changes the job"],
     ]);
-    expect(out[0].facts).toEqual(PROOF[0].facts);
+    expect(out[1].facts).toEqual(PROOF[0].facts);
   });
 
   it("drops proof a colleague used in the last 3 weeks, or the person in the last 8, and keeps older use", () => {
@@ -210,6 +212,36 @@ describe("planPrompt", () => {
   });
 });
 
+describe("planPrompt puts the person first", () => {
+  const input = {
+    name: "Dana Levi", headline: "CISO at Acme", role: "CISO", company: "Acme", expertise: "Incident response at scale", about: "I rebuilt two incident desks and write about what broke.",
+    voice: null, performance: [], topics: [{ name: "Incident response", state: "learned" }], field: [], usedAngles: [], slots: SLOTS, postCount: 12,
+    options: [OPTIONS[1], OPTIONS[0]],
+  };
+
+  it("carries the person's typed profile: expertise and about", () => {
+    const p = planPrompt(input);
+    expect(p).toContain("Incident response at scale");
+    expect(p).toContain("I rebuilt two incident desks");
+  });
+
+  it("lists the person's own posts before any proof page, and calls a proof page supporting evidence only", () => {
+    const p = planPrompt(input);
+    expect(p.indexOf("[O1]")).toBeGreaterThan(-1);
+    expect(p.indexOf("[O1]")).toBeLessThan(p.indexOf("[P1]"));
+    expect(p).toMatch(/supporting evidence/i);
+    expect(p).toMatch(/never[^\n]*about (a|the) (company|proof) page/i);
+    expect(p).toMatch(new RegExp(`at most ${proofCap(SLOTS.length)} piece`));
+  });
+
+  it("asks a person with few posts to plan from their headline, role and topics", () => {
+    const thin = planPrompt({ ...input, postCount: 2 });
+    expect(thin).toMatch(/only 2 posts/i);
+    expect(thin).toMatch(/headline/i);
+    expect(planPrompt(input)).not.toMatch(/only 12 posts/i);
+  });
+});
+
 const item = (o: Record<string, unknown>) => ({ kind: "post", date: "2026-12-01", topic: "Zero trust", angle: "An angle", why_now: "Because", proof: "P1", ...o });
 
 describe("parsePlan", () => {
@@ -235,6 +267,15 @@ describe("parsePlan", () => {
     expect(parsePlan(text, SLOTS, OPTIONS)).toEqual([
       { kind: "post", planned_for: "2026-12-03", topic: "Zero trust", angle: "An angle", why_now: "Because", proof_ref: "P1" },
     ]);
+  });
+
+  it("keeps proof pages to at most a third of the plan (at least one), dropping the rest", () => {
+    expect([1, 2, 3, 6, 9].map(proofCap)).toEqual([1, 1, 1, 2, 3]);
+    const slots = POST_DATES.map((date) => ({ kind: "post" as const, date }));
+    const options: ProofOption[] = POST_DATES.map((_, i) => ({ ref: `P${i + 1}`, kind: "proof" as const, title: `Page ${i + 1}`, url: null, facts: [{ claim: "c", quote: "q" }] }));
+    const text = JSON.stringify({ pieces: POST_DATES.map((date, i) => item({ date, proof: `P${i + 1}` })) });
+    const out = parsePlan(text, slots, options);
+    expect(out.map((p) => p.proof_ref)).toEqual(["P1", "P2"]);
   });
 
   it("drops a piece on a dropped topic, and reads nothing from a reply that is not JSON", () => {
@@ -269,6 +310,11 @@ function fakeAsk(reply: string | ((body: Record<string, unknown>) => string) | E
   return { ask, calls };
 }
 
+const MORE_POSTS = Array.from({ length: 5 }, (_, i) => ({
+  id: `post-${i + 2}`, person_id: "p1", client_id: "c1", published_at: daysAgo(30 + i * 7), url: `https://linkedin.test/${i + 2}`,
+  text: `A story from my desk, number ${i + 2}: what a long night of incident response taught me about the team.`, angle: `Incident lesson ${i + 2}`, topic: "Zero trust",
+}));
+
 function seed(o: { pieces?: Record<string, unknown>[]; proof?: Record<string, unknown>[]; posts?: Record<string, unknown>[]; person?: Record<string, unknown> } = {}) {
   return memDb({
     app_settings: [{ key: "tl_spend_approved", value: "true" }],
@@ -283,7 +329,10 @@ function seed(o: { pieces?: Record<string, unknown>[]; proof?: Record<string, un
       },
       { id: "p2", client_id: "c1", full_name: "Sam Cohen", status: "ready", archived_at: null, auto_draft: true },
     ],
-    tl_person_posts: o.posts ?? [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: "What I learned when our team grew from 5 to 50 people in a year.", angle: "Growing a team changes the job", topic: "Hiring" }],
+    tl_person_posts: o.posts ?? [
+      { id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: "What I learned when our team grew from 5 to 50 people in a year.", angle: "Growing a team changes the job", topic: "Hiring" },
+      ...MORE_POSTS,
+    ],
     tl_proof: o.proof ?? [
       { id: "pr-1", client_id: "c1", person_id: null, title: "Acme cuts response time", url: "https://acme.test/case", status: "read", removed_at: null, facts: [{ claim: "Response time fell 40%", quote: "cut response time by 40 percent" }] },
     ],
@@ -419,6 +468,58 @@ describe("runTlPlan", () => {
     const last = await runTlPlan(m.db, job({}, { attempts: 3 }), deps(ask));
     expect(last.status).toBe("failed");
     expect(m.rows("tl_pieces")).toHaveLength(0);
+  });
+
+  const PAGES = Array.from({ length: 25 }, (_, i) => ({
+    id: `page-${i + 1}`, client_id: "c1", person_id: null, title: `Acme service page ${i + 1}`, url: `https://acme.test/page-${i + 1}`, status: "read", removed_at: null,
+    facts: [{ claim: `Acme claim ${i + 1}`, quote: `Acme did thing ${i + 1}` }],
+  }));
+
+  it("leads with the person's own posts and keeps company pages to a third of the plan, even when the model reaches for a page every time", async () => {
+    const m = seed({ proof: PAGES });
+    const { ask, calls } = fakeAsk(planReply((i, refs) => refs.filter((r) => r.startsWith("P"))[i] ?? "opinion"));
+    const o = await runTlPlan(m.db, job(), deps(ask));
+    expect(o.status).toBe("done");
+    const p = promptOf(calls[0].body);
+    expect(p.indexOf("[O1]")).toBeLessThan(p.indexOf("[P1]"));
+    const written = ideas(m);
+    expect(written.filter((r) => r.proof_kind === "proof").length).toBeLessThanOrEqual(proofCap(9));
+    expect(written.filter((r) => r.proof_kind === "proof")).toHaveLength(3);
+  });
+
+  it("writes own-post pieces the model grounds in the person's posts", async () => {
+    const m = seed({ proof: PAGES });
+    const { ask } = fakeAsk(planReply((i, refs) => refs.filter((r) => r.startsWith("O"))[i] ?? "opinion"));
+    await runTlPlan(m.db, job(), deps(ask));
+    const written = ideas(m);
+    expect(written.filter((r) => r.proof_kind === "own_post")).toHaveLength(6);
+    expect(written.filter((r) => r.proof_kind === "proof")).toHaveLength(0);
+  });
+
+  it("gives a person with a thin history fewer pieces, planned from their profile and posts, with at most one company page", async () => {
+    const m = seed({
+      proof: PAGES,
+      posts: [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: "What I learned when our team grew from 5 to 50 people in a year.", angle: "Growing a team changes the job", topic: "Hiring" }],
+      person: { about: "I rebuilt two incident desks.", expertise: "Incident response" },
+    });
+    const { ask, calls } = fakeAsk(planReply((i, refs) => (i < 2 ? refs.filter((r) => r.startsWith("P"))[i] : "opinion")));
+    const o = await runTlPlan(m.db, job(), deps(ask));
+    expect(o.status).toBe("done");
+    const p = promptOf(calls[0].body);
+    expect(p).toMatch(/only 1 post/i);
+    expect(p).toContain("I rebuilt two incident desks.");
+    expect([...p.matchAll(/^- (post|article) on /gm)]).toHaveLength(THIN_PIECES);
+    const written = ideas(m);
+    expect(written).toHaveLength(THIN_PIECES - 1);
+    expect(written.filter((r) => r.proof_kind === "proof")).toHaveLength(1);
+  });
+
+  it("counts a thin-history person's pieces already in the window toward their few", async () => {
+    const held = ["2026-12-01", "2026-12-08", "2026-12-15"].map((d, i) => ({ id: `h${i}`, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: d, date_passed: false, angle: `Held ${i}`, created_at: daysAgo(1) }));
+    const m = seed({ pieces: held, posts: [] });
+    const { ask } = fakeAsk();
+    await runTlPlan(m.db, job(), deps(ask));
+    expect(ideas(m)).toHaveLength(THIN_PIECES);
   });
 
   it("treats a reply with no usable piece as no answer", async () => {

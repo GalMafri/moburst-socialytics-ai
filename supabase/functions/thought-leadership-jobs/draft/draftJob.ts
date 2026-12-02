@@ -14,7 +14,7 @@ import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
 import { articleMarkdown } from "../common.ts";
 import { maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
 import {
-  type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, outlinePrompt, parseArticle, parseCheck, parseOutline, parsePost,
+  type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline, parsePost,
   parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
 } from "./prompt.ts";
 
@@ -219,12 +219,17 @@ class Context {
     if (own) {
       block = voicePromptBlock({ brand: name, preferences, social: own, briefTone: null }, { platforms: [PLATFORM] });
     } else {
+      // Too few posts for a learned voice: the posts they have lead, the company's voice only fills in the tone.
       const company = await (this.deps.loadVoice ?? loadClientVoice)(this.db, this.job.client_id, this.now);
-      const profile = [person.headline && `Headline: ${person.headline}`, person.role && `Role: ${person.role}`, person.expertise && `Expertise: ${person.expertise}`, person.about && `About: ${person.about}`]
-        .filter(Boolean).join("\n");
+      const posts = (must(await this.db.from("tl_person_posts").select("text, published_at").eq("person_id", person.id), "read the posts") ?? []) as
+        Array<{ text: string | null; published_at: string | null }>;
+      const sample = ownPostsBlock(name, posts.filter((p) => p.text?.trim()).sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? ""))).map((p) => p.text!));
+      const brand = company.brand || "the company";
       block = [
-        `${name} has too few posts for a voice of their own. Write as ${name}, in the first person ("I"), never as ${company.brand || "the company"}; borrow the tone of the company's voice below.`,
-        profile ? `${name}'s profile:\n${profile}` : "",
+        sample
+          ? `${name} has too few posts for a full voice profile. Write as ${name}, in the first person ("I"), from how they write in their own posts below, never as ${brand}. Borrow the company's tone below only for what their posts do not show.`
+          : `${name} has no posts to learn a voice from. Write as ${name}, in the first person ("I"), never as ${brand}; borrow the tone of the company's voice below.`,
+        sample,
         voicePromptBlock({ ...company, preferences: [...preferences, ...company.preferences] }, { platforms: [PLATFORM] }),
       ].filter(Boolean).join("\n\n");
     }
@@ -235,7 +240,8 @@ class Context {
     const person = await this.loadPerson();
     const client = must(await this.db.from("clients").select("name").eq("id", this.job.client_id).maybeSingle(), "read the client") as { name: string | null } | null;
     return {
-      name: person.full_name, headline: person.headline, role: person.role, company: client?.name ?? null, voiceBlock: await this.voiceBlock(person),
+      name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
+      voiceBlock: await this.voiceBlock(person),
       kind: this.piece.kind, topic: this.piece.topic, angle: this.piece.angle, whyNow: this.piece.why_now, proof: snapshot,
     };
   }
