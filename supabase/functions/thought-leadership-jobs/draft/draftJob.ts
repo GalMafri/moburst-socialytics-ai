@@ -13,6 +13,7 @@ import { PLATFORM } from "../learn/prompts.ts";
 import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
 import { articleMarkdown } from "../common.ts";
 import { maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
+import { measureStyle, readStyle, type Style, styleBlock, styleProblems } from "./style.ts";
 import {
   type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
   parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
@@ -250,7 +251,21 @@ class Context {
         voicePromptBlock({ ...company, preferences: [...preferences, ...company.preferences] }, { platforms: [PLATFORM] }),
       ].filter(Boolean).join("\n\n");
     }
+    // Measured habits come after the profile, so numbers from their real posts settle what words like "typically" leave open.
+    const measured = this.piece.kind === "post" ? styleBlock(name, await this.style(person)) : "";
+    if (measured) block = `${block}\n\n${measured}`;
     return corrections.length ? `${block}\n\nCorrections people made to how ${name} writes (always follow these):\n${corrections.map((c) => `- ${c}`).join("\n")}` : block;
+  }
+
+  private styleMeasured?: Promise<Style | null>;
+
+  /** How the person writes, measured from their own posts once per run. */
+  private style(person: PersonRow): Promise<Style | null> {
+    this.styleMeasured ??= (async () => {
+      const posts = (must(await this.db.from("tl_person_posts").select("text").eq("person_id", person.id), "read the posts") ?? []) as Array<{ text: string | null }>;
+      return measureStyle(posts.map((p) => p.text ?? ""));
+    })();
+    return this.styleMeasured;
   }
 
   private async input(snapshot: ProofSnapshot | null): Promise<WriteInput> {
@@ -337,6 +352,7 @@ class Context {
     }
     const length = lengthProblem(name, draft, this.performance(person));
     if (length) problems.push(length);
+    for (const p of styleProblems(name, draft, await this.style(person))) if (!(length && p.includes(" words this runs"))) problems.push(p);
     if (draft.kind === "article") {
       if (draft.seo_title.length > SEO_TITLE_MAX) problems.push(`The SEO title is ${draft.seo_title.length} characters; keep it to ${SEO_TITLE_MAX} or fewer.`);
       if (draft.seo_description.length > SEO_DESCRIPTION_MAX) problems.push(`The SEO description is ${draft.seo_description.length} characters; keep it to ${SEO_DESCRIPTION_MAX} or fewer.`);
@@ -407,6 +423,7 @@ class Context {
       new_view: state.verdict?.new_view ?? null, sounds_like: state.verdict?.sounds_like ?? null, notes: state.verdict && !(state.verdict.new_view && state.verdict.sounds_like) ? state.verdict.notes : [],
       unbacked_figures: ev.unbacked, overlap: Math.round(ev.overlap * 1000) / 1000, overlap_with: ev.overlap > OVERLAP_LIMIT ? ev.overlapWith : null,
       rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
+      ...(d.kind === "post" ? { style: { draft: readStyle([d.hook, d.body].filter(Boolean).join("\n\n")), person: await this.style(await this.loadPerson()) } } : {}),
     };
 
     const needsImage = NEEDS_IMAGE.has(this.piece.image_source ?? null);
