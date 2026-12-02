@@ -2479,7 +2479,6 @@ export type Database = {
           format: string | null
           id: string
           kind: string
-          logo_spot: string | null
           note: string | null
           note_learned: Json | null
           on_camera: string | null
@@ -2514,7 +2513,6 @@ export type Database = {
           format?: string | null
           id?: string
           kind?: string
-          logo_spot?: string | null
           note?: string | null
           note_learned?: Json | null
           on_camera?: string | null
@@ -2548,7 +2546,6 @@ export type Database = {
           format?: string | null
           id?: string
           kind?: string
-          logo_spot?: string | null
           note?: string | null
           note_learned?: Json | null
           on_camera?: string | null
