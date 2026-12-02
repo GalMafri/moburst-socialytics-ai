@@ -4,7 +4,8 @@
  * drop controls inside, the cadence, Auto-draft and the look of their images.
  * Each section is one card with its title inside; the writing traits and the
  * graphic style are label and value rows shown in full. Every correction is
- * kept on the person and survives a re-read.
+ * kept on the person and survives a re-read. A new topic past the 30 the
+ * server keeps is held, with the reason, instead of being refused.
  */
 
 import { useState } from "react";
@@ -17,7 +18,8 @@ import { Section } from "@/components/ui/section";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Switch } from "@/components/ui/switch";
 import { useTlAction } from "@/hooks/useThoughtLeadership";
-import { firstName, type TlPerson } from "@/lib/thoughtLeadership";
+import { firstName, MAX_TOPICS, type TlPerson } from "@/lib/thoughtLeadership";
+import { HeldButton } from "./Held";
 import { cn } from "@/lib/utils";
 
 type Voice = { summary?: string; opening?: string; length?: string; structure?: string };
@@ -79,6 +81,8 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
     update({ cadence: { posts_per_week: cadence.posts_per_week ?? 2, articles_per_month: cadence.articles_per_month ?? 1, ...patch } });
   const traits: Array<[string, string]> = voice ? ([["Opening", voice.opening], ["Length", voice.length], ["Structure", voice.structure]] as Array<[string, string | undefined]>).filter((t): t is [string, string] => !!t[1]) : [];
   const lookShown = LOOK.filter(([k]) => typeof look[k] === "string");
+  const typed = newTopic.replace(/\s+/g, " ").trim().toLowerCase();
+  const topicsFull = !!typed && topics.length >= MAX_TOPICS && !topics.some((t) => t.name.toLowerCase() === typed);
 
   return (
     <div className="space-y-section">
@@ -144,7 +148,7 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
           )}
           <div className="flex max-w-xl gap-2">
             <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} maxLength={80} aria-label="A topic to add" placeholder="A topic to add" />
-            <Button size="sm" variant="outline" disabled={!!busy || !newTopic.trim()} onClick={async () => { if (await topic(newTopic.trim(), "added")) setNewTopic(""); }}>Add</Button>
+            <HeldButton size="sm" variant="outline" disabled={!!busy || !newTopic.trim()} why={topicsFull ? `A person can have at most ${MAX_TOPICS} topics.` : null} onClick={async () => { if (await topic(newTopic.trim(), "added")) setNewTopic(""); }}>Add</HeldButton>
           </div>
       </Section>
 

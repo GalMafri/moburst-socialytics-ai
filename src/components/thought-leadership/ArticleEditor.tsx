@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { tlImageUrl, useTlAction } from "@/hooks/useThoughtLeadership";
 import {
-  articleHtml, articlePlain, blocksOf, canMarkPosted, coverFileName, firstName, LINKEDIN_ARTICLE_EDITOR, pieceStatusLabel, pieceStatusTone, sectionsOf,
+  articleHtml, articlePlain, blocksOf, canMarkPosted, coverFileName, firstName, isLinkedInUrl, LINKEDIN_ARTICLE_EDITOR, pieceStatusLabel, pieceStatusTone, sectionsOf,
   type Inline, type Section, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { PieceActions, PieceImageActions } from "./PieceActions";
@@ -156,7 +156,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
               <Label htmlFor={`live-${piece.id}`}>The article's link once it is live</Label>
               <div className="flex flex-wrap gap-2">
                 <Input id={`live-${piece.id}`} className="min-w-0 flex-1" value={live} onChange={(e) => setLive(e.target.value)} placeholder="https://www.linkedin.com/pulse/..." />
-                <Button size="sm" disabled={!!busy || !live.trim()} onClick={async () => { if (await run("piece.mark_posted", { piece_id: piece.id, url: live.trim() })) setLive(""); }}>Save the link</Button>
+                <Button size="sm" disabled={!!busy || !isLinkedInUrl(live)} onClick={async () => { if (await run("piece.mark_posted", { piece_id: piece.id, url: live.trim() })) setLive(""); }}>Save the link</Button>
               </div>
             </div>
           )}

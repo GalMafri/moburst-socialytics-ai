@@ -3,7 +3,10 @@
  * from its own site and from links people add, as cards with the site's icon
  * and a coloured state. A page from outside the company's own site carries a
  * small "outside source" label. Reading the site again shows only while
- * spend is on; adding a link always works.
+ * spend is on; adding a link always works. The site is read in the
+ * background, so once asked for the button shows the read as under way (and
+ * takes no second press, which would queue nothing) until a page changes or
+ * five minutes pass, while the library is looked at again.
  */
 
 import { useState } from "react";
@@ -14,7 +17,7 @@ import { Favicon, SiteHost } from "@/components/ui/favicon";
 import { Input } from "@/components/ui/input";
 import { Section } from "@/components/ui/section";
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
-import { useClientSweep, useTlAction } from "@/hooks/useThoughtLeadership";
+import { STUCK_MS, useAsked, useClientSweep, useTlAction, useTlProof } from "@/hooks/useThoughtLeadership";
 import type { TlProof } from "@/lib/thoughtLeadership";
 
 const STATE: Record<string, [string, StatusTone]> = { pending: ["Being read", "info"], read: ["Read", "success"], failed: ["Not read", "warning"] };
@@ -27,6 +30,14 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
   const [url, setUrl] = useState("");
   const { run, busy } = useTlAction();
   const { spend } = useClientSweep(clientId);
+  const [watchUntil, setWatchUntil] = useState(0);
+  useTlProof(clientId, watchUntil);
+  const reading = useAsked(proof.map((p) => `${p.id}:${p.status}:${p.read_at ?? ""}`).join(","));
+  const readAgain = async () => {
+    if (!(await run("proof.refresh", { client_id: clientId }))) return;
+    reading.ask();
+    setWatchUntil(Date.now() + STUCK_MS);
+  };
   const add = async () => {
     if (await run("proof.add", { client_id: clientId, url: url.trim() })) setUrl("");
   };
@@ -35,11 +46,15 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
       layout="card"
       title="Proof library"
       meta={proof.length ? `${proof.length} pages` : undefined}
-      action={spend && (
-        <Button size="sm" variant="outline" onClick={() => void run("proof.refresh", { client_id: clientId })} disabled={!!busy}>
+      action={spend && (reading.waiting ? (
+        <Button size="sm" variant="outline" disabled>
+          <Loader2 className="animate-spin" aria-hidden />Reading the site
+        </Button>
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => void readAgain()} disabled={!!busy}>
           <RefreshCw aria-hidden />Read the site again
         </Button>
-      )}
+      ))}
     >
       <div className="flex max-w-2xl gap-2">
         <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label="A page to add as proof" />

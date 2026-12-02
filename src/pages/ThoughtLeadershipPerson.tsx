@@ -7,13 +7,21 @@
  * only while spend is on. The linked person sees how many pieces wait for
  * their approval. Extend the plan leads; the other person actions sit under
  * More.
+ *
+ * A press that could not do anything is held with its reason (2 Dec 2026,
+ * "some of the buttons don't work"): Extend the plan while the person's posts
+ * are being read or when every date of the next four weeks is planned (the job
+ * would end with nothing new), and once asked for until the new pieces land;
+ * Read posts again while they are being read, and for a client user until a
+ * week after the last read. Where the person stands shows beside their name
+ * whenever they are not ready, so a read asked for shows at once.
  */
 
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Archive, ArrowLeft, CalendarPlus, ExternalLink, FileText, Link2, PenLine, RefreshCw, Trash2, UserX } from "lucide-react";
+import { Archive, ArrowLeft, CalendarPlus, ExternalLink, FileText, Link2, Loader2, PenLine, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
+import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -29,14 +37,18 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArticleEditor } from "@/components/thought-leadership/ArticleEditor";
+import { HeldButton } from "@/components/thought-leadership/Held";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
-import { firstName, pieceStatusLabel, pieceStatusShort, pieceStatusTone, WORKING, type TlPiece } from "@/lib/thoughtLeadership";
+import {
+  firstName, nextReadAt, openPlanDates, personStatusLabel, personStatusTone, pieceStatusLabel, pieceStatusShort, pieceStatusTone, WORKING, type TlPiece,
+} from "@/lib/thoughtLeadership";
 
-const WATCH_MS = 2 * 60_000;
+/** How long the page looks again for work it asked for: as long as a press is held as under way. */
+const WATCH_MS = STUCK_MS;
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const pieceTitle = (p: TlPiece) => p.title || p.hook || p.angle || p.topic || "Untitled";
@@ -113,6 +125,7 @@ export default function ThoughtLeadershipPerson() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [archiving, setArchiving] = useState(false);
   const { run, busy } = useTlAction();
+  const extending = useAsked(String((pieces.data ?? []).length));
 
   const p = person.data;
   const first = firstName(p?.full_name);
@@ -138,6 +151,16 @@ export default function ThoughtLeadershipPerson() {
     </section>
   ));
 
+  const extendWhy = !p ? null
+    : p.status !== "ready" ? `Plans are made once ${first}'s posts are read.`
+    : !pieces.isLoading && openPlanDates(p, all) === 0 ? "Every date in the next four weeks is planned."
+    : null;
+  const readAgainOn = p ? nextReadAt(p, !!isMoburstStaff) : null;
+  const readItem = !p || !spend ? null
+    : p.status === "reading" ? <DropdownMenuItem disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />Reading posts now</DropdownMenuItem>
+    : readAgainOn ? <DropdownMenuItem disabled><RefreshCw className="h-4 w-4 mr-2" aria-hidden />{`Read posts again on ${formatDate(readAgainOn, { year: false })}`}</DropdownMenuItem>
+    : <DropdownMenuItem onSelect={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>;
+
   const deleteItem = isAdmin && (
     <DropdownMenuItem className="text-destructive" onSelect={() => setDeleting(true)}>
       <Trash2 className="h-4 w-4 mr-2" aria-hidden />Delete person
@@ -156,13 +179,34 @@ export default function ThoughtLeadershipPerson() {
         </span>
       ) : "Thought leadership"}
       description={p?.headline ? <span className="break-words">{p.headline}</span> : undefined}
-      meta={p && p.user_id && p.user_id === viewerId && waiting > 0 ? <Badge>{`${waiting} waiting for ${first}`}</Badge> : undefined}
+      meta={p && (p.status !== "ready" || (p.user_id && p.user_id === viewerId && waiting > 0)) ? (
+        <span className="flex flex-wrap items-center gap-2">
+          {p.status !== "ready" && <StatusBadge tone={personStatusTone(p.status)}>{personStatusLabel(p.status)}</StatusBadge>}
+          {p.user_id && p.user_id === viewerId && waiting > 0 && <Badge>{`${waiting} waiting for ${first}`}</Badge>}
+        </span>
+      ) : undefined}
       back={<Button asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
       actions={p && !p.archived_at ? (
         <>
-          {spend && <Button size="sm" disabled={!!busy} onClick={async () => { if ((await run("plan.extend", { person_id: p.id }))?.queued) watch(); }}><CalendarPlus aria-hidden />Extend the plan</Button>}
+          {spend && (extending.waiting ? (
+            <Button size="sm" disabled><Loader2 className="animate-spin" aria-hidden />Extending the plan</Button>
+          ) : (
+            <HeldButton
+              size="sm"
+              disabled={!!busy}
+              why={extendWhy}
+              onClick={async () => {
+                const answer = await run("plan.extend", { person_id: p.id });
+                if (!answer) return;
+                extending.ask();
+                watch();
+              }}
+            >
+              <CalendarPlus aria-hidden />Extend the plan
+            </HeldButton>
+          ))}
           <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
-            {spend && <DropdownMenuItem onSelect={() => void run("person.read", { person_id: p.id })}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>}
+            {readItem}
             {isMoburstStaff && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
             <DropdownMenuItem onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
             {deleteItem && <DropdownMenuSeparator />}
@@ -254,7 +298,12 @@ export default function ThoughtLeadershipPerson() {
           description="Their plan stops and they leave the list. Their pieces are kept, and they can be added again."
           confirmLabel="Archive"
           destructive={false}
-          onConfirm={async () => { await run("person.archive", { person_id: p.id }); setArchiving(false); }}
+          onConfirm={async () => {
+            const done = await run("person.archive", { person_id: p.id });
+            setArchiving(false);
+            // Archived, they leave the list: the page goes back to it, as after a delete.
+            if (done) navigate(`/clients/${id}/thought-leadership`, { replace: true });
+          }}
         />
       )}
       {p && isAdmin && (

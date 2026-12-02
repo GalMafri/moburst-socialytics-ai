@@ -192,3 +192,81 @@ export function coverFileName(title: string | null | undefined, type: string): s
   const words = (title ?? "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 60).replace(/^-+|-+$/g, "");
   return `${words || "article"}-cover.${IMAGE_EXT[type.split(";")[0].trim()] ?? "jpg"}`;
 }
+
+/**
+ * A link the server takes as the live post or article: http(s) on
+ * linkedin.com or one of its subdomains, with no user name or password
+ * (thought-leadership actions/pieces.ts, linkedInUrl). Mark as posted and
+ * Save the link wait for one, so the press is never one the server refuses.
+ */
+export function isLinkedInUrl(v: string): boolean {
+  try {
+    const u = new URL(v.trim());
+    const host = u.hostname.toLowerCase().replace(/\.$/, "");
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password && (host === "linkedin.com" || host.endsWith(".linkedin.com"));
+  } catch {
+    return false;
+  }
+}
+
+/** The topics a person may have (thought-leadership actions/people.ts): a new one past this is refused. */
+export const MAX_TOPICS = 30;
+
+/** A client user may read a ready person's posts again once a week (actions/people.ts); staff any time. */
+export const READ_AGAIN_DAYS = 7;
+const DAY_MS = 86_400_000;
+
+/** When a client user may next read this person's posts again, or null when they may now. */
+export function nextReadAt(person: Pick<TlPerson, "status" | "last_good_read_at">, staff: boolean, now = new Date()): Date | null {
+  if (staff || person.status !== "ready" || !person.last_good_read_at) return null;
+  const next = new Date(Date.parse(person.last_good_read_at) + READ_AGAIN_DAYS * DAY_MS);
+  return Number.isNaN(next.getTime()) || now >= next ? null : next;
+}
+
+// The plan job's rule for open dates (thought-leadership-jobs/plan/prompt.ts,
+// openSlots, after the stale pieces planJob.ts sets aside first). A copy,
+// pinned to the job's by supabase/tests/thought-leadership/planDates.test.ts.
+const PLAN_WEEKS = 4;
+const STALE_DAYS = 7;
+const POST_DAYS: Record<number, number[]> = { 0: [], 1: [2], 2: [2, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6], 7: [0, 1, 2, 3, 4, 5, 6] };
+const ARTICLE_WEEKS: Record<number, number[]> = { 0: [], 1: [1], 2: [1, 3], 3: [1, 2, 3], 4: [1, 2, 3, 4] };
+
+function wholeOr(v: unknown, max: number, fallback: number): number {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : fallback;
+}
+
+type PlanPiece = { kind: string; status: string; planned_for: string | null; date_passed?: boolean | null };
+
+/**
+ * How many dates in the next four weeks the plan job would fill for this
+ * person. Extend the plan is offered only when there is one: with none the
+ * job ends without a piece and the screen shows nothing new.
+ */
+export function openPlanDates(person: { cadence?: unknown }, pieces: PlanPiece[], now = new Date()): number {
+  const c = (person.cadence && typeof person.cadence === "object" && !Array.isArray(person.cadence) ? person.cadence : {}) as Record<string, unknown>;
+  const postDays = new Set(POST_DAYS[wholeOr(c.posts_per_week, 7, 2)]);
+  const articleWeeks = ARTICLE_WEEKS[wholeOr(c.articles_per_month, 4, 1)];
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const cutoff = iso(start - STALE_DAYS * DAY_MS);
+  const day = (p: PlanPiece) => String(p.planned_for).slice(0, 10);
+  const passed = (p: PlanPiece) => !!p.date_passed || (["idea", "draft"].includes(p.status) && day(p) < cutoff);
+  const live = pieces.filter((p) => p.status !== "discarded" && p.planned_for && !passed(p));
+  const heldPosts = new Set(live.filter((p) => p.kind === "post").map(day));
+  const articles = live.filter((p) => p.kind === "article").map(day);
+  let open = 0;
+  const wednesdays = new Map<string, string[]>();
+  for (let i = 1; i <= PLAN_WEEKS * 7; i++) {
+    const d = iso(start + i * DAY_MS);
+    const weekday = new Date(start + i * DAY_MS).getUTCDay();
+    if (postDays.has(weekday) && !heldPosts.has(d)) open++;
+    if (weekday === 3) wednesdays.set(d.slice(0, 7), [...(wednesdays.get(d.slice(0, 7)) ?? []), d]);
+  }
+  for (const [month, days] of wednesdays) {
+    const planned = articles.filter((a) => a.startsWith(month));
+    const need = articleWeeks.length - planned.length;
+    if (need > 0) open += Math.min(need, days.filter((d) => !planned.includes(d)).length);
+  }
+  return open;
+}

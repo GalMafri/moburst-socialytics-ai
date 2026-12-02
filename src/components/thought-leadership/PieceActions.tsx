@@ -11,6 +11,12 @@
  * image for a piece with copy (the server makes one only from the words, and
  * Write the draft makes an idea's image with its copy), and Upload image for
  * an idea or a draft. Images are made only when asked for.
+ *
+ * A press that could not do anything is held with its reason (2 Dec 2026,
+ * "some of the buttons don't work"): Write the draft until the person's
+ * posts are read (the server refuses it before), Write the draft and New copy
+ * once asked for until the piece changes (a second press queues nothing), and
+ * Mark as posted until the link is one on linkedin.com.
  */
 
 import { useRef, useState, type ReactNode } from "react";
@@ -23,8 +29,9 @@ import { Input } from "@/components/ui/input";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
-import { useClientSweep, useTlAction } from "@/hooks/useThoughtLeadership";
-import { canApprove, canMarkPosted, firstName, WORKING, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
+import { useAsked, useClientSweep, useTlAction } from "@/hooks/useThoughtLeadership";
+import { canApprove, canMarkPosted, firstName, isLinkedInUrl, WORKING, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
+import { HeldButton } from "./Held";
 
 const MAX_IMAGE = 8 * 1024 * 1024;
 
@@ -91,9 +98,12 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   const [link, setLink] = useState("");
   const first = firstName(person.full_name);
   const ids = { piece_id: piece.id };
+  // Draft and new copy are one job on the piece: held from the press until the worker takes the piece.
+  const writing = useAsked(`${piece.status}|${piece.updated_at ?? ""}|${piece.current_version_id ?? ""}`);
 
   const queue = async (action: "piece.draft" | "piece.new_copy", extra: Record<string, unknown> = {}) => {
     const answer = await run(action, { ...ids, ...extra });
+    if (answer) writing.ask();
     if (answer?.queued) onQueued?.();
     return answer;
   };
@@ -118,7 +128,13 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   if (piece.status === "idea") {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {spend && <Button size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy}><Sparkles aria-hidden />Write the draft</Button>}
+        {spend && (writing.waiting ? (
+          <Button size="sm" disabled><Loader2 className="animate-spin" aria-hidden />Writing the draft</Button>
+        ) : (
+          <HeldButton size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy} why={person.status === "ready" ? null : `Drafts are written once ${first}'s posts are read.`}>
+            <Sparkles aria-hidden />Write the draft
+          </HeldButton>
+        ))}
         <MoreMenu label="More actions for this piece" disabled={!!busy}>{discard}</MoreMenu>
         {discardDialog}
       </div>
@@ -142,12 +158,14 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
       ) : null}
       {children}
       <MoreMenu label="More actions for this piece" disabled={!!busy}>
-        {spend && <DropdownMenuItem onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>}
+        {spend && (writing.waiting
+          ? <DropdownMenuItem disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />Writing new copy</DropdownMenuItem>
+          : <DropdownMenuItem onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>)}
         {posted && !postedLeads && <DropdownMenuItem onSelect={() => setAsk("posted")}><Link2 className="h-4 w-4 mr-2" aria-hidden />Mark as posted</DropdownMenuItem>}
         {(spend || (posted && !postedLeads)) && <DropdownMenuSeparator />}
         {discard}
       </MoreMenu>
-      {busy && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
+      {(busy || writing.waiting) && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
       {discardDialog}
 
       <Dialog open={ask === "copy"} onOpenChange={(o) => { if (!o && !busy) setAsk(null); }}>
@@ -173,7 +191,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
           <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.linkedin.com/feed/update/..." aria-label="The post's link on LinkedIn" />
           <DialogFooter>
             <Button variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
-            <Button disabled={!!busy || !link.trim()} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
+            <Button disabled={!!busy || !isLinkedInUrl(link)} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

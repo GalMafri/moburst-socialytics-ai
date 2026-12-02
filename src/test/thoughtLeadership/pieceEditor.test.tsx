@@ -16,7 +16,7 @@ vi.mock("@/hooks/use-toast", () => ({ toast: (t: any) => who.toasts.push(t), use
 
 import { PieceEditor } from "@/components/thought-leadership/PieceEditor";
 
-const person = { id: "p1", client_id: "c1", full_name: "Dana Levi", role: "CEO", headline: "CEO at Acme", user_id: "u-dana" } as any;
+const person = { id: "p1", client_id: "c1", full_name: "Dana Levi", role: "CEO", headline: "CEO at Acme", user_id: "u-dana", status: "ready" } as any;
 const piece = {
   id: "pc1", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: "2026-12-08",
   topic: "Product-led growth", angle: "Retention is a pricing problem", hook: "We stopped A/B testing onboarding.", body: "Here is why.\n\nIt changed everything.",
@@ -154,6 +154,65 @@ describe("the piece editor", () => {
   it("offers Write the draft on an idea while spend is on", async () => {
     show({ piece: { ...piece, status: "idea", hook: null, body: null } });
     expect(await screen.findByRole("button", { name: "Write the draft" })).toBeInTheDocument();
+  });
+
+  // 2 Dec 2026: "some of the buttons don't work". A press the server would refuse, or that would
+  // queue nothing new, is held with its reason; work asked for shows at once.
+  describe("holds a press that could not do anything", () => {
+    const idea = { ...piece, status: "idea", hook: null, body: null, updated_at: "2026-12-02T10:00:00Z" };
+
+    it("holds Write the draft, with its reason, while the person's posts are still being read", async () => {
+      show({ piece: idea, person: { ...person, status: "reading" } });
+      const write = await screen.findByRole("button", { name: "Write the draft" });
+      expect(write).toBeDisabled();
+      expect(write).toHaveAccessibleDescription("Drafts are written once Dana's posts are read.");
+      fireEvent.click(write);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(who.db.invoked.some((c) => c.body.action === "piece.draft")).toBe(false);
+    });
+
+    it("shows Write the draft as under way at once, and takes no second press, until the piece changes", async () => {
+      who.db.answer = () => ({ data: { queued: true }, error: null });
+      const view = show({ piece: idea });
+      fireEvent.click(await screen.findByRole("button", { name: "Write the draft" }));
+      const held = await screen.findByRole("button", { name: "Writing the draft" });
+      expect(held).toBeDisabled();
+      fireEvent.click(held);
+      expect(who.db.invoked.filter((c) => c.body.action === "piece.draft")).toHaveLength(1);
+      // The worker takes the piece: the panel follows the row from here.
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      view.rerender(
+        <QueryClientProvider client={qc}><MemoryRouter>
+          <PieceEditor piece={{ ...idea, status: "draft", hook: "A hook", body: "A body", updated_at: "2026-12-02T10:02:00Z" }} person={person} proof={proof} viewer={{ id: "u-staff", staff: true }} />
+        </MemoryRouter></QueryClientProvider>,
+      );
+      expect(screen.queryByRole("button", { name: "Writing the draft" })).toBeNull();
+    });
+
+    it("takes no second New copy while the first is waiting to be written", async () => {
+      who.db.answer = () => ({ data: { queued: true }, error: null });
+      show({ piece: { ...piece, status: "draft", updated_at: "2026-12-02T10:00:00Z" } });
+      await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
+      await new Promise((r) => setTimeout(r, 30));
+      await openMore();
+      fireEvent.click(await screen.findByRole("menuitem", { name: "New copy" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Write new copy" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const menu = await openMore();
+      expect(within(menu).getByRole("menuitem", { name: "Writing new copy" })).toHaveAttribute("aria-disabled", "true");
+      expect(who.db.invoked.filter((c) => c.body.action === "piece.new_copy")).toHaveLength(1);
+    });
+
+    it("holds Mark as posted until the link is a post on linkedin.com, which is all the server takes", async () => {
+      show({ person: { ...person, user_id: null }, piece: { ...piece, status: "draft" } });
+      fireEvent.click(screen.getByRole("button", { name: "Mark as posted" }));
+      const field = await screen.findByLabelText("The post's link on LinkedIn");
+      const save = within(screen.getByRole("dialog")).getByRole("button", { name: "Mark as posted" });
+      fireEvent.change(field, { target: { value: "https://example.com/my-post" } });
+      expect(save).toBeDisabled();
+      fireEvent.change(field, { target: { value: "https://www.linkedin.com/feed/update/urn:li:activity:1" } });
+      expect(save).toBeEnabled();
+    });
   });
 
   it("has no Send to the person when they are not linked to an account", () => {

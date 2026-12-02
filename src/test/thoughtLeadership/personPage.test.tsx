@@ -360,6 +360,104 @@ describe("a person's page", () => {
     }
   });
 
+  // 2 Dec 2026: "some of the buttons don't work". A press the server cannot act on in the page's
+  // state (a full plan, a person still being read, work already asked for) is held, with its reason.
+  describe("holds a press that could not do anything, and says why", () => {
+    /** Every day of the next four weeks has a post, and every Wednesday an article: nothing left to plan. */
+    const fullPlan = () => {
+      const today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+      return Array.from({ length: 29 }, (_, i) => new Date(today + i * 86_400_000).toISOString().slice(0, 10)).flatMap((d, i) => [
+        { id: `full-${i}`, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: d, date_passed: false, hook: `Planned ${d}`, hashtags: [] },
+        ...(new Date(`${d}T00:00:00Z`).getUTCDay() === 3 ? [{ id: `full-a-${i}`, person_id: "p1", client_id: "c1", kind: "article", status: "idea", planned_for: d, date_passed: false, title: `Article ${d}`, hashtags: [] }] : []),
+      ]);
+    };
+
+    it("holds Extend the plan when every date in the next four weeks is planned", async () => {
+      who.auth = staff;
+      who.db.tables.tl_pieces = fullPlan();
+      open();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Extend the plan" })).toBeDisabled());
+      const extend = screen.getByRole("button", { name: "Extend the plan" });
+      expect(extend).toHaveAccessibleDescription("Every date in the next four weeks is planned.");
+      fireEvent.click(extend);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(who.db.invoked.some((c) => c.body.action === "plan.extend")).toBe(false);
+    });
+
+    it("holds Extend the plan, and shows where the person stands, while their posts are being read", async () => {
+      who.auth = staff;
+      who.db.tables.tl_people[0].status = "reading";
+      open();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Extend the plan" })).toBeDisabled());
+      expect(screen.getByRole("button", { name: "Extend the plan" })).toHaveAccessibleDescription("Plans are made once Dana's posts are read.");
+      expect(screen.getByText("Reading posts")).toBeInTheDocument();
+      const menu = await openMore();
+      expect(within(menu).getByRole("menuitem", { name: "Reading posts now" })).toHaveAttribute("aria-disabled", "true");
+      expect(within(menu).queryByRole("menuitem", { name: "Read posts again" })).toBeNull();
+    });
+
+    it("shows the press of Read posts again on the page: the person's state turns to Reading posts", async () => {
+      who.auth = staff;
+      who.db.answer = (body) => {
+        if (body.action === "person.read") who.db.tables.tl_people[0].status = "reading";
+        return { data: { queued: true }, error: null };
+      };
+      open();
+      await screen.findByRole("button", { name: "Extend the plan" });
+      expect(screen.queryByText("Reading posts")).toBeNull();
+      const menu = await openMore();
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Read posts again" }));
+      expect(await screen.findByText("Reading posts")).toBeInTheDocument();
+    });
+
+    it("tells a client user when the posts can be read again, a week after the last read, instead of offering a press the server refuses", async () => {
+      who.auth = client;
+      who.db.userId = "u-dana";
+      who.db.tables.tl_people[0].last_good_read_at = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      open();
+      const menu = await openMore();
+      const item = within(menu).getByRole("menuitem", { name: /^Read posts again on / });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(item);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(who.db.invoked.some((c) => c.body.action === "person.read")).toBe(false);
+    });
+
+    it("holds Extend the plan once it is asked for, until the new pieces arrive", async () => {
+      who.auth = staff;
+      who.db.answer = () => ({ data: { queued: true }, error: null });
+      open();
+      fireEvent.click(await screen.findByRole("button", { name: "Extend the plan" }));
+      const held = await screen.findByRole("button", { name: "Extending the plan" });
+      expect(held).toBeDisabled();
+      expect(who.db.invoked.filter((c) => c.body.action === "plan.extend")).toHaveLength(1);
+    });
+
+    it("returns to the people list once the person is archived", async () => {
+      who.auth = staff;
+      open();
+      const menu = await openMore();
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Archive" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+      await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "person.archive", person_id: "p1" } }));
+      expect(await screen.findByText("People list")).toBeInTheDocument();
+    });
+
+    it("holds Add for a new topic once the person has the 30 topics the server allows", async () => {
+      who.auth = staff;
+      who.db.tables.tl_people[0].topics = Array.from({ length: 30 }, (_, i) => ({ name: `Topic ${i}`, state: "learned" }));
+      open();
+      const input = await screen.findByLabelText("A topic to add");
+      fireEvent.change(input, { target: { value: "Something new" } });
+      const add = () => within(input.parentElement!).getByRole("button", { name: "Add" });
+      expect(add()).toBeDisabled();
+      expect(add()).toHaveAccessibleDescription("A person can have at most 30 topics.");
+      // A topic the person already has is only marked as added again.
+      fireEvent.change(input, { target: { value: "topic 3" } });
+      expect(add()).toBeEnabled();
+    });
+  });
+
   it("reads plainly: no dashes and nothing about the tool's own state", async () => {
     who.auth = staff;
     open();
