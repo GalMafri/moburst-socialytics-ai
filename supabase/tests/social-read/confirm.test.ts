@@ -30,6 +30,21 @@ describe("confirmProfile", () => {
     expect(confirmProfile({ source: "auto", foundOnSite: false, brand, handle: "poliform", record: rec({ name: "Poliform" }) })).toEqual({ confirmed: false, reason: "no_link_to_brand" });
   });
 
+  // Parure La Plee, 2 Dec 2026: no usable website, its Instagram found by the search for its own profiles under its exact
+  // name. With no site to link, a profile the search found for the client could never be confirmed, so it was never read.
+  it("confirms the client's own profile found by the search when the client has no website and the profile carries its name", () => {
+    const parure = { name: "Parure La Plee", website: "www.parure.appParure La Plee" };
+    expect(confirmProfile({ source: "search", own: true, foundOnSite: false, brand: parure, handle: "parurelaplee", record: rec({ name: "Parure La Plee" }) }))
+      .toEqual({ confirmed: true, reason: "name_and_search" });
+    expect(confirmProfile({ source: "search", own: true, foundOnSite: false, brand: { name: "Faranak", website: null }, handle: "faranak", record: rec({ name: null }) }).confirmed).toBe(true);
+    // Not another name, not a competitor's, not a client that has a website to link, and never a private or missing one.
+    expect(confirmProfile({ source: "search", own: true, foundOnSite: false, brand: parure, handle: "stylist_jo", record: rec({ name: "Jo Styles" }) })).toEqual({ confirmed: false, reason: "name_differs" });
+    expect(confirmProfile({ source: "search", own: false, foundOnSite: false, brand: parure, handle: "parurelaplee", record: rec({ name: "Parure La Plee" }) }).reason).toBe("no_link_to_brand");
+    expect(confirmProfile({ source: "search", own: true, foundOnSite: false, brand: { name: "Parure", website: "https://parure.app/" }, handle: "parure", record: rec({ name: "Parure" }) }).reason).toBe("no_link_to_brand");
+    expect(confirmProfile({ source: "search", own: true, foundOnSite: false, brand: parure, handle: "parurelaplee", record: rec({ name: "Parure La Plee", private: true }) }).reason).toBe("private");
+    expect(confirmProfile({ source: "search", own: true, foundOnSite: false, brand: parure, handle: "parurelaplee", record: null }).reason).toBe("profile_not_found");
+  });
+
   it("never confirms a private profile or a personal one, whoever chose it; a chosen one stands when its record did not come back", () => {
     for (const source of ["manual", "person", "rivaliq", "sprout"]) {
       expect(confirmProfile({ source, foundOnSite: false, brand, handle: "x", record: rec({ private: true }) }), source).toEqual({ confirmed: false, reason: "private" });
