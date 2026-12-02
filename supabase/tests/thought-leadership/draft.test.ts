@@ -147,7 +147,7 @@ const VOICE = {
   corrections: ["Never say 'thrilled'"],
 };
 
-function seed(o: { piece?: Record<string, unknown>; person?: Record<string, unknown>; pieces?: Record<string, unknown>[]; jobs?: Record<string, unknown>[]; proof?: Record<string, unknown>[]; versions?: Record<string, unknown>[] } = {}) {
+function seed(o: { posts?: Record<string, unknown>[]; piece?: Record<string, unknown>; person?: Record<string, unknown>; pieces?: Record<string, unknown>[]; jobs?: Record<string, unknown>[]; proof?: Record<string, unknown>[]; versions?: Record<string, unknown>[] } = {}) {
   return memDb({
     app_settings: [{ key: "tl_spend_approved", value: "true" }],
     clients: [{ id: "c1", name: "Acme", archived_at: null, thought_leadership_enabled: true, tl_spend_allowed: true }],
@@ -160,7 +160,7 @@ function seed(o: { piece?: Record<string, unknown>; person?: Record<string, unkn
       },
       { id: "p2", client_id: "c1", full_name: "Sam Cohen", status: "ready", archived_at: null, auto_draft: true },
     ],
-    tl_person_posts: [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: POST_TEXT, angle: "Growing a team changes the job", topic: "Hiring" }],
+    tl_person_posts: o.posts ?? [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: POST_TEXT, angle: "Growing a team changes the job", topic: "Hiring" }],
     tl_proof: o.proof ?? [{ id: "pr-1", client_id: "c1", person_id: null, title: "Acme cuts response time", url: "https://acme.test/case", status: "read", removed_at: null, facts: [{ claim: "Response time fell 40%", quote: QUOTE }], page_text: PAGE }],
     tl_pieces: [
       {
@@ -688,3 +688,36 @@ describe("runTlDraft", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+// ── Measured style: the draft against the person's own posts (owner, 2 Dec 2026) ──
+
+const PLAIN = (n: number) => Array.from({ length: 12 }, (_, i) => `Short line ${i} about response work ${n}.`).join("\n\n") + "\n\nWhat does your team time first?";
+const plainPosts = Array.from({ length: 10 }, (_, n) => ({ id: `post-${n}`, person_id: "p1", client_id: "c1", published_at: daysAgo(20 + n), url: `https://linkedin.test/${n}`, text: PLAIN(n), angle: "a", topic: "t" }));
+
+describe("the draft is measured against the person's own posts", () => {
+  it("tells the writer the person's measured length, hedging and endings", async () => {
+    const m = seed({ posts: plainPosts });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toContain("Measured from 10 of Dana Levi's own posts");
+    expect(calls[0].prompt).toMatch(/states views plainly/);
+  });
+
+  it("sends a hedging draft back for a plain rewrite and saves the measurement", async () => {
+    const m = seed({ posts: plainPosts });
+    const hedging = post("Alert counts may not be the problem.", "It might be timing. It could be triage. Response time may tell you more, perhaps. When we timed it, we cut response time by 40 percent.");
+    const { ask, calls } = fakeAsk([hedging, GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    expect(calls[1].prompt).toMatch(/It hedges 5 times/);
+    expect(piece(m).check).toMatchObject({ rewritten: { rules: true }, style: { draft: { hedges: 0 }, person: { posts: 10 } } });
+  });
+
+  it("leaves a person with few posts to the profile alone", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).not.toContain("Measured from");
+  });
+});
+
