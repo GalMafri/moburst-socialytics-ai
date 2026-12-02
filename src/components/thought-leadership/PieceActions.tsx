@@ -1,11 +1,16 @@
 /**
  * What can be done with a piece (spec 7 and 9): draft an idea, ask for new
- * copy or a new image, upload an image, send it to the person or, for the
- * linked person alone, approve it, and mark it as posted. Approval follows
- * the exact version, so the buttons read the piece as the server has it, and
- * waits for an image being made. Paid work shows only while spend is on;
- * Send is only for a person linked to an account. One action leads (Write
- * the draft, Approve, Send or Mark as posted); the rest sit under More.
+ * copy, send it to the person or, for the linked person alone, approve it,
+ * and mark it as posted. Approval follows the exact version, so the buttons
+ * read the piece as the server has it, and waits for an image being made.
+ * Paid work shows only while spend is on; Send is only for a person linked to
+ * an account. One action leads (Write the draft, Approve, Send or Mark as
+ * posted); the rest sit under More.
+ *
+ * The image has its own visible actions beside it (PieceImageActions): New
+ * image for a piece with copy (the server makes one only from the words, and
+ * Write the draft makes an idea's image with its copy), and Upload image for
+ * an idea or a draft. Images are made only when asked for.
  */
 
 import { useRef, useState, type ReactNode } from "react";
@@ -30,6 +35,47 @@ const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
+/** Upload a PNG or JPEG of at most 8 MB as the piece's image (no spend). */
+function useUpload(piece: TlPiece) {
+  const { run, busy } = useTlAction();
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type) || f.size > MAX_IMAGE) return void toast({ title: "Upload a PNG or JPEG image of at most 8 MB." });
+    await run("piece.upload_image", { piece_id: piece.id, image: await readAsDataUrl(f) });
+  };
+  return { upload, busy };
+}
+
+/**
+ * The image's own actions, in sight beside it: New image (paid, while spend is
+ * on, once the piece has copy) and Upload image. Nothing shows for a piece
+ * that is being written, posted or put aside.
+ */
+export function PieceImageActions({ piece, onQueued }: { piece: TlPiece; onQueued?: () => void }) {
+  const { run, busy: making } = useTlAction();
+  const { upload, busy: uploading } = useUpload(piece);
+  const { spend } = useClientSweep(piece.client_id);
+  const file = useRef<HTMLInputElement>(null);
+  const idea = piece.status === "idea";
+  if (!idea && !WORKING.includes(piece.status)) return null;
+  const busy = !!making || !!uploading;
+  const pending = piece.image_source === "pending";
+  return (
+    <div role="group" aria-label="Image" className="flex flex-wrap items-center gap-2">
+      {spend && !idea && (
+        <Button size="sm" variant="outline" disabled={busy || pending} onClick={async () => { if ((await run("piece.new_image", { piece_id: piece.id }))?.queued) onQueued?.(); }}>
+          <ImagePlus aria-hidden />New image
+        </Button>
+      )}
+      <Button size="sm" variant="outline" disabled={busy || pending} onClick={() => file.current?.click()}>
+        <Upload aria-hidden />Upload image
+      </Button>
+      <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Image to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+      {busy && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
+    </div>
+  );
+}
+
 export function PieceActions({ piece, person, viewer, markPosted = true, onQueued, children }: {
   piece: TlPiece; person: TlPerson; viewer: TlViewer;
   /** False where the editor has its own field for the live link (articles). */
@@ -43,19 +89,13 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   const [ask, setAsk] = useState<"copy" | "posted" | "discard" | null>(null);
   const [note, setNote] = useState("");
   const [link, setLink] = useState("");
-  const file = useRef<HTMLInputElement>(null);
   const first = firstName(person.full_name);
   const ids = { piece_id: piece.id };
 
-  const queue = async (action: "piece.draft" | "piece.new_copy" | "piece.new_image", extra: Record<string, unknown> = {}) => {
+  const queue = async (action: "piece.draft" | "piece.new_copy", extra: Record<string, unknown> = {}) => {
     const answer = await run(action, { ...ids, ...extra });
     if (answer?.queued) onQueued?.();
     return answer;
-  };
-  const upload = async (f: File | undefined) => {
-    if (!f) return;
-    if (!/^image\/(png|jpeg)$/.test(f.type) || f.size > MAX_IMAGE) return void toast({ title: "Upload a PNG or JPEG image of at most 8 MB." });
-    await run("piece.upload_image", { ...ids, image: await readAsDataUrl(f) });
   };
 
   const discard = (
@@ -103,18 +143,15 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
       {children}
       <MoreMenu label="More actions for this piece" disabled={!!busy}>
         {spend && <DropdownMenuItem onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>}
-        {spend && <DropdownMenuItem onSelect={() => void queue("piece.new_image")}><ImagePlus className="h-4 w-4 mr-2" aria-hidden />New image</DropdownMenuItem>}
-        <DropdownMenuItem onSelect={() => file.current?.click()}><Upload className="h-4 w-4 mr-2" aria-hidden />Upload image</DropdownMenuItem>
         {posted && !postedLeads && <DropdownMenuItem onSelect={() => setAsk("posted")}><Link2 className="h-4 w-4 mr-2" aria-hidden />Mark as posted</DropdownMenuItem>}
-        <DropdownMenuSeparator />
+        {(spend || (posted && !postedLeads)) && <DropdownMenuSeparator />}
         {discard}
       </MoreMenu>
-      <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Image to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
       {busy && <Loader2 className="h-4 w-4 animate-spin text-[#b1b7c1]" aria-hidden />}
       {discardDialog}
 
       <Dialog open={ask === "copy"} onOpenChange={(o) => { if (!o && !busy) setAsk(null); }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>New copy</DialogTitle>
             <DialogDescription>Say what should change, or leave it empty.</DialogDescription>
@@ -128,7 +165,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
       </Dialog>
 
       <Dialog open={ask === "posted"} onOpenChange={(o) => { if (!o && !busy) setAsk(null); }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Mark as posted</DialogTitle>
             <DialogDescription>Paste the post's link on LinkedIn.</DialogDescription>

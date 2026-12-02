@@ -1,7 +1,8 @@
 /**
  * One client's Thought leadership page (spec 7): its people as cards, each
  * with where they stand and how many pieces are planned this month, the way
- * to add a person, and the company's proof library, in full-width bands.
+ * to add a person, and the company's proof library, each one card with its
+ * title inside.
  */
 
 import { Link, useParams } from "react-router-dom";
@@ -50,7 +51,7 @@ export default function ClientThoughtLeadership() {
         <EmptyState icon={Feather} title="That client is not available" description="It may have been deleted, or your account may not have access to it." />
       ) : (
         <div className="space-y-section">
-          <Section title="People" meta={people.data?.length ? `${people.data.length}` : undefined}>
+          <Section layout="card" title="People" meta={people.data?.length ? `${people.data.length}` : undefined}>
             <PeopleList clientId={id} people={people.data ?? []} monthCounts={counts.data} />
           </Section>
           <ProofLibrary clientId={id} proof={proof.data ?? []} />

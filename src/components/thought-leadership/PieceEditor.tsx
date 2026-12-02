@@ -1,60 +1,59 @@
 /**
- * A post's editor (spec 7, piece editor): a LinkedIn-style preview with the
- * person, the image and the hook and body (folded after a few lines), beside
- * the piece's state, its actions and the angle, proof, topic and why now.
- * Edit saves a new version; any change by someone other than the person sends
- * it back for their approval.
+ * A post's editor (spec 7, piece editor). The piece's state and its actions
+ * run in one row across the panel; below it a LinkedIn-style preview with the
+ * person, the image and its own actions (New image, Upload image), and the
+ * hook and body (folded after a few lines), beside the angle, why now, topic
+ * and proof, every one shown in full. An idea has no copy to preview yet, so
+ * its details take the panel's width. Edit saves a new version; Save and
+ * Cancel stay in view at the foot of the panel while the fields grow with
+ * their text. Any change by someone other than the person sends it back for
+ * their approval.
  */
 
 import { useState } from "react";
-import { ExternalLink, FileText, ImageIcon, Loader2, Pencil } from "lucide-react";
+import { ExternalLink, Loader2, Pencil } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
-import { Hint } from "@/components/ui/tooltip";
 import { tlImageUrl, useTlAction } from "@/hooks/useThoughtLeadership";
 import { firstName, pieceStatusLabel, pieceStatusTone, snapshotOf, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 import { OutsideSource } from "./ProofLibrary";
-import { PieceActions } from "./PieceActions";
+import { PieceActions, PieceImageActions } from "./PieceActions";
 
 export interface EditorProps { piece: TlPiece; person: TlPerson; proof: Pick<TlProof, "id" | "url" | "title" | "outside_domain"> | null; viewer: TlViewer; onQueued?: () => void }
 
-/** The image, or where it stands while it is being made. */
+/** The image, whole, or where it stands while it is being made. */
 export function PieceImage({ piece, alt, className }: { piece: TlPiece; alt: string; className?: string }) {
   if (piece.image_source === "pending") {
     return <p className={cn("t-secondary glass-inner p-inner flex w-full items-center gap-2", className)}><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Making the image</p>;
   }
   const url = tlImageUrl(piece.image_path);
-  return url ? <img src={url} alt={alt} className={cn("w-full rounded-[8px] object-cover", className)} /> : null;
+  return url ? <img src={url} alt={alt} className={cn("h-auto w-full rounded-[8px]", className)} /> : null;
 }
 
 /**
- * A card's picture: the piece's image in a fixed-height frame, or, without
- * one, a short lime-on-dark band with the piece's kind. A spinner shows only
- * while an image is being made.
+ * A card's picture: the piece's image whole, in a square frame on a dark
+ * ground (the images are designed with their headline in them, so nothing is
+ * cropped). A piece without an image shows nothing in its place; a spinner
+ * band shows only while an image is being made.
  */
 export function PieceThumb({ piece, className }: { piece: TlPiece; className?: string }) {
   const url = tlImageUrl(piece.image_path);
-  const Icon = piece.kind === "article" ? FileText : ImageIcon;
   const making = piece.image_source === "pending";
   if (!url) {
+    if (!making) return null;
     return (
-      <div
-        className={cn("relative flex h-24 w-full items-center justify-center overflow-hidden rounded-[8px] border border-primary/15 bg-[linear-gradient(135deg,rgba(185,224,69,0.16)_0%,rgba(185,224,69,0.04)_45%,rgba(11,12,16,0.55)_100%)]", className)}
-        data-testid="piece-thumb-empty"
-      >
-        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 ring-1 ring-inset ring-primary/25">
-          {making ? <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden /> : <Icon className="h-5 w-5 text-primary/80" aria-hidden />}
-        </span>
+      <div className={cn("flex h-12 w-full items-center justify-center rounded-[8px] border border-primary/15 bg-primary/5", className)} data-testid="piece-thumb-making">
+        <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
       </div>
     );
   }
   return (
-    <div className={cn("relative h-40 w-full overflow-hidden rounded-[8px] bg-black", className)}>
-      <img src={url} alt="" className="h-full w-full object-cover" data-testid="piece-thumb" />
+    <div className={cn("relative aspect-square w-full overflow-hidden rounded-[8px] bg-black", className)}>
+      <img src={url} alt="" className="h-full w-full object-contain" data-testid="piece-thumb" />
       {making && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/60">
           <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
@@ -64,14 +63,12 @@ export function PieceThumb({ piece, className }: { piece: TlPiece; className?: s
   );
 }
 
-/** One line of context, the whole of it on hover or focus. */
-function OneLine({ label, text }: { label: string; text: string }) {
+/** One piece of context, the whole of it, wrapped. */
+function Detail({ label, text }: { label: string; text: string }) {
   return (
     <div className="min-w-0">
       <dt className="t-label">{label}</dt>
-      <Hint text={text}>
-        <dd className="t-body truncate" tabIndex={0}>{text}</dd>
-      </Hint>
+      <dd className="t-body break-words">{text}</dd>
     </div>
   );
 }
@@ -81,13 +78,13 @@ export function PieceContext({ piece, proof }: { piece: TlPiece; proof: EditorPr
   const snap = snapshotOf(piece);
   const link = snap?.url ?? proof?.url ?? null;
   return (
-    <dl className="space-y-4">
-      {piece.angle && <OneLine label="Angle" text={piece.angle} />}
-      {piece.why_now && <OneLine label="Why now" text={piece.why_now} />}
+    <dl className="min-w-0 space-y-4">
+      {piece.angle && <Detail label="Angle" text={piece.angle} />}
+      {piece.why_now && <Detail label="Why now" text={piece.why_now} />}
       {piece.topic && (
         <div className="min-w-0">
           <dt className="t-label">Topic</dt>
-          <dd className="pt-1"><span className="inline-flex max-w-full rounded-full bg-[rgba(255,255,255,0.06)] px-3 py-0.5 t-label !text-white"><span className="truncate">{piece.topic}</span></span></dd>
+          <dd className="pt-1"><span className="inline-flex max-w-full break-words rounded-[12px] bg-[rgba(255,255,255,0.06)] px-3 py-0.5 t-label !text-white">{piece.topic}</span></dd>
         </div>
       )}
       {(snap || proof) && (
@@ -107,6 +104,16 @@ export function PieceContext({ piece, proof }: { piece: TlPiece; proof: EditorPr
   );
 }
 
+/** Save and Cancel at the foot of the panel, in view however long the fields grow. */
+export function EditFooter({ onSave, onCancel, busy }: { onSave: () => void; onCancel: () => void; busy: boolean }) {
+  return (
+    <div className="sticky bottom-0 z-10 -mx-inner -mb-inner flex flex-wrap gap-2 border-t border-[rgba(255,255,255,0.08)] bg-[rgba(10,11,15,0.94)] px-inner py-3 [backdrop-filter:blur(60px)_saturate(1.4)]">
+      <Button size="sm" onClick={onSave} disabled={busy}>Save</Button>
+      <Button size="sm" variant="outline" onClick={onCancel} disabled={busy}>Cancel</Button>
+    </div>
+  );
+}
+
 /** A body longer than this folds after six lines, with Show more. */
 const LONG_BODY = 320;
 
@@ -119,6 +126,9 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
   const name = person.full_name || person.linkedin_slug;
   const tags = (piece.hashtags ?? []).map((t) => (t.startsWith("#") ? t : `#${t}`)).join(" ");
   const long = (piece.body ?? "").length > LONG_BODY || (piece.body ?? "").split("\n").length > 6;
+  const bodyId = `body-text-${piece.id}`;
+  // An idea has no copy to preview: its details and its image take the panel.
+  const preview = editing || piece.status === "drafting" || !!piece.hook || !!piece.body;
 
   const save = async () => {
     if (await run("piece.edit", { piece_id: piece.id, hook, body })) setEditing(false);
@@ -126,48 +136,8 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
   const startEdit = () => { setHook(piece.hook ?? ""); setBody(piece.body ?? ""); setEditing(true); };
 
   return (
-    <div className="grid gap-section lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
-      <article className="glass-inner space-y-4 p-inner" aria-label="LinkedIn preview">
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar name={name} />
-          <div className="min-w-0">
-            <p className="t-h4 truncate">{name}</p>
-            {(person.headline || person.role) && <p className="t-label truncate">{person.headline || person.role}</p>}
-          </div>
-        </div>
-        <PieceImage piece={piece} alt={`Image for ${name}'s post`} />
-        {piece.status === "drafting" ? (
-          <p className="t-secondary inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Writing the draft</p>
-        ) : editing ? (
-          <div className="space-y-2">
-            <Label htmlFor={`hook-${piece.id}`}>Opening line</Label>
-            <Textarea id={`hook-${piece.id}`} value={hook} onChange={(e) => setHook(e.target.value)} rows={2} maxLength={1000} />
-            <Label htmlFor={`body-${piece.id}`}>Body</Label>
-            <Textarea id={`body-${piece.id}`} value={body} onChange={(e) => setBody(e.target.value)} rows={10} />
-            <div className="flex gap-2">
-              <Button size="sm" onClick={save} disabled={!!busy}>Save</Button>
-              <Button size="sm" variant="outline" onClick={() => setEditing(false)} disabled={!!busy}>Cancel</Button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {piece.hook && <p className="t-body font-medium whitespace-pre-wrap">{piece.hook}</p>}
-            {piece.body && (
-              <div className="space-y-1">
-                <p className={cn("t-body whitespace-pre-wrap", long && !expanded && "line-clamp-6")}>{piece.body}</p>
-                {long && (
-                  <button type="button" className="t-link" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
-                    {expanded ? "Show less" : "Show more"}
-                  </button>
-                )}
-              </div>
-            )}
-            {tags && <p className="t-label !text-info">{tags}</p>}
-            {!piece.hook && !piece.body && <p className="t-secondary">{piece.angle || "No copy yet."}</p>}
-          </div>
-        )}
-      </article>
-      <div className="min-w-0 space-y-section">
+    <div className="space-y-section">
+      <div role="group" aria-label="Piece actions" className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <StatusBadge tone={pieceStatusTone(piece.status)}>{pieceStatusLabel(piece.status, firstName(person.full_name))}</StatusBadge>
         <PieceActions piece={piece} person={person} viewer={viewer} onQueued={onQueued}>
           {!editing && <Button size="sm" variant="outline" onClick={startEdit}><Pencil aria-hidden />Edit</Button>}
@@ -175,8 +145,61 @@ export function PieceEditor({ piece, person, proof, viewer, onQueued }: EditorPr
         {piece.published_url && (
           <a href={piece.published_url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex items-center gap-1">Open the post on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden /></a>
         )}
-        <PieceContext piece={piece} proof={proof} />
       </div>
+
+      {preview ? (
+        <div className="grid gap-section lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <article className="glass-inner min-w-0 space-y-4 p-inner" aria-label="LinkedIn preview">
+            <div className="flex min-w-0 items-start gap-3">
+              <Avatar name={name} />
+              <div className="min-w-0">
+                <p className="t-h4 break-words">{name}</p>
+                {(person.headline || person.role) && <p className="t-label break-words">{person.headline || person.role}</p>}
+              </div>
+            </div>
+            <PieceImage piece={piece} alt={`Image for ${name}'s post`} />
+            <PieceImageActions piece={piece} onQueued={onQueued} />
+            {piece.status === "drafting" ? (
+              <p className="t-secondary inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />Writing the draft</p>
+            ) : editing ? (
+              <div className="space-y-2">
+                <Label htmlFor={`hook-${piece.id}`}>Opening line</Label>
+                <Textarea id={`hook-${piece.id}`} value={hook} onChange={(e) => setHook(e.target.value)} rows={2} maxLength={1000} autoGrow />
+                <Label htmlFor={`body-${piece.id}`}>Body</Label>
+                <Textarea id={`body-${piece.id}`} value={body} onChange={(e) => setBody(e.target.value)} rows={10} autoGrow />
+                <EditFooter onSave={() => void save()} onCancel={() => setEditing(false)} busy={!!busy} />
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {piece.hook && <p className="t-body font-medium whitespace-pre-wrap break-words">{piece.hook}</p>}
+                {piece.body && (
+                  <div className="space-y-1">
+                    <p id={bodyId} className={cn("t-body whitespace-pre-wrap break-words", long && !expanded && "line-clamp-6")}>{piece.body}</p>
+                    {long && (
+                      <Button type="button" variant="link" size="sm" className="h-auto px-0 py-1" aria-controls={bodyId} aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+                        {expanded ? "Show less" : "Show more"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {tags && <p className="t-label !text-info break-words">{tags}</p>}
+              </div>
+            )}
+          </article>
+          <PieceContext piece={piece} proof={proof} />
+        </div>
+      ) : piece.status === "idea" || piece.image_path || piece.image_source === "pending" ? (
+        <div className="grid gap-section lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <PieceContext piece={piece} proof={proof} />
+          <div className="min-w-0 space-y-3">
+            <p className="t-label">Image</p>
+            <PieceImage piece={piece} alt={`Image for ${name}'s post`} />
+            <PieceImageActions piece={piece} onQueued={onQueued} />
+          </div>
+        </div>
+      ) : (
+        <PieceContext piece={piece} proof={proof} />
+      )}
     </div>
   );
 }

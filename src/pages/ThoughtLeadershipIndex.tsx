@@ -73,7 +73,7 @@ export default function ThoughtLeadershipIndex() {
                 <CardContent className="flex h-full flex-col gap-4">
                   <div className="flex min-w-0 items-center gap-3">
                     <ClientLogo client={c} size="compact" />
-                    <span className="t-h4 min-w-0 truncate">{c.name}</span>
+                    <span className="t-h4 min-w-0 break-words">{c.name}</span>
                   </div>
                   {overview.data && (
                     <div className="flex flex-wrap gap-2" data-testid={`tl-overview-${c.id}`}>

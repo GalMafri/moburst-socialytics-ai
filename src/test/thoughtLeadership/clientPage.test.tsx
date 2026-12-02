@@ -86,6 +86,22 @@ describe("a client's Thought leadership page", () => {
     expect(omer.textContent).toMatch(/0this month/);
   });
 
+  it("draws People and the Proof library each as one card with its title inside, and shows names and page titles whole", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].role = "Founder and CEO, responsible for growth marketing across every region the company sells in";
+    who.db.tables.tl_proof[0].title = "How Acme cut onboarding churn by 18% in 2026 with a pricing change nobody expected to work";
+    at("/clients/c1/thought-leadership");
+    await screen.findByRole("link", { name: /Dana Levi/ });
+    for (const [title, inside] of [["People", "Dana Levi"], ["Proof library", "News piece"]] as const) {
+      const section = screen.getByRole("heading", { name: title }).closest("section")!;
+      expect(section.className).toMatch(/\bglass\b/);
+      expect(within(section).getByText(inside)).toBeInTheDocument();
+      expect(section.querySelector(".glass")).toBeNull();
+    }
+    expect(screen.getByText(/Founder and CEO, responsible for growth/).className).not.toMatch(/truncate/);
+    expect(screen.getByText(/How Acme cut onboarding churn/).className).not.toMatch(/line-clamp|truncate/);
+  });
+
   it("shows proof pages as cards with the site's icon and a coloured state", async () => {
     who.auth = staff;
     who.db.tables.tl_proof[1].status = "failed";

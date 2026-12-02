@@ -49,7 +49,7 @@ export function LinkPersonDialog({ person, open: shownFromOutside, onOpenChange 
     <>
       {!controlled && <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Link2 className="h-3.5 w-3.5 mr-1.5" aria-hidden />Link to an account</Button>}
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Who approves as {first}</DialogTitle>
             <DialogDescription>The linked account approves {first}'s pieces in their own session. Changing it sends approved and waiting pieces back to draft.</DialogDescription>

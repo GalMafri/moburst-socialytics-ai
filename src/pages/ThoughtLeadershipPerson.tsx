@@ -50,7 +50,7 @@ function inThisMonth(iso: string | null | undefined, now = new Date()): boolean 
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
 }
 
-/** A piece as a calendar card: its picture, the day, the headline, the topic and its state. */
+/** A piece as a calendar card: its whole picture (none when it has none), the day, the whole headline, the topic and its state. */
 function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
   const title = pieceTitle(piece);
   const Kind = piece.kind === "article" ? FileText : PenLine;
@@ -65,13 +65,13 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
         <div className="flex w-full items-center justify-between gap-2">
           <span className="t-label inline-flex min-w-0 items-center gap-1.5">
             <Kind className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="truncate">{piece.kind === "article" ? "Article" : "Post"}{piece.planned_for ? `, ${dayOf(piece.planned_for)} ${shortDate(piece.planned_for)}` : ""}</span>
+            <span>{piece.kind === "article" ? "Article" : "Post"}{piece.planned_for ? `, ${dayOf(piece.planned_for)} ${shortDate(piece.planned_for)}` : ""}</span>
           </span>
           <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>
         </div>
-        <span className="w-full min-w-0 space-y-0.5">
-          <span className="t-h4 line-clamp-2 min-h-[44px]" title={title}>{title}</span>
-          <span className="t-label block min-h-[18px] truncate" title={piece.topic ?? undefined}>{piece.topic}</span>
+        <span className="flex w-full min-w-0 flex-col gap-0.5">
+          <span className="t-h4 break-words">{title}</span>
+          {piece.topic && <span className="t-label break-words">{piece.topic}</span>}
         </span>
       </button>
     </li>
@@ -87,8 +87,13 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
   return [...weeks].sort(([a], [b]) => (a || "9999").localeCompare(b || "9999"));
 }
 
-/** A week's cards share the full width: as many 240px columns as fit, stretched to fill the row. */
-const GRID = "grid gap-inner grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]";
+/**
+ * Cards sit in columns of one width (as many 260px columns as fit), the same
+ * in every week, so a square image shows whole at a readable size and a week
+ * of two pieces does not stretch them across the page. Cards in a row share
+ * the tallest card's height.
+ */
+const GRID = "grid gap-inner grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))]";
 
 export default function ThoughtLeadershipPerson() {
   const { id, personId } = useParams();
@@ -149,7 +154,7 @@ export default function ThoughtLeadershipPerson() {
           </span>
         </span>
       ) : "Thought leadership"}
-      description={p?.headline ? <span className="line-clamp-2" title={p.headline}>{p.headline}</span> : undefined}
+      description={p?.headline ? <span className="break-words">{p.headline}</span> : undefined}
       meta={p && p.user_id && p.user_id === viewerId && waiting > 0 ? <Badge>{`${waiting} waiting for ${first}`}</Badge> : undefined}
       back={<Button asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
       actions={p && !p.archived_at ? (
@@ -203,7 +208,7 @@ export default function ThoughtLeadershipPerson() {
                     <li key={x.id} className="glass-inner flex min-w-0 flex-col gap-3 p-3">
                       <PieceThumb piece={x} />
                       <span className="t-label">{formatDate(x.published_at, { year: false })}</span>
-                      <span className="t-h4 line-clamp-2 min-h-[44px]" title={pieceTitle(x)}>{pieceTitle(x)}</span>
+                      <span className="t-h4 break-words">{pieceTitle(x)}</span>
                       {x.published_url && (
                         <a href={x.published_url} target="_blank" rel="noopener noreferrer" className="t-link mt-auto inline-flex items-center gap-1">
                           Open on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden />
@@ -222,11 +227,11 @@ export default function ThoughtLeadershipPerson() {
       )}
 
       <Sheet open={!!open} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-4xl">
+        <SheetContent side="right" className="w-full overflow-y-auto overflow-x-hidden sm:max-w-4xl">
           {open && p && (
             <>
               <SheetHeader>
-                <SheetTitle>{pieceTitle(open)}</SheetTitle>
+                <SheetTitle className="pr-8 break-words">{pieceTitle(open)}</SheetTitle>
                 <SheetDescription>{open.planned_for ? `${kindLabel(open)}, ${shortDate(open.planned_for)}` : kindLabel(open)}</SheetDescription>
               </SheetHeader>
               <div className="mt-section">
