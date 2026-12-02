@@ -246,6 +246,12 @@ describe("planPrompt puts the person first", () => {
     options: [OPTIONS[1], OPTIONS[0]],
   };
 
+  it("asks for a short heading for each idea, never the topic's name", () => {
+    const p = planPrompt({ ...input });
+    expect(p).toMatch(/- heading: /);
+    expect(p).toMatch(/"heading":"\.\.\."/);
+  });
+
   it("carries the person's typed profile: expertise and about", () => {
     const p = planPrompt(input);
     expect(p).toContain("Incident response at scale");
@@ -340,6 +346,15 @@ describe("parsePlan", () => {
     ]);
   });
 
+  it("keeps each idea's short heading, and drops one that is missing, only the topic's name, or too long (owner, 2 Dec 2026: two ideas on one topic showed the same heading)", () => {
+    const text = JSON.stringify({ pieces: [
+      item({ heading: "  Judge the switch on qualified pipeline  " }),
+      item({ date: "2026-12-03", proof: "O1", heading: "zero TRUST" }),
+      item({ kind: "article", date: "2026-12-02", proof: "opinion", heading: "word ".repeat(30) }),
+    ] });
+    expect(parsePlan(text, SLOTS, OPTIONS).map((p) => p.heading)).toEqual(["Judge the switch on qualified pipeline", undefined, undefined]);
+  });
+
   it("keeps proof pages to at most a third of the plan (at least one), dropping the rest", () => {
     expect([1, 2, 3, 6, 9].map(proofCap)).toEqual([1, 1, 1, 2, 3]);
     const slots = POST_DATES.map((date) => ({ kind: "post" as const, date }));
@@ -367,7 +382,7 @@ function planReply(pick: (i: number, refs: string[]) => string = (_i, refs) => r
     const p = promptOf(body);
     const slots = [...p.matchAll(/^- (post|article) on (\d{4}-\d{2}-\d{2})$/gm)].map((m) => ({ kind: m[1], date: m[2] }));
     const refs = [...new Set([...p.matchAll(/^\[([PO]\d+)\]/gm)].map((m) => m[1]))];
-    return JSON.stringify({ pieces: slots.map((s, i) => ({ kind: s.kind, date: s.date, topic: "Zero trust", angle: `Angle ${i}`, why_now: "Now", proof: pick(i, refs) })) });
+    return JSON.stringify({ pieces: slots.map((s, i) => ({ kind: s.kind, date: s.date, topic: "Zero trust", angle: `Angle ${i}`, heading: `Heading ${i}`, why_now: "Now", proof: pick(i, refs) })) });
   };
 }
 
@@ -454,6 +469,7 @@ describe("runTlPlan", () => {
     for (const r of written) {
       expect(r).toMatchObject({ client_id: "c1", topic: "Zero trust", why_now: "Now", drafted_by: null, date_passed: false });
       expect(String(r.angle)).toMatch(/^Angle \d$/);
+      expect(String(r.title)).toMatch(/^Heading \d$/);
     }
     const withProof = written.find((r) => r.proof_kind === "proof")!;
     expect(withProof).toMatchObject({ proof_id: "pr-1", own_post_id: null });
