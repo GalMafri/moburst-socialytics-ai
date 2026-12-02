@@ -10,6 +10,7 @@ import { platformName } from "@/lib/display";
 import { goalFigure, plannedTotal, textLines, type PagePlatform } from "@/lib/strategyView";
 import type { Goal } from "../../../supabase/functions/_shared/strategy/sections";
 import { withoutNotNow } from "../../../supabase/functions/_shared/strategy/platforms";
+import { TextLines } from "./TextLines";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
 import { EditSheet } from "./EditSheet";
 
@@ -61,7 +62,7 @@ export function GoalCards(props: SectionProps) {
         </div>
       ) : (
         <article className="glass-accent p-card min-w-0" data-testid="strategy-goals">
-          <ul className="space-y-2">{textLines(String(shown ?? "")).map((l, i) => <li key={i} className="t-read">{l}</li>)}</ul>
+          <TextLines lines={textLines(String(shown ?? ""))} />
         </article>
       )}
       <EditSheet e={e} title="Goals" />

@@ -760,11 +760,10 @@ export function onboardingFacts(client: Record<string, unknown> | null | undefin
 
   // Competitors and tracking.
   const trackingWait = waitingFor("tracking");
-  const tracking = trackingWait === "client_website" ? "RivalIQ follows companies by their website, so tracking starts once the client's website is found."
-    : trackingWait === "rivaliq_full" ? "The RivalIQ plan is full. Tracking starts when a place opens."
-    : trackingWait === "own_site" ? "RivalIQ follows companies by their website, and the client's website is a page on another client's site, so tracking starts once the client has a site of its own."
-    // A chosen competitor whose website does not allow tracking, or a selection that cannot be tracked as it is.
-    : trackingWait === "site_refused" || trackingWait === "selection" ? trackingWaitSentence(trackingWait, result("tracking")) : "";
+  // client_website, rivaliq_full and own_site come only from the tracking that was removed on 1 Dec 2026 (#73);
+  // an older step that still holds one reads as the same plain fact, with no vendor named (Lital, 2 Dec 2026).
+  // A chosen competitor whose website does not allow tracking, or a selection that cannot be tracked as it is.
+  const tracking = ["client_website", "rivaliq_full", "own_site", "site_refused", "selection"].includes(String(trackingWait ?? "")) ? trackingWaitSentence(trackingWait, result("tracking")) : "";
 
   return { website, logo, timezone, regions, languages, brief, competitors: { tracking } };
 }

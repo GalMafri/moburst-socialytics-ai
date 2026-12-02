@@ -32,6 +32,7 @@ import { fetchOpenTopics } from "@/lib/openTopics";
 import { ChangeCards } from "@/components/competitive/ChangeCards";
 import { aggregatePosts, pickComparableFeed, diffCompanies, sameCompany } from "@/lib/competitiveChanges";
 import { postReach } from "@/lib/competitiveMetrics";
+import { PostCaption } from "@/components/reports/PostCaption";
 import { ArrowLeft, RefreshCw, Rss, Sparkles, TrendingUp, X, Loader2, ExternalLink, History } from "lucide-react";
 
 type FeedPost = {
@@ -372,14 +373,14 @@ export default function CompetitiveFeed() {
                   <div key={`${p.postLink || i}`} className="glass p-inner space-y-2.5">
                     <PostVisual url={p.postLink} image={p.image} preview={p.postLink ? previews[p.postLink] : null} mediaType={p.type} platform={p.channel} />
                     <div className="flex items-center justify-between gap-2 t-secondary">
-                      <span className="t-h4 truncate">{displayCompanyName(p.companyName)}</span>
+                      <span className="t-h4 min-w-0 break-words">{displayCompanyName(p.companyName)}</span>
                       <span className="flex items-center gap-2 shrink-0">
                         {isBoosted(p.facebookLikelyBoosted) && <Badge variant="secondary" title="This Facebook post is estimated to be paid promotion">Likely boosted</Badge>}
                         {formatDate(p.publishedAt)}
                       </span>
                     </div>
                     {p.authorship === "collaboration" && <Badge variant="secondary">Company collaboration</Badge>}
-                    <p className="t-body line-clamp-3 min-h-[4.5rem] whitespace-pre-line">{p.message ? cleanText(p.message) : "No caption."}</p>
+                    <PostCaption text={p.message ? cleanText(p.message) : ""} empty="No caption." />
                     <div className="flex gap-2 flex-wrap t-secondary">
                       {[p.engagementTotal != null ? `${fmt(p.engagementTotal)} eng.` : null, reachLabel(reachOf(p))]
                         .filter(Boolean).map((t, i) => <span key={i}>{i ? `· ${t}` : t}</span>)}

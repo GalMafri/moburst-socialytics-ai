@@ -217,12 +217,12 @@ export default function CompetitiveRun() {
               <li key={c.id} className="glass-inner is-selected p-inner space-y-1 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <Badge className="shrink-0">#{c.selected_rank}</Badge>
-                  <span className="t-h4 truncate" title={c.name}>{displayCompanyName(c.name)}</span>
+                  <span className="t-h4 min-w-0 break-words" title={c.name}>{displayCompanyName(c.name)}</span>
                 </div>
                 {publicSet && readProfiles.data?.some((p) => p.competitor_id === c.id) ? (
                   <ul className="t-label space-y-0.5">
                     {readProfiles.data.filter((p) => p.competitor_id === c.id).map((p) => (
-                      <li key={`${p.platform}:${p.handle}`} className="truncate" title={`@${p.handle}`}>
+                      <li key={`${p.platform}:${p.handle}`} className="break-words" title={`@${p.handle}`}>
                         <span className="capitalize">{p.platform === "linkedin" ? "LinkedIn" : p.platform === "tiktok" ? "TikTok" : p.platform}</span>: {profileStatus(p)}
                       </li>
                     ))}

@@ -167,11 +167,11 @@ export function competitiveRecovery(data: any, staff = true, madeAt?: string | n
   const reasons = (data?.quality_check?.reasons || []).join(' ');
   const again = redo ? " The product makes it again once a day, and it is shared when its figures pass." : "";
   if (data?.provider_status === 2 || /still collecting/i.test(reasons + ' ' + (data?.error || ''))) {
-    return { title, detail: `${staff ? "RivalIQ had" : "The source had"} not finished collecting these profiles when this analysis ran, so its figures are incomplete and it is not shared.${again}` };
+    return { title, detail: `These profiles had not finished being collected when this analysis ran, so its figures are incomplete and it is not shared.${again}` };
   }
   const companies = data?.aggregates?.companies;
   if (Array.isArray(companies) && companies.length && companies.every((c: any) => c.post_count === 0 && (c.observed_post_count ?? c.post_count) === 0)) {
-    return { title, detail: `${staff ? "RivalIQ returned" : "The source returned"} no posts for the client or the selected competitors in this date range. This does not establish that these companies did not publish.${again}` };
+    return { title, detail: `No posts were found for the client or the selected competitors in this date range. This does not establish that these companies did not publish.${again}` };
   }
   return { title, detail: `Its source figures did not pass the checks, so it is not shared.${again}` };
 }

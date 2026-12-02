@@ -160,16 +160,25 @@ export function CompetitiveSnapshot({
         <Card id="snapshot-gaps" className="scroll-mt-[156px]"><CardContent className="pt-5 space-y-3">
           <p className="t-subhead flex items-center gap-1.5"><Lightbulb className="h-3.5 w-3.5" /> Suggested tests</p>
           <div className="grid gap-inner grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))]">
-            {gaps.map((g, i) => (
+            {gaps.map((g, i) => {
+              const shownGap = editedSuggestion(g, editFor(g.gap));
+              const play = shownGap.suggested_play;
+              return (
               <div key={i} className="glass-inner p-inner space-y-2">
                 <div className="flex gap-1.5 flex-wrap">
                   {g.platform && g.platform !== "all" && <Badge variant="outline">{platformName(g.platform)}</Badge>}
                   {verdictFor(g.gap) === "up" && <Badge className="gap-1"><ThumbsUp className="h-3 w-3" /> In the content plan</Badge>}
                 </div>
-                <p className="t-body font-medium">{editedSuggestion(g, editFor(g.gap)).gap}</p>
-                {editedSuggestion(g, editFor(g.gap)).suggested_play && <p className="t-body"><span className="text-[#b9e045] font-semibold">Proposed test: </span>{editedSuggestion(g, editFor(g.gap)).suggested_play}</p>}
+                <p className="t-body font-medium text-white">{shownGap.gap}</p>
+                {play && (
+                  <div className="space-y-1">
+                    <p className="t-subhead">Proposed test</p>
+                    <Prose text={play} cards={false} />
+                  </div>
+                )}
               </div>
-            ))}
+              );
+            })}
           </div>
         </CardContent></Card>
       )}
@@ -177,7 +186,7 @@ export function CompetitiveSnapshot({
       {ai.posting_time_insights?.empty_airtime && (
         <Card id="snapshot-airtime" className="scroll-mt-[156px]"><CardContent className="pt-5 space-y-1">
           <p className="t-subhead">Empty airtime</p>
-          <Prose text={ai.posting_time_insights.empty_airtime} className="t-secondary" />
+          <Prose text={ai.posting_time_insights.empty_airtime} />
         </CardContent></Card>
       )}
     </div>

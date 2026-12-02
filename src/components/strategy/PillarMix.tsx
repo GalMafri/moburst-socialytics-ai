@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { textLines } from "@/lib/strategyView";
 import type { PillarValue } from "../../../supabase/functions/_shared/strategy/sections";
 import { pillarSectionKey } from "../../../supabase/functions/_shared/strategy/platforms";
+import { TextLines } from "./TextLines";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
 import { EditSheet } from "./EditSheet";
 import type { StrategyEdit } from "@/lib/strategyView";
@@ -55,7 +56,7 @@ export function PillarCard({ name, ...props }: SectionProps & { name: string }) 
         <h3 className="t-h3 min-w-0">{name}</h3>
         <div className="flex items-center gap-2"><EditedChip e={e} /><EditButton e={e} label={name} /></div>
       </div>
-      {text ? <ul className="space-y-2">{text.map((l, i) => <li key={i} className="t-read">{l}</li>)}</ul> : (
+      {text ? <TextLines lines={text} /> : (
         <>
           {v.purpose && <p className="t-read">{v.purpose}</p>}
           <div className="flex flex-wrap items-center gap-2">

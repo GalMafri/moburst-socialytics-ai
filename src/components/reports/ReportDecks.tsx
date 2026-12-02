@@ -66,7 +66,7 @@ function DeckRow({ deck, staff, timeZone }: { deck: ReportDeck; staff: boolean; 
   return (
     <li className="glass-inner p-inner flex items-center justify-between gap-3 flex-wrap">
       <div className="min-w-0 space-y-0.5">
-        <p className="t-body truncate">{deck.title}</p>
+        <p className="t-body break-words">{deck.title}</p>
         <p className="t-label">{deckAddedLine(deck, { staff, timeZone })}</p>
         {notOpened && <NotYet>Not opened yet.</NotYet>}
       </div>

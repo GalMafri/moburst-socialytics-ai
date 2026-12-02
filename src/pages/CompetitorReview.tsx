@@ -34,7 +34,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Section } from "@/components/ui/section";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Favicon } from "@/components/ui/favicon";
-import { Hint } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -668,7 +667,7 @@ export default function CompetitorReview() {
                 <li key={c.id} className="glass-inner is-selected p-inner space-y-3 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <Badge className="shrink-0">#{c.selected_rank}</Badge>
-                    <span className="t-h4 truncate" title={c.name}>{displayCompanyName(c.name)}</span>
+                    <span className="t-h4 min-w-0 break-words" title={c.name}>{displayCompanyName(c.name)}</span>
                   </div>
                   {platforms.length > 0 ? (
                     <div className="flex flex-wrap gap-1">
@@ -805,9 +804,7 @@ export default function CompetitorReview() {
                       )}
                     </div>
                     {c.rationale && (
-                      <Hint text={c.rationale}>
-                        <p className="t-secondary mt-2 truncate" tabIndex={0}>{c.rationale}</p>
-                      </Hint>
+                      <p className="t-body mt-2 max-w-[66ch]">{c.rationale}</p>
                     )}
                     <div className="flex flex-wrap gap-2 mt-3">
                       {compHandles.map((h) => (

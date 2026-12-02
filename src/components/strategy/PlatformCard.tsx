@@ -12,6 +12,8 @@ import { PlatformBadge } from "@/lib/platform-config";
 import { formatDate } from "@/lib/display";
 import { basisChip, plannedPerWeek, stateWords, usualPace, textLines, type PagePlatform } from "@/lib/strategyView";
 import type { NotNowValue, PlatformValue } from "../../../supabase/functions/_shared/strategy/sections";
+import { TextLines } from "./TextLines";
+import { PostCaption } from "@/components/reports/PostCaption";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
 import { EditSheet } from "./EditSheet";
 import { figuresOf } from "./Baseline";
@@ -36,7 +38,7 @@ export function PlatformCard({ p, ...props }: SectionProps & { p: PagePlatform }
         </div>
         <div className="flex items-center gap-2"><EditedChip e={e} /><EditButton e={e} label={p.platform} /></div>
       </div>
-      {text ? <ul className="space-y-2">{text.map((l, i) => <li key={i} className="t-read">{l}</li>)}</ul> : (
+      {text ? <TextLines lines={text} /> : (
         <>
           {v.role && <h3 className="t-h3">{v.role}</h3>}
           {/* Today's followers and engagement are in Where we start; this card carries only the plan. */}
@@ -59,7 +61,7 @@ export function PlatformCard({ p, ...props }: SectionProps & { p: PagePlatform }
                 {v.worked.slice(0, 2).map((w, i) => (
                   <div key={i} className="glass-inner p-inner space-y-1.5 min-w-0">
                     <p className="t-label">{formatDate(w.date, { year: false })} · {multiple(w.multiple)} the usual {METRIC[w.metric] ?? "engagement"}</p>
-                    <p className="t-body line-clamp-3">{w.text}</p>
+                    <PostCaption text={w.text} />
                     {w.link && <a className="t-link inline-flex items-center gap-1" href={w.link} target="_blank" rel="noopener noreferrer">Open the post <ExternalLink className="h-3 w-3" aria-hidden /></a>}
                   </div>
                 ))}
