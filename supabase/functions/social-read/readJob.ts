@@ -214,7 +214,7 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
     // failed. A profile still missing from a run that succeeded after the retries is not there (profile_not_found).
     if (!items || (!record && profile.confirmed !== true && state.tries < RUN_RETRIES)) return await again(db, profile, reader, apify, { ...state, runs }, now, status);
     const confirmation = confirmProfile({
-      source: profile.handle_source, foundOnSite: await foundOnSite(db, profile), brand: await brandOf(db, profile),
+      source: profile.handle_source, own: !profile.competitor_id, foundOnSite: await foundOnSite(db, profile), brand: await brandOf(db, profile),
       handle: profile.handle, record,
     });
     await recordProfile(db, profile, record, confirmation, state.read_id, now);

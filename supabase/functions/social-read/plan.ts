@@ -7,8 +7,10 @@
 // the weekly cron comes with it. run-scheduled-jobs exposes it as
 // POST {"mode":"social_reads"}, a dry run unless "dry_run": false is sent.
 //
-// A round covers every active client with a confirmed competitor set
-// (demo and test clients left out). Each client's profiles are first kept in
+// A round covers every active client with a confirmed competitor set, and
+// every one with its own public profiles and no set yet (its own posts are
+// what its competitors are first chosen from), demo and test clients left
+// out. Each client's profiles are first kept in
 // line with its handles (profiles.ts); then every active profile that is not
 // known to be unconfirmed gets one job. An unconfirmed profile is checked
 // again only when its handle or its source changes (a new row, or
@@ -143,14 +145,27 @@ export function isoWeek(d: Date): string {
 /** The profiles a round reads: active, and not known to be unconfirmed. */
 export const toRead = (profiles: StoredProfile[]) => profiles.filter((p) => p.active && p.confirmed !== false);
 
-/** The clients a round covers: active, not a demo or test client, with a confirmed competitor set. */
+/**
+ * The clients a round covers: active, not a demo or test client, with a
+ * confirmed competitor set; then those with none yet that have their own
+ * public profiles (not removed). The second are read for their own posts
+ * alone: a client with no website and no Sprout account has no other posts,
+ * and its brief, pillars and competitors come from them (lifecycle
+ * social_read; Parure La Plee, 2 Dec 2026, waited with its Instagram found
+ * and never read).
+ */
 export async function roundClients(db: Db, clientId?: string | null): Promise<string[]> {
-  let q = db.from("competitor_sets").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting)")
-    .in("status", [...READABLE_SET_STATUSES]).is("clients.archived_at", null).is("clients.demo_job_id", null).eq("clients.exclude_from_reporting", false);
-  if (clientId) q = q.eq("client_id", clientId);
-  const { data, error } = await q;
-  if (error) throw new Error(`Could not read the clients with a competitor set: ${error.message}`);
-  return [...new Set(((data ?? []) as Array<{ client_id: string }>).map((r) => r.client_id))];
+  const active = (q: Db) => q.is("clients.archived_at", null).is("clients.demo_job_id", null).eq("clients.exclude_from_reporting", false);
+  let sets = active(db.from("competitor_sets").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting)").in("status", [...READABLE_SET_STATUSES]));
+  let own = active(db.from("client_public_profiles").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting)").not("source", "in", "(removed)"));
+  if (clientId) {
+    sets = sets.eq("client_id", clientId);
+    own = own.eq("client_id", clientId);
+  }
+  const [withSet, withOwn] = await Promise.all([sets, own]);
+  if (withSet.error) throw new Error(`Could not read the clients with a competitor set: ${withSet.error.message}`);
+  if (withOwn.error) throw new Error(`Could not read the clients with their own public profiles: ${withOwn.error.message}`);
+  return [...new Set([...(withSet.data ?? []), ...(withOwn.data ?? [])].map((r: { client_id: string }) => r.client_id))];
 }
 
 export interface RoundOptions {

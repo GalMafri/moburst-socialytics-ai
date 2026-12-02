@@ -21,11 +21,18 @@
 // site with the score the competitor review already trusts (detection
 // confidence 0.8 or more; competitive/extractSocialHandles.ts), or the
 // client's own profile came from its homepage links (source website).
+//
+// A client with no website has no site to link (Parure La Plee and Faranak,
+// 2 Dec 2026). Its own profile the web search found (source search, found
+// only under the brand's own name, competitive/detectHandles.ts) is
+// confirmed when the profile's name or handle is the brand's name
+// (name_and_search); without that rule such a profile was never read, and
+// its client had no posts to take a brief, pillars and competitors from.
 
 import type { ProfileRecord } from "./readers/types.ts";
 
 export type ConfirmReason =
-  | "entered_by_person" | "tracked_in_rivaliq" | "connected_in_sprout" | "links_brand_site" | "name_and_site_link"
+  | "entered_by_person" | "tracked_in_rivaliq" | "connected_in_sprout" | "links_brand_site" | "name_and_site_link" | "name_and_search"
   | "profile_not_found" | "private" | "not_a_page" | "name_differs" | "no_link_to_brand";
 
 export interface Confirmation {
@@ -43,6 +50,8 @@ export interface ConfirmInput {
   foundOnSite: boolean;
   brand: { name: string; website: string | null };
   handle: string;
+  /** The client's own profile (competitor_id null), not a competitor's. */
+  own?: boolean;
   /** The profile's own record; null when the read found none. */
   record: ProfileRecord | null;
 }
@@ -68,6 +77,10 @@ export function confirmProfile(i: ConfirmInput): Confirmation {
   if (linksSite(r, i.brand.website)) return { confirmed: true, reason: "links_brand_site" };
   if (i.foundOnSite) {
     return nameMatches(i.brand.name, r.name, i.handle) ? { confirmed: true, reason: "name_and_site_link" } : { confirmed: false, reason: "name_differs" };
+  }
+  // The client has no website to link: its own profile the search found under its name stands on the name.
+  if (i.own && i.source === "search" && !siteHost(i.brand.website)) {
+    return nameMatches(i.brand.name, r.name, i.handle) ? { confirmed: true, reason: "name_and_search" } : { confirmed: false, reason: "name_differs" };
   }
   return { confirmed: false, reason: "no_link_to_brand" };
 }

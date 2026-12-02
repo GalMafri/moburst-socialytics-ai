@@ -44,12 +44,12 @@ import { listBrandPosts, MAX_POST_PAGES, POSTS_YEAR_DAYS } from "../sprout/posts
 import { searchWebsite, searchWebsiteByName, statedWebsite, webReader } from "../sprout/website.ts";
 import { fetchSiteHtml, LOGO_MARKS_RULE, logoFilesOnPage, logoOnPage, normalizeWebsite, ownMarksOnPage, ResearchError, researchBrand, standaloneSvg, type PageMark } from "../brand/research.ts";
 import { briefFromStrategyDoc, derivePillars, isGenericPillars, pageEvidence, PillarsError, type PillarClient, type PillarPost } from "../brand/pillars.ts";
-import { fetchSiteText, identifyCompetitors, IdentifyError } from "../competitive/identify.ts";
+import { fetchSiteText, identifyCompetitors, IdentifyError, proposeMoreCompetitors } from "../competitive/identify.ts";
 import { detectCompetitorHandles, findBrandProfiles } from "../competitive/detectHandles.ts";
 import { confirmDraftSet } from "../competitive/confirmSet.ts";
-import { swapUnreadableCompetitors } from "../competitive/competitorSwap.ts";
+import { swapUnreadableCompetitors, type MoreRecord } from "../competitive/competitorSwap.ts";
 import { scrapeMarkdown, searchWeb } from "../net/firecrawl.ts";
-import { followerMarkets, pageOf, runSocialRead, socialResult, socialVersionKey, topPostsText } from "./socialRead.ts";
+import { followerMarkets, pageOf, publicReadsOf, runSocialRead, socialResult, socialVersionKey, topPostsText } from "./socialRead.ts";
 import { liveSocialIO } from "./socialIO.ts";
 import { linksTo, siteLinkSet } from "./siteLinks.ts";
 import { matchProfiles, ONE_PER_NETWORK_RULE, ownPerNetwork, parkedReason, parkingNetwork, platformsOf, profileKeyOf, profileListKey, siteProfileLinks, type OwnRow, type ProfileMatch, type SproutProfile } from "./accounts.ts";
@@ -161,6 +161,7 @@ export const deps = {
   searchWeb: (cost: CostContext, query: string) => searchWeb(cost, query),
   socialIO: () => liveSocialIO(),
   identifyCompetitors,
+  proposeMoreCompetitors,
   detectCompetitorHandles,
   findBrandProfiles,
   confirmDraftSet,
@@ -1641,13 +1642,20 @@ export const STEPS: Record<string, StepDef> = {
   // socialRead.ts): logo, brand, location, regions and languages when the
   // evidence moves, and the scored posts the brief, pillars, competitors and
   // design references read. A quiet week is one Sprout read and no write.
+  // A client with no Sprout account and no website reads instead the posts
+  // its own public profiles' weekly reads stored (social-read; Parure La
+  // Plee, 2 Dec 2026), keyed on when each was last read, so the brief,
+  // pillars and competitors come from them.
   social_read: {
     policy: { refreshDays: 7, recheckDays: 7 },
     async inputs(db, client) {
       const ids = (await activeProfiles(db, client.id)).map((p) => p.id);
-      return ids.length ? `profiles:${ids.join(",")}|look:${str(client.look_since)}` : null;
+      if (ids.length) return `profiles:${ids.join(",")}|look:${str(client.look_since)}`;
+      if (siteKey(client.website_url)) return null;
+      const reads = await publicReadsOf(db, String(client.id));
+      return reads.length ? `public:${reads.map((r) => `${r.id}@${r.last_read_at}`).join(",")}|look:${str(client.look_since)}` : null;
     },
-    run: (db, client, { rows, by }) => runSocialRead(db, client, { rows, by }, deps.socialIO()),
+    run: (db, client, { rows, by }) => runSocialRead(db, client, { rows, by }, deps.socialIO(), { publicPosts: !siteKey(client.website_url) }),
   },
 
   // The client's voice profile checked against what a voice is built from, and built again only
@@ -1879,6 +1887,9 @@ export const STEPS: Record<string, StepDef> = {
   // set a person chose or edited (confirmed_by set) is never swapped: the step
   // has no input for it. The place keeps passing to the next proposed company
   // until one can be read or none is left; one swapped out never comes back.
+  // When none is left, more companies are proposed for the client with the
+  // same identification (paid, competitors.identify) and added to the set,
+  // at most once in 30 days per set; the result keeps when (more).
   competitor_swap: {
     policy: { refreshDays: 1 },
     async inputs(db, client, rows) {
@@ -1888,9 +1899,21 @@ export const STEPS: Record<string, StepDef> = {
       if (await chosenFromPostsAgain(db, client, rows, set)) return null;
       return `${set.id}`;
     },
-    async run(db, client, { by }) {
-      const result = await swapUnreadableCompetitors(db, client.id, deps.now(), (c) => deps.detectCompetitorHandles(db, [c], { by: by ?? { actor: "schedule" } }));
-      return { status: "done", result: { ...result } };
+    async run(db, client, { rows, by }) {
+      const last = ((rows.get("competitor_swap")?.result as Record<string, unknown> | null | undefined)?.more ?? null) as MoreRecord | null;
+      const result = await swapUnreadableCompetitors(db, client.id, deps.now(), (c) => deps.detectCompetitorHandles(db, [c], { by: by ?? { actor: "schedule" } }), {
+        last,
+        // The identification the competitors step runs: with no website, the top posts' text where the homepage's would be and the followers' countries as markets.
+        async ask(setId, exclude) {
+          const site = siteKey(client.website_url);
+          const social = socialResult(rows);
+          const markets = site ? [] : followerMarkets(social);
+          const made = await deps.proposeMoreCompetitors(db, markets.length ? { ...client, geo: markets.join(",") } : client, setId, stepCost(client, "competitors.identify", { by }),
+            { exclude, ...(site ? {} : { postsText: topPostsText(social) }) });
+          return made.added;
+        },
+      });
+      return { status: "done", result: { ...result, more: result.more ?? last ?? null } };
     },
   },
 
