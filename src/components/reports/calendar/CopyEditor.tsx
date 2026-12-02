@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { SummaryPoints } from "@/components/ui/prose";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2, Pencil, RefreshCw } from "lucide-react";
@@ -365,12 +366,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
               </Button>
             </div>
           )}
-          {displayVisual && (
-            <p className="text-base text-muted-foreground leading-relaxed">
-              <span className="font-medium text-foreground">Visual: </span>
-              {displayVisual}
-            </p>
-          )}
+          {displayVisual && <PanelPoints title="Visual" text={displayVisual} />}
           {clientId && (
             <div className="flex items-center gap-2 flex-wrap">
               <Button
@@ -384,15 +380,28 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
               </Button>
             </div>
           )}
-          {post.rationale && (
-            <p className="text-base text-muted-foreground leading-relaxed">
-              <span className="font-medium text-foreground">Idea: </span>
-              {post.rationale}
-            </p>
-          )}
+          {post.rationale && <PanelPoints title="Idea" text={post.rationale} />}
           <PostReason reasons={(post as { _reasons?: Reason[] })._reasons} />
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The post's visual direction and its idea, each under its own heading and
+ * read as points (UI pass, 2 Dec 2026: "long walls of rationale / visual
+ * direction text"). Both were one grey paragraph after an inline "Visual:" or
+ * "Idea:" label. The first sentence now leads and each sentence after it is a
+ * point (SummaryPoints, as the report summaries read); the words are the
+ * plan's, unchanged.
+ */
+function PanelPoints({ title, text }: { title: string; text: string }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="glass-inner p-inner space-y-2">
+      <p id={id} className="t-h4">{title}</p>
+      <SummaryPoints items={[{ text }]} />
+    </section>
   );
 }

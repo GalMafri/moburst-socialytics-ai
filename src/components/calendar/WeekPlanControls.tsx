@@ -118,7 +118,7 @@ export function ReviseWeekDialog({ plan, open, onOpenChange, onRequested }: { pl
 /** Where a planning or a revision stands: waiting for a run, then the run writing. */
 function PlanSteps({ steps }: { steps: PlanStep[] }) {
   return (
-    <ol className="flex items-center gap-1.5" aria-label="Progress">
+    <ol className="flex flex-wrap items-center gap-1.5" aria-label="Progress">
       {steps.map((s) => (
         <li
           key={s.label}
@@ -198,7 +198,7 @@ export function WeekPlanBand({ plan, today, canAct, hasPosts, onChanged }: {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div role="status" className="flex flex-wrap items-center gap-2">
           <StatusPill tone="accent" icon={<Loader2 className="animate-spin" aria-hidden />}>{view.line}</StatusPill>
-          {view.kind === "revising" && view.note && <p className="t-label max-w-[28ch] truncate" title={view.note}>"{view.note}"</p>}
+          {view.kind === "revising" && view.note && <p className="t-label max-w-[60ch] break-words">"{view.note}"</p>}
           <PlanSteps steps={view.steps} />
         </div>
         {canAct && canStop(plan) && (
@@ -214,8 +214,9 @@ export function WeekPlanBand({ plan, today, canAct, hasPosts, onChanged }: {
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span role="status">
-          <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />} title={view.line} className="max-w-[36ch]">
-            <span className="truncate">{view.line}</span>
+          {/* The line wraps rather than ending in an ellipsis: it is the week's status in words. */}
+          <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />} className="whitespace-normal">
+            {view.line}
           </StatusPill>
         </span>
         {(revisable || removable) && (

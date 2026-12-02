@@ -75,7 +75,7 @@ function PostActions({ postId, clientId, date, onDone }: Props) {
         <PopoverTrigger asChild>
           <Button size="sm" variant="ghost" className="h-8 px-2" aria-label="Move to another date"><CalendarClock className="h-3.5 w-3.5 mr-1.5" />Move</Button>
         </PopoverTrigger>
-        <PopoverContent className="w-64 space-y-2" align="end">
+        <PopoverContent className="w-64 max-w-[calc(100vw-2rem)] space-y-2" align="end" collisionPadding={16}>
           <p className="t-label">Move to</p>
           <Input type="date" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="New date" />
           <Button size="sm" className="w-full" onClick={move} disabled={moving || !moveTo || moveTo === date}>

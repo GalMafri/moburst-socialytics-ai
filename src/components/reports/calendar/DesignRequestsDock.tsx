@@ -138,7 +138,7 @@ function WeekDockCard({ requests, progress, onOpen, onDismiss }: { requests: Des
         </div>
         <div className="flex-1 min-w-0">
           <p className="t-h4">{!done ? "Designing this week's posts" : all ? "This week's posts are designed" : `${progress.ready} of ${progress.total} posts designed`}</p>
-          <p className="t-label tracking-[-0.2px] truncate mt-0.5">{done && !all ? `${progress.total - progress.ready} not designed yet` : `${progress.ready} of ${progress.total} ready`}</p>
+          <p className="t-label tracking-[-0.2px] break-words mt-0.5">{done && !all ? `${progress.total - progress.ready} not designed yet` : `${progress.ready} of ${progress.total} ready`}</p>
         </div>
         {done && (
           <button type="button" onClick={onDismiss} aria-label="Dismiss" className="shrink-0 rounded-full p-1 text-[#b1b7c1] hover:text-white hover:bg-[rgba(255,255,255,0.06)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -177,7 +177,7 @@ function DockCard({ request, isStaff, onOpen, onDismiss }: { request: DesignRequ
           <p className="t-h4">
             {ready ? stageLine(request, isStaff) : preparing ? `Preparing your ${nounOf(request)}` : stageLine(request, isStaff)}
           </p>
-          <p className="t-label tracking-[-0.2px] truncate mt-0.5">{postLabel(request)}</p>
+          <p className="t-label tracking-[-0.2px] break-words mt-0.5">{postLabel(request)}</p>
         </div>
         {!preparing && (
           <button type="button" onClick={onDismiss} aria-label="Dismiss" className="shrink-0 rounded-full p-1 text-[#b1b7c1] hover:text-white hover:bg-[rgba(255,255,255,0.06)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">

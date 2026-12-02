@@ -19,7 +19,7 @@ export function ClientPicker({ value, week }: { value: string; week: string }) {
   const { data: clients = [] } = useActiveClients("id, name");
   return (
     <Select value={value} onValueChange={(v) => navigate(v === ALL_CLIENTS ? `/calendar?week=${week}` : `/clients/${v}/calendar?week=${week}`)}>
-      <SelectTrigger className="w-[220px]" aria-label="Client"><SelectValue placeholder="Client" /></SelectTrigger>
+      <SelectTrigger className="w-auto min-w-[220px] max-w-full [&>span]:line-clamp-none" aria-label="Client"><SelectValue placeholder="Client" /></SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL_CLIENTS}>All clients</SelectItem>
         {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}

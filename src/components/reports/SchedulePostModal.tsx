@@ -356,7 +356,7 @@ export function SchedulePostModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Send className="h-4 w-4" /> Send to Sprout
@@ -383,7 +383,7 @@ export function SchedulePostModal({
             )}
 
             {autoSelected && selectedProfile && (
-              <div className="flex items-center gap-2 rounded-md border bg-[rgba(255,255,255,0.03)] px-3 py-2 t-body">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border bg-[rgba(255,255,255,0.03)] px-3 py-2 t-body">
                 <span className="font-medium">{selectedProfile.name || selectedProfile.native_name || "Profile"}</span>
                 <Badge variant="secondary" className="t-label">{platformName(selectedProfile.network_type)}</Badge>
                 <span className="ml-auto t-secondary">The client's {platformName(post?.platform)} account</span>
@@ -410,7 +410,7 @@ export function SchedulePostModal({
             )}
           </div>
 
-          <RadioGroup value={mode} onValueChange={(v) => setMode(v === "now" ? "now" : "schedule")} className="flex items-center gap-6">
+          <RadioGroup value={mode} onValueChange={(v) => setMode(v === "now" ? "now" : "schedule")} className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div className="flex items-center gap-2">
               <RadioGroupItem value="now" id="send-now" />
               <Label htmlFor="send-now" className="t-body font-normal">Send to Sprout now</Label>
@@ -422,7 +422,7 @@ export function SchedulePostModal({
           </RadioGroup>
 
           <p className="t-secondary">It arrives in Sprout as a draft. Approve it there to post it.</p>
-          {mode === "schedule" && <div className="grid grid-cols-2 gap-3">
+          {mode === "schedule" && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="schedule-date" className="flex items-center gap-1"><Calendar className="h-3 w-3" aria-hidden="true" /> Date</Label>
               <Input id="schedule-date" type="date" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} />
@@ -475,7 +475,8 @@ export function SchedulePostModal({
           )}
         </div>
 
-        <DialogFooter className="gap-2 sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-3 border-t border-[rgba(255,255,255,0.08)] bg-[rgba(10,11,15,0.94)] [backdrop-filter:blur(60px)_saturate(1.4)]">
+        {/* Cancel and Send stay at the bottom of the dialog while the copy and media scroll. */}
+        <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={() => void handleSend()} disabled={scheduling || !ready}>
             {scheduling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}

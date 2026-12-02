@@ -19,13 +19,14 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
 afterEach(cleanup);
 
 describe("the copy editor's idea line", () => {
-  it("starts with Idea: like the Visual line, and holds no emoji", () => {
+  // UI pass, 2 Dec 2026: each is a section under its own heading, read as points, in the same shape.
+  it("sits under an Idea heading like the Visual one, and holds no emoji", () => {
     const post = { _calendarPostKey: "post:p1", platform: "Instagram", format: "Single image", copy: "Join us Friday.", date_label: "2026-11-05", visual_direction: "A bright studio shot", rationale: "Fridays get the most saves." };
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={qc}><CopyEditor post={post} clientId="c1" brand="Pay The Pyper" /></QueryClientProvider>);
-    const visual = screen.getByText("Visual:").parentElement!;
-    const idea = screen.getByText("Idea:").parentElement!;
-    expect(idea.textContent).toBe("Idea: Fridays get the most saves.");
+    const visual = screen.getByRole("region", { name: "Visual" });
+    const idea = screen.getByRole("region", { name: "Idea" });
+    expect(idea.textContent).toBe("IdeaFridays get the most saves.");
     expect(idea.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
     expect(idea.tagName).toBe(visual.tagName);
     expect(idea.className).toBe(visual.className);

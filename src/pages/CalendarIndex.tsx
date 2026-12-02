@@ -90,7 +90,7 @@ export default function CalendarIndex() {
           <div className="grid gap-inner sm:grid-cols-2 lg:grid-cols-3 stagger-children">
             {mine.map((c) => (
               <ClickableCard key={c.id} className="hover-lift" ariaLabel={`Open the calendar for ${c.name}`} onClick={() => navigate(`/clients/${c.id}/calendar`)}>
-                <CardContent className="t-h4 truncate">{c.name}</CardContent>
+                <CardContent className="t-h4 break-words">{c.name}</CardContent>
               </ClickableCard>
             ))}
           </div>

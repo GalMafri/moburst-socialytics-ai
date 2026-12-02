@@ -132,14 +132,25 @@ describe("model-written passages are read as short paragraphs", () => {
   });
 });
 
+// Since #107 the shared pop-up (ui/dialog.tsx, ui/sheet.tsx) scrolls inside
+// itself and pins its DialogFooter / SheetFooter to the bottom edge, so a
+// pop-up keeps its buttons in view by putting them in that footer, not by
+// repeating a class string of its own.
 describe("pop-ups keep their buttons in view", () => {
+  it("the shared pop-up scrolls inside itself and pins its footer", () => {
+    for (const path of ["src/components/ui/dialog.tsx", "src/components/ui/sheet.tsx"]) {
+      const text = source(path);
+      expect(text).toMatch(/overflow-y-auto/);
+      expect(text).toMatch(/Footer = [^\n]*\n[^\n]*POPUP_FOOTER/);
+    }
+    expect(source("src/components/ui/dialog.tsx")).toMatch(/POPUP_FOOTER =\s*"sticky !-bottom-6/);
+  });
+
   it.each([
     "src/components/strategy/EditSheet.tsx",
     "src/components/competitive/SuggestionEditor.tsx",
     "src/components/reports/SchedulePostModal.tsx",
-  ])("%s has a sticky footer inside a scrolling body", (path) => {
-    const text = source(path);
-    expect(text).toMatch(/overflow-y-auto/);
-    expect(text).toMatch(/Footer className="[^"]*sticky bottom-0/);
+  ])("%s keeps its actions in the shared, pinned footer", (path) => {
+    expect(source(path)).toMatch(/<(Dialog|Sheet)Footer\b/);
   });
 });

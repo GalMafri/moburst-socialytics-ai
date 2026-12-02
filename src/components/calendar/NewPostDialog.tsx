@@ -15,7 +15,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { sendQuietly, writeResendable } from "@/lib/quietSend";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -202,13 +202,16 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
             <Label htmlFor="new-post-idea">Idea</Label>
             <Textarea id="new-post-idea" rows={4} value={idea} onChange={(e) => setIdea(e.target.value)} placeholder="For example: our new guide on measuring visibility in AI answers" />
           </div>
+          {!ready && !busy && <p className="t-secondary">A date, a platform and the idea are needed to write the post.</p>}
+          {notAdded && <p role="status" className="t-secondary">Not on the calendar yet. The date, platform and idea are kept here.</p>}
+        </div>
+        {/* Held at the bottom of the dialog while the fields scroll (the shared DialogFooter). */}
+        <DialogFooter>
           <Button className="w-full" onClick={create} disabled={busy || !ready}>
             {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
             {busy ? "Writing the post…" : "Add to calendar"}
           </Button>
-          {!ready && !busy && <p className="t-secondary">A date, a platform and the idea are needed to write the post.</p>}
-          {notAdded && <p role="status" className="t-secondary">Not on the calendar yet. The date, platform and idea are kept here.</p>}
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

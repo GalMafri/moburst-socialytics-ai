@@ -12,7 +12,7 @@ import { Hint } from "@/components/ui/hint";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Expand, Loader2, RefreshCw, Sparkles, ThumbsDown, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -331,11 +331,13 @@ export function FeedbackDialog({ open, isCurrent, noun, line, onOpenChange, onSu
             </div>
           )}
           {sent && !busy && line && <NotYet>{line}</NotYet>}
+        </div>
+        <DialogFooter>
           <Button className="w-full" onClick={submit} disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ThumbsDown className="h-4 w-4 mr-2" />}
             Send feedback
           </Button>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
