@@ -42,6 +42,8 @@ import { ReportActions } from "@/components/reports/ReportActions";
 import { ExportPdfButton } from "@/components/reports/ExportPdfButton";
 import { ReportDecks } from "@/components/reports/ReportDecks";
 import { Prose, SummaryPoints } from "@/components/ui/prose";
+import { PostCaption } from "@/components/reports/PostCaption";
+import { BasedOn } from "@/components/reports/BasedOn";
 import { Section, SectionNav } from "@/components/ui/section";
 import { RankedBars } from "@/components/ui/bars";
 import { ChangeCards } from "@/components/competitive/ChangeCards";
@@ -176,7 +178,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 function TileStat({ value, label, exact }: { value: string; label: string; exact?: string }) {
   return (
     <div className="min-w-0">
-      <p className="t-h1 tabular-nums truncate" title={exact && exact !== value ? exact : undefined}>{value}</p>
+      <p className="t-h1 tabular-nums break-words" title={exact && exact !== value ? exact : undefined}>{value}</p>
       <p className="t-secondary">{label}</p>
     </div>
   );
@@ -335,8 +337,6 @@ export default function CompetitiveReportView() {
   const heldRuns = report ? heldRunsOfPeriod(report as any, periodRuns as any[]) : 1;
   const newerRow = report ? newerRowOfPeriod(report as any, periodRuns as any[]) : false;
   const recovery = competitiveRecovery(report?.report_data, isMoburstStaff, report?.created_at, heldRuns, { durationMinutes: report?.duration_minutes, newerRow });
-  // A data source is named to staff in a tooltip only. Text on the page prints in the exported PDF the client receives, so it names no source for anyone.
-  const vendor = (staffText: string, clientText: string) => (isMoburstStaff ? staffText : clientText);
   // A report made from the public profile reads compares engagements per post per 1,000 followers (rateFormat.ts);
   // every other report keeps its percent per impression. It has no impressions at all.
   const basis = basisOf(rd);
@@ -586,7 +586,7 @@ export default function CompetitiveReportView() {
     <div key={key} data-pdf-unit className="glass-inner p-4 space-y-2.5 h-full flex flex-col">
       {p.authorship === "collaboration" && <Badge variant="secondary" className="self-start">Company collaboration</Badge>}
       <PostVisual url={p.url} image={p.image} preview={p.url ? previews[p.url] : null} mediaType={p.media_type} platform={p.channel} maxHeight="26rem" />
-      <p className={`t-body line-clamp-2 min-h-[3rem] whitespace-pre-line ${p.text ? "" : "text-[#b1b7c1]"}`}>{p.text ? cleanText(p.text) : (normalizePlatform(p.channel) === "x" || normalizePlatform(p.channel) === "twitter" ? "X posts arrive without a caption or link." : "No caption provided.")}</p>
+      <PostCaption text={p.text ? cleanText(p.text) : ""} empty={normalizePlatform(p.channel) === "x" || normalizePlatform(p.channel) === "twitter" ? "X posts arrive without a caption or link." : "No caption provided."} />
       {/* Ranked by engagements, so that number leads; the rate is engagements
           divided by the impressions (or views) shown beside it, or not shown. */}
       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
@@ -603,7 +603,7 @@ export default function CompetitiveReportView() {
           <span title="Likes and reactions · comments · shares">{fmt(p.applause || 0)} likes · {fmt(p.conversation || 0)} comments · {fmt(p.amplification || 0)} shares</span>
         ) : <span />}
         <span className="flex items-center gap-2">
-          {p.likely_boosted && <Badge variant="secondary" title={vendor("RivalIQ estimates this Facebook post was paid promotion", "Estimated to be paid promotion on Facebook")}>Likely boosted</Badge>}
+          {p.likely_boosted && <Badge variant="secondary" title="Estimated to be paid promotion on Facebook">Likely boosted</Badge>}
           {formatDate(p.created ? String(p.created).slice(0, 10) : null)}
         </span>
       </div>
@@ -686,7 +686,7 @@ export default function CompetitiveReportView() {
               {period && <Chip>{period}{rd.period?.days ? ` · ${rd.period.days} days` : ""}</Chip>}
               {/* Sources and the tracking setup's name are for the account team,
                   and stay out of a PDF they export for the client. */}
-              {isMoburstStaff && rd.landscape?.name && <span data-print="hide"><Chip>{rd.source === "public" ? "Public profiles" : `RivalIQ · ${landscapeLabel(rd.landscape.name)}`}</Chip></span>}
+              {isMoburstStaff && rd.landscape?.name && <span data-print="hide"><Chip>{rd.source === "public" ? "Public profiles" : `Competitor tracking · ${landscapeLabel(rd.landscape.name)}`}</Chip></span>}
               {isMoburstStaff && companies.some((c: Company) => c.linkedin_metrics) && <span data-print="hide"><Chip>LinkedIn collected</Chip></span>}
               {effectivePlat !== "all" && <Chip>{platformLabel(effectivePlat)} only</Chip>}
             </div>
@@ -870,7 +870,7 @@ export default function CompetitiveReportView() {
                       ) : (
                         // Compact figures: "3,044,225" ran straight out of a
                         // third of a card. The exact number is on the tile.
-                        <div className="grid grid-cols-3 gap-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                           <TileStat value={String(b.post_count)} label="Tracked posts" />
                           <TileStat value={String(b.cadence_per_week)} label="Posts / week" />
                           {b.engagement_rate_avg != null && <TileStat value={rate(b.engagement_rate_avg)} label={rateShort} />}
@@ -916,34 +916,30 @@ export default function CompetitiveReportView() {
             {breakdownRows.length > 0 && (
               <Card>
                 <CardContent className="pt-5">
-                  <div className="overflow-x-auto">
-                    <table data-pdf-unit className="w-full border-collapse">
-                      <thead>
-                        <tr>
-                          <th className="t-subhead text-left align-bottom pb-3 pr-6 w-[92px]"><span className="sr-only">Dimension</span></th>
-                          {ordered.map((c) => (
-                            <th key={c.company_id} className="text-left align-bottom pb-3 pr-6 last:pr-0 min-w-[240px]">
-                              <span className="t-body font-semibold text-white" title={c.name}>{displayCompanyName(c.name)}</span>
-                              {c.is_client && <span data-pdf-client-label className="t-label !text-[#b9e045] ml-2">client</span>}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {breakdownRows.map((row) => (
-                          <tr key={row.label} className="border-t border-[rgba(255,255,255,0.06)] align-top">
-                            <th scope="row" className="t-subhead text-left py-4 pr-6">
-                              {row.label}
-                            </th>
-                            {ordered.map((c) => (
-                              <td key={c.company_id} className="t-body py-4 pr-6 last:pr-0 min-w-[240px]">
-                                {row.valueFor(c.name) ? nameifyDomains(row.valueFor(c.name)!) : <span className="t-label">{NO_DATA}</span>}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {/* A row per company and a column per dimension, so the
+                      grid is as wide as the window however many companies
+                      the report tracks. It was a table with a 240px column
+                      per company, which scrolled sideways at 1280 with five
+                      of them (Lital, 2 Dec 2026). On a phone each company is
+                      a block with its dimensions under it. */}
+                  <div data-testid="breakdown-grid" className="divide-y divide-[rgba(255,255,255,0.06)]" style={{ ["--breakdown-cols" as string]: breakdownRows.length }}>
+                    {ordered.map((c) => (
+                      <div key={c.company_id} data-pdf-unit className="grid gap-4 py-5 first:pt-0 last:pb-0 lg:gap-8 lg:[grid-template-columns:minmax(0,160px)_repeat(var(--breakdown-cols),minmax(0,1fr))]">
+                        <p className="t-h4 break-words">
+                          {displayCompanyName(c.name)}
+                          {c.is_client && <span data-pdf-client-label className="t-label !text-[#b9e045] ml-2">client</span>}
+                        </p>
+                        {breakdownRows.map((row) => {
+                          const value = row.valueFor(c.name);
+                          return (
+                            <div key={row.label} className="min-w-0 space-y-1">
+                              <p className="t-subhead">{row.label}</p>
+                              {value ? <Prose text={value} cards={false} /> : <p className="t-label">{NO_DATA}</p>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
                 </CardContent>
               </Card>
@@ -1122,13 +1118,14 @@ export default function CompetitiveReportView() {
                           </div>
                         </div>
                       </div>
-                      {shown.why_it_matters && <p className="t-body">{nameifyDomains(shown.why_it_matters)}</p>}
+                      {shown.why_it_matters && <Prose text={nameifyDomains(shown.why_it_matters)} cards={false} />}
                       {shown.suggested_play && (
-                        <div className="glass-accent p-inner t-body">
-                          <span className="font-semibold">Proposed test: </span>{nameifyDomains(shown.suggested_play)}
+                        <div className="glass-accent p-inner space-y-1.5">
+                          <p className="t-subhead">Proposed test</p>
+                          <Prose text={nameifyDomains(shown.suggested_play)} cards={false} />
                         </div>
                       )}
-                      {g.based_on && <p className="t-secondary">Based on {g.based_on}.</p>}
+                      {g.based_on && <BasedOn text={g.based_on} />}
                       {isMoburstStaff && (
                         <div data-print="hide" className="flex items-center gap-2 pt-1">
                           <Button size="sm" variant={v === "up" ? "default" : "outline"} onClick={() => castVote(g, "up")} aria-pressed={v === "up"}>
@@ -1207,7 +1204,7 @@ export default function CompetitiveReportView() {
                     <div key={i} data-pdf-unit className="glass-inner p-4 space-y-3">
                       <p data-pdf-heading className="t-h3 pb-3 border-b border-[rgba(255,255,255,0.08)]" title={w.competitor}>{displayCompanyName(w.competitor)}</p>
                       {/* The pattern is the claim, and the only prose here. */}
-                      <p className="t-body text-white leading-[1.55] pt-0.5">{w.pattern}</p>
+                      <Prose text={w.pattern} cards={false} className="pt-0.5" />
                       {/* The proof, as the numbers rather than a paragraph
                           reciting them. The analysis used to write out "hit
                           41,317 engagements … 3,000 comments … 261 shares" for

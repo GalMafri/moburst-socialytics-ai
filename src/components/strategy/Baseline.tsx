@@ -16,10 +16,11 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PlatformBadge } from "@/lib/platform-config";
 import { displayCompanyName } from "@/lib/companyName";
-import { basisChip, COMPARABLE_MIN_POSTS, figure, percentOf, rateLabel, type PagePlatform } from "@/lib/strategyView";
+import { basisChip, COMPARABLE_MIN_POSTS, figure, percentOf, rateLabel, textLines, type PagePlatform } from "@/lib/strategyView";
 import { metricWords, type Goal } from "../../../supabase/functions/_shared/strategy/sections";
 import type { PlatformFigures } from "../../../supabase/functions/_shared/strategy/basis";
 import { latestCompetitorSet, selectedCompetitors } from "../../../supabase/functions/_shared/strategy/competitorSet";
+import { TextLines } from "./TextLines";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
 
 const nameKey = (name: string) => displayCompanyName(name).trim().toLowerCase();
@@ -157,7 +158,7 @@ export function Measures({ platforms, goals, ...props }: SectionProps & { platfo
               <p className="t-subhead pt-1.5">The team's measures</p>
               <div className="flex items-center gap-2"><EditedChip e={e} /><EditButton e={e} label="the measures" /></div>
             </div>
-            <p className="t-read whitespace-pre-line">{text}</p>
+            <TextLines lines={textLines(text)} />
           </div>
         )}
       </div>

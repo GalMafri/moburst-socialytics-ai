@@ -475,7 +475,7 @@ export function SchedulePostModal({
           )}
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="gap-2 sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-3 border-t border-[rgba(255,255,255,0.08)] bg-[rgba(10,11,15,0.94)] [backdrop-filter:blur(60px)_saturate(1.4)]">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={() => void handleSend()} disabled={scheduling || !ready}>
             {scheduling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}

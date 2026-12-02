@@ -161,8 +161,8 @@ describe("describeReport", () => {
 
 it('distinguishes pending collection from a completed collection with no returned posts, and says it is being redone', () => {
  const empty={aggregates:{companies:[{name:'Client',post_count:0,observed_post_count:0}]}};
- expect(competitiveRecovery({...empty,provider_status:2}).detail).toMatch(/not finished collecting/);
- expect(competitiveRecovery({...empty,provider_status:1}).detail).toMatch(/no posts/);
+ expect(competitiveRecovery({...empty,provider_status:2}).detail).toMatch(/not finished being collected/);
+ expect(competitiveRecovery({...empty,provider_status:1}).detail).toMatch(/No posts were found/);
  expect(competitiveRecovery(empty).detail).toContain('does not establish');
  for (const data of [{...empty,provider_status:2},empty,{quality_check:{reasons:['Different provider totals']}}]) expect(competitiveRecovery(data).title).toBe('Being redone');
  // Facts only: nothing asks anyone to retry or review, and the checks' own reasons stay out.

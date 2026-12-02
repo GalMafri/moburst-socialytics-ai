@@ -8,6 +8,7 @@ import { PlatformBadge } from "@/lib/platform-config";
 import { textLines } from "@/lib/strategyView";
 import type { AudienceValue, PositioningValue } from "../../../supabase/functions/_shared/strategy/sections";
 import { withoutNotNow } from "../../../supabase/functions/_shared/strategy/platforms";
+import { TextLines } from "./TextLines";
 import { EditButton, EditedChip, useSectionEdit, type SectionEditor, type SectionProps } from "./StrategySection";
 import { EditSheet } from "./EditSheet";
 
@@ -30,7 +31,7 @@ export function AudienceCard(props: SectionProps) {
   return (
     <article className="glass p-card space-y-4 min-w-0 break-inside-avoid" data-testid="strategy-audience">
       <CardHead title="Who we write for" e={e} />
-      {text ? <ul className="space-y-2">{text.map((l, i) => <li key={i} className="t-read">{l}</li>)}</ul> : (
+      {text ? <TextLines lines={text} /> : (
         <>
           <p className="t-h3">{v.who}</p>
           {!!v.wants?.length && (
@@ -59,7 +60,7 @@ export function PositioningCard(props: SectionProps) {
   return (
     <article className="glass p-card space-y-4 min-w-0 break-inside-avoid" data-testid="strategy-positioning">
       <CardHead title="Our position" e={e} />
-      {text ? <ul className="space-y-2">{text.map((l, i) => <li key={i} className="t-read">{l}</li>)}</ul> : (
+      {text ? <TextLines lines={text} /> : (
         <>
           <p className="t-h3">{v.statement}</p>
           {!!v.points?.length && (

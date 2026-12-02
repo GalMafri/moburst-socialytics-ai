@@ -118,7 +118,7 @@ it('says a time zone from the agency is the one most of the agency\'s clients us
 
 it('says why tracking waits as a plain fact', async () => {
   mount('competitors');
-  await infoSays('the competitors', "RivalIQ follows companies by their website, so tracking starts once the client's website is found.");
+  await infoSays('the competitors', "Tracking starts once the client's website is found.");
 });
 
 it('says how many posts with text the brief waits for, and when the time zone is not known yet', async () => {

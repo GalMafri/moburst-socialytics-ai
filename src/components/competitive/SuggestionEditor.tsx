@@ -147,7 +147,7 @@ export function SuggestionEditor({ reportId, originalGap, shown, edited, onSave,
             {pending === "reset" && <p role="status" className="t-secondary">Still showing your edited wording. The report's wording is not back yet.</p>}
           </div>
 
-          <DialogFooter className="gap-2 sm:justify-between">
+          <DialogFooter className="gap-2 sm:justify-between sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-3 border-t border-[rgba(255,255,255,0.08)] bg-[rgba(10,11,15,0.94)] [backdrop-filter:blur(60px)_saturate(1.4)]">
             {edited ? (
               <Button variant="ghost" onClick={reset} disabled={saving || rewriting}>
                 <RotateCcw /> Back to the report's wording

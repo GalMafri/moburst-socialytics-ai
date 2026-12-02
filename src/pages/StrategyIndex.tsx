@@ -58,7 +58,7 @@ export default function StrategyIndex() {
                 <CardContent className="flex items-center gap-3">
                   <ClientLogo client={c} />
                   <div className="min-w-0">
-                    <div className="t-h4 truncate">{c.name}</div>
+                    <div className="t-h4 break-words">{c.name}</div>
                     {(written || row?.updating) && (
                       <div className="flex flex-wrap items-center gap-2 t-label">
                         {written && <span>Written {written}</span>}
