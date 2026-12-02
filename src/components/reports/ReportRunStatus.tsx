@@ -14,7 +14,8 @@ import type { ReportRunView } from "@/hooks/useReportRun";
  * runs reads as waiting for tracking too: the dispatch puts it there on its
  * next look (run-scheduled-jobs/dispatch.ts). `notCovered` is the one case
  * where tracking exists but does not hold the confirmed selection: the
- * request waits for the two to match.
+ * request waits for the two to match. A schedule's run that has not made its
+ * report yet says a report for its period is on its way (QA 2 Dec 2026, R1-01).
  */
 export function ReportRunStatus({ view, kind, tracked, notCovered }: { view: ReportRunView; kind: "monthly" | "competitive"; tracked?: boolean; notCovered?: boolean }) {
   const [now, setNow] = useState(Date.now);
@@ -26,6 +27,16 @@ export function ReportRunStatus({ view, kind, tracked, notCovered }: { view: Rep
   if (view.state === "idle" || view.state === "ready") return null;
   const range = "range" in view && view.range ? formatRange(view.range) : "";
   const untracked = kind === "competitive" && tracked === false;
+  if (view.state === "scheduled") {
+    return <div className="space-y-4 text-center" role="status">
+      <div className="flex items-center justify-center gap-2">
+        <Clock className="h-5 w-5" aria-hidden />
+        <span className="font-medium">The scheduled report for this period is on its way</span>
+      </div>
+      {range && <p className="t-secondary mx-auto">{range}</p>}
+      <p className="t-secondary mx-auto">It starts on its own and appears in report history when it is ready.</p>
+    </div>;
+  }
   if (view.state === "waiting" || (untracked && (view.state === "starting" || view.state === "again"))) {
     return <div className="space-y-4 text-center" role="status">
       <div className="flex items-center justify-center gap-2">

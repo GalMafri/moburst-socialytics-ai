@@ -136,6 +136,72 @@ export function withoutVendorsIn<T>(value: T, key = "", keep: readonly string[] 
 }
 
 /**
+ * Sentences that narrate the team's internal review of the competitive gaps:
+ * which gaps were endorsed or suppressed, the "suggested plays", the account
+ * team. The prompt uses those lists to steer the report, and a model sometimes
+ * wrote about them ("No gaps were endorsed this period, so recommendations
+ * address all three suggested plays"). Ordinary words stay: a creator's
+ * endorsement, reach a platform suppressed.
+ */
+const PROCESS_NOTE: readonly RegExp[] = [
+  /\baccount team\b/i,
+  /\bsuggested plays?\b/i,
+  /\b(?:endorsed|suppressed)_gaps\b/i,
+  /\b(?:un)?(?:endorsed|suppressed)\s+(?:competitive\s+)?(?:gaps?|plays?|suggestions?|opportunit(?:y|ies)|ideas?)\b/i,
+  /\b(?:gaps?|plays?|suggestions?|opportunit(?:y|ies))\b[^.!?]{0,40}?\b(?:were|was|been|is|are|got)\s+(?:not\s+)?(?:endorsed|suppressed)\b/i,
+  /\b(?:endorsed|suppressed|endorsement|suppression)\b[^.!?]{0,40}?\bby\s+(?:the|your|our)\s+team\b/i,
+  /\bthe team(?:'s)?\s+(?:has\s+|had\s+)?(?:endorsed|suppressed|endorsements?|suppressions?|review(?:ed)?)\b/i,
+];
+
+/**
+ * A client-facing text without the sentences that narrate the team's review
+ * (PROCESS_NOTE); "" when every sentence did. QA 2 Dec 2026, L3.
+ */
+export function withoutProcessNotes(text: string): string {
+  if (!PROCESS_NOTE.some((p) => p.test(text))) return text;
+  // Sentences with the space after each, so paragraphs keep their breaks.
+  const parts = text.split(/((?<=[.!?])\s+)/);
+  let out = "";
+  for (let i = 0; i < parts.length; i += 2) {
+    if (!PROCESS_NOTE.some((p) => p.test(parts[i]))) out += parts[i] + (parts[i + 1] ?? "");
+  }
+  return out.trim();
+}
+
+/** A monthly report's text as any reader sees it: no data vendor named, no sentence about the team's review. */
+export function clientText(text: string): string {
+  return withoutProcessNotes(withoutDataVendors(text));
+}
+
+/** Every narrative string through clientText; a string left empty leaves its list. */
+function clientTextIn<T>(value: T, key = ""): T {
+  if (typeof value === "string") return (NOT_NARRATIVE.has(key) ? value : clientText(value)) as T;
+  if (Array.isArray(value)) {
+    return value.map((v) => clientTextIn(v, key)).filter((v, i) => !(typeof v === "string" && !v && value[i])) as T;
+  }
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clientTextIn(v, k)])) as T;
+  return value;
+}
+
+/**
+ * The parts of a monthly report's analysis that are the model's prose about
+ * the period. The post copy it drafts (the content calendar) is the client's
+ * own voice and is left as written.
+ */
+const SOCIAL_PROSE = ["sprout_performance_analysis", "competitive_takeaways", "industry_trends_analysis", "tiktok_trends_analysis", "instagram_trends_analysis"];
+
+/**
+ * A monthly report's analysis as every reader shows it: its prose with no data
+ * vendor named and no sentence about the team's review of gaps (QA 2 Dec 2026,
+ * R1-06 and L3). Used by the report page for the parts it reads directly.
+ */
+export function clientSafeAnalysis<T>(aiAnalysis: T): T {
+  if (!aiAnalysis || typeof aiAnalysis !== "object" || Array.isArray(aiAnalysis)) return aiAnalysis;
+  const ai = aiAnalysis as Record<string, unknown>;
+  return { ...ai, ...Object.fromEntries(SOCIAL_PROSE.filter((k) => k in ai).map((k) => [k, clientTextIn(ai[k], k)])) } as T;
+}
+
+/**
  * What a piece of text rests on: the basis of each fact it cites, in the
  * order cited, skipping an id it doesn't know. Staff also see where each
  * fact's figures come from; a client never does.
@@ -166,21 +232,27 @@ export interface ShownSocial {
 
 /** A monthly report's summary, insights and recommendations as shown, from its analysis and its insights row. */
 export function shownSocial(aiAnalysis: unknown, row: ShownInsightsRow | null | undefined, opts: { staff?: boolean } = {}): ShownSocial {
-  const ai: Any = aiAnalysis && typeof aiAnalysis === "object" ? aiAnalysis : null;
+  // QA 2 Dec 2026, R1-06 and L3: every reader gets the report's prose with no
+  // data vendor named and no sentence about the team's review of gaps, as
+  // shownCompetitive does for the competitive report: staff export the PDF
+  // the client receives.
+  const ai: Any = aiAnalysis && typeof aiAnalysis === "object" ? clientSafeAnalysis(aiAnalysis) : null;
   const perf: Any = ai?.sprout_performance_analysis ?? {};
   const fields = row?.fields?.kind === "social" ? row.fields : null;
-  const word = (c: Cited): ShownText => ({ text: c.text, basedOn: basedOn(row?.facts, c.facts, opts.staff) });
+  const word = (c: Cited): ShownText => ({ text: clientText(c.text), basedOn: basedOn(row?.facts, c.facts, opts.staff) });
+  const said = (t: ShownText) => !!t.text;
   const ownSummary = typeof perf.month_over_month_summary === "string" && perf.month_over_month_summary.trim() ? perf.month_over_month_summary : null;
-  const summary = fields?.summary?.text ? word(fields.summary) : ownSummary ? { text: ownSummary, basedOn: "" } : null;
-  const insights = fields?.insights?.length ? fields.insights.map(word) : own(strings(perf.key_insights));
+  const fieldSummary = fields?.summary?.text ? word(fields.summary) : null;
+  const summary = fieldSummary?.text ? fieldSummary : ownSummary ? { text: ownSummary, basedOn: "" } : null;
+  const insights = fields?.insights?.length ? fields.insights.map(word).filter(said) : own(strings(perf.key_insights));
   // QA 22 Nov 2026 (P48-02): an answer with no recommendations ([] is truthy) leaves the report's own in place, as for insights.
-  const recommendations = fields?.recommendations?.length ? fields.recommendations.map(word) : own(strings(perf.pillar_alignment?.recommendations));
+  const recommendations = fields?.recommendations?.length ? fields.recommendations.map(word).filter(said) : own(strings(perf.pillar_alignment?.recommendations));
   const analysis = ai && fields
     ? {
       ...ai,
       sprout_performance_analysis: {
         ...perf,
-        ...(fields.summary?.text ? { month_over_month_summary: fields.summary.text } : {}),
+        ...(fieldSummary?.text ? { month_over_month_summary: fieldSummary.text } : {}),
         ...(fields.insights?.length ? { key_insights: insights.map((i) => i.text) } : {}),
         ...(fields.recommendations?.length ? { pillar_alignment: { ...(perf.pillar_alignment ?? {}), recommendations: recommendations.map((r) => r.text) } } : {}),
       },

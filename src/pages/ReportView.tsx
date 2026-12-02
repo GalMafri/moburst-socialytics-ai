@@ -8,7 +8,7 @@ import { StatCard, biggestMove, describeChange, DELTA_MIN_BASE, SHOWN_METRIC_KEY
 import { useQuery } from "@tanstack/react-query";
 import { useReportInsights } from "@/hooks/useReportInsights";
 import { THEME_WAIT_MS, useTrendThemes, useWaitedOut } from "@/hooks/useTrendThemes";
-import { readShownInsights, shownCompetitive, shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
+import { clientSafeAnalysis, readShownInsights, shownCompetitive, shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
 import { supabase } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { StatGrid } from "@/components/ui/stat-card";
@@ -63,6 +63,7 @@ import { PostVisual, postType, usePostPreviews, type PostPreview } from "@/compo
 import { useInsightFeedback } from "@/hooks/useInsightFeedback";
 import { measuredEngagements } from "@/lib/trendEngagement";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
+import { newestReadyReport } from "../../supabase/functions/_shared/competitive/reportEvidence";
 import { Prose, SummaryPoints } from "@/components/ui/prose";
 import { PostCaption } from "@/components/reports/PostCaption";
 import { BasedOn } from "@/components/reports/BasedOn";
@@ -178,24 +179,40 @@ export default function ReportView() {
 
   const { verdictFor } = useInsightFeedback(report?.client_id);
 
-  // The latest competitive analysis (read with the report's own client id), so the overview can place this month
-  // against the field and surface the gaps the team decided to act on. Only
-  // one that passed the source checks: a held-back analysis is not shown here
-  // (the competitive tab says it is awaiting review), and its figures go
-  // through the same normalization as every other competitive screen. Its
-  // own query key, since CompetitiveSnapshot reads different columns.
+  // The competitive analysis this report was built with (read with the report's own client id), so the overview
+  // can place this month against the field and surface the gaps the team decided to act on. Only one that passed
+  // the source checks: a held-back analysis is not shown here (the competitive tab says it is awaiting review),
+  // and its figures go through the same normalization as every other competitive screen. Its own query key,
+  // since CompetitiveSnapshot reads different columns.
+  // QA 2 Dec 2026, R1-03: the analysis the run recorded on the report (report_data.competitive_report_id, none
+  // when it had none), never the client's newest one at viewing time. A report from before the run recorded it
+  // reads the newest ready analysis made by the time the report was, never a later one.
+  const rawBuilt: unknown = report?.report_data;
+  const builtRd = (Array.isArray(rawBuilt) ? rawBuilt[0] : rawBuilt) as Record<string, unknown> | null | undefined;
+  const builtWith = builtRd && typeof builtRd === "object" && "competitive_report_id" in builtRd ? builtRd.competitive_report_id : undefined;
+  const recorded: string | null | undefined = builtWith === undefined ? undefined : typeof builtWith === "string" && builtWith ? builtWith : null;
   const { data: latestCompetitive } = useQuery({
-    queryKey: ["competitive-latest-ready", report?.client_id],
+    queryKey: ["competitive-built-with", report?.client_id, report?.id, recorded ?? null, report?.created_at],
     queryFn: async () => {
-      // The newest one that passed its checks: a newer held run never hides an older ready one.
-      const { row: data } = await fetchNewestReadyCompetitive((from, to) => supabase
+      if (recorded === null) return null;
+      const complete = () => supabase
         .from("competitive_reports")
         .select("id, created_at, report_data")
         .eq("client_id", report!.client_id)
-        .eq("status", "complete")
-        .order("created_at", { ascending: false })
-        .order("id")
-        .range(from, to));
+        .eq("status", "complete");
+      let data: { id: string; created_at: string; report_data: unknown } | null;
+      if (recorded) {
+        const { data: rows, error } = await complete().eq("id", recorded).limit(1);
+        if (error) throw error;
+        data = newestReadyReport(rows);
+      } else {
+        // The newest one that passed its checks by then: a newer held run never hides an older ready one.
+        ({ row: data } = await fetchNewestReadyCompetitive((from, to) => complete()
+          .lte("created_at", report!.created_at)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .range(from, to)));
+      }
       if (!data) return null;
       // Read as every reader reads it: its insights where it has them, through the evidence limits (shownFields.ts).
       const insights = await readShownInsights(supabase, "competitive_reports", data.id);
@@ -283,7 +300,9 @@ export default function ReportView() {
 
   const sproutPerformance = rd?.sprout_performance || {};
   const monthComparison = sproutPerformance?.month_comparison || {};
-  const aiAnalysis = rd?.ai_analysis || {};
+  // QA 2 Dec 2026, R1-06 and L3: the parts of the analysis the page reads directly show what shownSocial shows:
+  // no data vendor named, no sentence about the team's review of gaps.
+  const aiAnalysis = clientSafeAnalysis(rd?.ai_analysis || {});
   const tiktokTrends = rd?.tiktok_trends || {};
   const instagramTrends = rd?.instagram_trends || {};
   // Which trends the report shows, read once for every part of it (reportTrends): the weeks whose Monday falls in
@@ -365,7 +384,9 @@ export default function ReportView() {
   // posts are seen nowhere else. The tab came off the newer ones (Social AI
   // sync, 18 Nov 2026), since the calendar is where the ideas live now.
   const hasContent = contentCalendar.length > 0;
-  const gammaUrl = report.gamma_url || rd?.gamma_url;
+  // QA 2 Dec 2026, R1-05: the link on the row, as Edit report saves it and every report list reads it; a cleared
+  // link shows no presentation (the run's own copy in report_data is never edited).
+  const gammaUrl = report.gamma_url || null;
 
   // Every recommendation that asks for a decision, gathered in one place and
   // tagged by where it came from. Competitor gaps the team endorsed come first.
@@ -519,7 +540,8 @@ export default function ReportView() {
           title={`${clientName}: monthly report`}
           description={
             <span className="flex items-center gap-2 flex-wrap">
-              <span>{formatRange(rd?.report_period?.current_month) || formatRange({ start: report.date_range_start, end: report.date_range_end })}</span>
+              {/* QA 2 Dec 2026, R1-05: the period on the row first, the one Edit report saves; the run's own copy only for a row without one. */}
+              <span>{formatRange({ start: report.date_range_start, end: report.date_range_end }) || formatRange(rd?.report_period?.current_month)}</span>
               <span className="opacity-50">·</span>
               <span>Generated {formatDate(report.created_at, { timeZone: clientContext.timezone })}</span>
               {countryNames(rd?.context?.geo) && (<><span className="opacity-50">·</span><span className="flex items-center gap-1"><Globe className="h-3.5 w-3.5" />{countryNames(rd.context.geo)}</span></>)}
@@ -823,7 +845,8 @@ function MetricsCards({ changes, previousMonth }: { changes: Record<string, any>
     { key: "comments", label: "Comments", icon: MessageCircle },
     { key: "shares", label: "Shares", icon: Share2 },
   ];
-  const fmt = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 10_000 ? `${(v / 1_000).toFixed(1)}K` : v.toLocaleString());
+  // QA 2 Dec 2026, R1-07: the tiles write a figure as the platform cards and bars do (1.97M, never 2.0M or 1000.0K).
+  const fmt = compactNumber;
   return (
     <StatGrid>
       {metrics.map(({ key, label, icon: Icon }) => {

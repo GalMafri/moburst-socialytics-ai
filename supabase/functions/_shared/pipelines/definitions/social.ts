@@ -147,11 +147,16 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
       need(ctx, "config"), need(ctx, "combined"), need(ctx, "prepared"), need(ctx, "normalized"), need(ctx, "sprout.aggregate"), need(ctx, "sprout.item"), need(ctx, KEPT.analysis),
       ctx.payloads.get<KeptTrends>(KEPT.trends),
     ]);
-    return generateRunSummary({
+    const summary = generateRunSummary({
       gamma: deck?.gamma ?? {}, presentation: deck?.presentation ?? {}, clientData: normalized, combined, config,
       sprout: aggregate.skipped ? null : stamped, ai: analysis, prepared, industryTrends: kept?.trends ?? null,
       startedAt: new Date(ctx.run.started_at), now: ctx.now(),
     });
+    // QA 2 Dec 2026, R1-03: the competitive analysis this report was built on
+    // (payloads.ts chose it), or none, so the report page shows that one and
+    // never a newer analysis the report was not written with.
+    const competitiveReportId = config?.body?.competitive_report_id;
+    return { ...summary, competitive_report_id: typeof competitiveReportId === "string" && competitiveReportId ? competitiveReportId : null };
   };
 
   const briefBatch = claudeBatchStep({
