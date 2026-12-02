@@ -157,7 +157,7 @@ export function AdminDashboard() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("clients")
-        .select(`*, reports(id, status, created_at), ${LOGO_SURFACE_SELECT}`)
+        .select(`*, reports(id, status, created_at), competitive_reports(id, status, created_at), ${LOGO_SURFACE_SELECT}`)
         .order("name");
       if (error) throw error;
       return data;
@@ -181,12 +181,18 @@ export function AdminDashboard() {
 
   const active = (clients ?? []).filter(isActiveClient);
   // The tiles describe the active clients; an archived client's reports are not theirs,
-  // and a strategy-only client's stored reports are not shown anywhere.
-  const allReports = active.filter((c) => !strategyOnly.has(c.id)).flatMap((c: any) => c.reports ?? []);
+  // and a strategy-only client's stored monthly reports are not shown anywhere. Its
+  // competitor reports are, as every client's are (1 Dec 2026: 14 November competitor
+  // reports ran and "Reports this month" read 0, because only monthly reports were counted).
+  const allReports = [
+    ...active.filter((c) => !strategyOnly.has(c.id)).flatMap((c: any) => c.reports ?? []),
+    ...active.flatMap((c: any) => c.competitive_reports ?? []),
+  ];
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   const reportsThisMonth = allReports.filter((r: any) => new Date(r.created_at) >= monthStart).length;
-  const runningNow = allReports.filter((r: any) => r.status === "running").length;
-  const completedReports = allReports.filter((r: any) => r.status === "completed").length;
+  // A monthly report finishes "completed", a competitor report "complete".
+  const runningNow = allReports.filter((r: any) => r.status === "running" || r.status === "analyzing").length;
+  const completedReports = allReports.filter((r: any) => r.status === "completed" || r.status === "complete").length;
 
   return (
     <div className="space-y-6">
