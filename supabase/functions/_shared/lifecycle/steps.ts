@@ -72,7 +72,7 @@ import { activeTerms, askTwice, evidenceKey, hashtagsRequest, monthIn, parseHash
 import { HASHTAG_PLATFORMS } from "../trends/types.ts";
 import { liveStrategyIO, readPending, savePending, saveStrategy, startStrategy, strategyEvidence, strategyPhase, type StrategyIO } from "../strategy/write.ts";
 import { advancePublicRead, POLL_MINUTES } from "../strategy/publicRead.ts";
-import { desiredProfiles, profileInputs, profilesKey, syncProfiles } from "../strategy/profiles.ts";
+import { confirmedOwnHandles, desiredProfiles, profileInputs, profilesKey, syncProfiles } from "../strategy/profiles.ts";
 import { teamNotNow, withTeamNotNow } from "../strategy/platforms.ts";
 import { apifyClient } from "../apify/client.ts";
 import type { StepOutcome, StepPolicy, StepRow } from "./policy.ts";
@@ -113,6 +113,13 @@ export interface StepBy { actor: Actor; executionId?: string | null }
 /** A step's paid calls: the client's, under the job that ran the step. Left out (a test), the schedule's. */
 /** How often a client with no profile from its site, RivalIQ or a person has its profiles searched for on the web. */
 export const PROFILE_SEARCH_DAYS = 30;
+
+/**
+ * The version of the rule a client's own profile search keeps results by (detectHandles.ts siteProfileResults). A
+ * client with a website whose last search ran under an older one is searched again at once: 2 (2 Dec 2026) keeps a
+ * result under the handle of one that names the site or of a confirmed own profile (EPIC Studios's Instagram).
+ */
+export const PROFILE_SEARCH_RULE = 2;
 
 export const stepCost = (client: ClientRow, feature: string, ctx?: { by?: StepBy }): CostContext =>
   costCtx({ clientId: String(client.id), feature, actor: ctx?.by?.actor ?? "schedule", executionId: ctx?.by?.executionId ?? null });
@@ -1549,17 +1556,21 @@ export const STEPS: Record<string, StepDef> = {
       }
       // The client's public profiles follow the same links, so a stored handle written without its case is mended here, not by a paid read.
       // When neither gives the client a profile and no person added one (EPIC Studios's homepage links none; Faranak has
-      // no website), its profiles are searched for on the web, at most once in PROFILE_SEARCH_DAYS (findBrandProfiles).
-      let profileSearch = ((rows.get("accounts")?.result as Record<string, unknown> | null | undefined)?.profile_search ?? null) as { searched_at?: string; handles?: unknown[] } | null;
+      // no website), its profiles are searched for on the web, at most once in PROFILE_SEARCH_DAYS (findBrandProfiles), and
+      // once more, at once, for a client with a website whose last search ran under an older PROFILE_SEARCH_RULE.
+      let profileSearch = ((rows.get("accounts")?.result as Record<string, unknown> | null | undefined)?.profile_search ?? null) as { searched_at?: string; handles?: unknown[]; rule?: number } | null;
       if (!textOnly) {
         const pi = await profileInputs(db, { id: client.id, name: client.name }, { tracking: rows.get("tracking")?.result ?? null, brand_read: null, accounts: { site_profiles: links, profile_search: profileSearch } });
         const nothingElse = !pi.rivaliq.length && !pi.site.length && !pi.rows.some((r) => r.source === "person" || r.source === "rivaliq" || r.source === "website");
         const searchedAt = profileSearch?.searched_at ? Date.parse(profileSearch.searched_at) : NaN;
-        if (nothingElse && !(deps.now().getTime() - searchedAt < PROFILE_SEARCH_DAYS * DAY)) {
+        const olderRule = !!client.website_url && Number(profileSearch?.rule ?? 1) < PROFILE_SEARCH_RULE;
+        if (nothingElse && (olderRule || !(deps.now().getTime() - searchedAt < PROFILE_SEARCH_DAYS * DAY))) {
           try {
-            const found = await deps.findBrandProfiles(stepCost(client, "lifecycle.public_profiles", { by }), { name: client.name, website: client.website_url ? String(client.website_url) : null });
+            // Told the handles of the client's own profiles the reads confirmed, so a result under one of them is kept.
+            const own = await confirmedOwnHandles(db, client.id);
+            const found = await deps.findBrandProfiles(stepCost(client, "lifecycle.public_profiles", { by }), { name: client.name, website: client.website_url ? String(client.website_url) : null }, { own });
             if (found.ok || found.handles.length) {
-              profileSearch = { searched_at: deps.now().toISOString(), handles: found.handles.map((h) => ({ platform: h.platform, handle: h.handle, profile_url: h.profile_url ?? null })) };
+              profileSearch = { searched_at: deps.now().toISOString(), rule: PROFILE_SEARCH_RULE, handles: found.handles.map((h) => ({ platform: h.platform, handle: h.handle, profile_url: h.profile_url ?? null })) };
               pi.searched = profileSearch.handles as typeof pi.searched;
             } else {
               console.warn(`accounts: the profile search for ${client.id} did not answer; it runs again next time`);

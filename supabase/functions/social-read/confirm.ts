@@ -28,11 +28,23 @@
 // confirmed when the profile's name or handle is the brand's name
 // (name_and_search); without that rule such a profile was never read, and
 // its client had no posts to take a brief, pillars and competitors from.
+//
+// A client whose site links none of its profiles (EPIC Studios, 2 Dec 2026:
+// its TikTok @epic_studios_inc links epicstudios.ai and is read; an Instagram
+// that links no site was refused as no_link_to_brand and never read). Its own
+// profile the search found is confirmed, when its name or handle is the
+// brand's name, by either of two things that tie it to the brand as surely as
+// a link: its handle is the handle of another of the client's own profiles
+// already confirmed (same_handle_as_own), or its handle is the site's address
+// ("epicstudiosai" for epicstudios.ai: handle_names_site). A handle that is
+// only the site's name without its suffix ("parure" for parure.app) is not
+// enough: another brand of that name may hold it.
 
 import type { ProfileRecord } from "./readers/types.ts";
 
 export type ConfirmReason =
   | "entered_by_person" | "tracked_in_rivaliq" | "connected_in_sprout" | "links_brand_site" | "name_and_site_link" | "name_and_search"
+  | "same_handle_as_own" | "handle_names_site"
   | "profile_not_found" | "private" | "not_a_page" | "name_differs" | "no_link_to_brand";
 
 export interface Confirmation {
@@ -54,6 +66,8 @@ export interface ConfirmInput {
   own?: boolean;
   /** The profile's own record; null when the read found none. */
   record: ProfileRecord | null;
+  /** The handles of the client's other own profiles already confirmed (for the client's own profile). */
+  ownHandles?: string[];
 }
 
 /** A confirmation that needs no read, or null when the profile's record must decide. */
@@ -82,7 +96,27 @@ export function confirmProfile(i: ConfirmInput): Confirmation {
   if (i.own && i.source === "search" && !siteHost(i.brand.website)) {
     return nameMatches(i.brand.name, r.name, i.handle) ? { confirmed: true, reason: "name_and_search" } : { confirmed: false, reason: "name_differs" };
   }
+  // The client's site links none of its profiles: its own searched profile stands on its handle (see the header).
+  if (i.own && i.source === "search" && nameMatches(i.brand.name, r.name, i.handle)) {
+    if (sharesOwnHandle(i.handle, i.ownHandles)) return { confirmed: true, reason: "same_handle_as_own" };
+    if (handleNamesSite(i.handle, i.brand.website)) return { confirmed: true, reason: "handle_names_site" };
+  }
   return { confirmed: false, reason: "no_link_to_brand" };
+}
+
+/** A handle as it is compared across platforms: lowercased, letters and digits only ("epic_studios_inc" and "epic.studios.inc" are one). */
+export const handleStem = (h: string | null | undefined) => String(h ?? "").trim().replace(/^@/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** The handle is one of the client's other confirmed own handles (four characters or more, so a short one tells no brand apart). */
+export function sharesOwnHandle(handle: string, own: string[] | null | undefined): boolean {
+  const stem = handleStem(handle);
+  return stem.length >= 4 && (own ?? []).some((h) => handleStem(h) === stem);
+}
+
+/** The handle is the site's address, its suffix included: "epicstudios.ai" or "epicstudiosai" for epicstudios.ai. */
+export function handleNamesSite(handle: string, website: string | null | undefined): boolean {
+  const host = siteHost(website);
+  return !!host && handleStem(handle) === handleStem(host);
 }
 
 /** The site's host without www, lowercased, or "" when the value is not an address. */

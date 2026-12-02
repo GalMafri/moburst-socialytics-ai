@@ -3,7 +3,7 @@
 // 2026, section 4): a person's or RivalIQ's profile is confirmed; otherwise
 // it links the brand's site, or its name matches and the site links it.
 import { describe, expect, it } from "vitest";
-import { confirmedWithoutRead, confirmProfile, linksSite, nameMatches, siteHost } from "../../functions/social-read/confirm";
+import { confirmedWithoutRead, confirmProfile, handleNamesSite, linksSite, nameMatches, sharesOwnHandle, siteHost } from "../../functions/social-read/confirm";
 import type { ProfileRecord } from "../../functions/social-read/readers/types";
 
 const rec = (o: Partial<ProfileRecord> = {}): ProfileRecord => ({ found: true, private: false, page: true, name: null, links: [], bio: "", followers: 10, ...o });
@@ -59,6 +59,27 @@ describe("confirmProfile", () => {
     // The Facebook profile of a person named like the brand (Christopher Peacock, 23 Nov 2026): not a page.
     expect(confirmProfile({ source: "auto", foundOnSite: true, brand: { name: "Christopher Peacock", website: "https://www.christopherpeacock.com/" }, handle: "christopher.peacock.73", record: rec({ page: false }) }).reason).toBe("not_a_page");
   });
+
+  // EPIC Studios, 2 Dec 2026 (Neria: "EPIC does have Instagram"): its site links no profile. Its TikTok @epic_studios_inc
+  // links epicstudios.ai and was read; its Instagram under the same handle links no site, so the search's profile was
+  // refused as no_link_to_brand and never read.
+  it("confirms the client's own searched profile that shares a confirmed own profile's handle, or whose handle is the site's address", () => {
+    const epic = { name: "EPIC Studios", website: "https://www.epicstudios.ai/" };
+    const ig = (handle: string, o: Partial<ProfileRecord> = {}) => ({ source: "search", own: true, foundOnSite: false, brand: epic, handle, record: rec({ name: "E.P.I.C. Studios", links: ["https://apps.apple.com/us/app/e-p-i-c-studios/id6736635723"], ...o }) });
+    expect(confirmProfile({ ...ig("epic_studios_inc"), ownHandles: ["epic_studios_inc"] })).toEqual({ confirmed: true, reason: "same_handle_as_own" });
+    // The same handle written with dots or in another case is the same handle.
+    expect(confirmProfile({ ...ig("epic.studios.inc"), ownHandles: ["Epic_Studios_Inc"] }).reason).toBe("same_handle_as_own");
+    expect(confirmProfile(ig("epicstudios.ai"))).toEqual({ confirmed: true, reason: "handle_names_site" });
+    expect(confirmProfile(ig("epicstudiosai")).reason).toBe("handle_names_site");
+    // Without that tie it is still refused: no own handle to share, the site's name without its suffix, another name.
+    expect(confirmProfile(ig("epic_studios_inc"))).toEqual({ confirmed: false, reason: "no_link_to_brand" });
+    expect(confirmProfile({ ...ig("epicstudios"), ownHandles: ["epic_studios_inc"] }).reason).toBe("no_link_to_brand");
+    expect(confirmProfile({ ...ig("norwich_live", { name: "Norwich Live" }), ownHandles: ["norwich_live"] }).reason).toBe("no_link_to_brand");
+    // Never a competitor's profile, never one from the homepage's links or a person's, never a private one.
+    expect(confirmProfile({ ...ig("epic_studios_inc"), own: false, ownHandles: ["epic_studios_inc"] }).reason).toBe("no_link_to_brand");
+    expect(confirmProfile({ ...ig("epic_studios_inc"), source: "auto", ownHandles: ["epic_studios_inc"] }).reason).toBe("no_link_to_brand");
+    expect(confirmProfile({ ...ig("epic_studios_inc", { private: true }), ownHandles: ["epic_studios_inc"] }).reason).toBe("private");
+  });
 });
 
 describe("helpers", () => {
@@ -72,6 +93,14 @@ describe("helpers", () => {
     expect(linksSite(rec({ links: ["https://poliform.co.uk"] }), "https://www.poliform.it")).toBe(true);
     expect(linksSite(rec({ links: ["https://linktr.ee/poliform"] }), "https://www.poliform.it")).toBe(false);
     expect(linksSite(rec({ links: ["https://poliform.it"] }), null)).toBe(false);
+  });
+  it("sharesOwnHandle and handleNamesSite compare letters and digits only", () => {
+    expect(sharesOwnHandle("@Epic_Studios_Inc", ["x", "epic.studios.inc"])).toBe(true);
+    expect(sharesOwnHandle("abc", ["abc"])).toBe(false); // too short to tell one brand from another
+    expect(sharesOwnHandle("epic", null)).toBe(false);
+    expect(handleNamesSite("parureapp", "https://parure.app/")).toBe(true);
+    expect(handleNamesSite("parure", "https://parure.app/")).toBe(false);
+    expect(handleNamesSite("parureapp", null)).toBe(false);
   });
   it("nameMatches ignores legal words, spaces and punctuation", () => {
     expect(nameMatches("Bader Law, PLLC", "Bader Law", "baderlaw")).toBe(true);

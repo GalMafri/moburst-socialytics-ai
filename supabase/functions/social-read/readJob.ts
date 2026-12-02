@@ -215,7 +215,7 @@ async function look(db: Db, job: ScheduledJob, profile: ProfileRow, reader: Soci
     if (!items || (!record && profile.confirmed !== true && state.tries < RUN_RETRIES)) return await again(db, profile, reader, apify, { ...state, runs }, now, status);
     const confirmation = confirmProfile({
       source: profile.handle_source, own: !profile.competitor_id, foundOnSite: await foundOnSite(db, profile), brand: await brandOf(db, profile),
-      handle: profile.handle, record,
+      handle: profile.handle, record, ownHandles: await confirmedOwnHandles(db, profile),
     });
     await recordProfile(db, profile, record, confirmation, state.read_id, now);
     if (!confirmation.confirmed) {
@@ -342,6 +342,13 @@ async function brandOf(db: Db, profile: ProfileRow): Promise<{ name: string; web
     ? must(await db.from("competitors").select("name, website_url").eq("id", profile.competitor_id).maybeSingle(), "read the competitor")
     : must(await db.from("clients").select("name, website_url").eq("id", profile.client_id).maybeSingle(), "read the client");
   return { name: String((row as { name?: string } | null)?.name ?? ""), website: (row as { website_url?: string | null } | null)?.website_url ?? null };
+}
+
+/** The handles of the client's other own profiles already confirmed, for a searched own profile (confirm.ts same_handle_as_own); none for any other. */
+async function confirmedOwnHandles(db: Db, profile: ProfileRow): Promise<string[]> {
+  if (profile.competitor_id || profile.handle_source !== "search") return [];
+  const rows = must(await db.from("social_profiles").select("id, handle").eq("client_id", profile.client_id).is("competitor_id", null).eq("confirmed", true), "read the client's confirmed profiles") as Array<{ id: string; handle: string | null }> | null;
+  return (rows ?? []).filter((r) => r.id !== profile.id && r.handle).map((r) => String(r.handle));
 }
 
 /** The brand's website links the profile: the handle was found on it (competitor), or came from the homepage's links (client). */

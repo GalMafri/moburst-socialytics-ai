@@ -22,7 +22,7 @@ import { useReportInsights } from "@/hooks/useReportInsights";
 import { shownCompetitive, type ShownInsightsRow } from "../../../supabase/functions/_shared/reports/shownFields";
 import { countOf, firstRunSentence, formatDate, formatRange, NO_DATA, platformName } from "@/lib/display";
 import { useNextRun } from "@/lib/nextRun";
-import { Prose } from "@/components/ui/prose";
+import { Prose, SummaryPoints } from "@/components/ui/prose";
 import { InsightGrid } from "@/components/ui/insight-card";
 import { Crosshair, ArrowRight, Lightbulb, ThumbsUp, Rss } from "lucide-react";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
@@ -140,13 +140,9 @@ export function CompetitiveSnapshot({
       )}
 
       {shown.summary.length > 0 && (
-        <Card id="snapshot-summary" className="scroll-mt-[156px]"><CardContent className="pt-5 space-y-3">
-          {shown.summary.map((p, i) => (
-            <div key={i} className="space-y-1">
-              <Prose text={p.text} />
-              {p.basedOn && <p className="t-secondary">Based on {p.basedOn}.</p>}
-            </div>
-          ))}
+        <Card id="snapshot-summary" className="scroll-mt-[156px]"><CardContent className="pt-5">
+          {/* The same summary as the full report, read as points there too (SummaryPoints). */}
+          <SummaryPoints items={shown.summary} />
         </CardContent></Card>
       )}
 

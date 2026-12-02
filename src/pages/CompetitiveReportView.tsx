@@ -41,7 +41,7 @@ import { formatRange } from "@/lib/dateRange";
 import { ReportActions } from "@/components/reports/ReportActions";
 import { ExportPdfButton } from "@/components/reports/ExportPdfButton";
 import { ReportDecks } from "@/components/reports/ReportDecks";
-import { Prose } from "@/components/ui/prose";
+import { Prose, SummaryPoints } from "@/components/ui/prose";
 import { Section, SectionNav } from "@/components/ui/section";
 import { RankedBars } from "@/components/ui/bars";
 import { ChangeCards } from "@/components/competitive/ChangeCards";
@@ -781,14 +781,8 @@ export default function CompetitiveReportView() {
                 read as a different material next to every other section. */}
             <Card>
               <CardContent>
-                <div className="space-y-3">
-                  {shown.summary.map((p, i) => (
-                    <div key={i} className="space-y-1">
-                      <Prose text={p.text} />
-                      {p.basedOn && <p className="t-secondary">Based on {p.basedOn}.</p>}
-                    </div>
-                  ))}
-                </div>
+                {/* Each paragraph a headline over its points, its Based on line last (SummaryPoints): read as Prose, the four paragraphs and their Based on lines ran together as one block (Lital, 2 Dec 2026). */}
+                <SummaryPoints items={shown.summary} />
               </CardContent>
             </Card>
             </Section>

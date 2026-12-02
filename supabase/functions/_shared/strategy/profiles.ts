@@ -94,6 +94,13 @@ export async function missingOwnHandles(db: Db, clientId: string): Promise<strin
   return ((data ?? []) as Array<{ platform: string; handle: string }>).map((r) => `${r.platform}:${clean(r.handle).toLowerCase()}`);
 }
 
+/** The handles of the client's own profiles the reads confirmed: a search keeps a profile under one of them (detectHandles.ts siteProfileResults). */
+export async function confirmedOwnHandles(db: Db, clientId: string): Promise<string[]> {
+  const { data, error } = await db.from("social_profiles").select("handle").eq("client_id", clientId).is("competitor_id", null).eq("confirmed", true);
+  if (error) throw new Error(`Could not read the client's confirmed profiles: ${error.message}`);
+  return [...new Set(((data ?? []) as Array<{ handle: string | null }>).map((r) => clean(r.handle)).filter(Boolean))];
+}
+
 /** Write what changed: only rows the lifecycle made, never a person's. */
 export async function syncProfiles(db: Db, clientId: string, current: ProfileRow[], desired: ProfileRow[], now: Date): Promise<number> {
   let written = 0;

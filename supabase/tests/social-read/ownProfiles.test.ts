@@ -71,6 +71,46 @@ describe("a Sprout client's own profiles", () => {
   });
 });
 
+// EPIC Studios, 2 Dec 2026: its site links no profile; its TikTok links epicstudios.ai and is confirmed; its Instagram,
+// found by the search under the same handle, links no site. The read confirms it on the shared handle and reads it.
+describe("a read of the client's own searched profile that links no site", () => {
+  const profileOnly = (item: Record<string, unknown>): ApifyClient => ({
+    async startRun() { return { id: "r1", status: "RUNNING", defaultDatasetId: "ds1" } as ApifyRun; },
+    async getRun(id) { return { id, status: "SUCCEEDED", defaultDatasetId: "ds1", usageTotalUsd: 0.002 } as ApifyRun; },
+    async datasetPage() { return []; },
+    async datasetItems() { return [item]; },
+  });
+  const epic = (siblings: Array<Record<string, unknown>>) => memDb({
+    clients: [{ id: "c1", name: "EPIC Studios", website_url: "https://www.epicstudios.ai/" }],
+    social_profiles: [
+      { id: "p1", client_id: "c1", competitor_id: null, platform: "instagram", handle: "epic_studios_inc", url: "https://www.instagram.com/epic_studios_inc/", handle_source: "search", active: true, confirmed: null },
+      ...siblings,
+    ],
+  });
+  const read = async (m: ReturnType<typeof memDb>) => {
+    const apify = profileOnly({ username: "epic_studios_inc", fullName: "E.P.I.C. Studios", externalUrl: "https://apps.apple.com/us/app/e-p-i-c-studios/id6736635723", followersCount: 900 });
+    const job = { id: "j1", kind: "social_read", client_id: "c1", payload: { profile_id: "p1" } } as unknown as ScheduledJob;
+    const started = await runSocialRead(m.db, job, { now: () => NOW, apify: () => apify });
+    return runSocialRead(m.db, { ...job, payload: started.payload } as unknown as ScheduledJob, { now: () => new Date(NOW.getTime() + 180_000), apify: () => apify });
+  };
+  const tiktok = (o: Record<string, unknown> = {}) => ({ id: "p2", client_id: "c1", competitor_id: null, platform: "tiktok", handle: "epic_studios_inc", url: "https://www.tiktok.com/@epic_studios_inc", handle_source: "search", active: true, confirmed: true, confirmed_reason: "links_brand_site", ...o });
+
+  it("confirms it on the handle of the client's confirmed TikTok and goes on to its posts", async () => {
+    const m = epic([tiktok()]);
+    const out = await read(m);
+    expect(m.rows("social_profiles").find((r) => r.id === "p1")).toMatchObject({ confirmed: true, confirmed_reason: "same_handle_as_own" });
+    expect(out).toMatchObject({ status: "queued" });
+  });
+
+  it("still refuses it when no confirmed own profile shares its handle", async () => {
+    for (const sibling of [tiktok({ confirmed: false, confirmed_reason: "no_link_to_brand" }), tiktok({ competitor_id: "k1" })]) {
+      const m = epic([sibling]);
+      const out = await read(m);
+      expect(out).toMatchObject({ status: "done", result: { confirmed: false, reason: "no_link_to_brand" } });
+    }
+  });
+});
+
 const found = (...handles: Array<[string, string]>) => vi.fn(async () => ({ ok: true, handles: handles.map(([platform, handle]) => ({ platform, handle, profile_url: null, confidence: 0.9 })) as never }));
 
 function db(extra: Record<string, Array<Record<string, unknown>>> = {}) {

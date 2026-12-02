@@ -3,7 +3,7 @@
 // round of reads: a dry run writes nothing and prices the round; a real one
 // queues one job per profile, once a week.
 import { describe, expect, it } from "vitest";
-import { isoWeek, planReadRound, readEstimate } from "../../functions/social-read/plan";
+import { isoWeek, planReadRound, readEstimate, toRead } from "../../functions/social-read/plan";
 import { profileChanges, wantedProfiles, type ProfileSources, type StoredProfile } from "../../functions/social-read/profiles";
 import { memDb } from "./memDb";
 
@@ -56,6 +56,50 @@ describe("profileChanges", () => {
     const w = wantedProfiles(sources({ own: [], handles: [{ competitor_id: "k1", platform: "instagram", handle: "old", profile_url: null, is_active: true, source: "auto", detection_confidence: 0.9 }] }));
     const c = profileChanges(w, [stored({ handle_source: "manual", confirmed_reason: "entered_by_person" })], NOW);
     expect(c.update[0].patch).toMatchObject({ handle_source: "auto", confirmed: null, confirmed_reason: null });
+  });
+});
+
+// EPIC Studios, 2 Dec 2026: a client's own searched profile is refused when it links no site, and an unconfirmed
+// profile is never read again. One refused before another own profile under the same handle was confirmed (both new
+// in one round) is checked once more, so the shared handle (confirm.ts same_handle_as_own) can confirm it.
+describe("toRead", () => {
+  const p = (o: Partial<StoredProfile>): StoredProfile => ({
+    id: "ig", client_id: "c1", competitor_id: null, platform: "instagram", handle: "epic_studios_inc", url: "https://www.instagram.com/epic_studios_inc/", handle_source: "search",
+    active: true, confirmed: false, confirmed_reason: "no_link_to_brand", last_read_at: null, last_read_status: "not_confirmed", checked_at: "2026-12-01T08:00:00.000Z", confirmed_at: "2026-12-01T08:00:00.000Z", ...o,
+  });
+  const tiktok = (o: Partial<StoredProfile> = {}) => p({ id: "tt", platform: "tiktok", url: "https://www.tiktok.com/@epic_studios_inc", confirmed: true, confirmed_reason: "links_brand_site", checked_at: "2026-12-01T08:05:00.000Z", confirmed_at: "2026-12-01T08:05:00.000Z", ...o });
+  const ids = (ps: StoredProfile[]) => toRead(ps).map((x) => x.id).sort();
+
+  it("checks a refused own searched profile again once a same-handle own profile was confirmed after its check", () => {
+    expect(ids([p({}), tiktok()])).toEqual(["ig", "tt"]);
+  });
+  it("and not otherwise", () => {
+    // Checked after the TikTok was confirmed: its own check already saw the shared handle.
+    expect(ids([p({ checked_at: "2026-12-01T09:00:00.000Z" }), tiktok()])).toEqual(["tt"]);
+    // Another handle, a competitor's profile, a profile that is missing or private, a homepage handle.
+    expect(ids([p({ handle: "epicstudios_uk" }), tiktok()])).toEqual(["tt"]);
+    expect(ids([p({ competitor_id: "k1" }), tiktok({ competitor_id: "k1" })])).toEqual(["tt"]);
+    expect(ids([p({ confirmed_reason: "profile_not_found" }), tiktok()])).toEqual(["tt"]);
+    expect(ids([p({ handle_source: "website" }), tiktok()])).toEqual(["tt"]);
+    expect(ids([p({}), tiktok({ confirmed: false, confirmed_reason: "private" })])).toEqual([]);
+    expect(ids([p({}), tiktok({ active: false })])).toEqual([]);
+  });
+
+  it("a round queues that check under its own key, so the week's read that refused it does not hold it back", async () => {
+    const m = memDb({
+      clients: [{ id: "c1", name: "EPIC Studios", website_url: "https://www.epicstudios.ai/", archived_at: null, demo_job_id: null, exclude_from_reporting: false }],
+      competitor_sets: [],
+      client_public_profiles: [
+        { client_id: "c1", platform: "instagram", handle: "epic_studios_inc", url: null, source: "search" },
+        { client_id: "c1", platform: "tiktok", handle: "epic_studios_inc", url: null, source: "search" },
+      ],
+      sprout_profiles: [],
+      social_profiles: [p({}), tiktok()],
+      social_reads: [{ profile_id: "tt", status: "done", runs: [] }],
+    });
+    const round = await planReadRound(m.db, NOW, { dryRun: false, clientId: "c1" });
+    expect(round.reads.map((r) => [r.profile_id, r.recheck ?? false])).toEqual([["ig", true], ["tt", false]]);
+    expect(m.rows("scheduled_jobs").map((j) => j.dedupe_key).sort()).toEqual([`social_read:ig:${isoWeek(NOW)}:recheck`, `social_read:tt:${isoWeek(NOW)}`]);
   });
 });
 
