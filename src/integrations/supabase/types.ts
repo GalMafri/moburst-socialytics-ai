@@ -1778,7 +1778,6 @@ export type Database = {
           client_id: string
           created_at: string
           edits_at: string | null
-          edits_count: number | null
           file_id: string | null
           id: string
           kind: string
@@ -1795,7 +1794,6 @@ export type Database = {
           client_id: string
           created_at?: string
           edits_at?: string | null
-          edits_count?: number | null
           file_id?: string | null
           id?: string
           kind?: string
@@ -1811,7 +1809,6 @@ export type Database = {
           client_id?: string
           created_at?: string
           edits_at?: string | null
-          edits_count?: number | null
           file_id?: string | null
           id?: string
           kind?: string
