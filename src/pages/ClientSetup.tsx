@@ -36,7 +36,7 @@ import { ParkedAccounts } from "@/components/onboarding/ParkedAccounts";
 import { parkedAccounts, type ParkedAccount } from "@/lib/parkedAccounts";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import { clientOriginLine, countryNames, declinedBrandLine, formatDate, languageNames, locationOrigin, onboardingFacts, platformName, scheduleAwaitsTracking, scheduleLines, timeZoneName, type OnboardingStep } from "@/lib/display";
-import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, rebaseForm, setByOf, type SetupForm } from "@/lib/clientSetupForm";
+import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, rebaseForm, setByOf, websiteProblem, type SetupForm } from "@/lib/clientSetupForm";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 import { useLifecycleStep } from "@/hooks/useLifecycleStep";
 import { type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
@@ -396,6 +396,7 @@ export default function ClientSetup() {
 
   const location = (client?.location ?? null) as { source?: string | null; via?: string | null; locality?: string | null } | null;
   const facts = onboardingFacts(client, onboardingSteps);
+  const siteProblem = websiteProblem(form.website_url);
   const brandReadOn = formatDate(brandStep.row?.done_at);
   const pillarsOn = formatDate(client?.pillars_derived_at);
   const zones = form.timezone && !TIME_ZONES.includes(form.timezone) ? [form.timezone, ...TIME_ZONES] : TIME_ZONES;
@@ -424,7 +425,7 @@ export default function ClientSetup() {
               <Play /> Run monthly report
             </Button>
           )}
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || (!isNew && !dirty)}>
+          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || (!isNew && !dirty)}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
             Save
           </Button>
@@ -469,9 +470,17 @@ export default function ClientSetup() {
                     {facts.website && <Origin about="the website check">{facts.website}</Origin>}
                   </FieldHead>
                   <div className="flex gap-2 items-start flex-wrap sm:flex-nowrap">
-                    <Input id="client-website" value={form.website_url} onChange={(e) => set("website_url", e.target.value)} placeholder="https://example.com" />
+                    <Input
+                      id="client-website"
+                      value={form.website_url}
+                      onChange={(e) => set("website_url", e.target.value)}
+                      placeholder="https://example.com"
+                      aria-invalid={siteProblem ? true : undefined}
+                      aria-describedby={siteProblem ? "client-website-problem" : undefined}
+                    />
                     {clientId && <StepRefresh step={brandStep} working="Reading the website" />}
                   </div>
+                  {siteProblem && <p id="client-website-problem" role="alert" className="t-label text-destructive">{siteProblem}</p>}
                 </div>
 
                 <div className="space-y-2">

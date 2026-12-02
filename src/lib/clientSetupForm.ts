@@ -46,6 +46,30 @@ export const EMPTY_FORM: SetupForm = {
   design_references: [], brand_identity: null, brief_text: "", competitor_seed_notes: "", posting_rhythm: {},
 };
 
+const WEBSITE_PROBLEM = "Enter a web address, like https://example.com, or leave this empty.";
+
+/**
+ * What is wrong with a website as typed, or null when it is a web address or
+ * empty (a client with no website). Client setup took any text before 2 Dec
+ * 2026, and "www.parure.appParure La Plee" left every step that reads the
+ * site with nothing to read.
+ */
+export function websiteProblem(value: string): string | null {
+  const s = value.trim();
+  if (!s) return null;
+  if (/\s/.test(s)) return WEBSITE_PROBLEM;
+  try {
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return WEBSITE_PROBLEM;
+    const labels = url.hostname.split(".");
+    const tld = labels[labels.length - 1];
+    if (labels.length < 2 || labels.some((l) => !/^[a-z0-9-]+$/i.test(l)) || !/^[a-z]{2,}$/i.test(tld)) return WEBSITE_PROBLEM;
+    return null;
+  } catch {
+    return WEBSITE_PROBLEM;
+  }
+}
+
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? v.split(",") : []).map((s) => s.trim()).filter(Boolean);
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
