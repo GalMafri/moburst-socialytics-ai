@@ -1,9 +1,10 @@
 /**
  * What was learned about a person (spec 7, "Voice and topics"): how they
- * write as one card with short chips, what performs as figures, the topics as
- * pills with their pin and drop controls inside, the cadence, Auto-draft and
- * the look of their images. Every correction is kept on the person and
- * survives a re-read.
+ * write, what performs as figures, the topics as pills with their pin and
+ * drop controls inside, the cadence, Auto-draft and the look of their images.
+ * Each section is one card with its title inside; the writing traits and the
+ * graphic style are label and value rows shown in full. Every correction is
+ * kept on the person and survives a re-read.
  */
 
 import { useState } from "react";
@@ -15,7 +16,6 @@ import { Label } from "@/components/ui/label";
 import { Section } from "@/components/ui/section";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Switch } from "@/components/ui/switch";
-import { Hint } from "@/components/ui/tooltip";
 import { useTlAction } from "@/hooks/useThoughtLeadership";
 import { firstName, type TlPerson } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
@@ -49,15 +49,17 @@ function figureOf(text: string): string | null {
   return null;
 }
 
-/** A trait as a short chip, the whole sentence on hover or focus. */
-function Trait({ label, text }: { label: string; text: string }) {
+/** Traits as label and value rows, every sentence in full. */
+function Traits({ rows, label }: { rows: Array<[string, string]>; label: string }) {
   return (
-    <Hint text={text}>
-      <span tabIndex={0} className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/10 bg-[rgba(255,255,255,0.04)] px-3 py-1">
-        <span className="t-label shrink-0">{label}</span>
-        <span className="t-label !text-white truncate max-w-[16rem]">{text}</span>
-      </span>
-    </Hint>
+    <dl className="divide-y divide-[rgba(255,255,255,0.06)]" aria-label={label}>
+      {rows.map(([k, v]) => (
+        <div key={k} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+          <dt className="t-label">{k}</dt>
+          <dd className="t-body break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -80,16 +82,11 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
 
   return (
     <div className="space-y-section">
-      <Section title={`How ${first} writes`}>
-        <div className="glass p-card space-y-4">
+      <Section layout="card" title={`How ${first} writes`}>
           {voice ? (
             <>
               {voice.summary && <InsightCard text={voice.summary} label="In short" accent />}
-              {traits.length > 0 && (
-                <div className="flex flex-wrap gap-2" aria-label="Writing traits">
-                  {traits.map(([k, v]) => <Trait key={k} label={k} text={v} />)}
-                </div>
-              )}
+              {traits.length > 0 && <Traits rows={traits} label="Writing traits" />}
             </>
           ) : <p className="t-secondary">Nothing learned yet.</p>}
           <div className="space-y-2">
@@ -97,8 +94,8 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
             {corrections.length > 0 && (
               <ul className="flex flex-wrap gap-2">
                 {corrections.map((c, i) => (
-                  <li key={c} className="inline-flex max-w-full items-center gap-1 rounded-full border border-white/10 bg-[rgba(255,255,255,0.04)] py-0.5 pl-3 pr-1">
-                    <span className="t-label !text-white truncate">{c}</span>
+                  <li key={c} className="inline-flex max-w-full items-center gap-1 rounded-[16px] border border-white/10 bg-[rgba(255,255,255,0.04)] py-0.5 pl-3 pr-1">
+                    <span className="t-label !text-white break-words">{c}</span>
                     <Button variant="ghost" size="icon-sm" className="h-7 w-7" aria-label={`Remove the correction ${c}`} disabled={!!busy} onClick={() => void update({ voice_corrections: corrections.filter((_, j) => j !== i) })}><X aria-hidden /></Button>
                   </li>
                 ))}
@@ -109,14 +106,14 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
               <Button size="sm" variant="outline" disabled={!!busy || !newCorrection.trim() || corrections.length >= 20} onClick={async () => { if (await update({ voice_corrections: [...corrections, newCorrection.trim()] })) setNewCorrection(""); }}>Add</Button>
             </div>
           </div>
-        </div>
       </Section>
 
       {statements.length > 0 && (
-        <Section title="What performs">
+        <Section layout="card" title="What performs">
           <StatGrid min={220}>
             {statements.map((s) => (
               <StatCard
+                size="compact"
                 key={s.text}
                 label={typeof s.posts === "number" ? `From ${s.posts} posts` : "What performs"}
                 value={figureOf(s.text) ?? <TrendingUp className="h-7 w-7 text-primary" aria-hidden />}
@@ -127,14 +124,13 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
         </Section>
       )}
 
-      <Section title="Topics" meta={topics.length ? `${topics.length}` : undefined}>
-        <div className="glass p-card space-y-4">
+      <Section layout="card" title="Topics" meta={topics.length ? `${topics.length}` : undefined}>
           {topics.length > 0 && (
             <ul className="flex flex-wrap gap-2" aria-label="Topics">
               {topics.map((t) => (
                 <li key={t.name} className={cn("inline-flex max-w-full items-center gap-0.5 rounded-full border py-0.5 pl-3 pr-1", TOPIC_TONE[t.state] ?? TOPIC_TONE.learned)}>
                   {t.state === "pinned" && <Pin className="mr-1 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />}
-                  <span className={cn("t-label !text-white truncate", t.state === "dropped" && "line-through")}>{t.name}</span>
+                  <span className={cn("t-label !text-white break-words", t.state === "dropped" && "line-through")}>{t.name}</span>
                   <span className="sr-only">{TOPIC_STATE[t.state] ?? "Learned"}</span>
                   {t.state === "pinned"
                     ? <Button variant="ghost" size="icon-sm" className="h-7 w-7" aria-label={`Unpin ${t.name}`} disabled={!!busy} onClick={() => void topic(t.name, "learned")}><PinOff aria-hidden /></Button>
@@ -150,12 +146,10 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
             <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} maxLength={80} aria-label="A topic to add" placeholder="A topic to add" />
             <Button size="sm" variant="outline" disabled={!!busy || !newTopic.trim()} onClick={async () => { if (await topic(newTopic.trim(), "added")) setNewTopic(""); }}>Add</Button>
           </div>
-        </div>
       </Section>
 
       <div className={cn("grid gap-section", lookShown.length > 0 && "lg:grid-cols-2")}>
-        <Section title="Cadence">
-          <div className="glass p-card space-y-4">
+        <Section layout="card" title="Cadence">
             <div className="flex flex-wrap items-center gap-4">
               <Label className="flex items-center gap-2">Posts a week
                 <select className="glass-inner rounded-[8px] px-2 py-1 t-body" value={cadence.posts_per_week ?? 2} disabled={!!busy} onChange={(e) => void setCadence({ posts_per_week: Number(e.target.value) })}>
@@ -175,14 +169,11 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
                 <span className="t-label">Write planned pieces automatically</span>
               </span>
             </div>
-          </div>
         </Section>
 
         {lookShown.length > 0 && (
-          <Section title="Graphic style">
-            <div className="glass p-card flex flex-wrap gap-2">
-              {lookShown.map(([k, label]) => <Trait key={k} label={label} text={String(look[k])} />)}
-            </div>
+          <Section layout="card" title="Graphic style">
+            <Traits rows={lookShown.map(([k, label]) => [label, String(look[k])])} label="Graphic style" />
           </Section>
         )}
       </div>

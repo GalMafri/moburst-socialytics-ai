@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -132,6 +132,16 @@ describe("the article editor", () => {
     await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({
       piece_id: "a1", hook: "Most retention dashboards flatter you.", title: "The case against vanity retention metrics",
     }));
+  });
+
+  it("puts the cover's own actions beside it and keeps Save and Cancel in view while editing", async () => {
+    show();
+    const design = await screen.findByRole("group", { name: "Image" });
+    expect(within(design).getByRole("button", { name: "Upload image" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const footer = screen.getByRole("button", { name: "Save" }).parentElement!;
+    expect(footer.className).toMatch(/sticky/);
+    expect((screen.getByLabelText("Section 1") as HTMLTextAreaElement).className).toMatch(/overflow-hidden/);
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", () => {

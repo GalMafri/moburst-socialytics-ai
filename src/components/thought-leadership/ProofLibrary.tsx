@@ -32,6 +32,7 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
   };
   return (
     <Section
+      layout="card"
       title="Proof library"
       meta={proof.length ? `${proof.length} pages` : undefined}
       action={spend && (
@@ -56,7 +57,7 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
                 <div className="flex min-w-0 items-start gap-3">
                   <Favicon url={p.url} />
                   <div className="min-w-0 flex-1">
-                    <a href={p.url} target="_blank" rel="noopener noreferrer" className="t-h4 line-clamp-2 hover:text-primary" title={p.title || p.url}>
+                    <a href={p.url} target="_blank" rel="noopener noreferrer" className="t-h4 break-words hover:text-primary">
                       {p.title || p.url}
                     </a>
                     <span className="t-label inline-flex max-w-full items-center gap-1"><SiteHost url={p.url} /><ExternalLink className="h-3 w-3 shrink-0" aria-hidden /></span>

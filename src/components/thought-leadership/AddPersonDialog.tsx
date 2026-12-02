@@ -30,7 +30,7 @@ export function AddPersonDialog({ clientId }: { clientId: string }) {
     <>
       <Button size="sm" onClick={() => setOpen(true)}><UserPlus className="h-3.5 w-3.5 mr-1.5" aria-hidden />Add a person</Button>
       <Dialog open={open} onOpenChange={(o) => { if (!busy) setOpen(o); }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Add a person</DialogTitle>
             <DialogDescription>Their recent LinkedIn posts are read to learn how they write and what they talk about.</DialogDescription>

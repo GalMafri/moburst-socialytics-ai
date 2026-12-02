@@ -99,6 +99,17 @@ describe("the piece editor", () => {
     expect(who.db.invoked.filter((c) => c.body.action === "piece.new_copy")).toHaveLength(1);
   });
 
+  it("keeps its pop-ups inside the window, scrolling within themselves on a short screen", async () => {
+    show({ piece: { ...piece, status: "draft" } });
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
+    await new Promise((r) => setTimeout(r, 30));
+    await openMore();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New copy" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.className).toMatch(/max-h-\[calc\(100dvh-2rem\)\]/);
+    expect(dialog.className).toMatch(/overflow-y-auto/);
+  });
+
   it("offers Discard on ideas and drafts, and discards after a confirm", async () => {
     show({ piece: { ...piece, status: "idea", hook: null, body: null } });
     await openMore();
@@ -116,9 +127,9 @@ describe("the piece editor", () => {
     show({ piece: { ...piece, status: "draft" } });
     await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
+    expect(within(screen.getByRole("group", { name: "Image" })).getByRole("button", { name: "New image" })).toBeInTheDocument();
     await openMore();
     expect(screen.getByRole("menuitem", { name: "New copy" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "New image" })).toBeInTheDocument();
   });
 
   it("hides the paid buttons quietly while spend is off, and keeps the rest", async () => {
@@ -127,10 +138,10 @@ describe("the piece editor", () => {
     await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.getByRole("button", { name: "Send to Dana" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New image" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Upload image" })).toBeInTheDocument();
     await openMore();
     expect(screen.queryByRole("menuitem", { name: "New copy" })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "New image" })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "Upload image" })).toBeInTheDocument();
     expect(pageText()).not.toMatch(TOOL_STATE);
     cleanup();
     show({ piece: { ...piece, status: "idea", hook: null, body: null } });
@@ -161,14 +172,14 @@ describe("the piece editor", () => {
     expect(screen.queryByRole("menuitem", { name: "Discard" })).toBeNull();
   });
 
-  it("leads with one action and keeps the rest in the More menu, Discard styled as destructive", async () => {
+  it("leads with one action and keeps New copy and Discard in the More menu, Discard styled as destructive", async () => {
     show({ piece: { ...piece, status: "draft" } });
     expect(screen.getByRole("button", { name: "Send to Dana" })).toBeInTheDocument();
-    for (const name of ["New copy", "New image", "Upload image", "Discard"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["New copy", "Discard"]) expect(screen.queryByRole("button", { name })).toBeNull();
     await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "client.sweep")).toBe(true));
     await new Promise((r) => setTimeout(r, 30));
     const menu = await openMore();
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["New copy", "New image", "Upload image", "Discard"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["New copy", "Discard"]);
     expect(within(menu).getByRole("menuitem", { name: "Discard" }).className).toMatch(/text-destructive/);
   });
 
@@ -197,12 +208,79 @@ describe("the piece editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     expect(body.className).not.toMatch(/line-clamp/);
     expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(body.className).toMatch(/line-clamp-6/);
+    expect(screen.getByRole("button", { name: "Show more" })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows the angle and why now on one line each, with the full text kept", () => {
+  it("shows the angle, why now and topic in full, wrapped, with no tooltip standing in for the text", () => {
     show({ piece: { ...piece, why_now: "The Q4 planning season starts and budgets are set for the year ahead" } });
-    expect(screen.getByText("Retention is a pricing problem").className).toMatch(/truncate/);
-    expect(screen.getByText(/The Q4 planning season starts/).className).toMatch(/truncate/);
+    for (const el of [screen.getByText("Retention is a pricing problem"), screen.getByText(/The Q4 planning season starts/), screen.getByText("Product-led growth")]) {
+      expect(el.className).not.toMatch(/truncate|line-clamp/);
+      expect(el.closest(".truncate")).toBeNull();
+      fireEvent.focus(el);
+    }
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("shows the person's whole headline under their name, never cut to one line", () => {
+    const headline = "Founder and CEO at Moburst | The Growth Agency of Google, Uber, Samsung... | Adweek's fastest growing agencies 2022-2024";
+    show({ person: { ...person, headline } });
+    const line = within(screen.getByRole("article", { name: "LinkedIn preview" })).getByText(headline);
+    expect(line.className).not.toMatch(/truncate|line-clamp-1/);
+  });
+
+  it("puts the state and the actions in one row across the panel, above the preview and the details", () => {
+    show({ person: { ...person, user_id: null }, piece: { ...piece, status: "draft" } });
+    const row = screen.getByRole("group", { name: "Piece actions" });
+    for (const name of ["Mark as posted", "Edit", "More actions for this piece"]) expect(within(row).getByRole("button", { name })).toBeInTheDocument();
+    const preview = screen.getByRole("article", { name: "LinkedIn preview" });
+    expect(row.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(row.contains(preview)).toBe(false);
+  });
+
+  it("shows an idea's details across the panel, with no empty preview and no note about missing copy", () => {
+    show({ piece: { ...piece, status: "idea", hook: null, body: null, image_path: null, image_source: null } });
+    expect(screen.queryByRole("article", { name: "LinkedIn preview" })).toBeNull();
+    expect(screen.getByText("Retention is a pricing problem")).toBeInTheDocument();
+    expect(pageText()).not.toMatch(/No copy yet/);
+  });
+
+  it("makes designing the piece a visible part of the panel: New image and Upload image beside the image of a draft", async () => {
+    show({ piece: { ...piece, status: "draft" } });
+    const design = await screen.findByRole("group", { name: "Image" });
+    const make = await within(design).findByRole("button", { name: "New image" });
+    expect(within(design).getByRole("button", { name: "Upload image" })).toBeInTheDocument();
+    fireEvent.click(make);
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.new_image", piece_id: "pc1" } }));
+  });
+
+  it("lets an idea take an uploaded image, and never offers it a generated one (Write the draft makes that)", async () => {
+    show({ piece: { ...piece, status: "idea", hook: null, body: null, image_path: null, image_source: null } });
+    await screen.findByRole("button", { name: "Write the draft" });
+    const design = screen.getByRole("group", { name: "Image" });
+    expect(within(design).queryByRole("button", { name: "New image" })).toBeNull();
+    fireEvent.click(within(design).getByRole("button", { name: "Upload image" }));
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "cover.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Image to upload"), { target: { files: [file] } });
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "piece.upload_image" && c.body.piece_id === "pc1")).toBe(true));
+  });
+
+  it("keeps Save and Cancel in view while editing, and grows the body field with its text", () => {
+    const tall = vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(480);
+    try {
+      show({ piece: { ...piece, status: "draft", body: "Line\n".repeat(40) } });
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      const footer = screen.getByRole("button", { name: "Save" }).parentElement!;
+      expect(footer.className).toMatch(/sticky/);
+      expect(footer.className).toMatch(/bottom-0/);
+      expect(within(footer).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+      const body = screen.getByLabelText("Body") as HTMLTextAreaElement;
+      expect(body.style.height).toBe("480px");
+      expect(body.className).toMatch(/overflow-hidden/);
+    } finally {
+      tall.mockRestore();
+    }
   });
 
   it("reads plainly: no dashes and nothing about the tool's own state", () => {

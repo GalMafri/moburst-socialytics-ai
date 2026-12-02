@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Page-level section. Two layouts, one component, so every screen reads the
+ * Page-level section. Three layouts, one component, so every screen reads the
  * same way:
  *
  * - "band" (default): a slim glass band carrying the title and one line of
@@ -14,6 +14,11 @@ import { cn } from "@/lib/utils";
  *   beside what they act on instead of a short text block on the left of a
  *   1,400px card with its buttons floating at the far right. Below lg the two
  *   columns stack.
+ * - "card": one glass card with the title, its count and its actions across
+ *   the top and the content inside, as Client setup's sections are drawn. For
+ *   a section whose content is one block (a form, a list of chips, a grid of
+ *   small cards): a band above a separate box read as a header cut off from
+ *   what it heads.
  *
  * `eyebrow` names the step ("Step 1") or the group above the title; `index`
  * numbers a report chapter (01, 02, …); `meta` holds short facts that belong
@@ -42,7 +47,7 @@ export function Section({
   /** Short facts that belong with the heading: a count, a state line. */
   meta?: ReactNode;
   action?: ReactNode;
-  layout?: "band" | "split";
+  layout?: "band" | "split" | "card";
   children?: ReactNode;
   className?: string;
   /** For a page that reorders its sections: flex `order` cannot be a Tailwind
@@ -75,6 +80,24 @@ export function Section({
             {action && <div className="flex flex-wrap items-center gap-2 pt-1">{action}</div>}
           </div>
         </div>
+        <div className="p-card min-w-0 space-y-4">{children}</div>
+      </section>
+    );
+  }
+  if (layout === "card") {
+    return (
+      <section id={id} style={style} className={cn("glass !overflow-visible scroll-mt-[156px]", className)}>
+        <header data-pdf-heading className="px-card pt-card pb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[rgba(255,255,255,0.06)]">
+          <div className="min-w-0 space-y-1">
+            {eyebrow && <p className="t-subhead !text-[#b9e045]">{eyebrow}</p>}
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2 className="t-h3 flex items-center gap-2">{title}</h2>
+              {meta && <span className="t-label">{meta}</span>}
+            </div>
+            {description && <p className="t-secondary">{description}</p>}
+          </div>
+          {action && <div className="flex flex-wrap items-center gap-2 max-w-full min-w-0">{action}</div>}
+        </header>
         <div className="p-card min-w-0 space-y-4">{children}</div>
       </section>
     );

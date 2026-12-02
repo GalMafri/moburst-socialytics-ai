@@ -12,7 +12,7 @@ export function PeopleList({ clientId, people, monthCounts }: { clientId: string
     return <EmptyState icon={Users} compact title="No people yet" description="Add a person by their LinkedIn profile address." />;
   }
   return (
-    <ul className="grid gap-inner sm:grid-cols-2 xl:grid-cols-3 stagger-children" aria-label="People">
+    <ul className="grid gap-inner grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] stagger-children" aria-label="People">
       {people.map((p) => {
         const n = monthCounts?.get(p.id) ?? 0;
         const name = p.full_name || p.linkedin_slug;
@@ -25,8 +25,8 @@ export function PeopleList({ clientId, people, monthCounts }: { clientId: string
               <span className="flex min-w-0 items-center gap-3">
                 <Avatar name={name} />
                 <span className="min-w-0 flex-1">
-                  <span className="t-h4 block truncate">{name}</span>
-                  {p.role && <span className="t-label block truncate">{p.role}</span>}
+                  <span className="t-h4 block break-words">{name}</span>
+                  {p.role && <span className="t-label block break-words">{p.role}</span>}
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-[#b1b7c1] transition-transform group-hover:translate-x-0.5" aria-hidden />
               </span>

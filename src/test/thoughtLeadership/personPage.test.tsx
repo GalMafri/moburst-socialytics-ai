@@ -107,36 +107,84 @@ describe("a person's page", () => {
     expect(await figure("Published this month")).toMatch(/Published this month1/);
   });
 
-  it("shows the plan as cards with the piece's image when it has one, a placeholder when not, and a coloured state", async () => {
+  it("shows the plan as cards with the piece's whole image when it has one, nothing in its place when not, and a coloured state", async () => {
     who.auth = staff;
     who.db.tables.tl_pieces[0].image_path = "c1/tl/pc1-1.png";
     open();
     await screen.findByRole("region", { name: "Figures" });
     const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
     const card = plan.getByText("Why we stopped A/B testing onboarding").closest("button")!;
-    expect(within(card).getByTestId("piece-thumb")).toHaveAttribute("src", "https://media.example/c1/tl/pc1-1.png");
+    const img = within(card).getByTestId("piece-thumb");
+    expect(img).toHaveAttribute("src", "https://media.example/c1/tl/pc1-1.png");
+    // The images carry their own headline: shown whole, never cropped.
+    expect(img.className).toMatch(/object-contain/);
+    expect(img.className).not.toMatch(/object-cover/);
+    expect(img.parentElement!.className).toMatch(/aspect-square/);
     expect(within(card).getByText("Waiting").closest("div")!.className).toMatch(/text-warning/);
     const other = plan.getByText("What 40k support tickets taught us").closest("button")!;
     expect(within(other).queryByTestId("piece-thumb")).toBeNull();
-    expect(within(other).getByTestId("piece-thumb-empty")).toBeInTheDocument();
+    expect(within(other).queryByTestId("piece-thumb-empty")).toBeNull();
     expect(within(plan.getByText("The case against vanity retention metrics").closest("button")!).getByText("Idea").closest("div")!.className).toMatch(/text-info/);
   });
 
-  it("spreads a week's cards across the full width, keeps titles to two lines with the whole title kept, and gives a piece without an image a short placeholder", async () => {
+  it("lines a week's cards up in columns of one width, shows whole titles, and shows no empty box for a piece without an image", async () => {
     who.auth = staff;
     who.db.tables.tl_pieces[1].image_source = "pending";
+    who.db.tables.tl_pieces[2].title = "The case against vanity retention metrics, and what boards should ask for instead when commissions and churn move together";
     open();
     await screen.findByRole("region", { name: "Figures" });
     const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
-    expect(plan.getAllByRole("list")[0].className).toMatch(/auto-fit/);
-    const title = plan.getByText("The case against vanity retention metrics");
-    expect(title.className).toMatch(/line-clamp-2/);
-    expect(title).toHaveAttribute("title", "The case against vanity retention metrics");
-    const idea = within(title.closest("button")!).getByTestId("piece-thumb-empty");
-    expect(idea.className).toMatch(/h-24/);
-    expect(idea.querySelector(".animate-spin")).toBeNull();
-    const making = within(plan.getByText("What 40k support tickets taught us").closest("button")!).getByTestId("piece-thumb-empty");
+    expect(plan.getAllByRole("list")[0].className).toMatch(/auto-fill/);
+    const title = plan.getByText(/The case against vanity retention metrics, and what boards/);
+    expect(title.className).not.toMatch(/line-clamp|truncate/);
+    const ideaCard = title.closest("button")!;
+    expect(within(ideaCard).queryByTestId("piece-thumb-empty")).toBeNull();
+    expect(ideaCard.querySelector(".animate-spin")).toBeNull();
+    for (const el of ideaCard.querySelectorAll("span")) expect(el.className).not.toMatch(/\btruncate\b/);
+    const making = within(plan.getByText("What 40k support tickets taught us").closest("button")!).getByTestId("piece-thumb-making");
     expect(making.querySelector(".animate-spin")).not.toBeNull();
+  });
+
+  it("closes the piece's panel with Escape, even after the pointer or focus rested on its details", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces[0].angle = "Onboarding tests hide a pricing problem that only shows up three months later in churn";
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    fireEvent.click(within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("Why we stopped A/B testing onboarding").closest("button")!);
+    const dialog = await screen.findByRole("dialog");
+    const angle = within(dialog).getByText(/Onboarding tests hide a pricing problem/);
+    fireEvent.focus(angle);
+    fireEvent.pointerMove(angle);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("shows the writing traits and the graphic style in full, as label and value rows", async () => {
+    who.auth = staff;
+    const long = "A provocative one-line thesis, frequently a contrarian claim about the industry, followed by a blank line";
+    who.db.tables.tl_people[0].voice.platforms.linkedin.opening = long;
+    who.db.tables.tl_people[0].look.synthesis.composition_patterns = "Square 1:1 format. A two- or three-line headline set in bold type across the top third";
+    open();
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Voice and topics" }), { button: 0 });
+    const opening = await screen.findByText(long);
+    expect(opening.tagName).toBe("DD");
+    expect(opening.className).not.toMatch(/truncate|max-w-\[16rem\]/);
+    const composition = screen.getByText(/Square 1:1 format\. A two- or three-line headline/);
+    expect(composition.tagName).toBe("DD");
+    expect(composition.className).not.toMatch(/truncate/);
+  });
+
+  it("draws each Voice and topics section as one card with its title inside", async () => {
+    who.auth = staff;
+    open();
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Voice and topics" }), { button: 0 });
+    await screen.findByText("Opens with a number.");
+    for (const [title, inside] of [["How Dana writes", "Opens with a number."], ["Topics", "Pin Product-led growth"], ["Cadence", "Auto-draft"], ["Graphic style", "Clean product shots"]] as const) {
+      const section = screen.getByRole("heading", { name: title }).closest("section")!;
+      expect(section.className).toMatch(/\bglass\b/);
+      expect(within(section).queryByText(inside) ?? within(section).queryByRole("button", { name: inside })).not.toBeNull();
+      expect(section.querySelector(".glass")).toBeNull();
+    }
   });
 
   it("opens a piece in its editor from its card", async () => {
