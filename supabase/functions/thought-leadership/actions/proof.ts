@@ -2,7 +2,7 @@
 
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
-import { queueJob, spendOn } from "../jobs.ts";
+import { dedupeKey, queueJob, spendOn } from "../jobs.ts";
 import { httpUrl, ownDomain, pageKey } from "../proof/normalise.ts";
 import { ago, type ActionDeps, DAY, LIMITS, limitJobs, must, requester, TAG } from "./limits.ts";
 
@@ -14,6 +14,22 @@ export async function queueWaitingProof(db: Db, caller: TlCaller, clientId: stri
   const site = !rows.some((r) => r.status === "read");
   if (!site && !rows.some((r) => r.status === "pending")) return false;
   return (await queueJob(db, "tl_proof", clientId, { ...(site ? { site: true } : {}), ...requester(caller) }, now, site ? TAG.refresh : undefined)).queued;
+}
+
+// The client's one open proof job may be reading an added link. A waiting one is asked to read the site too
+// (its key carries the refresh's tag, so a client user's weekly refresh still counts); one at work this moment
+// refuses with its reason. QA 2 Dec 2026, T1-04: the press queued nothing and the screen showed the site being read.
+async function readSiteToo(db: Db, clientId: string, tag: string, payload: Record<string, unknown>, now: Date): Promise<boolean> {
+  const open = must(await db.from("scheduled_jobs").select("id, status, payload").eq("kind", "tl_proof").eq("client_id", clientId).in("status", ["queued", "running"]).limit(1).maybeSingle(), "read the open proof job") as
+    { id: string; status: string; payload: Record<string, unknown> | null } | null;
+  if (!open) return (await queueJob(db, "tl_proof", clientId, payload, now, tag)).queued; // it finished meanwhile
+  if (open.payload?.site === true) return true;
+  if (open.status === "queued") {
+    const moved = (must(await db.from("scheduled_jobs").update({ payload: { ...(open.payload ?? {}), site: true }, dedupe_key: dedupeKey("tl_proof", clientId, tag) })
+      .eq("id", open.id).eq("status", "queued").select("id"), "ask the proof job to read the site") ?? []) as unknown[];
+    if (moved.length) return true;
+  }
+  throw new HttpError(409, "A page of the library is being read right now. Try again in a few minutes.");
 }
 
 export function proofActions(deps: ActionDeps): TlActionTable {
@@ -55,10 +71,12 @@ export function proofActions(deps: ActionDeps): TlActionTable {
 
     "proof.refresh": async (db, caller, t) => {
       const clientId = t.clientId!, now = deps.now();
+      const tag = caller.staff ? TAG.refresh : TAG.userRefresh;
       if (!caller.staff) await limitJobs(db, "tl_proof", clientId, clientId, TAG.userRefresh, LIMITS.refreshDays * DAY, 1, now, "The proof library can be refreshed once a week. Try again later this week.");
-      const queued = (await spendOn(db, clientId)) &&
-        (await queueJob(db, "tl_proof", clientId, { site: true, ...requester(caller) }, now, caller.staff ? TAG.refresh : TAG.userRefresh)).queued;
-      return new Reply({ queued }, 202);
+      if (!(await spendOn(db, clientId))) return new Reply({ queued: false }, 202);
+      const payload = { site: true, ...requester(caller) };
+      if ((await queueJob(db, "tl_proof", clientId, payload, now, tag)).queued) return new Reply({ queued: true }, 202);
+      return new Reply({ queued: await readSiteToo(db, clientId, tag, payload, now) }, 202);
     },
   };
 }

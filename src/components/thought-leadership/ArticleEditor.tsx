@@ -25,6 +25,9 @@ import {
 import { PieceActions, PieceImageActions } from "./PieceActions";
 import { EditFooter, PieceContext, PieceImage, type EditorProps } from "./PieceEditor";
 
+/** The longest opening the server keeps: a drafted one runs up to this (actions/pieces.ts ARTICLE_OPENING_MAX). QA 2 Dec 2026, T1-01. */
+const ARTICLE_OPENING_MAX = 3000;
+
 async function copyArticle(piece: TlPiece) {
   const html = articleHtml(piece);
   const plain = articlePlain(piece);
@@ -101,7 +104,8 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
         <PieceActions piece={piece} person={person} viewer={viewer} markPosted={false} onQueued={onQueued}>
           {!editing && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setHook(piece.hook ?? ""); setSections(sectionsOf(piece)); setEditing(true); }}><Pencil className="h-3.5 w-3.5 mr-1.5" aria-hidden />Edit</Button>}
         </PieceActions>
-        {piece.status !== "idea" && piece.status !== "drafting" && (
+        {/* The ways to post it: not for an idea, a draft being written or an article put aside (owner, 2 Dec 2026). */}
+        {piece.status !== "idea" && piece.status !== "drafting" && piece.status !== "discarded" && (
           <>
             <Button size="sm" variant="outline" onClick={copy}><Copy className="h-3.5 w-3.5 mr-1.5" aria-hidden />Copy article</Button>
             {cover && <Button size="sm" variant="outline" onClick={() => void downloadCover(cover, piece.title)}><Download className="h-3.5 w-3.5 mr-1.5" aria-hidden />Download cover</Button>}
@@ -120,7 +124,7 @@ export function ArticleEditor({ piece, person, proof, viewer, onQueued }: Editor
               <Label htmlFor={`title-${piece.id}`}>Title</Label>
               <Input id={`title-${piece.id}`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
               <Label htmlFor={`hook-${piece.id}`}>Opening</Label>
-              <Textarea id={`hook-${piece.id}`} value={hook} onChange={(e) => setHook(e.target.value)} rows={3} maxLength={1000} autoGrow />
+              <Textarea id={`hook-${piece.id}`} value={hook} onChange={(e) => setHook(e.target.value)} rows={3} maxLength={ARTICLE_OPENING_MAX} autoGrow />
               {sections.map((s, i) => (
                 <div key={i} className="space-y-1">
                   <Input value={s.heading} onChange={(e) => setSection(i, { heading: e.target.value })} aria-label={`Heading ${i + 1}`} maxLength={200} />

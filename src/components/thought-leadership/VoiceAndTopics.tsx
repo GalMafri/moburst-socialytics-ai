@@ -41,15 +41,25 @@ const TOPIC_TONE: Record<string, string> = {
 };
 const LOOK: Array<[string, string]> = [["imagery_style", "Imagery"], ["color_usage", "Color"], ["composition_patterns", "Composition"], ["mood_and_voice_visual", "Mood"]];
 
-/** The figure a statement turns on: a number it names, or "2x" for "twice". */
-function figureOf(text: string): string | null {
+/**
+ * The figure a statement turns on, signed so a drop never reads as a gain: "-87%" for "87% less", "+40%"
+ * for "40% more", "2.5x" for "2.5 times", "2x" for "twice", "0.5x" for "half"; any other number as it is.
+ * QA 2 Dec 2026, L5: "87%" above "87% less engagement" read as a gain.
+ */
+function figureOf(text: string): { value: string; way: "up" | "down" | null } | null {
+  const n = (re: RegExp) => re.exec(text)?.[1];
+  let v: string | undefined;
+  if ((v = n(/(\d+(?:\.\d+)?)\s?%\s+less\b/i))) return { value: `-${v}%`, way: "down" };
+  if ((v = n(/(\d+(?:\.\d+)?)\s?%\s+more\b/i))) return { value: `+${v}%`, way: "up" };
+  if ((v = n(/(\d+(?:\.\d+)?)\s+times\b/i))) return { value: `${v}x`, way: Number(v) >= 1 ? "up" : "down" };
+  if (/\btwice\b|\bdouble\b/i.test(text)) return { value: "2x", way: "up" };
+  if (/\bthree times\b|\btriple\b/i.test(text)) return { value: "3x", way: "up" };
+  if (/\bhalf\b/i.test(text)) return { value: "0.5x", way: "down" };
   const metric = extractMetrics(text, 1)[0];
-  if (metric) return metric;
-  if (/\btwice\b|\bdouble\b/i.test(text)) return "2x";
-  if (/\bthree times\b|\btriple\b/i.test(text)) return "3x";
-  if (/\bhalf\b/i.test(text)) return "0.5x";
-  return null;
+  return metric ? { value: metric, way: null } : null;
 }
+
+const WAY_TONE = { up: "text-success", down: "text-destructive" } as const;
 
 /** Traits as label and value rows, every sentence in full. */
 function Traits({ rows, label }: { rows: Array<[string, string]>; label: string }) {
@@ -120,7 +130,10 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
                 size="compact"
                 key={s.text}
                 label={typeof s.posts === "number" ? `From ${s.posts} posts` : "What performs"}
-                value={figureOf(s.text) ?? <TrendingUp className="h-7 w-7 text-primary" aria-hidden />}
+                value={(() => {
+                  const f = figureOf(s.text);
+                  return f ? <span className={f.way ? WAY_TONE[f.way] : undefined}>{f.value}</span> : <TrendingUp className="h-7 w-7 text-primary" aria-hidden />;
+                })()}
                 sub={s.text}
               />
             ))}

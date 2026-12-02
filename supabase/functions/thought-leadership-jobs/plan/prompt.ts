@@ -37,6 +37,12 @@ export function cadenceOf(v: unknown): Cadence {
   return { posts_per_week: whole(c.posts_per_week, 7, DEFAULT_CADENCE.posts_per_week), articles_per_month: whole(c.articles_per_month, 4, DEFAULT_CADENCE.articles_per_month) };
 }
 
+/** The Monday (UTC) of the week a YYYY-MM-DD date falls in. */
+function weekOf(date: string): string {
+  const t = Date.parse(`${date}T00:00:00Z`);
+  return isoDate(new Date(t - ((new Date(t).getUTCDay() + 6) % 7) * DAY));
+}
+
 export interface SlotPiece { kind: string; status: string; planned_for: string | null; date_passed?: boolean | null }
 
 export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], from: Date): Slot[] {
@@ -44,7 +50,12 @@ export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], fr
   const postDays = new Set(POST_DAYS[cadence.posts_per_week]);
   const articleWeeks = ARTICLE_WEEKS[cadence.articles_per_month];
   const live = pieces.filter((p) => p.status !== "discarded" && p.planned_for);
-  const heldPosts = new Set(live.filter((p) => p.kind === "post" && !p.date_passed).map((p) => String(p.planned_for).slice(0, 10)));
+  const posts = live.filter((p) => p.kind === "post" && !p.date_passed).map((p) => String(p.planned_for).slice(0, 10));
+  const heldPosts = new Set(posts);
+  // A week (Monday to Sunday) takes new posts only up to its cadence, whatever days its posts sit on.
+  // QA 2 Dec 2026, T2-01: a lowered cadence's days missed the old posts and the week ended with 5.
+  const perWeek = new Map<string, number>();
+  for (const d of posts) perWeek.set(weekOf(d), (perWeek.get(weekOf(d)) ?? 0) + 1);
   const articles = live.filter((p) => p.kind === "article" && !p.date_passed).map((p) => String(p.planned_for).slice(0, 10));
   const start = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate());
   const slots: Slot[] = [];
@@ -52,7 +63,11 @@ export function openSlots(person: { cadence?: unknown }, pieces: SlotPiece[], fr
   for (let i = 1; i <= PLAN_WEEKS * 7; i++) {
     const d = new Date(start + i * DAY);
     const day = d.getUTCDay();
-    if (postDays.has(day) && !heldPosts.has(isoDate(d))) slots.push({ kind: "post", date: isoDate(d) });
+    const week = weekOf(isoDate(d));
+    if (postDays.has(day) && !heldPosts.has(isoDate(d)) && (perWeek.get(week) ?? 0) < cadence.posts_per_week) {
+      slots.push({ kind: "post", date: isoDate(d) });
+      perWeek.set(week, (perWeek.get(week) ?? 0) + 1);
+    }
     if (day === WEDNESDAY) {
       const month = isoDate(d).slice(0, 7);
       wednesdays.set(month, [...(wednesdays.get(month) ?? []), d]);

@@ -236,7 +236,8 @@ export default function ThoughtLeadershipPerson() {
           <StatGrid min={180}>
             <StatCard label="Planned" value={planned.length} />
             <StatCard label="Drafts" value={drafts.length} />
-            <StatCard label="Waiting for approval" value={waitingAll} />
+            {/* Only a linked person approves; nothing of anyone else ever waits. QA 2 Dec 2026, L6. */}
+            {p.user_id && <StatCard label="Waiting for approval" value={waitingAll} />}
             <StatCard label="Published this month" value={publishedThisMonth} />
           </StatGrid>
           </section>

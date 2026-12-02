@@ -63,6 +63,14 @@ describe("the dates Extend the plan would plan", () => {
     expect(planDates({ cadence }, nine.slice(0, 3), 3, now)).toEqual(job(cadence, nine.slice(0, 3), 3, now));
   });
 
+  // QA 2 Dec 2026, T2-01: a week already holding the cadence's posts has no open date, on screen as in the job.
+  it("are none after the cadence is lowered below what each week holds", () => {
+    const now = new Date("2026-11-30T09:00:00.000Z");
+    const mwf: P[] = ["2026-12-02", "2026-12-04", "2026-12-07", "2026-12-09", "2026-12-11", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-21", "2026-12-23", "2026-12-25", "2026-12-28"]
+      .map((d) => ({ kind: "post", status: "idea", planned_for: d, date_passed: false }));
+    expect(planDates({ cadence: { posts_per_week: 2, articles_per_month: 0 } }, mwf, 40, now)).toEqual({ open: 0, dates: 0 });
+  });
+
   it("match the plan job's for any cadence, plan, posting history and day", () => {
     const rand = rng(20261202);
     const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rand() * xs.length)];

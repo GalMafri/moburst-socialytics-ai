@@ -191,8 +191,8 @@ export function useTlMonthCounts(clientId: string | undefined, monthStart: strin
 export interface TlClientOverview { people: number; month: number; waiting: number }
 
 /**
- * Each client's figures for the section's first page: active people, pieces
- * planned this month (not put aside) and pieces waiting for approval. Rows
+ * Each client's figures for the section's first page: active people, and their
+ * pieces planned this month (not put aside) and waiting for approval. Rows
  * follow row access, so a client user counts only their own company.
  */
 export function useTlOverview(monthStart: string, monthEnd: string) {
@@ -201,15 +201,17 @@ export function useTlOverview(monthStart: string, monthEnd: string) {
     queryFn: async () => {
       const [people, month, waiting] = await Promise.all([
         supabase.from("tl_people").select("id, client_id").is("archived_at", null),
-        supabase.from("tl_pieces").select("client_id, status").gte("planned_for", monthStart).lte("planned_for", monthEnd),
-        supabase.from("tl_pieces").select("client_id").eq("status", "waiting_approval"),
+        supabase.from("tl_pieces").select("client_id, person_id, status").gte("planned_for", monthStart).lte("planned_for", monthEnd),
+        supabase.from("tl_pieces").select("client_id, person_id").eq("status", "waiting_approval"),
       ]);
       for (const r of [people, month, waiting]) if (r.error) throw r.error;
       const out = new Map<string, TlClientOverview>();
       const of = (id: string) => out.get(id) ?? (out.set(id, { people: 0, month: 0, waiting: 0 }), out.get(id)!);
-      for (const r of (people.data ?? []) as Array<{ client_id: string }>) of(r.client_id).people += 1;
-      for (const r of (month.data ?? []) as Array<{ client_id: string; status: string }>) if (r.status !== "discarded") of(r.client_id).month += 1;
-      for (const r of (waiting.data ?? []) as Array<{ client_id: string }>) of(r.client_id).waiting += 1;
+      const active = new Set<string>();
+      for (const r of (people.data ?? []) as Array<{ id: string; client_id: string }>) { active.add(r.id); of(r.client_id).people += 1; }
+      // Only active people's pieces, as the client page lists them. QA 2 Dec 2026, T1-03: archived people's pieces were counted.
+      for (const r of (month.data ?? []) as Array<{ client_id: string; person_id: string; status: string }>) if (r.status !== "discarded" && active.has(r.person_id)) of(r.client_id).month += 1;
+      for (const r of (waiting.data ?? []) as Array<{ client_id: string; person_id: string }>) if (active.has(r.person_id)) of(r.client_id).waiting += 1;
       return out;
     },
   });

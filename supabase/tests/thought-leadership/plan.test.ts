@@ -70,6 +70,23 @@ describe("openSlots", () => {
     expect(two.filter((s) => s.kind === "article").map((s) => s.date)).toEqual(["2026-12-09", "2026-12-16"]);
   });
 
+  // QA 2 Dec 2026, T2-01: a slot is open only while its week holds fewer posts than the cadence asks.
+  it("plans no new post in a week that already holds the cadence's posts, whatever days they sit on", () => {
+    // Monday 30 Nov: the window is Tue 1 Dec to Mon 28 Dec. What a cadence of 3 (Mon, Wed, Fri) planned:
+    const mwf = ["2026-12-02", "2026-12-04", "2026-12-07", "2026-12-09", "2026-12-11", "2026-12-14", "2026-12-16", "2026-12-18", "2026-12-21", "2026-12-23", "2026-12-25", "2026-12-28"];
+    const pieces = mwf.map((d) => ({ kind: "post", status: "idea", planned_for: d, date_passed: false }));
+    const at = new Date("2026-11-30T09:00:00.000Z");
+    // Lowered to 2 a week: every week already holds 2 or 3 posts.
+    expect(openSlots({ cadence: { posts_per_week: 2, articles_per_month: 0 } }, pieces, at).filter((s) => s.kind === "post")).toEqual([]);
+    // Raised to 4 a week (Mon, Tue, Thu, Fri): up to 4 a week on its free days. The first week holds 2, so Tue and
+    // Thu; the full weeks hold 3, so only Tue; the last day of the window (Mon 28) is taken.
+    expect(openSlots({ cadence: { posts_per_week: 4, articles_per_month: 0 } }, pieces, at).filter((s) => s.kind === "post").map((s) => s.date))
+      .toEqual(["2026-12-01", "2026-12-03", "2026-12-08", "2026-12-15", "2026-12-22"]);
+    // A post put aside or one whose date passed leaves its week's place open.
+    const gone = pieces.map((p, i) => (i === 0 ? { ...p, status: "discarded" } : i === 1 ? { ...p, date_passed: true } : p));
+    expect(openSlots({ cadence: { posts_per_week: 2, articles_per_month: 0 } }, gone, at).filter((s) => s.kind === "post").map((s) => s.date)).toEqual(["2026-12-01", "2026-12-03"]);
+  });
+
   it("follows the person's cadence", () => {
     const slots = openSlots({ cadence: { posts_per_week: 1, articles_per_month: 0 } }, [], NOW);
     expect(slots.filter((s) => s.kind === "post")).toHaveLength(4);

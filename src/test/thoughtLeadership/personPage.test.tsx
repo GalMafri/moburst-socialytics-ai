@@ -109,6 +109,19 @@ describe("a person's page", () => {
     expect(await figure("Published this month")).toMatch(/Published this month1/);
   });
 
+  // QA 2 Dec 2026, L6: nothing of a person with no linked account waits for approval (staff save the live link instead).
+  it("shows Waiting for approval only for a person with a linked account", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].user_id = null;
+    for (const p of who.db.tables.tl_pieces) if (p.status === "waiting_approval") p.status = "draft";
+    open();
+    const figures = await screen.findByRole("region", { name: "Figures" });
+    expect(within(figures).queryByText("Waiting for approval")).toBeNull();
+    expect(within(figures).getByText("Planned")).toBeInTheDocument();
+    expect(within(figures).getByText("Drafts")).toBeInTheDocument();
+    expect(within(figures).getByText("Published this month")).toBeInTheDocument();
+  });
+
   it("shows the plan as cards with the piece's whole image when it has one, nothing in its place when not, and a coloured state", async () => {
     who.auth = staff;
     who.db.tables.tl_pieces[0].image_path = "c1/tl/pc1-1.png";
@@ -285,6 +298,27 @@ describe("a person's page", () => {
     await openMore();
     expect(screen.queryByRole("menuitem", { name: "Link to an account" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Link to an account" })).toBeNull();
+  });
+
+  // QA 2 Dec 2026, L5: the big figure of a "What performs" card says which way it goes.
+  it("signs each What performs figure and tones a drop apart from a gain", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].performance = { statements: [
+      { text: "Articles get about 87% less engagement than usual.", posts: 4 },
+      { text: "Medium-length posts (300 to 1,200 characters) get about 40% more engagement than usual.", posts: 9 },
+      { text: "Carousels get about 2.5 times the usual engagement.", posts: 6 },
+      { text: "Link posts get about half the usual engagement.", posts: 5 },
+    ] };
+    open();
+    const card = async (sub: string) => (await screen.findByText(sub)).closest("div")!.parentElement!;
+    const big = async (sub: string) => (await card(sub)).querySelector("p.tabular-nums")!;
+    expect((await big("Articles get about 87% less engagement than usual.")).textContent).toBe("-87%");
+    expect((await big("Articles get about 87% less engagement than usual.")).innerHTML).toMatch(/text-destructive/);
+    expect((await big("Medium-length posts (300 to 1,200 characters) get about 40% more engagement than usual.")).textContent).toBe("+40%");
+    expect((await big("Medium-length posts (300 to 1,200 characters) get about 40% more engagement than usual.")).innerHTML).toMatch(/text-success/);
+    expect((await big("Carousels get about 2.5 times the usual engagement.")).textContent).toBe("2.5x");
+    expect((await big("Link posts get about half the usual engagement.")).textContent).toBe("0.5x");
+    expect((await big("Link posts get about half the usual engagement.")).innerHTML).toMatch(/text-destructive/);
   });
 
   it("shows what was learned, the topics with their controls, and the cadence", async () => {

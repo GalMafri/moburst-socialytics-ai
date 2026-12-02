@@ -53,6 +53,13 @@ describe("figuresOf", () => {
     expect(figuresOf("A team of 1,200 people, 12 offices, 3x faster, 5% churn.")).toEqual(["1200", "12", "3x", "5%"]);
   });
 
+  // QA 2 Dec 2026, T2-03: the number in a standard's or product's name is part of the name, not a figure.
+  it("skips numbers that are part of a name: ISO 27001, NIST 800-53, COVID-19", () => {
+    expect(figuresOf("We passed our ISO 27001 audit in the spring. NIST 800-53 gave us the map, and COVID-19 taught us to plan for remote work.")).toEqual([]);
+    expect(figuresOf("ISO/IEC 27001 and Covid-19 aside, we closed 40 deals and grew 30%.")).toEqual(["40", "30%"]);
+    expect(unbackedFigures("NIST 800-53 and ISO 27001 helped us hire 12 engineers.", [])).toEqual(["12"]);
+  });
+
   it("skips ordinals, links and hashtags", () => {
     expect(figuresOf("The 10th time, see [the case](https://acme.test/case-2024/123) #AI2026")).toEqual([]);
   });
