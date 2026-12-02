@@ -60,6 +60,8 @@ beforeEach(() => {
       { id: "pc4", person_id: "p1", client_id: "c1", kind: "post", status: "published", planned_for: "2026-11-20", hook: "An older post", published_url: "https://www.linkedin.com/feed/update/1", published_at: "2026-11-20T10:00:00Z", hashtags: [] },
     ],
     tl_proof: [{ id: "pr1", client_id: "c1", url: "https://news.example.com/x", title: "Study", outside_domain: true, status: "read", removed_at: null, facts: [] }],
+    // Enough posts with text for a full plan (the plan job's THIN_POSTS is 5).
+    tl_person_posts: Array.from({ length: 8 }, (_, i) => ({ id: `op${i}`, person_id: "p1", client_id: "c1", text: `Post ${i}` })),
   };
   who.db.answer = (body) => body.action === "person.linkable_users"
     ? { data: { users: [{ user_id: "u-dana", name: "Dana Levi", email: "dana@acme.com", staff: false }] }, error: null }
@@ -382,6 +384,34 @@ describe("a person's page", () => {
       fireEvent.click(extend);
       await new Promise((r) => setTimeout(r, 30));
       expect(who.db.invoked.some((c) => c.body.action === "plan.extend")).toBe(false);
+    });
+
+    it("holds Extend the plan for a short posting history once the next four weeks hold its 4 pieces, though dates are open", async () => {
+      who.auth = staff;
+      // Neria's shape: 3 posts. Posts with only spaces do not count, as in the plan job.
+      who.db.tables.tl_person_posts = [...["One", "Two", "Three"], "   ", ""].map((text, i) => ({ id: `op${i}`, person_id: "p1", client_id: "c1", text }));
+      const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+      who.db.tables.tl_pieces = [3, 6, 9, 12].map((n, i) => ({ id: `w${i}`, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: inDays(n), date_passed: false, hook: `Piece ${i}`, hashtags: [] }));
+      open();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Extend the plan" })).toBeDisabled());
+      expect(screen.getByRole("button", { name: "Extend the plan" })).toHaveAccessibleDescription("The next four weeks hold the 4 pieces a short posting history allows.");
+      fireEvent.click(screen.getByRole("button", { name: "Extend the plan" }));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(who.db.invoked.some((c) => c.body.action === "plan.extend")).toBe(false);
+      // One piece fewer in the window leaves room for one more.
+      cleanup();
+      who.db.tables.tl_pieces.pop();
+      open();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Extend the plan" })).toBeEnabled());
+    });
+
+    it("keeps Extend the plan off until the person's posts are counted", async () => {
+      who.auth = staff;
+      who.db.slow = new Set(["tl_person_posts"]);
+      open();
+      await screen.findByRole("region", { name: "Figures" });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(screen.getByRole("button", { name: "Extend the plan" })).toBeDisabled();
     });
 
     it("holds Extend the plan, and shows where the person stands, while their posts are being read", async () => {

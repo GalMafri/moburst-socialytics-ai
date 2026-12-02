@@ -17,7 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { describeInvokeError, safeToResend } from "@/lib/invokeError";
 import { sendQuietly } from "@/lib/quietSend";
-import type { TlPerson, TlPiece, TlProof } from "@/lib/thoughtLeadership";
+import { postsWithText, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
 
 export type TlActionName =
   | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
@@ -140,6 +140,19 @@ export function useTlPerson(personId: string | undefined) {
       const { data, error } = await supabase.from("tl_people").select("*").eq("id", personId!).maybeSingle();
       if (error) throw error;
       return (data ?? null) as TlPerson | null;
+    },
+  });
+}
+
+/** How many of a person's own posts have text: the count the plan job uses for a short posting history. */
+export function useTlPostCount(personId: string | undefined) {
+  return useQuery({
+    queryKey: ["tl", "post-count", personId],
+    enabled: !!personId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("tl_person_posts").select("text").eq("person_id", personId!);
+      if (error) throw error;
+      return postsWithText((data ?? []) as Array<{ text: string | null }>);
     },
   });
 }

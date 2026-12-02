@@ -223,11 +223,16 @@ export function nextReadAt(person: Pick<TlPerson, "status" | "last_good_read_at"
   return Number.isNaN(next.getTime()) || now >= next ? null : next;
 }
 
-// The plan job's rule for open dates (thought-leadership-jobs/plan/prompt.ts,
-// openSlots, after the stale pieces planJob.ts sets aside first). A copy,
-// pinned to the job's by supabase/tests/thought-leadership/planDates.test.ts.
+// The plan job's rule for the dates it plans (thought-leadership-jobs/plan/
+// planJob.ts: the stale pieces it sets aside first, prompt.ts openSlots, and
+// the cap on a short posting history). A copy, pinned to the job's by
+// supabase/tests/thought-leadership/planDates.test.ts.
 const PLAN_WEEKS = 4;
 const STALE_DAYS = 7;
+/** Fewer posts with text than this is a short posting history (the job's THIN_POSTS, COPY_MIN_POSTS). */
+export const THIN_POSTS = 5;
+/** A short posting history holds at most this many live pieces in the four-week window (the job's THIN_PIECES). */
+export const THIN_PIECES = 4;
 const POST_DAYS: Record<number, number[]> = { 0: [], 1: [2], 2: [2, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5], 6: [1, 2, 3, 4, 5, 6], 7: [0, 1, 2, 3, 4, 5, 6] };
 const ARTICLE_WEEKS: Record<number, number[]> = { 0: [], 1: [1], 2: [1, 3], 3: [1, 2, 3], 4: [1, 2, 3, 4] };
 
@@ -238,12 +243,34 @@ function wholeOr(v: unknown, max: number, fallback: number): number {
 
 type PlanPiece = { kind: string; status: string; planned_for: string | null; date_passed?: boolean | null };
 
+/** A person's posts the plan job counts: those with text. */
+export function postsWithText(posts: Array<{ text: string | null }>): number {
+  return posts.filter((p) => (p.text ?? "").trim()).length;
+}
+
 /**
- * How many dates in the next four weeks the plan job would fill for this
- * person. Extend the plan is offered only when there is one: with none the
- * job ends without a piece and the screen shows nothing new.
+ * What the plan job would do for this person now: `open` is the dates their
+ * cadence leaves free in the next four weeks, `dates` how many it would plan.
+ * With fewer than THIN_POSTS posts it plans only up to THIN_PIECES live pieces
+ * in the window. Extend the plan is offered only when `dates` is above 0: with
+ * none the job ends without a piece and the screen shows nothing new.
  */
-export function openPlanDates(person: { cadence?: unknown }, pieces: PlanPiece[], now = new Date()): number {
+export function planDates(person: { cadence?: unknown }, pieces: PlanPiece[], posts: number, now = new Date()): { open: number; dates: number } {
+  const open = openPlanDates(person, pieces, now);
+  if (posts >= THIN_POSTS) return { open, dates: open };
+  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const first = iso(start + DAY_MS), last = iso(start + PLAN_WEEKS * 7 * DAY_MS), cutoff = iso(start - STALE_DAYS * DAY_MS);
+  const inWindow = pieces.filter((p) => {
+    const d = String(p.planned_for ?? "").slice(0, 10);
+    const passed = !!p.date_passed || (["idea", "draft"].includes(p.status) && !!p.planned_for && d < cutoff);
+    return p.status !== "discarded" && !passed && d >= first && d <= last;
+  }).length;
+  return { open, dates: Math.max(0, Math.min(open, THIN_PIECES - inWindow)) };
+}
+
+/** The dates the person's cadence leaves free in the next four weeks (openSlots). */
+function openPlanDates(person: { cadence?: unknown }, pieces: PlanPiece[], now: Date): number {
   const c = (person.cadence && typeof person.cadence === "object" && !Array.isArray(person.cadence) ? person.cadence : {}) as Record<string, unknown>;
   const postDays = new Set(POST_DAYS[wholeOr(c.posts_per_week, 7, 2)]);
   const articleWeeks = ARTICLE_WEEKS[wholeOr(c.articles_per_month, 4, 1)];

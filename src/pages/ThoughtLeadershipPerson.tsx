@@ -10,8 +10,11 @@
  *
  * A press that could not do anything is held with its reason (2 Dec 2026,
  * "some of the buttons don't work"): Extend the plan while the person's posts
- * are being read or when every date of the next four weeks is planned (the job
- * would end with nothing new), and once asked for until the new pieces land;
+ * are being read, when every date of the next four weeks is planned, or, for a
+ * short posting history, when the window holds the 4 pieces the plan job
+ * allows (the job would end with nothing new; planDates copies its rule, and
+ * the button stays off until the person's posts are counted), and once asked
+ * for until the new pieces land;
  * Read posts again while they are being read, and for a client user until a
  * week after the last read. Where the person stands shows beside their name
  * whenever they are not ready, so a read asked for shows at once.
@@ -21,7 +24,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Archive, ArrowLeft, CalendarPlus, ExternalLink, FileText, Link2, Loader2, PenLine, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
+import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlPerson, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -44,7 +47,7 @@ import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
 import {
-  firstName, nextReadAt, openPlanDates, personStatusLabel, personStatusTone, pieceStatusLabel, pieceStatusShort, pieceStatusTone, WORKING, type TlPiece,
+  firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, WORKING, type TlPiece,
 } from "@/lib/thoughtLeadership";
 
 /** How long the page looks again for work it asked for: as long as a press is held as under way. */
@@ -126,6 +129,7 @@ export default function ThoughtLeadershipPerson() {
   const [archiving, setArchiving] = useState(false);
   const { run, busy } = useTlAction();
   const extending = useAsked(String((pieces.data ?? []).length));
+  const postCount = useTlPostCount(personId);
 
   const p = person.data;
   const first = firstName(p?.full_name);
@@ -151,9 +155,12 @@ export default function ThoughtLeadershipPerson() {
     </section>
   ));
 
+  // What the plan job would plan now; unknown until the pieces and the person's posts are read.
+  const plan = p && pieces.data && typeof postCount.data === "number" ? planDates(p, all, postCount.data) : null;
   const extendWhy = !p ? null
     : p.status !== "ready" ? `Plans are made once ${first}'s posts are read.`
-    : !pieces.isLoading && openPlanDates(p, all) === 0 ? "Every date in the next four weeks is planned."
+    : plan && plan.open === 0 ? "Every date in the next four weeks is planned."
+    : plan && plan.dates === 0 ? `The next four weeks hold the ${THIN_PIECES} pieces a short posting history allows.`
     : null;
   const readAgainOn = p ? nextReadAt(p, !!isMoburstStaff) : null;
   const readItem = !p || !spend ? null
@@ -193,7 +200,7 @@ export default function ThoughtLeadershipPerson() {
           ) : (
             <HeldButton
               size="sm"
-              disabled={!!busy}
+              disabled={!!busy || !plan}
               why={extendWhy}
               onClick={async () => {
                 const answer = await run("plan.extend", { person_id: p.id });
