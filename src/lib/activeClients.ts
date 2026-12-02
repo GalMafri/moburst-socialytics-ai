@@ -22,7 +22,10 @@ export const LOGO_SURFACE_SELECT = "design_brand_settings(logo_path, background)
 
 /** The active clients, by name, with the columns asked for and the logo surface. Row access still follows RLS. */
 export async function fetchActiveClients<T = { id: string; name: string }>(columns = "id, name", ids?: string[]): Promise<T[]> {
-  let query = supabase.from("clients").select(`${columns}, ${LOGO_SURFACE_SELECT}`).is("archived_at", null).order("name");
+  // The logo embed once: a select naming it twice is refused by the database
+  // (QA 2 Dec 2026, L9: Settings' Hub mapping read "No clients yet").
+  const select = columns.includes("design_brand_settings(") ? columns : `${columns}, ${LOGO_SURFACE_SELECT}`;
+  let query = supabase.from("clients").select(select).is("archived_at", null).order("name");
   if (ids) {
     if (!ids.length) return [];
     query = query.in("id", ids);
