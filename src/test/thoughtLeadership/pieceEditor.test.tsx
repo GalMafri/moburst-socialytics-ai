@@ -267,18 +267,19 @@ describe("the piece editor", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
-  it("shows a short angle, why now and topic whole, and a long one on one line that opens on a press", () => {
+  it("shows the angle, why now and topic whole, never cut off", () => {
     const long = "The Q4 planning season starts and budgets are set for the year ahead, so boards ask what retention really costs";
     show({ piece: { ...piece, why_now: long } });
-    for (const el of [screen.getByText("Retention is a pricing problem"), screen.getByText("Product-led growth")]) expect(el.className).not.toMatch(/truncate|line-clamp/);
-    const row = screen.getByTestId("summary-Why now");
-    expect(row.className).toMatch(/line-clamp-1/);
-    const toggle = screen.getByRole("button", { name: "Why now: show all" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(toggle);
-    expect(row.className).not.toMatch(/line-clamp/);
-    expect(screen.getByRole("button", { name: "Why now: show less" })).toHaveAttribute("aria-expanded", "true");
-    expect(screen.queryByRole("tooltip")).toBeNull();
+    for (const el of [screen.getByText("Retention is a pricing problem"), screen.getByText("Product-led growth"), screen.getByText(long)]) expect(el.className).not.toMatch(/truncate|line-clamp/);
+    expect(screen.queryByRole("button", { name: /show all/ })).toBeNull();
+  });
+
+  it("heads a long idea with its topic and shows the angle whole under it, once", () => {
+    const angle = "When CMOs actually run the third-party citation audit, the bigger problem is usually being described wrongly by old reviews, so correcting what AI already cites beats chasing new mentions.";
+    show({ piece: { ...piece, status: "idea", hook: null, body: null, title: null, angle, topic: "AI search visibility", image_path: null, image_source: null } });
+    expect(screen.getByText("AI search visibility", { selector: "p" }).className).toContain("t-h3");
+    expect(screen.getByTestId("idea-angle")).toHaveTextContent(angle);
+    expect(screen.getAllByText(angle)).toHaveLength(1);
   });
 
   it("never says the same thing twice: an angle equal to the headline is not repeated beside it", () => {
