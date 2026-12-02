@@ -114,7 +114,7 @@ export function PostReason({ reasons }: { reasons: Reason[] | null | undefined }
               <li key={e.id} className="t-secondary">
                 {line && <span>{line}</span>}
                 {/* The post's own words in full: the panel is where they are read. */}
-                {e.text && <span className="block max-w-[66ch] text-[#d1d5db]">"{e.text}"</span>}
+                {e.text && <span className="block max-w-[66ch] text-foreground">"{e.text}"</span>}
                 {link && (
                   <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-white">
                     View the post <ExternalLink className="h-3 w-3" aria-hidden />
