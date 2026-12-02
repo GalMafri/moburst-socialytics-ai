@@ -4,7 +4,9 @@
 // post's copy) with an ellipsis, and its dialogs had no height limit, so at
 // 1280x800 or on a phone their buttons sat below the window with no way to
 // scroll to them. This scans the calendar's own files: no class that cuts text,
-// and every dialog fits the window and scrolls inside itself.
+// and every dialog keeps its actions in the shared DialogFooter, which the
+// shared pop-up (#107) pins to the bottom of a body that scrolls inside the
+// window.
 
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
@@ -47,13 +49,13 @@ describe("the calendar's screens", () => {
     expect(hits).toEqual([]);
   });
 
-  it("fit every dialog in the window, scrolling inside itself", () => {
+  it("keep every dialog's actions in the shared, pinned footer", () => {
     const loose = FILES.flatMap((path) => {
       const text = read(path);
-      return Array.from(text.matchAll(/<DialogContent\b([^>]*)>/g))
+      return Array.from(text.matchAll(/<DialogContent\b[^>]*>([\s\S]*?)<\/DialogContent>/g))
         // A full-size preview is only an image, sized to the window already.
-        .filter((m) => !/max-h-\[88vh\]|aria-label="Full-size/.test(text.slice(m.index!, m.index! + 900)))
-        .filter((m) => !/DIALOG_FIT/.test(m[1]))
+        .filter((m) => !/max-h-\[88vh\]|aria-label="Full-size/.test(m[1]))
+        .filter((m) => !/<DialogFooter\b/.test(m[1]))
         .map((m) => `${path}: ${m[0].slice(0, 80)}`);
     });
     expect(loose).toEqual([]);

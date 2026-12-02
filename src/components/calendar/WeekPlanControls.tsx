@@ -18,7 +18,6 @@ import { Check, CheckCircle2, Loader2, MoreHorizontal, PenLine, Trash2, Wand2 } 
 import { queueCalendarWork } from "@/lib/calendarRequests";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { DIALOG_ACTIONS, DIALOG_FIT } from "./dialogFit";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -88,7 +87,7 @@ export function ReviseWeekDialog({ plan, open, onOpenChange, onRequested }: { pl
   };
   return (
     <Dialog open={open} onOpenChange={(o) => { if (busy) return; onOpenChange(o); if (!o) notYet.clear(); }}>
-      <DialogContent className={`sm:max-w-lg ${DIALOG_FIT}`}>
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Revise the week of {shortDate(plan.week_start)}</DialogTitle>
           <DialogDescription>
@@ -104,7 +103,7 @@ export function ReviseWeekDialog({ plan, open, onOpenChange, onRequested }: { pl
           aria-label="What should change"
         />
         {notYet.line && <NotYet>{notYet.line}</NotYet>}
-        <DialogFooter className={DIALOG_ACTIONS}>
+        <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
           <Button onClick={send} disabled={busy || !note.trim()}>
             {busy && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}

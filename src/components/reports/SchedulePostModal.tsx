@@ -1,6 +1,5 @@
 import { useState, useEffect } from "react";
 import { formatDateTime, platformName, sproutDraftLine, timeZoneName } from "@/lib/display";
-import { DIALOG_ACTIONS, DIALOG_FIT } from "@/components/calendar/dialogFit";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -357,7 +356,7 @@ export function SchedulePostModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`max-w-lg ${DIALOG_FIT}`}>
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Send className="h-4 w-4" /> Send to Sprout
@@ -477,7 +476,7 @@ export function SchedulePostModal({
         </div>
 
         {/* Cancel and Send stay at the bottom of the dialog while the copy and media scroll. */}
-        <DialogFooter className={DIALOG_ACTIONS}>
+        <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={() => void handleSend()} disabled={scheduling || !ready}>
             {scheduling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
