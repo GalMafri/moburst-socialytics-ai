@@ -122,6 +122,28 @@ describe("planReadRound", () => {
     expect(round.reads.map((r) => r.handle)).not.toContain("brandtok");
   });
 
+  // Parure La Plee, 2 Dec 2026: no website, no Sprout account, its Instagram found by the web search. With no competitor
+  // set its profile was never read, so its brief, pillars and competitors had no posts to come from.
+  it("reads the own profiles of a client that has no competitor set yet, and never a demo's, an archived client's or a removed one", async () => {
+    const m = db();
+    m.rows("clients").push(
+      { id: "c2", name: "Parure La Plee", website_url: null, archived_at: null, demo_job_id: null, exclude_from_reporting: false },
+      { id: "c3", name: "Removed only", website_url: null, archived_at: null, demo_job_id: null, exclude_from_reporting: false },
+      { id: "c4", name: "Archived", website_url: null, archived_at: "2026-11-01T00:00:00Z", demo_job_id: null, exclude_from_reporting: false },
+    );
+    m.rows("client_public_profiles").push(
+      { client_id: "c2", platform: "instagram", handle: "parurelaplee", url: "https://www.instagram.com/parurelaplee/", source: "search" },
+      { client_id: "c2", platform: "youtube", handle: "UCm0dkevpUt0Lj_FaOlrp_ag", url: null, source: "search" },
+      { client_id: "c3", platform: "instagram", handle: "gone", url: null, source: "removed" },
+      { client_id: "c4", platform: "instagram", handle: "archived", url: null, source: "search" },
+      { client_id: "demo", platform: "instagram", handle: "demo", url: null, source: "search" },
+    );
+    const round = await planReadRound(m.db, NOW, { dryRun: true });
+    expect(round.clients).toBe(2);
+    expect(round.reads.filter((r) => r.client_id === "c2").map((r) => `${r.platform}:${r.handle}:${r.first}`)).toEqual(["instagram:parurelaplee:true"]);
+    expect(round.reads.map((r) => r.client_id)).not.toContain("c3");
+  });
+
   it("isoWeek names the ISO week", () => {
     expect(isoWeek(new Date("2026-11-26T10:00:00Z"))).toBe("2026-W48");
     expect(isoWeek(new Date("2027-01-01T10:00:00Z"))).toBe("2026-W53");

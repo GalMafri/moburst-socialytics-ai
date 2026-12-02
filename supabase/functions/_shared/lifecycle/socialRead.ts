@@ -55,6 +55,7 @@ import { lifecycleMayWrite, setBy, sourceOf, writeClientFields } from "./fields.
 import { textHash } from "./names.ts";
 import type { StepOutcome, StepRow } from "./policy.ts";
 import { clipText } from "../text/clip.ts";
+import { ownStoredPosts } from "../competitive/publicFeed.ts";
 import type { Actor, CostContext } from "../cost/context.ts";
 import { costCtx } from "../paid/index.ts";
 
@@ -675,12 +676,93 @@ function multiplesOf(posts: SocialPost[], scored: ReturnType<typeof scoreOwnPost
   return out;
 }
 
+// ── A client with no Sprout account: its own public profiles' reads ────────
+
+/**
+ * The client's own public profiles (social_profiles, competitor_id null)
+ * that are active, confirmed and read at least once by the social-read
+ * function, which stores their posts in social_posts.
+ */
+export async function publicReadsOf(db: Db, clientId: string): Promise<Array<{ id: string; platform: string; last_read_at: string }>> {
+  const { data, error } = await db.from("social_profiles").select("id, platform, last_read_at, last_read_status")
+    .eq("client_id", clientId).is("competitor_id", null).eq("active", true).eq("confirmed", true);
+  if (error) throw new Error(`Could not read the client's public profiles: ${error.message}`);
+  return ((data ?? []) as Row[]).filter((r) => r.last_read_status === "done" && str(r.last_read_at))
+    .map((r) => ({ id: String(r.id), platform: str(r.platform), last_read_at: str(r.last_read_at) }))
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** A post the public reads stored (competitive/publicFeed.ts ownStoredPosts, a feed post) as the step reads it. */
+export function publicSocialPost(p: Row): SocialPost | null {
+  const id = str(p.postId);
+  if (!id || !Number.isFinite(Date.parse(String(p.publishedAt)))) return null;
+  const text = String(p.message ?? "");
+  const words = plainText(text);
+  const known = p.engagementTotal !== null && p.engagementTotal !== undefined && Number.isFinite(Number(p.engagementTotal));
+  return {
+    id: `public:${id}`, guid: id, profileId: "public", platform: platformName(p.channel), format: str(p.type) || "unknown",
+    publishedAt: String(p.publishedAt), text, link: (p.postLink as string | null) ?? null, impressions: null,
+    // A count the platform hides (Instagram's hidden likes) is unknown: the post counts, never in a median or a score.
+    engagement: known ? Number(p.engagementTotal) : 0, ...(known ? {} : { engagementKnown: false }),
+    boosted: p.paid === true, picture: null, language: detectLanguage(words), hasText: /\p{L}{3}/u.test(words),
+  };
+}
+
+/**
+ * The step for a client with no Sprout account and no website (Parure La
+ * Plee, 2 Dec 2026: its Instagram was found by the web search and nothing
+ * read its posts, so its brief, pillars and competitors never came). Its
+ * evidence is the posts its own public profiles' reads stored: 90 days, or
+ * 12 months when 90 days hold fewer than 5 organic posts with text, scored
+ * and versioned as Sprout's are. No paid call, and nothing is written to the
+ * client here: the brief and pillars step writes what it derives from them.
+ */
+async function runPublicSocialRead(db: Db, client: Row, ctx: { rows: Map<string, StepRow> }, io: Pick<SocialIO, "now">): Promise<StepOutcome> {
+  const reads = await publicReadsOf(db, String(client.id));
+  if (!reads.length) return { status: "waiting", reason: "social_accounts" };
+  const now = io.now();
+  const prev = (ctx.rows.get("social_read")?.result ?? null) as Row | null;
+  const read = async (days: number) => {
+    const window = { start: new Date(now.getTime() - days * DAY).toISOString().slice(0, 10), end: now.toISOString().slice(0, 10) };
+    const stored = await ownStoredPosts(db, { id: String(client.id), name: String(client.name ?? "") }, window);
+    const seen = new Set<string>();
+    return stored.map(publicSocialPost).filter((p): p is SocialPost => !!p && !seen.has(p.id) && !!seen.add(p.id))
+      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  };
+  let windowDays = SOCIAL_DAYS;
+  let posts = await read(SOCIAL_DAYS);
+  if (textPosts(posts).length < MIN_TEXT_POSTS) {
+    windowDays = YEAR_DAYS;
+    posts = await read(YEAR_DAYS);
+  }
+  const scored = scoreOwnPosts(within(posts, now, SOCIAL_DAYS), now, { top: 1000, low: 1000 });
+  const top = scored.top.map((s) => ({ post: s.post as SocialPost, multiple: s.multiple }));
+  const langs = languageCounts(posts);
+  const snapshot = snapshotOf(posts, now, { top: top.slice(0, TOP_POSTS).map((t) => t.post.id), languages: postLanguages(langs), topCountry: null, picture: null, look: str(client.look_since) || null });
+  const text = textPosts(posts).length;
+  const base = {
+    checked_at: now.toISOString(), source: "public", window_days: windowDays, posts_read: posts.length, organic_posts: organic(posts).length, text_posts: text,
+    enough: text >= MIN_TEXT_POSTS, multiples: multiplesOf(posts, scored, now), instagram: null, linkedin_page: null,
+  };
+  const moved = versionMove(prev?.snapshot as Snapshot | undefined, snapshot, posts, now);
+  if (!moved) return { status: "done", result: { ...(prev ?? {}), ...base, moved: null, filled: [] } };
+  return {
+    status: "done",
+    result: {
+      ...base, moved, version: (Number(prev?.version) || 0) + 1, version_at: now.toISOString(), snapshot, filled: [],
+      posts: evidencePosts(top, posts), logo: null, location: null, follower_countries: [], follower_city: null,
+      languages: langs.languages.slice(0, 5), language_posts: langs.total, model_read: false, written: [], kept: [],
+    },
+  };
+}
+
 /** The social_read step's run. `prev` is the step's last result, whatever its inputs were: the version lives across them. */
-export async function runSocialRead(db: Db, client: Row, ctx: { rows: Map<string, StepRow>; by?: { actor: Actor; executionId?: string | null } }, io: SocialIO): Promise<StepOutcome> {
+export async function runSocialRead(db: Db, client: Row, ctx: { rows: Map<string, StepRow>; by?: { actor: Actor; executionId?: string | null } }, io: SocialIO, o: { publicPosts?: boolean } = {}): Promise<StepOutcome> {
   // The step's paid reads (Apify for the bio and the page, OpenAI for the brand read) are the client's, under the job that ran the step.
   const cost = costCtx({ clientId: String(client.id), feature: "lifecycle.social_read", actor: ctx.by?.actor ?? "schedule", executionId: ctx.by?.executionId ?? null });
   const profiles = await profilesOf(db, client.id);
-  if (!profiles.length) return { status: "waiting", reason: "social_accounts" };
+  // No Sprout account: a client with no website reads the posts of its own public profiles instead (runPublicSocialRead).
+  if (!profiles.length) return o.publicPosts ? runPublicSocialRead(db, client, ctx, io) : { status: "waiting", reason: "social_accounts" };
   const now = io.now();
   const customer = String(client.sprout_customer_id || defaultSproutCustomerId());
   const ids = profiles.map((p) => p.id);
