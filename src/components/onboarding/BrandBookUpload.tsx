@@ -73,7 +73,15 @@ export function BrandBookUpload({
   const read = async (fn: "extract-brand-from-file" | "research-brand-identity", body: Record<string, unknown>, from: string) => {
     setExtracting(true);
     setNotRead(null);
-    const { data, error } = await sendQuietly(() => supabase.functions.invoke(fn, { body }), { again: (e) => invokeResendable(e, { idempotent: true }) });
+    // QA 2 Dec 2026, F1-06 and F1-07: both reads are paid model calls. They
+    // name the client they are for (a new client has no id yet), so the
+    // spend is the client's, and they are sent again only when the call never
+    // reached the reader: a reader that failed after its model call would be
+    // paid for again on every resend.
+    const { data, error } = await sendQuietly(
+      () => supabase.functions.invoke(fn, { body: clientId ? { ...body, client_id: clientId } : body }),
+      { again: (e) => invokeResendable(e) },
+    );
     setExtracting(false);
     const identity = fn === "extract-brand-from-file" ? data?.brand_identity : data?.brand_identity ?? data;
     if (error || data?.error || !identity || typeof identity !== "object") {

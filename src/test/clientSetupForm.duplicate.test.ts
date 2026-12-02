@@ -29,4 +29,16 @@ describe('existingClient', () => {
     expect(existingClient({ name: 'New brand', website_url: '' }, clients, null)).toBeNull();
     expect(existingClient({ name: 'New brand', website_url: 'www.parure.appParure La Plee' }, clients, null)).toBeNull();
   });
+  // QA 2 Dec 2026, F1-01: the database rule never refuses a client changing its own
+  // details, so an existing client is held back only by a name or website it changed.
+  it('never holds an existing client back for the name and website it already had', () => {
+    const saved = { name: 'Parure La Plee', website_url: 'parure.app' };
+    expect(existingClient(saved, clients, 'plee', saved)).toBeNull();
+    expect(existingClient({ ...saved, website_url: 'https://www.parure.app/' }, clients, 'plee', saved)).toBeNull();
+  });
+  it('still finds the other client when an existing client changes to its name or website', () => {
+    const saved = { name: 'Acme', website_url: 'acme.com' };
+    expect(existingClient({ ...saved, name: 'Faranak' }, clients, 'acme', saved)).toEqual({ id: 'faranak', name: 'Faranak', by: 'name' });
+    expect(existingClient({ ...saved, website_url: 'parure.app' }, clients, 'acme', saved)?.id).toBe('parure');
+  });
 });
