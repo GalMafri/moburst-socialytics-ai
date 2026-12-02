@@ -19,6 +19,7 @@ import { byPostingTime, postingTimeText } from "@/lib/calendarDate";
 import { DAYS, addDays, shortDate, storiesAfterTheirPosts, type CalendarPostRow } from "@/lib/calendarPosts";
 import { DesignFrame } from "./DesignFrame";
 import { VideoFrame } from "./VideoFrame";
+import { copyOpening } from "@/lib/postCopy";
 
 export type ClientPost = CalendarPostRow & { client_name: string; /** The client's timezone, shown beside a post's time. */ client_timezone: string | null };
 
@@ -108,13 +109,13 @@ export function AllClientsWeek({ posts, week }: { posts: ClientPost[]; week: str
                 ) : (
                   <p className="t-label inline-flex items-center gap-1"><ImageOff className="h-3 w-3" aria-hidden />No design yet</p>
                 )}
-                <p className="t-label font-semibold !text-white truncate">{p.client_name}</p>
+                <p className="t-label font-semibold !text-white break-words">{p.client_name}</p>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <PlatformBadge platform={p.platform} size="sm" />
                   {story && <span className="inline-flex items-center px-1.5 py-0.5 rounded-full border border-white/15 t-badge text-white">Story</span>}
                   {p.posting_time && <span className="t-label inline-flex items-center gap-1"><Clock className="h-3 w-3" aria-hidden />{postingTimeText(p.posting_time, p.client_timezone, p.post_date)}</span>}
                 </div>
-                <p className="t-label line-clamp-2 !text-[#b1b7c1]">{p.copy.split("\n")[0]}</p>
+                <p className="t-label whitespace-pre-line !text-[#b1b7c1]">{copyOpening(p.copy, 120)}</p>
               </button>
               );
             })}

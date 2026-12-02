@@ -102,8 +102,8 @@ export function DesignWeekBand({ clientId, clientName, week }: { clientId: strin
         </StatusPill>
       )}
       {waiting && (
-        <StatusPill tone="warning" icon={<Clock aria-hidden />} title={waiting} className="max-w-[40ch]">
-          <span className="truncate">{waiting}</span>
+        <StatusPill tone="warning" icon={<Clock aria-hidden />} className="whitespace-normal">
+          {waiting}
         </StatusPill>
       )}
       {notYet.line && <NotYet>{notYet.line}</NotYet>}

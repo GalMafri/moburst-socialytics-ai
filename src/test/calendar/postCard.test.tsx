@@ -83,10 +83,12 @@ describe("a calendar card", () => {
     expect(shape({ platform: "Instagram", format: "Reel", copy: "x" }).box).toContain("aspect-[9/16]");
   });
 
-  it("keeps the pillar to one line, shows the reason as an icon pill, and drops the read-more cue", async () => {
+  // UI pass, 2 Dec 2026: the pillar is shown in full and wraps; it used to be cut to one line.
+  it("shows the whole pillar, the reason as an icon pill, and no read-more cue", async () => {
     const post = { ...feed, pillar: "Victory Vault - Case Studies & Wins, the very long pillar name", _reasons: [{ type: "performance", label: "Your Facebook image post from Oct 22 got 2.5x your usual engagement." }] };
     render(<PostCard post={post} iteration={designed} status="designed" onOpen={() => {}} />);
-    expect(screen.getByText(post.pillar).className).toContain("truncate");
+    expect(screen.getByText(post.pillar).className).not.toContain("truncate");
+    expect(screen.getByText(post.pillar).className).toContain("whitespace-normal");
     const pill = screen.getByTestId("post-reason-pill");
     expect(pill.textContent).toBe("Performance");
     // The reason's words are the pill's tooltip, and only there.

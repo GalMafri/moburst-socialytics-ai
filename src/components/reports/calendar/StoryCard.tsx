@@ -11,7 +11,7 @@
 
 import { Loader2 } from "lucide-react";
 import { platformName } from "@/lib/display";
-import { postCopyOf } from "@/lib/postCopy";
+import { copyOpening, postCopyOf } from "@/lib/postCopy";
 import { isPreparing } from "@/lib/designRequests";
 import { useAuth } from "@/hooks/useAuth";
 import { PostStatusChip } from "./PostStatusChip";
@@ -63,7 +63,7 @@ export function StoryCard({ post, iteration, status, onOpen, onToggleApproved }:
             <p className="t-label font-semibold !text-white">{name}</p>
             {post.posting_time && <span className="t-label ml-auto">{post.posting_time}</span>}
           </div>
-          <p className="t-secondary line-clamp-2 print:line-clamp-none">{copy || "No message yet."}</p>
+          <p className="t-secondary whitespace-pre-line">{copy ? copyOpening(copy, 140) : "No message yet."}</p>
           <PostStatusChip status={status} onToggleApproved={onToggleApproved} />
         </div>
         </div>

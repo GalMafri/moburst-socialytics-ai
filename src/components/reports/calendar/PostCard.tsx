@@ -9,7 +9,7 @@ import { reasonWords, type PostReason } from "@/lib/calendarPosts";
 import { PostStatusChip } from "./PostStatusChip";
 import type { PostStatus } from "./postStatus";
 import type { SendState } from "@/components/reports/SchedulePostModal";
-import { postCopyOf } from "@/lib/postCopy";
+import { copyOpening, postCopyOf } from "@/lib/postCopy";
 import { useAuth } from "@/hooks/useAuth";
 import { useDesignRequestForPost, useWeekStateForPost } from "./DesignRequestsContext";
 import { endedWithoutDesign, isPreparing, stageLine } from "@/lib/designRequests";
@@ -72,6 +72,7 @@ export function PostCard(props: Props) {
 
 function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleApproved }: Props) {
   const copy = postCopyOf(post);
+  const opening = copyOpening(copy);
   const reasons = Array.isArray((post as { _reasons?: unknown })._reasons) ? ((post as { _reasons: Array<{ type: string; label: string }> })._reasons) : [];
   const thumb = iteration?.media_urls?.[0] || null;
   const isVideo = !!thumb && /\.(mp4|webm|mov)/.test(thumb);
@@ -178,12 +179,13 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
         )}
       </div>
 
-      {/* Pillar on one line, and why the post is in the plan as icon pills (the reason in words is in each pill's tooltip). */}
+      {/* The pillar in full, and why the post is in the plan as icon pills (the reason in words is in each pill's tooltip).
+          A long pillar wraps inside its pill, and the reason pills go to the next line, rather than cutting it to "Thought lea…". */}
       {(post.pillar || reasons.length > 0) && (
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {post.pillar && (
-            <Badge title={post.pillar} className="bg-accent text-accent-foreground t-badge tracking-[-0.2px] py-1 px-2.5 rounded-full min-w-0 max-w-full shrink">
-              <span className="truncate">{post.pillar}</span>
+            <Badge className="bg-accent text-accent-foreground t-badge tracking-[-0.2px] py-1 px-2.5 rounded-full min-w-0 max-w-full whitespace-normal break-words">
+              {post.pillar}
             </Badge>
           )}
           {reasons.map((r, i) => {
@@ -208,10 +210,11 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
 
       {!copy && <p className="t-secondary flex-1">No copy yet.</p>}
 
-      {/* Copy */}
+      {/* The copy's opening in whole sentences (copyOpening), never cut mid-word; the full copy is in the post's panel. Print shows all of it. */}
       {copy && (
-        <p className="t-body leading-relaxed tracking-[-0.5px] line-clamp-3 print:line-clamp-none text-foreground flex-1">
-          {copy}
+        <p className="t-body leading-relaxed tracking-[-0.5px] whitespace-pre-line text-foreground flex-1">
+          {opening}
+          {opening !== copy.trim() && <span className="hidden print:inline">{copy.trim().slice(opening.length)}</span>}
         </p>
       )}
 

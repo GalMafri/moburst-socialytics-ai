@@ -439,7 +439,7 @@ export function PostPanel({
               {clipNote && <p role="status" className="t-secondary">{clipNote}</p>}
               {pendingClip && !uploadingClip && (
                 <div className="glass-inner p-inner flex items-center justify-between gap-3" role="status">
-                  <p className="t-secondary min-w-0 truncate">{pendingClip.name} is not uploaded yet.</p>
+                  <p className="t-secondary min-w-0 break-words">{pendingClip.name} is not uploaded yet.</p>
                   <Button size="sm" variant="outline" className="shrink-0" onClick={() => void uploadClip(pendingClip)}>Upload</Button>
                 </div>
               )}
@@ -591,9 +591,9 @@ export function PostPanel({
                     )}
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <p className="t-h4 flex items-center gap-2">
-                      {post.platform && <PlatformIcon platform={post.platform} className="h-4 w-4" />}
-                      <span className="truncate">{[post.platform, formatText].filter(Boolean).join(" ")}</span>
+                    <p className="t-h4 flex items-start gap-2">
+                      {post.platform && <PlatformIcon platform={post.platform} className="h-4 w-4 shrink-0 mt-0.5" />}
+                      <span className="min-w-0 break-words">{[post.platform, formatText].filter(Boolean).join(" ")}</span>
                     </p>
                     <p className="t-label flex flex-wrap items-center gap-x-3 gap-y-1">
                       {dayLabel && <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" aria-hidden />{dayLabel}</span>}
@@ -748,11 +748,12 @@ function MediaTileCard({
         )}
       </button>
 
-      <div className="flex items-center justify-between px-2 py-1.5 bg-[rgba(0,0,0,0.4)]">
+      {/* The tile's actions wrap onto a second line in a half-width tile instead of running out of it. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2 py-1.5 bg-[rgba(0,0,0,0.4)]">
         <span className="t-secondary uppercase tracking-wide">
           #{index + 1}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
           {canUse && (tile.isSelected ? (
             <span className="inline-flex items-center gap-1 px-2 text-sm text-primary">
               <Check className="h-3 w-3" aria-hidden />

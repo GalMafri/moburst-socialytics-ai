@@ -1,3 +1,5 @@
+import { splitSentences } from "@/lib/prose";
+
 /**
  * The copy of a calendar post, without any schema field that leaked into it.
  *
@@ -57,4 +59,26 @@ export function postCopyOf(post: {
   concept?: string | null;
 } | null | undefined): string {
   return cleanPostCopy(post?.copy || post?.caption_angle || post?.concept || "");
+}
+
+/**
+ * The opening of a post's copy, for its card on the calendar (UI pass, 2 Dec
+ * 2026). The card used to clamp the copy to three lines, which ended most
+ * posts mid-word on an ellipsis. It now shows the copy's first paragraph,
+ * which is the hook, and when that paragraph is long, as many of its whole
+ * sentences (or lines) as fit about `target` characters: always at least one,
+ * never part of one. The full copy is one click away in the post's panel.
+ */
+export function copyOpening(copy: string | null | undefined, target = 220): string {
+  const paragraph = String(copy ?? "").trim().split(/\n\s*\n/)[0]?.trim() ?? "";
+  if (paragraph.length <= target) return paragraph;
+  let out = "";
+  for (const line of paragraph.split("\n")) {
+    for (const [i, sentence] of splitSentences(line.trim()).entries()) {
+      const next = out ? `${out}${i === 0 ? "\n" : " "}${sentence}` : sentence;
+      if (out && next.length > target) return out;
+      out = next;
+    }
+  }
+  return out;
 }

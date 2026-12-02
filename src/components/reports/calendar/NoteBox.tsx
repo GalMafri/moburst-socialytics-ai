@@ -6,7 +6,7 @@
  * line that says so.
  */
 
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -24,8 +24,14 @@ export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, place
   placeholder?: string;
 }) {
   const id = useId();
+  // The box opens under the copy or the design, often below the fold of the
+  // panel: it brings itself, Regenerate and Cancel into view when it opens.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, []);
   return (
-    <div className="glass-inner p-inner space-y-2">
+    <div ref={box} className="glass-inner p-inner space-y-2 scroll-mb-6">
       <Label htmlFor={id}>What should change? (optional)</Label>
       <Textarea
         id={id}
