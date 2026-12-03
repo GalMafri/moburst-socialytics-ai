@@ -253,6 +253,13 @@
       "when": 1796300506789,
       "tag": "0035_tl_only_clients",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796304285630,
+      "tag": "0036_tl_people_photo",
+      "breakpoints": true
     }
   ]
 }
