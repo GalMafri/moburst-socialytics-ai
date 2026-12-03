@@ -217,6 +217,15 @@ describe("planPrompt", () => {
     }
   });
 
+  // 3 Dec 2026: asked for "the story behind" a post and "what happened next", the plan made them up ("our team could
+  // respond with compassion after Hurricane Milton because they already knew which residents lived alone"); the draft
+  // stated it, the check refused it and the rewrite, told to keep the view, kept it. An angle states a view, never an event.
+  it("asks for angles that state a view the material supports, never a story or event it does not show", () => {
+    expect(prompt).not.toMatch(/the story behind it|what happened next/);
+    expect(prompt).toMatch(/never states an event, detail, cause or result that the material above does not show/);
+    expect(prompt).not.toMatch(/argues from their own experience/);
+  });
+
   // 3 Dec 2026: every why_now in Jonathan Wolf's plan was the calendar ("year-end", "December budgeting", "Christmas
   // Eve"), and each draft opened on it. why_now is asked for only when something real makes the piece timely.
   it("asks for why_now only from something real, never the season or a holiday", () => {
