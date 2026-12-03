@@ -161,7 +161,8 @@ function checkedAgain(p: StoredProfile, all: StoredProfile[]): boolean {
 }
 
 /**
- * The clients a round covers: active, not a demo or test client, with a
+ * The clients a round covers: active, not a demo or test client, not a
+ * company that buys only thought leadership (clients.tl_only), with a
  * confirmed competitor set; then those with none yet that have their own
  * public profiles (not removed). The second are read for their own posts
  * alone: a client with no website and no Sprout account has no other posts,
@@ -170,9 +171,9 @@ function checkedAgain(p: StoredProfile, all: StoredProfile[]): boolean {
  * and never read).
  */
 export async function roundClients(db: Db, clientId?: string | null): Promise<string[]> {
-  const active = (q: Db) => q.is("clients.archived_at", null).is("clients.demo_job_id", null).eq("clients.exclude_from_reporting", false);
-  let sets = active(db.from("competitor_sets").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting)").in("status", [...READABLE_SET_STATUSES]));
-  let own = active(db.from("client_public_profiles").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting)").not("source", "in", "(removed)"));
+  const active = (q: Db) => q.is("clients.archived_at", null).is("clients.demo_job_id", null).eq("clients.exclude_from_reporting", false).not("clients.tl_only", "is", true);
+  let sets = active(db.from("competitor_sets").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting, tl_only)").in("status", [...READABLE_SET_STATUSES]));
+  let own = active(db.from("client_public_profiles").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting, tl_only)").not("source", "in", "(removed)"));
   if (clientId) {
     sets = sets.eq("client_id", clientId);
     own = own.eq("client_id", clientId);

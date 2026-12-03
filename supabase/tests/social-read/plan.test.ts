@@ -188,6 +188,17 @@ describe("planReadRound", () => {
     expect(round.reads.map((r) => r.client_id)).not.toContain("c3");
   });
 
+  // A company that buys only thought leadership (3 Dec 2026) has no social work: never read, with a set or without.
+  it("never reads a TL-only company's profiles or its competitors'", async () => {
+    const m = db();
+    m.rows("clients").push({ id: "tl", name: "Wendover Housing Partners", website_url: "https://wendovergroup.com/", archived_at: null, demo_job_id: null, exclude_from_reporting: false, tl_only: true });
+    m.rows("competitor_sets").push({ id: "set3", client_id: "tl", status: "confirmed" });
+    m.rows("client_public_profiles").push({ client_id: "tl", platform: "linkedin", handle: "wendover-housing-partners", url: null, source: "search" });
+    const round = await planReadRound(m.db, NOW, { dryRun: true });
+    expect(round.clients).toBe(1);
+    expect(round.reads.map((r) => r.client_id)).not.toContain("tl");
+  });
+
   it("isoWeek names the ISO week", () => {
     expect(isoWeek(new Date("2026-11-26T10:00:00Z"))).toBe("2026-W48");
     expect(isoWeek(new Date("2027-01-01T10:00:00Z"))).toBe("2026-W53");
