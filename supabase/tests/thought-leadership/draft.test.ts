@@ -108,6 +108,18 @@ describe("checkPrompt and parseCheck", () => {
     expect(p).toMatch(/sounds_like/);
   });
 
+  // 3 Dec 2026: Jonathan Wolf's new draft reopened on the maintenance-team meeting from his own 9 Oct 2025 post and
+  // reworded its line ("the small needs and quiet struggles"). The check now sees the person's posts and asks.
+  it("shows the person's own posts and asks whether the draft retells or rewords them", () => {
+    const p = checkPrompt(draft, proof, [], [], ["Yesterday I was reminded that our maintenance teams see the small needs, the quiet struggles."]);
+    const at = p.indexOf("the small needs, the quiet struggles");
+    expect(at).toBeGreaterThan(p.indexOf("<source_material"));
+    expect(at).toBeLessThan(p.lastIndexOf("</source_material>"));
+    expect(p).toMatch(/fresh/);
+    expect(p).toMatch(/retell/);
+    expect(parseCheck('{"new_view": true, "sounds_like": true, "fresh": false, "notes": ["Retells the maintenance meeting"]}')).toEqual({ new_view: true, sounds_like: true, fresh: false, notes: ["Retells the maintenance meeting"] });
+  });
+
   it("reads a verdict, and nothing from an unreadable reply", () => {
     expect(parseCheck('Here: {"new_view": true, "sounds_like": false, "notes": ["Reads like a brochure"]}')).toEqual({ new_view: true, sounds_like: false, notes: ["Reads like a brochure"] });
     expect(parseCheck("no json")).toBeNull();
@@ -477,6 +489,17 @@ describe("runTlDraft", () => {
     await drive(m, job(), deps(ask), calls);
     expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
     expect(piece(m).proof_snapshot).toMatchObject({ kind: "own_post", id: "post-1", url: "https://linkedin.test/1", facts: [{ quote: POST_TEXT }] });
+  });
+
+  it("sends the check the person's own posts, and rewrites a draft that retells one of them", async () => {
+    const m = seed();
+    const retells = JSON.stringify({ new_view: true, sounds_like: true, fresh: false, notes: ["Retells the moment from their own post"] });
+    const { ask, calls } = fakeAsk([GOOD_POST, retells, GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.check, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    expect(calls[1].prompt).toContain(POST_TEXT);
+    expect(calls[2].prompt).toContain("Retells the moment from their own post");
+    expect(piece(m)).toMatchObject({ status: "draft", check: { notes: [], rewritten: { check: true } } });
   });
 
   it("rewrites once a draft the check fails, checks it again, and saves it with the notes when it still fails", async () => {

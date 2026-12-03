@@ -15,7 +15,7 @@ import { articleMarkdown } from "../common.ts";
 import { liftedRuns, maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
 import { measureStyle, readStyle, type Style, styleBlock, styleProblems } from "./style.ts";
 import {
-  type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
+  type ArticleOutline, type CheckVerdict, checkPassed, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
   parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
 } from "./prompt.ts";
 import { performanceStatements } from "../learn/performance.ts";
@@ -389,20 +389,23 @@ class Context {
     const all = (must(await this.db.from("tl_pieces").select("id, person_id, status, angle, planned_for, created_at").eq("client_id", this.piece.client_id), "read the pieces") ?? []) as
       Array<AnglePiece & { id: string; person_id: string }>;
     const others = all.filter((p) => p.id !== this.piece.id);
-    const ownPosts = (must(await this.db.from("tl_person_posts").select("angle, published_at").eq("person_id", person.id), "read the posts") ?? []) as Array<{ angle: string | null; published_at: string | null }>;
+    const ownPosts = (must(await this.db.from("tl_person_posts").select("angle, text, published_at").eq("person_id", person.id), "read the posts") ?? []) as
+      Array<{ angle: string | null; text: string | null; published_at: string | null }>;
+    const postTexts = ownPosts.filter((p) => p.text?.trim()).sort((a, b) => String(b.published_at ?? "").localeCompare(String(a.published_at ?? ""))).map((p) => p.text!);
     const used = usedAngles({
       ownPosts,
       pieces: others.filter((p) => p.person_id === person.id && p.status !== "discarded"),
       colleaguePieces: others.filter((p) => p.person_id !== person.id),
       discarded: others.filter((p) => p.person_id === person.id && p.status === "discarded"),
     });
-    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person)), ANSWER.check));
+    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts), ANSWER.check));
     if (!verdict) throw new NoAnswer("the check could not be read");
-    const passed = verdict.new_view && verdict.sounds_like;
+    const passed = checkPassed(verdict);
     if (!passed && !state.check_rewritten) {
       const problems = verdict.notes.length ? verdict.notes : [
         ...(verdict.new_view ? [] : ["It repeats a view already posted; argue something new on the topic."]),
         ...(verdict.sounds_like ? [] : ["It does not read like the person writing for themselves; make it plain, first person and specific to their experience."]),
+        ...(verdict.fresh !== false ? [] : ["It retells a moment from the person's own posts or reworks one of their lines; make the point from a different moment, in new words."]),
       ];
       return { ...state, stage: "rewrite", verdict, rewrite: { for: "check", problems } };
     }
@@ -424,7 +427,7 @@ class Context {
         sections: d.sections, hashtags: [] as string[],
       };
     const check = {
-      new_view: state.verdict?.new_view ?? null, sounds_like: state.verdict?.sounds_like ?? null, notes: state.verdict && !(state.verdict.new_view && state.verdict.sounds_like) ? state.verdict.notes : [],
+      new_view: state.verdict?.new_view ?? null, sounds_like: state.verdict?.sounds_like ?? null, fresh: state.verdict?.fresh ?? null, notes: state.verdict && !checkPassed(state.verdict) ? state.verdict.notes : [],
       unbacked_figures: ev.unbacked, overlap: Math.round(ev.overlap * 1000) / 1000, overlap_with: ev.overlap > OVERLAP_LIMIT ? ev.overlapWith : null,
       rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
       ...(d.kind === "post" ? { style: { draft: readStyle([d.hook, d.body].filter(Boolean).join("\n\n")), person: await this.style(await this.loadPerson()) } } : {}),
@@ -449,7 +452,7 @@ class Context {
     }).eq("id", this.piece.id).eq("claim_job_id", this.job.id).select("id"), "save the draft") as unknown[] | null;
     if (!(rows ?? []).length) return end("skipped", "claimed");
     return end("done", `Drafted the ${this.piece.kind}.`, {
-      result: { version_id: version.id, image_queued: image.queued, unbacked_figures: ev.unbacked.length, overlap: check.overlap, check_passed: !!(state.verdict?.new_view && state.verdict?.sounds_like) },
+      result: { version_id: version.id, image_queued: image.queued, unbacked_figures: ev.unbacked.length, overlap: check.overlap, check_passed: checkPassed(state.verdict) },
     });
   }
 }
