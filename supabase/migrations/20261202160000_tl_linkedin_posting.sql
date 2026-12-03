@@ -5,14 +5,16 @@
 -- piece.post_linkedin, and the linkedin-auth function (LinkedIn's callback).
 --
 --   1. tl_linkedin_connections: a person's connected LinkedIn member, until
---      when the token works, and the last refused sign-in. No token.
+--      when the token works, the token sealed by the server (token_sealed;
+--      _shared/linkedin/tokenBox.ts) and the last refused sign-in.
 --   2. tl_linkedin_pending: sign-ins under way (state, who started them, the
 --      app address to return to). Single use, 15 minutes.
 --   3. tl_linkedin_posts: one post intent per piece, written before LinkedIn
 --      is called, so a retry never posts twice.
---   4. The member's access token in Vault, saved, read and cleared only by the
---      service role (tl_linkedin_token_save / _read / _clear); removing a
---      connection, or the person, takes the token with it.
+--
+-- The server seals the token with AES-GCM before writing it (3 Dec 2026), so
+-- this migration needs no secret store. Removing a connection, or the person,
+-- takes the sealed token with it.
 --
 -- All three tables are for the server only: no browser role may read or write
 -- them (the screens ask linkedin.status, which never carries a token). They
@@ -29,6 +31,7 @@ create table if not exists public.tl_linkedin_connections (
   member_name text,
   scope text,
   expires_at timestamptz,
+  token_sealed text check (token_sealed is null or token_sealed ~ '^v1:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$'),
   connected_by uuid,
   connected_at timestamptz,
   refused_reason text,
@@ -36,7 +39,7 @@ create table if not exists public.tl_linkedin_connections (
   updated_at timestamptz not null default now(),
   foreign key (person_id, client_id) references public.tl_people(id, client_id) on delete cascade
 );
-comment on table public.tl_linkedin_connections is 'A thought leadership person''s connected LinkedIn member (the LinkedAI app): who signed in (member_urn, the author of their posts), until when the token works (expires_at; LinkedIn issues 60 days), and the last refused sign-in (refused_reason wrong_account: the member was not the person). The token is in Vault (tl_linkedin_token_read). Service role only.';
+comment on table public.tl_linkedin_connections is 'A thought leadership person''s connected LinkedIn member (the LinkedAI app): who signed in (member_urn, the author of their posts), until when the token works (expires_at; LinkedIn issues 60 days), and the last refused sign-in (refused_reason wrong_account: the member was not the person). The member''s access token is token_sealed, sealed by the server (AES-GCM, key from the LinkedIn app secret) and opened only to post. Service role only.';
 
 -- ── 2. Sign-ins under way ───────────────────────────────────────────────────
 
@@ -113,72 +116,3 @@ create policy "OAuth sessions cannot update" on public.tl_linkedin_posts as rest
 drop policy if exists "OAuth sessions cannot delete" on public.tl_linkedin_posts;
 create policy "OAuth sessions cannot delete" on public.tl_linkedin_posts as restrictive for delete to authenticated
   using (not (select public.is_oauth_session()));
-
--- ── 4. The token, in Vault ──────────────────────────────────────────────────
-
--- One Vault secret per person, socialytics_tl_linkedin_<person id>. Only the
--- service role may execute these; the check inside each is a second lock
--- behind the grants.
-create or replace function public.tl_linkedin_token_save(p_person uuid, p_token text)
-returns void
-language plpgsql security definer set search_path = public as $$
-declare
-  v_id uuid;
-begin
-  if coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'Only the server can store a LinkedIn sign-in.' using errcode = '42501';
-  end if;
-  if p_person is null or btrim(coalesce(p_token, '')) = '' then
-    raise exception 'There is no LinkedIn sign-in to store.' using errcode = '22023';
-  end if;
-  select id into v_id from vault.secrets where name = 'socialytics_tl_linkedin_' || p_person::text;
-  if v_id is null then
-    perform vault.create_secret(p_token, 'socialytics_tl_linkedin_' || p_person::text, 'LinkedIn member token of a Socialytics thought leadership person (LinkedAI app), for posting');
-  else
-    perform vault.update_secret(v_id, p_token);
-  end if;
-end $$;
-
-create or replace function public.tl_linkedin_token_read(p_person uuid)
-returns text
-language plpgsql security definer set search_path = public as $$
-declare
-  v_token text;
-begin
-  if coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'Only the server can read a LinkedIn sign-in.' using errcode = '42501';
-  end if;
-  select decrypted_secret into v_token from vault.decrypted_secrets where name = 'socialytics_tl_linkedin_' || p_person::text;
-  return v_token;
-end $$;
-
-create or replace function public.tl_linkedin_token_clear(p_person uuid)
-returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'Only the server can remove a LinkedIn sign-in.' using errcode = '42501';
-  end if;
-  delete from vault.secrets where name = 'socialytics_tl_linkedin_' || p_person::text;
-end $$;
-
-revoke all on function public.tl_linkedin_token_save(uuid, text) from public, anon, authenticated;
-revoke all on function public.tl_linkedin_token_read(uuid) from public, anon, authenticated;
-revoke all on function public.tl_linkedin_token_clear(uuid) from public, anon, authenticated;
-grant execute on function public.tl_linkedin_token_save(uuid, text) to service_role;
-grant execute on function public.tl_linkedin_token_read(uuid) to service_role;
-grant execute on function public.tl_linkedin_token_clear(uuid) to service_role;
-
--- A connection removed (disconnect, or its person deleted) takes its token.
-create or replace function public.tl_linkedin_connection_gone()
-returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  delete from vault.secrets where name = 'socialytics_tl_linkedin_' || old.person_id::text;
-  return old;
-end $$;
-revoke all on function public.tl_linkedin_connection_gone() from public, anon, authenticated;
-
-drop trigger if exists tl_linkedin_connection_gone on public.tl_linkedin_connections;
-create trigger tl_linkedin_connection_gone after delete on public.tl_linkedin_connections
-  for each row execute function public.tl_linkedin_connection_gone();

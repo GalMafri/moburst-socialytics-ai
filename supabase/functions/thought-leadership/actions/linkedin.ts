@@ -88,7 +88,7 @@ export function linkedinActions(deps: ActionDeps): TlActionTable {
       if (!length) throw new HttpError(409, "There is nothing to post yet.");
       if (length > MAX_COMMENTARY) throw new HttpError(409, `LinkedIn takes at most 3,000 characters in a post. This one has ${length.toLocaleString("en-US")}.`);
 
-      const access = await accessFor(db, p.person_id, now);
+      const access = await accessFor(db, c, p.person_id, now);
       if (!access) throw new HttpError(409, `Connect ${name}'s LinkedIn first.`);
 
       // The intent, before LinkedIn is called.

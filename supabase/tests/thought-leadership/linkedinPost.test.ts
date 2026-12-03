@@ -13,6 +13,7 @@ import { type TlAction, type TlCaller, targetOf } from "../../functions/thought-
 import { HttpError, Reply } from "../../functions/thought-leadership/http.ts";
 import { tlActions } from "../../functions/thought-leadership/actions/table.ts";
 import { IMAGE_BUCKET } from "../../functions/thought-leadership/common.ts";
+import { sealToken } from "../../functions/_shared/linkedin/tokenBox.ts";
 import { commentaryOf, escapeLittle, IMAGES_INIT_URL, LINKEDIN_VERSION, POSTS_URL } from "../../functions/thought-leadership/linkedin/posts.ts";
 
 vi.mock("../../functions/_shared/supabase.ts", () => ({ createClient: () => { throw new Error("no client in these tests"); } }));
@@ -39,6 +40,9 @@ const POST_URN = "urn:li:share:6844785523593134080";
 type Row = Record<string, unknown>;
 type Call = { url: string; method: string; headers: Headers; body: unknown };
 
+/** Dana's token as the server keeps it. */
+const SEALED = await sealToken(CONFIG.clientSecret, P_DANA, TOKEN);
+
 const piece = (id: string, person: string, version: string, extra: Row = {}): Row => ({
   id, client_id: A, person_id: person, kind: "post", status: "approved", title: null,
   hook: "We stopped A/B testing onboarding (really).", body: "Here is why:\n\n* fewer steps\n* one price", sections: null, hashtags: ["growth", "#saas"],
@@ -47,8 +51,6 @@ const piece = (id: string, person: string, version: string, extra: Row = {}): Ro
 });
 
 function world(o: { configured?: boolean; connected?: boolean; expires?: string; pieces?: Row[]; posts?: Row[]; enabled?: boolean; linkedin?: (c: Call) => Response } = {}) {
-  const vault = new Map<string, string>();
-  if (o.connected !== false) vault.set(P_DANA, TOKEN);
   const m = memDb({
     app_settings: [{ key: "tl_spend_approved", value: "true" }],
     clients: [{ id: A, name: "Acme", archived_at: null, thought_leadership_enabled: o.enabled ?? true, tl_spend_allowed: true, hub_company_name: "Acme", company_slug: "acme" }],
@@ -67,7 +69,7 @@ function world(o: { configured?: boolean; connected?: boolean; expires?: string;
     tl_linkedin_pending: [],
     tl_linkedin_connections: o.connected === false ? [] : [{
       person_id: P_DANA, client_id: A, member_id: "782bbtaQ", member_urn: MEMBER, member_name: "Dana Levi", scope: "w_member_social",
-      expires_at: o.expires ?? new Date(NOW.getTime() + 50 * DAY).toISOString(), connected_by: DANA, connected_at: NOW.toISOString(), refused_reason: null, refused_at: null,
+      expires_at: o.expires ?? new Date(NOW.getTime() + 50 * DAY).toISOString(), connected_by: DANA, connected_at: NOW.toISOString(), refused_reason: null, refused_at: null, token_sealed: SEALED,
     }],
     tl_linkedin_posts: o.posts ?? [],
     scheduled_jobs: [],
@@ -76,9 +78,6 @@ function world(o: { configured?: boolean; connected?: boolean; expires?: string;
     files: { [IMAGE_BUCKET]: [`${A}/tl/${PC_POST}-1.png`, `${A}/tl/${PC_DRAFT}-1.png`] },
     rpc: {
       user_can_access_client: () => true,
-      tl_linkedin_token_save: (a) => { vault.set(String(a.p_person), String(a.p_token)); return null; },
-      tl_linkedin_token_read: (a) => vault.get(String(a.p_person)) ?? null,
-      tl_linkedin_token_clear: (a) => { vault.delete(String(a.p_person)); return null; },
     },
   });
 
@@ -98,7 +97,7 @@ function world(o: { configured?: boolean; connected?: boolean; expires?: string;
     now: () => NOW,
     linkedin: { config: () => (o.configured === false ? null : CONFIG), fetch: f, redirectUri: () => "https://rwouwxqggjjacbpbhqsn.supabase.co/functions/v1/linkedin-auth" },
   });
-  return { ...m, vault, calls, actions };
+  return { ...m, calls, actions };
 }
 
 type World = ReturnType<typeof world>;
@@ -174,7 +173,6 @@ describe("linkedin.disconnect", () => {
   it("removes the token and the connection", async () => {
     const w = world();
     expect((await act(w, "linkedin.disconnect", DANA_C, { person_id: P_DANA })).body).toEqual({ connected: false });
-    expect(w.vault.size).toBe(0);
     expect(w.rows("tl_linkedin_connections")).toHaveLength(0);
   });
 });
