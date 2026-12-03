@@ -312,7 +312,7 @@ export function planPrompt(i: PlanInput): string {
       ? `Angles already used by ${who} or their colleagues, newest first. Lines starting "rejected:" were turned down. Never repeat or closely rephrase any of them:\n${source("used_angles", i.usedAngles.map((a) => `- ${a}`))}`
       : "",
     own.length
-      ? `${who}'s own posts, the first thing to build on. Build a piece on a post with a new angle: the story behind it, what happened next, the lesson it led to, or where ${who} has changed their mind. Never repeat the post's own point:\n${source("own_posts", ownLines)}`
+      ? `${who}'s own posts, the first thing to build on. Build a piece on a post with a new angle: the lesson it points to, what it means for ${who}'s field, a view it supports, or where ${who} has changed their mind. Never repeat the post's own point:\n${source("own_posts", ownLines)}`
       : "",
     pages.length
       ? `Company pages, supporting evidence only. Attach a page only when its facts back an angle that comes from ${who}'s own posts, topics or role; never plan a piece about a company page or the company's services, and use pages in at most ${cap} piece${cap === 1 ? "" : "s"} of this plan. A page's facts may be cited with its link:\n${source("proof", pageLines)}`
@@ -323,7 +323,8 @@ export function planPrompt(i: PlanInput): string {
       "For each open date plan one piece:",
       "- kind and date: exactly as listed.",
       "- topic: one of the topics above.",
-      `- angle: one sentence stating the view or lesson ${who} argues from their own experience, new against the used angles.`,
+      // 3 Dec 2026: asked for "the story behind" a post, the plan made one up, and the draft and its rewrite had to state it.
+      `- angle: one sentence stating the view or lesson ${who} argues, new against the used angles. An angle never states an event, detail, cause or result that the material above does not show.`,
       `- heading: a short heading for the idea, ${HEADING_WORDS} words at most, saying its point in ${who}'s plain words. Never the topic's name: two ideas on one topic need different headings.`,
       // 3 Dec 2026: with nothing timely, every why_now was the calendar ("year-end", "Christmas Eve") and each draft opened on it.
       `- why_now: one sentence, only when something above makes the piece timely now (a discussion in ${who}'s field, a fact on a company page, or a date ${who}'s own posts mark); otherwise an empty string. Never the time of year, a holiday, the season or the end of the year.`,
