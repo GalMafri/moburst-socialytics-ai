@@ -20,6 +20,8 @@ export const RUN_RETRIES = 2;
 export const MAX_LOOK_IMAGES = 8;
 
 const BUCKET = "design-references";
+/** Where the screens show images from (useThoughtLeadership.ts tlImageUrl). */
+const PHOTO_BUCKET = "generated-media";
 const DAY = 86_400_000;
 const TEXT_CHARS = 5000;
 const MAX_ITEMS = 2000;
@@ -44,6 +46,8 @@ export interface TlReadState {
   posts?: number;
   headline?: string | null;
   images?: string[];
+  /** The author's LinkedIn profile photo; its address expires, so the images stage keeps a copy. */
+  photo?: string | null;
 }
 
 export interface TlReadDeps {
@@ -142,7 +146,7 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   if (!all.length && others) return await failRead(db, person, base, { ...state, runs }, "posts_by_someone_else", now);
   const posts = all.filter((p) => p.publishedAt.slice(0, 10) >= state.since);
   await storePosts(db, person, posts, now);
-  const next: TlReadState = { ...state, stage: "images", runs, posts: posts.length, headline: author.headline, images: candidates(posts) };
+  const next: TlReadState = { ...state, stage: "images", runs, posts: posts.length, headline: author.headline, images: candidates(posts), photo: author.photo };
   await saveRuns(db, next);
   return lookAgain(person, base, next, now, true, 0);
 }
@@ -187,6 +191,8 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
   const urls = (state.images ?? []).filter(isLinkedInMediaUrl).slice(0, MAX_LOOK_IMAGES);
   const copied = await Promise.all(urls.map((url, i) => copyImage(deps, url, `${folder}/${i + 1}`)));
   const imagesCopied = copied.filter(Boolean).length;
+  // A read that finds no photo, or cannot fetch it, leaves the one the person has.
+  const photo = state.photo && isLinkedInMediaUrl(state.photo) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
 
   const learnPayload: Record<string, unknown> = { person_id: person.id };
   for (const k of ["requested_by", "requested_by_staff", "scheduled"] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
@@ -195,7 +201,7 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
   await finishRead(db, state.read_id, { status: "done", runs: state.runs }, now);
   const at = now.toISOString();
   must(await db.from("tl_people").update({
-    last_read_at: at, last_good_read_at: at, ...(!person.headline?.trim() && state.headline ? { headline: state.headline } : {}),
+    last_read_at: at, last_good_read_at: at, ...(!person.headline?.trim() && state.headline ? { headline: state.headline } : {}), ...(photo ? { photo_path: photo } : {}),
   }).eq("id", person.id), "record the read on the person");
   return {
     status: "done", reason: `Read ${state.posts ?? 0} posts.`,
@@ -212,17 +218,18 @@ function imageType(b: Uint8Array): { ext: string; contentType: string } | null {
   return null;
 }
 
-async function copyImage(deps: TlReadDeps, url: string, path: string): Promise<boolean> {
+/** Copies an image to `path` plus its type's extension; gives the stored path, or null when it could not be copied. */
+async function copyImage(deps: TlReadDeps, url: string, path: string, bucket = BUCKET): Promise<string | null> {
   try {
     const bytes = await deps.fetchImage(url);
     const type = bytes ? imageType(bytes) : null;
-    if (!bytes || !type) return false;
-    const { error } = await deps.storage.from(BUCKET).upload(`${path}.${type.ext}`, bytes, { contentType: type.contentType, upsert: true });
+    if (!bytes || !type) return null;
+    const { error } = await deps.storage.from(bucket).upload(`${path}.${type.ext}`, bytes, { contentType: type.contentType, upsert: true });
     if (error) throw new Error(error.message);
-    return true;
+    return `${path}.${type.ext}`;
   } catch (e) {
-    console.warn(`[thought-leadership] candidate ${path} not copied:`, e instanceof Error ? e.message : String(e));
-    return false;
+    console.warn(`[thought-leadership] image ${path} not copied:`, e instanceof Error ? e.message : String(e));
+    return null;
   }
 }
 

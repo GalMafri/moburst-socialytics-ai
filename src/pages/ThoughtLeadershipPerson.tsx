@@ -35,7 +35,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Archive, ArrowLeft, ArrowRight, CalendarPlus, ExternalLink, FileText, Lightbulb, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
-import { STUCK_MS, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlOwnPost, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
+import { STUCK_MS, tlImageUrl, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlOwnPost, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -270,7 +270,7 @@ export default function ThoughtLeadershipPerson() {
     <AppLayout
       title={p ? (
         <span className="flex min-w-0 items-center gap-3">
-          <Avatar name={name} size="lg" />
+          <Avatar name={name} src={tlImageUrl(p.photo_path)} size="lg" />
           <span className="min-w-0">
             {name}
             {p.role && <span className="t-h3 ml-2 font-normal text-muted-foreground">{p.role}</span>}

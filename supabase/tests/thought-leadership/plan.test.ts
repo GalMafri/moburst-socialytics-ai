@@ -440,6 +440,34 @@ const deps = (ask: ReturnType<typeof fakeAsk>["ask"]) => ({ now: () => NOW, ask 
 const ideas = (m: ReturnType<typeof seed>) => m.rows("tl_pieces").filter((r) => r.person_id === "p1" && r.status === "idea" && !r.date_passed);
 
 describe("runTlPlan", () => {
+  // Owner, 3 Dec 2026: "have it write the drafts not ideas". A plan for a person with Auto-draft on is drafted
+  // straight away, each piece as its own scheduled draft (the draft job checks spend and Auto-draft again, and
+  // makes no design: the design is its button's).
+  it("queues a draft of every piece it writes for a person with Auto-draft on", async () => {
+    const m = seed();
+    const { ask } = fakeAsk();
+    const o = await runTlPlan(m.db, job(), deps(ask));
+    expect(o.status).toBe("done");
+    const written = ideas(m);
+    const drafts = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft");
+    expect(drafts.map((j) => (j.payload as Record<string, unknown>).piece_id).sort()).toEqual(written.map((r) => r.id).sort());
+    for (const d of drafts) {
+      expect(d).toMatchObject({ client_id: "c1", status: "queued", available_at: NOW.toISOString() });
+      expect(d.payload).toMatchObject({ person_id: "p1", scheduled: true, requested_by: "u1", requested_by_staff: true });
+    }
+    expect(o.result).toMatchObject({ drafts_queued: written.length });
+  });
+
+  it("queues no draft for a person with Auto-draft off", async () => {
+    const m = seed({ person: { auto_draft: false } });
+    const { ask } = fakeAsk();
+    const o = await runTlPlan(m.db, job(), deps(ask));
+    expect(o.status).toBe("done");
+    expect(ideas(m).length).toBeGreaterThan(0);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft")).toHaveLength(0);
+    expect(o.result).toMatchObject({ drafts_queued: 0 });
+  });
+
   it("checks spend first and makes no call when it is off", async () => {
     const m = seed();
     m.rows("app_settings")[0].value = "false";

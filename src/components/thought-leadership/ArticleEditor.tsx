@@ -179,7 +179,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
                 <>
                   <h2 className="t-h1 break-words">{piece.title || piece.angle || "Untitled article"}</h2>
                   <div className="flex items-center gap-3">
-                    <Avatar name={name} size="sm" />
+                    <Avatar name={name} src={tlImageUrl(person.photo_path)} size="sm" />
                     <div className="min-w-0">
                       <p className="t-h4 break-words">{name}</p>
                       {(person.headline || person.role) && <p className="t-label line-clamp-1 break-words">{person.headline || person.role}</p>}

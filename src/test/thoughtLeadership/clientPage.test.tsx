@@ -109,6 +109,18 @@ describe("a client's Thought leadership page", () => {
     }
   });
 
+  // Owner, 3 Dec 2026: "their logo should also be their real profile pic".
+  it("shows each person's profile photo when a read kept one, and initials otherwise", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].photo_path = "c1/people/p1/photo.jpg";
+    at("/clients/c1/thought-leadership");
+    const dana = await screen.findByRole("link", { name: /Dana Levi/ });
+    expect(dana.querySelector("img")).toHaveAttribute("src", "https://media.example/c1/people/p1/photo.jpg");
+    const omer = screen.getByRole("link", { name: /Omer Katz/ });
+    expect(omer.querySelector("img")).toBeNull();
+    expect(within(omer).getByText("OK")).toBeInTheDocument();
+  });
+
   it("draws People and the Proof library each as one card with its title inside, and shows names and page titles whole", async () => {
     who.auth = staff;
     who.db.tables.tl_people[0].role = "Founder and CEO, responsible for growth marketing across every region the company sells in";

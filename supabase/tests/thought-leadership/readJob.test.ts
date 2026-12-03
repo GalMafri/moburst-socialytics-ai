@@ -264,6 +264,24 @@ describe("runTlRead: a read that succeeds", () => {
     expect(outcomes.at(-1)).toMatchObject({ result: { posts: 5, images: 2, learn_queued: true, usd: 0.18 }, payload: { person_id: "p1", state: null } });
   });
 
+  // Owner, 3 Dec 2026: the person's picture is their real profile photo. LinkedIn's photo address expires, so the
+  // read keeps a copy where the screens show images from.
+  it("keeps the person's LinkedIn profile photo, and leaves the one they have when the read finds none", async () => {
+    const photo = "https://media.licdn.com/dms/image/v2/abc/profile-displayphoto-shrink_800_800/0/1?e=1&t=x";
+    const m = setup();
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", { author: { ...author, avatar: { url: photo, width: 800, height: 800 } } })] }]);
+    const { fetchImage, fetched } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(fetched).toContain(photo);
+    expect(m.files("generated-media")).toEqual(["c1/people/p1/photo.jpg"]);
+    expect(m.rows("tl_people")[0]).toMatchObject({ photo_path: "c1/people/p1/photo.jpg" });
+
+    const again = setup({ person: { photo_path: "c1/people/p1/photo.png" } });
+    const { client: none } = fakeApify([{ status: "SUCCEEDED", items: [item("7002", "2026-11-21T10:00:00.000Z")] }]);
+    await drive(again.db, none, images().fetchImage, again.db.storage);
+    expect(again.rows("tl_people")[0]).toMatchObject({ photo_path: "c1/people/p1/photo.png" });
+  });
+
   it("copies at most 8 images, newest posts first, and skips one that cannot be fetched", async () => {
     const m = setup();
     const posts = Array.from({ length: 12 }, (_, i) => item(`80${String(i).padStart(2, "0")}`, new Date(Date.parse("2026-11-20T10:00:00.000Z") - i * 86_400_000).toISOString(), img(LICDN(i))));
