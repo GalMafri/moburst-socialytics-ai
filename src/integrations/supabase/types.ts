@@ -1124,7 +1124,6 @@ export type Database = {
           strategy_doc_look: Json | null
           thought_leadership_enabled: boolean
           timezone: string | null
-          tl_only: boolean
           tl_spend_allowed: boolean
           updated_at: string | null
           video_references: NonNullable<Json>
@@ -1173,7 +1172,6 @@ export type Database = {
           strategy_doc_look?: Json | null
           thought_leadership_enabled?: boolean
           timezone?: string | null
-          tl_only?: boolean
           tl_spend_allowed?: boolean
           updated_at?: string | null
           video_references?: NonNullable<Json>
@@ -1221,7 +1219,6 @@ export type Database = {
           strategy_doc_look?: Json | null
           thought_leadership_enabled?: boolean
           timezone?: string | null
-          tl_only?: boolean
           tl_spend_allowed?: boolean
           updated_at?: string | null
           video_references?: NonNullable<Json>
