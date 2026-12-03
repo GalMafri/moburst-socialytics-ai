@@ -239,6 +239,13 @@
       "when": 1796287076064,
       "tag": "0033_tl_auto_draft_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796291327178,
+      "tag": "0034_tl_linkedin_posting",
+      "breakpoints": true
     }
   ]
 }

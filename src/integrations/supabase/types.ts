@@ -4905,6 +4905,177 @@ export type Database = {
           },
         ]
       }
+      tl_linkedin_connections: {
+        Row: {
+          client_id: string
+          connected_at: string | null
+          connected_by: string | null
+          expires_at: string | null
+          member_id: string | null
+          member_name: string | null
+          member_urn: string | null
+          person_id: string
+          refused_at: string | null
+          refused_reason: string | null
+          scope: string | null
+          token_sealed: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          connected_at?: string | null
+          connected_by?: string | null
+          expires_at?: string | null
+          member_id?: string | null
+          member_name?: string | null
+          member_urn?: string | null
+          person_id: string
+          refused_at?: string | null
+          refused_reason?: string | null
+          scope?: string | null
+          token_sealed?: string | null
+          updated_at?: string
+        }
+        Update: {
+          client_id?: string
+          connected_at?: string | null
+          connected_by?: string | null
+          expires_at?: string | null
+          member_id?: string | null
+          member_name?: string | null
+          member_urn?: string | null
+          person_id?: string
+          refused_at?: string | null
+          refused_reason?: string | null
+          scope?: string | null
+          token_sealed?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_linkedin_connections_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_linkedin_connections_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_linkedin_pending: {
+        Row: {
+          client_id: string
+          person_id: string
+          return_origin: string | null
+          started_at: string
+          state: string
+          user_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          person_id: string
+          return_origin?: string | null
+          started_at?: string
+          state: string
+          user_id?: string | null
+        }
+        Update: {
+          client_id?: string
+          person_id?: string
+          return_origin?: string | null
+          started_at?: string
+          state?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_linkedin_pending_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_linkedin_pending_person_id_client_id_fkey"
+            columns: ["person_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
+      tl_linkedin_posts: {
+        Row: {
+          client_id: string
+          finished_at: string | null
+          image_urn: string | null
+          member_urn: string | null
+          person_id: string
+          piece_id: string
+          post_url: string | null
+          post_urn: string | null
+          reason: string | null
+          started_at: string
+          started_by: string | null
+          status: string
+          version_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          finished_at?: string | null
+          image_urn?: string | null
+          member_urn?: string | null
+          person_id: string
+          piece_id: string
+          post_url?: string | null
+          post_urn?: string | null
+          reason?: string | null
+          started_at?: string
+          started_by?: string | null
+          status: string
+          version_id?: string | null
+        }
+        Update: {
+          client_id?: string
+          finished_at?: string | null
+          image_urn?: string | null
+          member_urn?: string | null
+          person_id?: string
+          piece_id?: string
+          post_url?: string | null
+          post_urn?: string | null
+          reason?: string | null
+          started_at?: string
+          started_by?: string | null
+          status?: string
+          version_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tl_linkedin_posts_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tl_linkedin_posts_piece_id_client_id_fkey"
+            columns: ["piece_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_pieces"
+            referencedColumns: ["id", "client_id"]
+          },
+        ]
+      }
       tl_people: {
         Row: {
           about: string | null
