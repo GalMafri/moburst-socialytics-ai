@@ -69,11 +69,13 @@ export function PieceImageActions({ piece, onQueued }: { piece: TlPiece; onQueue
   if (!idea && !WORKING.includes(piece.status)) return null;
   const busy = !!making || !!uploading;
   const pending = piece.image_source === "pending";
+  const hasDesign = !!piece.image_path;
   return (
     <div role="group" aria-label="Image" className="flex flex-wrap items-center gap-2">
+      {/* A design is made only by this button (owner, 3 Dec 2026): drafts and edits never make one, so no credits go without the click. */}
       {spend && !idea && (
-        <Button size="sm" variant="outline" disabled={busy || pending} onClick={async () => { if ((await run("piece.new_image", { piece_id: piece.id }, { done: "Making a new image. It usually takes about a minute." }))?.queued) onQueued?.(); }}>
-          <ImagePlus aria-hidden />New image
+        <Button size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending} onClick={async () => { if ((await run("piece.new_image", { piece_id: piece.id }, { done: hasDesign ? "Making a new image. It usually takes about a minute." : "Making the design. It usually takes about a minute." }))?.queued) onQueued?.(); }}>
+          <ImagePlus aria-hidden />{hasDesign ? "New image" : "Make the design"}
         </Button>
       )}
       <Button size="sm" variant="outline" disabled={busy || pending} onClick={() => file.current?.click()}>

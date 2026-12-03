@@ -6,7 +6,7 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL, loadClientVoice } from "../../_shared/voice/load.ts";
 import { type ClientVoice, type Preference, type SocialVoice, voicePromptBlock } from "../../_shared/voice/voice.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
-import { claim, queueJob, stillRunnable } from "../jobs.ts";
+import { claim, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { PLATFORM } from "../learn/prompts.ts";
@@ -64,8 +64,6 @@ interface PersonRow {
 const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, image_source, claim_job_id";
 // A generated image is made from the piece's words, so every draft (New copy too) makes a new one to match them.
 // Only a picture the person uploaded is kept as it is.
-const NEEDS_IMAGE = new Set([null, "none", "pending", "generated"]);
-
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
@@ -426,10 +424,9 @@ class Context {
       ...(d.kind === "post" ? { style: { draft: readStyle([d.hook, d.body].filter(Boolean).join("\n\n")), person: await this.style(await this.loadPerson()) } } : {}),
     };
 
-    const needsImage = NEEDS_IMAGE.has(this.piece.image_source ?? null);
-    const image = needsImage
-      ? await queueJob(this.db, "tl_image", this.job.client_id, { ...carried(payload, CARRIED), piece_id: this.piece.id, person_id: this.piece.person_id }, this.now)
-      : { queued: false };
+    // A draft never makes a design: the design is made only when someone presses its button (owner, 3 Dec 2026: no image credits
+    // without the click). The piece keeps the design it has, if any.
+    const image = { queued: false };
     const version = must(await this.db.from("tl_piece_versions").insert({
       piece_id: this.piece.id, client_id: this.piece.client_id, title: text.title, hook: text.hook, body: text.body, sections: text.sections, hashtags: text.hashtags,
       image_path: this.piece.image_path, by, at, reason: "draft",
@@ -441,7 +438,7 @@ class Context {
       approval = by && by === owner ? { status: "approved", approved_version_id: version.id, approved_by: by, approved_at: at } : { status: "waiting_approval" };
     }
     const rows = must(await this.db.from("tl_pieces").update({
-      ...text, proof_snapshot: snapshot, check, current_version_id: version.id, ...approval, ...(needsImage ? { image_source: "pending" } : {}), drafted_by: by,
+      ...text, proof_snapshot: snapshot, check, current_version_id: version.id, ...approval, drafted_by: by,
       status_before_claim: null, claim_job_id: null, claimed_at: null, updated_at: at,
     }).eq("id", this.piece.id).eq("claim_job_id", this.job.id).select("id"), "save the draft") as unknown[] | null;
     if (!(rows ?? []).length) return end("skipped", "claimed");

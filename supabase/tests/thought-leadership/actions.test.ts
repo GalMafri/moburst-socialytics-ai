@@ -350,54 +350,27 @@ describe("versions and approval", () => {
     expect(p.current_version_id).not.toBe(V_DANA);
   });
 
-  it("an edit to a post's opening line remakes its generated image; a body-only edit keeps it", async () => {
+  it("an edit never makes a design, whatever it changes: a design is made only by its button (owner, 3 Dec 2026: no credits without the click)", async () => {
     const m = world();
     Object.assign(pieceOf(m, PC_DANA), { image_source: "generated", image_path: "a/tl/pc-1.png" });
-    const body = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_DANA, body: "Body D, sharper" });
-    expect(body.body).toMatchObject({ changed: true, image_queued: false });
+    for (const fields of [{ body: "Body D, sharper" }, { hook: "A sharper hook" }]) {
+      const r = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_DANA, ...fields });
+      expect(r.body).toMatchObject({ changed: true, image_queued: false });
+    }
     expect(jobs(m, "tl_image")).toHaveLength(0);
-    expect(pieceOf(m, PC_DANA).image_source).toBe("generated");
+    expect(pieceOf(m, PC_DANA)).toMatchObject({ hook: "A sharper hook", image_source: "generated", image_path: "a/tl/pc-1.png" });
 
-    const hook = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_DANA, hook: "A sharper hook" });
-    expect(hook.body).toMatchObject({ changed: true, image_queued: true });
-    expect(jobs(m, "tl_image")[0].payload).toEqual({ piece_id: PC_DANA, person_id: P_DANA, requested_by: STAFF, requested_by_staff: true });
-    expect(pieceOf(m, PC_DANA)).toMatchObject({ hook: "A sharper hook", image_source: "pending", image_path: "a/tl/pc-1.png" });
-  });
-
-  it("an edit to an article's title remakes its generated cover", async () => {
-    const m = world();
     Object.assign(pieceOf(m, PC_OMER), { kind: "article", title: "Old title", hook: "Opening.", sections: [], image_source: "generated", image_path: "a/tl/po-1.png" });
     const r = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_OMER, title: "New title" });
-    expect(r.body).toMatchObject({ image_queued: true });
-    expect(pieceOf(m, PC_OMER).image_source).toBe("pending");
-  });
+    expect(r.body).toMatchObject({ image_queued: false });
+    expect(jobs(m, "tl_image")).toHaveLength(0);
+    expect(pieceOf(m, PC_OMER).image_source).toBe("generated");
 
-  it("keeps an uploaded image, and queues no image while spend is off", async () => {
     const up = world();
     Object.assign(pieceOf(up, PC_DANA), { image_source: "uploaded", image_path: "a/tl/pc-up.png" });
     await act(up, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_DANA, hook: "New hook" });
     expect(jobs(up, "tl_image")).toHaveLength(0);
     expect(pieceOf(up, PC_DANA).image_source).toBe("uploaded");
-
-    const off = world({ clientSpend: false });
-    Object.assign(pieceOf(off, PC_DANA), { image_source: "generated", image_path: "a/tl/pc-1.png" });
-    const r = await act(off, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_DANA, hook: "New hook" });
-    expect(r).toMatchObject({ status: 200, body: { image_queued: false } });
-    expect(jobs(off, "tl_image")).toHaveLength(0);
-    expect(pieceOf(off, PC_DANA).image_source).toBe("generated");
-  });
-
-  it("stops remaking images from edits after the day's image limit, and the edit still saves", async () => {
-    const m = world();
-    Object.assign(pieceOf(m, PC_DANA), { image_source: "generated", image_path: "a/tl/pc-1.png" });
-    for (let i = 0; i < 6; i++) {
-      Object.assign(pieceOf(m, PC_DANA), { image_source: "generated" });
-      for (const j of jobs(m, "tl_image")) j.status = "done";
-      const r = await act(m, "piece.edit", STAFF_C, { action: "piece.edit", piece_id: PC_DANA, hook: `Hook ${i}` });
-      expect(r.status).toBe(200);
-    }
-    expect(jobs(m, "tl_image")).toHaveLength(5);
-    expect(pieceOf(m, PC_DANA).hook).toBe("Hook 5");
   });
 
   it("refuses an edit while the piece is being rewritten", async () => {
