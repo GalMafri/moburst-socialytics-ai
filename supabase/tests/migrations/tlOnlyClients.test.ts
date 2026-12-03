@@ -26,6 +26,12 @@ const definition = (text: string, name: string) => {
   return { args: m[1].trim(), head: m[2].trim(), body: m[3].trim() };
 };
 const earlier = (file: string, name: string) => definition(flat(read(file)), name);
+/** One function's create statement as written, to apply it alone. */
+const definitionSql = (text: string, name: string) => {
+  const m = new RegExp(`create or replace function public\\.${name}\\([\\s\\S]*?\\$\\$[\\s\\S]*?\\$\\$;`, "i").exec(text);
+  if (!m) throw new Error(`${name} is not defined`);
+  return m[0];
+};
 const ACTIVE = "c.archived_at is null";
 const GATED = "c.archived_at is null and not c.tl_only";
 
@@ -37,12 +43,12 @@ const RESTATED: Array<[string, string, number]> = [
 ];
 
 describe(`${FILE}, as text`, () => {
-  it("adds one column and restates seven functions: nothing dropped, no other table changed", () => {
+  it("adds one column and restates eight functions: nothing dropped, no other table changed", () => {
     expect(sql).not.toMatch(/\bdrop\b|\btruncate\b|create table|create (unique )?index|create trigger|create policy|create (or replace )?view|\bupdate public\.clients\b/i);
     expect(sql.match(/\balter table[^;]*;/gi)).toEqual(["alter table public.clients add column if not exists tl_only boolean not null default false;"]);
     expect(sql.match(/create or replace function public\.([a-z_]+)\(/gi)?.map((m) => m.replace(/^.*public\./i, "").replace("(", ""))).toEqual([
       "enqueue_scheduled_report_jobs", "scheduled_report_gaps", "enqueue_trend_refresh_jobs", "enqueue_public_feed_jobs",
-      "create_default_report_schedules", "lifecycle_on_client_change", "calendar_request_week",
+      "create_default_report_schedules", "lifecycle_on_client_change", "calendar_request_week", "clients_archive_schedules",
     ]);
   });
 
@@ -85,9 +91,19 @@ describe(`${FILE}, as text`, () => {
     expect(sql).toContain("grant execute on function public.calendar_request_week(uuid, date, text, uuid) to service_role;");
   });
 
+  it("keeps the report schedules off when an archived client comes back as TL-only, and changes nothing else", () => {
+    const was = earlier("20261019200000_pipeline_recovery.sql", "clients_archive_schedules");
+    const now = definition(sql, "clients_archive_schedules");
+    const back = "elsif new.archived_at is null and old.archived_at is not null then";
+    expect(now.args).toBe(was.args);
+    expect(now.head).toBe(was.head);
+    expect(was.body).toContain(back);
+    expect(now.body).toBe(was.body.replace(back, "elsif new.archived_at is null and old.archived_at is not null and not new.tl_only then"));
+  });
+
   it("is the latest definition of each function it restates", () => {
     const files = (name: string) => readdirSync(migrations).filter((f) => f.endsWith(".sql") && new RegExp(`create (or replace )?function +(public\\.)?${name} *\\(`, "i").test(read(f))).sort();
-    for (const name of [...RESTATED.map(([n]) => n), "create_default_report_schedules", "lifecycle_on_client_change", "calendar_request_week"]) {
+    for (const name of [...RESTATED.map(([n]) => n), "create_default_report_schedules", "lifecycle_on_client_change", "calendar_request_week", "clients_archive_schedules"]) {
       expect(files(name).at(-1)).toBe(FILE);
     }
   });
@@ -111,7 +127,9 @@ create table public.clients (id uuid primary key, name text not null, archived_a
 create table public.sprout_profiles (id uuid primary key default gen_random_uuid(), client_id uuid not null, sprout_profile_id bigint not null, is_active boolean default true, parked_at timestamptz);
 create table public.social_profiles (id uuid primary key default gen_random_uuid(), client_id uuid not null, active boolean, confirmed boolean, last_read_status text);
 create table public.report_schedules (id uuid primary key default gen_random_uuid(), client_id uuid not null, report_kind text not null, is_active boolean not null default true, next_run_at timestamptz,
-  frequency text, run_day_of_month int, range_mode text, analysis_date_range_days int, trends_date_range_days int, created_by uuid, created_at timestamptz not null default now());
+  frequency text, run_day_of_month int, range_mode text, analysis_date_range_days int, trends_date_range_days int, created_by uuid, created_at timestamptz not null default now(),
+  paused_by_archive boolean not null default false, pending_competitive_report_id uuid, dispatch_claimed_at timestamptz);
+create function public.report_schedule_first_run(p_from timestamptz, p_day integer, p_frequency text) returns timestamptz language sql as $$ select p_from $$;
 create table public.reports (id uuid primary key default gen_random_uuid(), client_id uuid not null, status text not null, created_at timestamptz not null default now());
 create table public.competitor_sets (id uuid primary key default gen_random_uuid(), client_id uuid not null, status text, rivaliq_landscape_id text, confirmed_at timestamptz, created_at timestamptz not null default now());
 create table public.rivaliq_snapshots (client_id uuid, endpoint text, fetched_at timestamptz);
@@ -133,6 +151,8 @@ create trigger clients_default_schedules after insert on public.clients for each
 create trigger clients_lifecycle after insert or update of website_url, name, archived_at, brief_text, brief_file_id, strategy_doc_file_path,
   competitor_seed_notes, logo_url, brand_identity, timezone, field_sources, posting_rhythm on public.clients
   for each row execute function public.lifecycle_on_client_change();
+create trigger clients_archive_schedules after update of archived_at on public.clients
+  for each row when (old.archived_at is distinct from new.archived_at) execute function public.clients_archive_schedules();
 `;
 
 let db: PGlite;
@@ -141,6 +161,7 @@ beforeAll(async () => {
   await db.exec(SETUP);
   await db.exec(read("20261118140000_strategy_only_clients.sql"));
   await db.exec(read("20261201100000_strategy_only_calendar_open.sql"));
+  await db.exec(definitionSql(read("20261019200000_pipeline_recovery.sql"), "clients_archive_schedules"));
   await db.exec(raw);
   await db.exec(raw);
   await db.exec(TRIGGERS);
@@ -177,6 +198,19 @@ describe("a new client", () => {
     await db.query("update public.clients set archived_at = null, tl_only = true where id = $1", [SOCIAL]);
     await db.query("update public.clients set website_url = 'https://wendovergroup.com/' where id = $1", [TL]);
     expect(await count("select 1 from public.lifecycle_calls")).toBe(0);
+  });
+
+  it("keeps its report schedules off when an archived client comes back as TL-only; a social client's come back on", async () => {
+    await addClients();
+    await db.query("update public.clients set archived_at = now() where id = $1", [SOCIAL]);
+    expect(await count("select 1 from public.report_schedules where client_id = $1 and is_active", [SOCIAL])).toBe(0);
+    await db.query("update public.clients set archived_at = null, tl_only = true where id = $1", [SOCIAL]);
+    expect(await count("select 1 from public.report_schedules where client_id = $1 and is_active", [SOCIAL])).toBe(0);
+    expect(await count("select 1 from public.report_schedules where client_id = $1 and paused_by_archive", [SOCIAL])).toBe(2);
+    // The same restore of a social client brings them back, as before.
+    await db.query("update public.clients set archived_at = now(), tl_only = false where id = $1", [SOCIAL]);
+    await db.query("update public.clients set archived_at = null where id = $1", [SOCIAL]);
+    expect(await count("select 1 from public.report_schedules where client_id = $1 and is_active", [SOCIAL])).toBe(2);
   });
 
   it("defaults to a social client", async () => {

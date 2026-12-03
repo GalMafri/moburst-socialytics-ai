@@ -9,6 +9,8 @@
 --      client is skipped wherever an archived one is.
 --   3. A new TL-only client gets no report schedules and no onboarding.
 --   4. A TL-only client has no calendar week.
+--   5. An archived client brought back as TL-only keeps its report schedules
+--      paused.
 --
 -- The worker also skips any non thought leadership job of a TL-only client
 -- (run-scheduled-jobs). Additive and safe to run again.
@@ -422,3 +424,25 @@ end $$;
 
 revoke all on function public.calendar_request_week(uuid, date, text, uuid) from public, anon, authenticated;
 grant execute on function public.calendar_request_week(uuid, date, text, uuid) to service_role;
+
+-- Bringing an archived client back as TL-only (thought-leadership company.add)
+-- leaves its report schedules paused: from 20261019200000_pipeline_recovery.sql,
+-- the restore branch now skips a TL-only client. A social client's schedules
+-- come back as before.
+create or replace function public.clients_archive_schedules()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.archived_at is not null and old.archived_at is null then
+    update public.report_schedules
+       set is_active = false, paused_by_archive = true, pending_competitive_report_id = null, dispatch_claimed_at = null
+     where client_id = new.id and is_active;
+  elsif new.archived_at is null and old.archived_at is not null and not new.tl_only then
+    update public.report_schedules
+       set is_active = true, paused_by_archive = false,
+           next_run_at = public.report_schedule_first_run(now(), run_day_of_month, frequency)
+     where client_id = new.id and paused_by_archive;
+  end if;
+  return new;
+end;
+$$;
