@@ -116,8 +116,14 @@ describe(`${FILE}, as text`, () => {
 
   it("is the latest definition of each function it restates", () => {
     const files = (name: string) => readdirSync(migrations).filter((f) => f.endsWith(".sql") && new RegExp(`create (or replace )?function +(public\\.)?${name} *\\(`, "i").test(readFileSync(join(migrations, f), "utf8"))).sort();
-    for (const name of ["calendar_request_week", "calendar_request_revision", "enqueue_scheduled_report_jobs", "scheduled_report_gaps", "enqueue_trend_refresh_jobs", "lifecycle_first_output"]) {
+    for (const name of ["calendar_request_revision", "lifecycle_first_output"]) {
       expect(files(name).at(-1)).toBe(FILE);
+    }
+    // 20261203130000 leaves companies that buy only thought leadership out of four of them, restated from this file
+    // (supabase/tests/migrations/tlOnlyClients.test.ts holds it to that).
+    const TL_ONLY = "20261203130000_tl_only_clients.sql";
+    for (const name of ["calendar_request_week", "enqueue_scheduled_report_jobs", "scheduled_report_gaps", "enqueue_trend_refresh_jobs"]) {
+      expect(files(name).slice(-2)).toEqual([FILE, TL_ONLY]);
     }
     expect(files("lifecycle_first_output")).toEqual(["20261019220000_lifecycle_steps.sql", FILE]);
   });
