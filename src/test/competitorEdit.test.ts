@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addSlot, candidatesFor, chosenAfterSave, clearHandle, editTarget, moveSlot, newSlot, ownershipPatch, planSave, profileStates,
-  readTypedHandle, removeSlot, replaceSlot, saveCompetitorEdits, saveHandle, slotsFrom, slotsDiffer, type EditRow, type Slot,
+  readTypedHandle, removeFromSet, removeSlot, replaceSlot, saveCompetitorEdits, saveHandle, slotsFrom, slotsDiffer, type EditRow, type Slot,
 } from "@/lib/competitorEdit";
 
 // Client setup's competitor editor (src/lib/competitorEdit.ts): a person
@@ -40,7 +40,9 @@ function fakeDb(answers: Record<string, any> = {}) {
         update: (p: any) => { call.verb = "update"; call.payload = p; return q; },
         insert: (p: any) => { call.verb = "insert"; call.payload = p; return q; },
         upsert: (p: any, o: any) => { call.verb = "upsert"; call.payload = p; call.opts = o; return q; },
+        delete: () => { call.verb = "delete"; return q; },
         select: () => q,
+        limit: () => q,
         eq: (k: string, v: unknown) => { call.filters.push(["eq", k, v]); return q; },
         neq: (k: string, v: unknown) => { call.filters.push(["neq", k, v]); return q; },
         in: (k: string, v: unknown) => { call.filters.push(["in", k, v]); return q; },
@@ -272,5 +274,41 @@ describe("a typed company that is already in the set", () => {
     expect(chosenAfterSave(SHOES, twice)).toBe(2);
     expect(addSlot([ex("nike"), { kind: "new", name: "On", website_url: "https://on.com" }], { kind: "new", name: "On Running", website_url: "on.com" })).toHaveLength(2);
     expect(chosenAfterSave(SHOES, [ex("nike"), ex("adidas"), { kind: "new", name: "On", website_url: "https://on.com" }])).toBe(3);
+  });
+});
+
+// QA 2 Dec 2026, K1-05: the Competitors page deleted a removed competitor, and
+// the database then deleted its read profiles, posts, snapshots and read
+// history with it (on delete cascade). A competitor Socialytics has read
+// leaves the three and stays in the set as a candidate, as the editor does;
+// only one never read is deleted.
+describe("removing a competitor from the Competitors page", () => {
+  it("keeps a read competitor: it leaves the three, nothing is deleted", async () => {
+    const { db, calls } = fakeDb({ "social_profiles.select": { data: [{ id: "p1" }], error: null } });
+    expect(await removeFromSet(db, { setId: "s1", competitorId: "toast", ...noWait })).toBe("kept");
+    expect(calls.map((c) => `${c.table}.${c.verb}`)).toEqual(["social_profiles.select", "competitors.update"]);
+    expect(calls[0].filters).toEqual([["eq", "competitor_id", "toast"]]);
+    expect(calls[1]).toMatchObject({ payload: { is_selected: false, selected_rank: null } });
+    expect(calls[1].filters).toEqual(expect.arrayContaining([["eq", "id", "toast"], ["eq", "set_id", "s1"]]));
+  });
+  it("keeps it without asking again when the page already knows it was read", async () => {
+    const { db, calls } = fakeDb();
+    expect(await removeFromSet(db, { setId: "s1", competitorId: "toast", keep: true, ...noWait })).toBe("kept");
+    expect(calls.map((c) => `${c.table}.${c.verb}`)).toEqual(["competitors.update"]);
+  });
+  it("deletes a competitor never read", async () => {
+    const { db, calls } = fakeDb({ "social_profiles.select": { data: [], error: null } });
+    expect(await removeFromSet(db, { setId: "s1", competitorId: "olo", ...noWait })).toBe("deleted");
+    expect(calls.map((c) => `${c.table}.${c.verb}`)).toEqual(["social_profiles.select", "competitors.delete"]);
+    expect(calls[1].filters).toEqual(expect.arrayContaining([["eq", "id", "olo"], ["eq", "set_id", "s1"]]));
+  });
+  it("deletes nothing when the read history cannot be read, and throws", async () => {
+    const { db, calls } = fakeDb({ "social_profiles.select": { data: null, error: { code: "42501", message: "denied" } } });
+    await expect(removeFromSet(db, { setId: "s1", competitorId: "toast", ...noWait })).rejects.toBeTruthy();
+    expect(calls.filter((c) => c.table === "competitors")).toEqual([]);
+  });
+  it("throws when the change lands on no row, so the page says it is not removed", async () => {
+    const { db } = fakeDb({ "social_profiles.select": { data: [{ id: "p1" }], error: null }, "competitors.update": { data: [], error: null } });
+    await expect(removeFromSet(db, { setId: "s1", competitorId: "toast", ...noWait })).rejects.toBeTruthy();
   });
 });

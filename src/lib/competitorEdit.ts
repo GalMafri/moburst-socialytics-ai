@@ -255,6 +255,34 @@ export async function saveCompetitorEdits(db: Db, args: {
   return { saved: true, setId: set.id, newIds };
 }
 
+/**
+ * Remove a competitor from a set on the Competitors page. QA 2 Dec 2026,
+ * K1-05: Remove used to delete the row, and the database then deleted its
+ * read profiles, stored posts, snapshots and read history with it (on delete
+ * cascade). A competitor Socialytics has read (any social_profiles row) now
+ * leaves the three and stays in the set as a candidate, as in the editor
+ * above; only one never read is deleted, with the handles found for it.
+ * `keep` says the page already knows it was read. Throws when nothing changed.
+ */
+export async function removeFromSet(db: Db, args: { setId: string; competitorId: string; keep?: boolean } & SendOpts): Promise<"kept" | "deleted"> {
+  let keep = !!args.keep;
+  if (!keep) {
+    const { data, error } = await send(() => db.from("social_profiles").select("id").eq("competitor_id", args.competitorId).limit(1), args);
+    if (error) throw error;
+    keep = Array.isArray(data) && data.length > 0;
+  }
+  if (keep) {
+    const { data, error } = await send(() => db.from("competitors").update({ is_selected: false, selected_rank: null })
+      .eq("id", args.competitorId).eq("set_id", args.setId).select("id"), args);
+    if (error) throw error;
+    if (!Array.isArray(data) || data.length === 0) throw new Error("not removed");
+    return "kept";
+  }
+  const { error } = await send(() => db.from("competitors").delete().eq("id", args.competitorId).eq("set_id", args.setId), args);
+  if (error) throw error;
+  return "deleted";
+}
+
 /** A typed handle or a pasted profile address, read; null when it is not a profile (a post, a page, another site). */
 export function readTypedHandle(raw: string, platform: string) {
   const text = raw.trim();
