@@ -7,8 +7,9 @@
 //               name that contains the typed one or is contained in it. Active
 //               and archived, never a demo copy; at most five, website and
 //               LinkedIn matches first. Writes nothing.
-// company.add   With a client picked: an active client gets the tab on and
-//               nothing else changes (a social client stays social); an
+// company.add   With a client picked: an active client gets the tab on (by
+//               an admin, as client.switch) and nothing else changes (a
+//               social client stays social); an
 //               archived one is brought back as TL-only, the tab on and its
 //               spend off. With none picked: refused, with the matches, when
 //               any exist (a name-only match may be passed over with
@@ -17,7 +18,7 @@
 //               it (20261203130000_tl_only_clients.sql). Spend starts off.
 // Staff only (access.ts). Spec: docs/superpowers/specs/2026-12-03-tl-only-companies-design.md.
 
-import type { TlActionTable } from "../access.ts";
+import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
 import { siteKeyOf } from "../../_shared/net/domains.ts";
 import { type ActionDeps, must, NOT_FOUND, textField } from "./limits.ts";
@@ -111,16 +112,24 @@ async function findCompanies(db: Db, q: Query): Promise<CompanyMatch[]> {
   return matches.sort((a, b) => strong(a) - strong(b) || Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name)).slice(0, MAX_MATCHES);
 }
 
-async function usePicked(db: Db, clientId: string) {
+async function usePicked(db: Db, caller: TlCaller, clientId: string) {
   if (!UUID.test(clientId)) throw new HttpError(404, NOT_FOUND);
   const c = must(await db.from("clients").select(CLIENT_COLUMNS).eq("id", clientId).maybeSingle(), "read the client") as ClientRow | null;
   if (!c || c.demo_job_id) throw new HttpError(404, NOT_FOUND);
   if (c.archived_at !== null) {
     // Brought back for thought leadership only: no social work starts for it, and nothing it spends until an admin says so.
-    must(await db.from("clients").update({ archived_at: null, tl_only: true, thought_leadership_enabled: true, tl_spend_allowed: false }).eq("id", clientId), "bring the client back");
+    // Its report schedules stay paused (clients_archive_schedules, 20261203130000).
+    const { error } = await db.from("clients").update({ archived_at: null, tl_only: true, thought_leadership_enabled: true, tl_spend_allowed: false }).eq("id", clientId);
+    // The one-client-per-brand rule (20261202100000) words its refusal: "<name> is already a client."
+    if (error?.code === "23505") throw new HttpError(409, error.message);
+    if (error) throw new Error(`Could not bring the client back: ${error.message}`);
     return { client_id: clientId, created: false, restored: true };
   }
-  if (c.thought_leadership_enabled !== true) must(await db.from("clients").update({ thought_leadership_enabled: true }).eq("id", clientId), "turn thought leadership on");
+  if (c.thought_leadership_enabled !== true) {
+    // As on the client's own switch (client.switch), an admin turns the tab on for an existing client.
+    if (!caller.admin) throw new HttpError(403, "An admin turns thought leadership on for an existing client.");
+    must(await db.from("clients").update({ thought_leadership_enabled: true }).eq("id", clientId), "turn thought leadership on");
+  }
   return { client_id: clientId, created: false, restored: false };
 }
 
@@ -137,7 +146,7 @@ export function companyActions(_deps: ActionDeps): TlActionTable {
     },
 
     "company.add": async (db, caller, _t, body) => {
-      if (body.client_id !== undefined && body.client_id !== null) return usePicked(db, String(body.client_id));
+      if (body.client_id !== undefined && body.client_id !== null) return usePicked(db, caller, String(body.client_id));
       const name = textField(body, "name", 200);
       if (!name) throw new HttpError(400, "Type the company's name.");
       const q = queryOf(body);

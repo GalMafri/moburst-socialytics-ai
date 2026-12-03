@@ -134,15 +134,42 @@ describe("company.add with a client picked", () => {
     expect(row(m, WENDOVER)).toMatchObject({ archived_at: null, tl_only: true, thought_leadership_enabled: true, tl_spend_allowed: false, name: "Wendover Housing Partners", website_url: "https://wendovergroup.com/" });
   });
 
-  it("switches the tab on for an active client and leaves the rest alone: a social client stays social, its spend as it was", async () => {
+  it("switches the tab on for an active client when an admin asks, and leaves the rest alone: a social client stays social, its spend as it was", async () => {
     const m = world();
     row(m, SOCIAL).tl_spend_allowed = true;
-    expect((await act(m, "company.add", STAFF_C, { client_id: SOCIAL })).body).toEqual({ client_id: SOCIAL, created: false, restored: false });
+    expect((await act(m, "company.add", ADMIN_C, { client_id: SOCIAL })).body).toEqual({ client_id: SOCIAL, created: false, restored: false });
     expect(row(m, SOCIAL)).toMatchObject({ tl_only: false, thought_leadership_enabled: true, tl_spend_allowed: true, archived_at: null });
     // A client that already has it changes nothing.
     const before = m.writes.length;
     expect((await act(m, "company.add", STAFF_C, { client_id: TL_ALREADY })).body).toEqual({ client_id: TL_ALREADY, created: false, restored: false });
     expect(m.writes.length).toBe(before);
+  });
+
+  it("leaves switching the tab on for an active client to an admin, as the client's own switch does", async () => {
+    const m = world();
+    const r = await act(m, "company.add", STAFF_C, { client_id: SOCIAL });
+    expect(r.status).toBe(403);
+    expect(r.body.error).toMatch(/admin/);
+    expect(m.writes).toEqual([]);
+    expect(row(m, SOCIAL).thought_leadership_enabled).toBe(false);
+  });
+
+  it("answers plainly when the archived client's brand is already an active client", async () => {
+    const m = world();
+    const refused = { data: null, error: { code: "23505", message: "Wendover Housing is already a client." } };
+    // The one-client-per-brand rule (20261202100000) refuses the restore in the database.
+    const db = new Proxy(m.db, {
+      get(target, key) {
+        if (key !== "from") return Reflect.get(target, key);
+        return (name: string) => {
+          const q = target.from(name);
+          if (name !== "clients") return q;
+          return new Proxy(q, { get: (b, k) => (k === "update" ? () => ({ eq: async () => refused }) : Reflect.get(b, k)) });
+        };
+      },
+    });
+    const r = await act({ ...m, db } as typeof m, "company.add", STAFF_C, { client_id: WENDOVER });
+    expect(r).toEqual({ status: 409, body: { error: "Wendover Housing is already a client." } });
   });
 
   it("never uses a demo copy or a client that is not there", async () => {
