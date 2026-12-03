@@ -41,7 +41,7 @@ const Client = obj({
   sprout: obj({ profiles: { type: "integer" }, networks: arr({ type: "string" }) }), competitors: obj({ set_status: str, selected: arr({ type: "string" }), tracked: bool }),
   counts: obj({ reports: { type: "integer" }, competitive_reports: { type: "integer" }, posts: { type: "integer" }, schedules: { type: "integer" } }),
   last_report: { oneOf: [obj({ id: { type: "string" }, status: { type: "string" }, period: Period, completed_at: str }), { type: "null" }] },
-  setup: Setup, archived: bool, demo_job_id: str, created_at: { type: "string" }, links: Links,
+  setup: Setup, archived: bool, tl_only: bool, demo_job_id: str, created_at: { type: "string" }, links: Links,
   sprout_profiles: arr(obj({ name: str, handle: str, network: str, url: str })), competitor_sets: arr(CompetitorSet), schedules: arr(Schedule),
 });
 const Trend = obj({ posts: { type: "integer" }, patterns: anyObj });
