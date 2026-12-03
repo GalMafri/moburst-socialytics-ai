@@ -1,10 +1,11 @@
 // @vitest-environment node
-// 20261202160000_tl_linkedin_posting.sql, applied to PGlite with a stand-in
-// Vault: a thought leadership person's LinkedIn connection, the sign-ins under
-// way and the per-piece post intents are for the server only (no browser role
-// reads them); the member's token lives in Vault, saved, read and cleared only
-// by the service role; one post intent per piece; removing a connection, or the
-// person, takes the token with it; the file can be run twice.
+// 20261202160000_tl_linkedin_posting.sql, applied to PGlite: a thought
+// leadership person's LinkedIn connection, the sign-ins under way and the
+// per-piece post intents are for the server only (no browser role reads them);
+// the member's token is kept only sealed, on the connection row; the migration
+// never touches Vault (Lovable Cloud refuses migrations that do); one post
+// intent per piece; removing the person takes the connection and its token
+// with it; the file can be run twice.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -25,11 +26,6 @@ create schema auth;
 create table auth.users (id uuid primary key);
 create function auth.role() returns text language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claim.role', true), ''), 'anon') $$;
 create function public.is_oauth_session() returns boolean language sql stable as $$ select false $$;
-create schema vault;
-create table vault.secrets (id uuid primary key default gen_random_uuid(), name text unique, secret text, description text);
-create function vault.create_secret(s text, n text, d text) returns uuid language sql as $$ insert into vault.secrets (secret, name, description) values (s, n, d) returning id $$;
-create function vault.update_secret(i uuid, s text) returns void language sql as $$ update vault.secrets set secret = s where id = i $$;
-create view vault.decrypted_secrets as select id, name, secret as decrypted_secret from vault.secrets;
 grant usage on schema public to anon, authenticated, service_role;
 create table public.clients (id uuid primary key);
 create table public.tl_people (id uuid primary key, client_id uuid not null references public.clients(id) on delete cascade, unique (id, client_id));
@@ -75,33 +71,20 @@ describe(FILE, () => {
     }
   });
 
-  it("saves, reads and clears a person's token in Vault for the server only", async () => {
-    await asRole("service_role", `select public.tl_linkedin_token_save('${P1}', 'token-one')`);
-    await asRole("service_role", `select public.tl_linkedin_token_save('${P1}', 'token-two')`);
-    const read = await asRole("service_role", `select public.tl_linkedin_token_read('${P1}') as t`);
-    expect(read.rows[0].t).toBe("token-two");
-    const { rows } = await db.query<any>(`select count(*)::int as n from vault.secrets where name = 'socialytics_tl_linkedin_${P1}'`);
-    expect(rows[0].n).toBe(1);
-    for (const role of ["anon", "authenticated"]) {
-      await expect(asRole(role, `select public.tl_linkedin_token_read('${P1}')`)).rejects.toThrow();
-      await expect(asRole(role, `select public.tl_linkedin_token_save('${P1}', 'x')`)).rejects.toThrow();
-      await expect(asRole(role, `select public.tl_linkedin_token_clear('${P1}')`)).rejects.toThrow();
-    }
-    await asRole("service_role", `select public.tl_linkedin_token_clear('${P1}')`);
-    expect((await asRole("service_role", `select public.tl_linkedin_token_read('${P1}') as t`)).rows[0].t).toBeNull();
+  it("never touches Vault", () => {
+    expect(migration).not.toMatch(/vault/i);
   });
 
-  it("keeps no token in a table column", async () => {
+  it("keeps the token only sealed, on the connection row", async () => {
     const { rows } = await db.query<any>(`select table_name, column_name from information_schema.columns where table_schema = 'public' and table_name = any($1) and column_name ~ 'token'`, [TABLES]);
-    expect(rows).toEqual([]);
+    expect(rows).toEqual([{ table_name: "tl_linkedin_connections", column_name: "token_sealed" }]);
+    await expect(db.exec(`insert into public.tl_linkedin_connections (person_id, client_id, token_sealed) values ('${P1}', '${A}', 'AQV-plain-token')`)).rejects.toThrow(/check/);
   });
 
-  it("takes the token with the connection, and the connection with the person", async () => {
-    await asRole("service_role", `select public.tl_linkedin_token_save('${P2}', 'token-p2')`);
-    await db.exec(`insert into public.tl_linkedin_connections (person_id, client_id, member_urn, expires_at) values ('${P2}', '${A}', 'urn:li:person:x', now() + interval '60 days')`);
+  it("takes the connection and its sealed token with the person", async () => {
+    await db.exec(`insert into public.tl_linkedin_connections (person_id, client_id, member_urn, expires_at, token_sealed) values ('${P2}', '${A}', 'urn:li:person:x', now() + interval '60 days', 'v1:aXY=:c2VhbGVk')`);
     await db.exec(`delete from public.tl_people where id = '${P2}'`);
     expect((await db.query<any>(`select count(*)::int as n from public.tl_linkedin_connections where person_id = '${P2}'`)).rows[0].n).toBe(0);
-    expect((await db.query<any>(`select count(*)::int as n from vault.secrets where name = 'socialytics_tl_linkedin_${P2}'`)).rows[0].n).toBe(0);
   });
 
   it("holds one post intent per piece, in a known state", async () => {

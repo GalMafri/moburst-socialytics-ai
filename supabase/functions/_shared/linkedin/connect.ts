@@ -6,15 +6,15 @@
 // connected (linkedin.status), hand the server the token to post with, and
 // disconnect.
 //
-// The member's access token goes straight to Vault through
-// tl_linkedin_token_save and is read only through tl_linkedin_token_read,
-// which only the service role may execute (migration
-// 20261202160000_tl_linkedin_posting.sql). The connection row keeps who the
-// member is and until when the token works; it is service role only too, so
-// the screens learn about it only through linkedin.status, which never
-// carries a token.
+// The member's access token is sealed (tokenBox.ts) and kept on the
+// connection row (token_sealed), with who the member is and until when the
+// token works. The row is service role only (migration
+// 20261202160000_tl_linkedin_posting.sql), so the screens learn about it only
+// through linkedin.status, which never carries a token. Removing the row, or
+// the person, takes the token with it.
 
 import { returnOriginFor } from "../auth/appOrigin.ts";
+import { openToken, sealToken } from "./tokenBox.ts";
 import { authorizeUrl, exchangeCode, grantsPosting, type LinkedInConfig, memberOf, nameMatches, newState } from "./oauth.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -40,7 +40,7 @@ export async function startConnect(db: Db, config: LinkedInConfig, a: { personId
 export type ConnectOutcome = "connected" | "refused" | "bad_state" | "expired" | "exchange_failed" | "no_posting" | "wrong_account" | "not_saved";
 export interface Finished { outcome: ConnectOutcome; personId?: string; clientId?: string; returnOrigin?: string }
 
-/** LinkedIn sent the browser back: spend the state, exchange the code, check the member is the person, keep the token in Vault. */
+/** LinkedIn sent the browser back: spend the state, exchange the code, check the member is the person, keep the token sealed. */
 export async function finishConnect(db: Db, config: LinkedInConfig, a: { code: string | null; state: string | null; error: string | null; redirectUri: string }, now: Date, f: Fetch = fetch): Promise<Finished> {
   if (!a.state) return { outcome: "bad_state" };
   // The state is spent whatever happens next.
@@ -75,22 +75,24 @@ export async function finishConnect(db: Db, config: LinkedInConfig, a: { code: s
     // Quietly: nothing is kept but the reason, which holds Post to LinkedIn with its words.
     await db.from("tl_linkedin_connections").upsert({ person_id: row.person_id, client_id: row.client_id, refused_reason: "wrong_account", refused_at: at, updated_at: at }, { onConflict: "person_id" });
     const { data: kept } = await db.from("tl_linkedin_connections").select("member_urn").eq("person_id", row.person_id).maybeSingle();
-    if (!kept?.member_urn) await db.from("tl_linkedin_connections").update({ member_id: null, member_urn: null, member_name: null, expires_at: null }).eq("person_id", row.person_id);
+    if (!kept?.member_urn) await db.from("tl_linkedin_connections").update({ member_id: null, member_urn: null, member_name: null, expires_at: null, token_sealed: null }).eq("person_id", row.person_id);
     return { outcome: "wrong_account", ...where };
   }
 
-  const saved = await db.rpc("tl_linkedin_token_save", { p_person: row.person_id, p_token: grant.accessToken });
-  if (saved.error) {
-    console.warn("[linkedin] the sign-in was not kept", saved.error.message);
+  let sealed: string;
+  try {
+    sealed = await sealToken(config.clientSecret, row.person_id, grant.accessToken);
+  } catch (e) {
+    console.warn("[linkedin] the sign-in was not sealed", e instanceof Error ? e.message : String(e));
     return { outcome: "not_saved", ...where };
   }
   const expires = new Date(now.getTime() + (grant.expiresIn || 60 * 86_400) * 1000).toISOString();
   const { error } = await db.from("tl_linkedin_connections").upsert({
     person_id: row.person_id, client_id: row.client_id, member_id: member.id, member_urn: member.urn, member_name: member.name || null, scope: grant.scope,
-    expires_at: expires, connected_by: row.user_id, connected_at: at, refused_reason: null, refused_at: null, updated_at: at,
+    expires_at: expires, token_sealed: sealed, connected_by: row.user_id, connected_at: at, refused_reason: null, refused_at: null, updated_at: at,
   }, { onConflict: "person_id" });
   if (error) {
-    await db.rpc("tl_linkedin_token_clear", { p_person: row.person_id });
+    console.warn("[linkedin] the sign-in was not kept", error.message);
     return { outcome: "not_saved", ...where };
   }
   return { outcome: "connected", ...where };
@@ -135,12 +137,13 @@ export async function connectionStatus(db: Db, personId: string, now: Date, conf
 }
 
 /** The token and author for a post, while the connection is in date; null otherwise. Server only. */
-export async function accessFor(db: Db, personId: string, now: Date): Promise<{ token: string; memberUrn: string } | null> {
-  const { data: c } = await db.from("tl_linkedin_connections").select("member_urn, expires_at").eq("person_id", personId).maybeSingle();
-  if (!c?.member_urn || !c.expires_at || Date.parse(c.expires_at) <= now.getTime()) return null;
-  const { data: token, error } = await db.rpc("tl_linkedin_token_read", { p_person: personId });
+export async function accessFor(db: Db, config: LinkedInConfig, personId: string, now: Date): Promise<{ token: string; memberUrn: string } | null> {
+  const { data: c, error } = await db.from("tl_linkedin_connections").select("member_urn, expires_at, token_sealed").eq("person_id", personId).maybeSingle();
   if (error) throw new Error("Could not read the LinkedIn sign-in.");
-  return token ? { token: String(token), memberUrn: String(c.member_urn) } : null;
+  if (!c?.member_urn || !c.expires_at || Date.parse(c.expires_at) <= now.getTime()) return null;
+  const token = await openToken(config.clientSecret, personId, c.token_sealed);
+  if (!token && c.token_sealed) console.warn("[linkedin] a kept sign-in did not open; the person connects again");
+  return token ? { token, memberUrn: String(c.member_urn) } : null;
 }
 
 /** LinkedIn no longer takes the token: the connection is out of date until someone connects again. */
@@ -148,10 +151,8 @@ export async function markExpired(db: Db, personId: string, now: Date): Promise<
   await db.from("tl_linkedin_connections").update({ expires_at: now.toISOString(), updated_at: now.toISOString() }).eq("person_id", personId);
 }
 
-/** Removes the token from Vault and the connection with it. */
+/** Removes the connection, and the sealed token with it. */
 export async function disconnect(db: Db, personId: string): Promise<void> {
-  const cleared = await db.rpc("tl_linkedin_token_clear", { p_person: personId });
-  if (cleared.error) throw new Error(`Could not remove the LinkedIn sign-in: ${cleared.error.message}`);
   const { error } = await db.from("tl_linkedin_connections").delete().eq("person_id", personId);
   if (error) throw new Error(`Could not remove the LinkedIn connection: ${error.message}`);
 }

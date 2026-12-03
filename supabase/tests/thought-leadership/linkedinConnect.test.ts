@@ -2,12 +2,13 @@
 // Connecting a thought leadership person's LinkedIn (the LinkedAI developer
 // app): the sign-in link and its state, the callback's code exchange (fetch
 // is a double: no request ever reaches LinkedIn), the name check that refuses
-// another member's account, the token kept only in Vault, and disconnecting.
+// another member's account, the token kept only sealed (tokenBox.ts), and disconnecting.
 import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import {
   authorizeUrl, AUTHORIZE_URL, callbackUrl, exchangeCode, linkedinConfig, memberOf, nameMatches, SCOPES, TOKEN_URL, USERINFO_URL,
 } from "../../functions/_shared/linkedin/oauth.ts";
+import { openToken, sealToken } from "../../functions/_shared/linkedin/tokenBox.ts";
 import { accessFor, connectionStatus, disconnect, finishConnect, PENDING_TTL_MS, returnUrl, startConnect } from "../../functions/_shared/linkedin/connect.ts";
 
 const NOW = new Date("2026-12-02T10:00:00.000Z");
@@ -20,9 +21,8 @@ const REDIRECT = "https://rwouwxqggjjacbpbhqsn.supabase.co/functions/v1/linkedin
 type Row = Record<string, unknown>;
 type Call = { url: string; init?: RequestInit };
 
-/** A world with Dana and Omer, and a stand-in Vault behind the three service-role functions. */
+/** A world with Dana and Omer. */
 function world(extra: Record<string, Row[]> = {}) {
-  const vault = new Map<string, string>();
   const m = memDb({
     clients: [{ id: A, name: "Acme", thought_leadership_enabled: true }],
     tl_people: [
@@ -33,15 +33,10 @@ function world(extra: Record<string, Row[]> = {}) {
     tl_linkedin_connections: [],
     tl_linkedin_posts: [],
     ...extra,
-  }, {
-    now: () => NOW,
-    rpc: {
-      tl_linkedin_token_save: (a) => { vault.set(String(a.p_person), String(a.p_token)); return null; },
-      tl_linkedin_token_read: (a) => vault.get(String(a.p_person)) ?? null,
-      tl_linkedin_token_clear: (a) => { vault.delete(String(a.p_person)); return null; },
-    },
-  });
-  return { ...m, vault };
+  }, { now: () => NOW });
+  /** The sealed tokens kept, by person. */
+  const sealed = () => new Map(m.rows("tl_linkedin_connections").filter((r) => r.token_sealed).map((r) => [String(r.person_id), String(r.token_sealed)]));
+  return { ...m, sealed };
 }
 
 /** LinkedIn as a double: the token endpoint and userinfo answer as documented; every call is kept. */
@@ -136,13 +131,13 @@ describe("the callback", () => {
     expect(new Headers(calls[0].init?.headers).get("Authorization")).toBe(`Bearer ${TOKEN}`);
   });
 
-  it("connects the person: the token goes to Vault, the row keeps only who and until when", async () => {
+  it("connects the person: the row keeps who, until when, and the token only sealed", async () => {
     const m = world();
     const { state } = await started(m);
     const { f } = linkedin();
     const out = await finishConnect(m.db, CONFIG, { code: "the-code", state, error: null, redirectUri: REDIRECT }, NOW, f);
     expect(out).toEqual({ outcome: "connected", personId: P_DANA, clientId: A, returnOrigin: "https://socialytics.moburst.ai" });
-    expect(m.vault.get(P_DANA)).toBe(TOKEN);
+    expect(await openToken(CONFIG.clientSecret, P_DANA, m.sealed().get(P_DANA))).toBe(TOKEN);
     const row = m.rows("tl_linkedin_connections").find((r) => r.person_id === P_DANA)!;
     expect(row).toMatchObject({
       person_id: P_DANA, client_id: A, member_urn: "urn:li:person:782bbtaQ", member_name: "Dana Levi", connected_by: STAFF,
@@ -161,7 +156,7 @@ describe("the callback", () => {
     const { f } = linkedin({ member: { sub: "zz9", name: "Gil Bar", given_name: "Gil", family_name: "Bar" } });
     const out = await finishConnect(m.db, CONFIG, { code: "c", state, error: null, redirectUri: REDIRECT }, NOW, f);
     expect(out).toMatchObject({ outcome: "wrong_account", personId: P_DANA, clientId: A });
-    expect(m.vault.size).toBe(0);
+    expect(m.sealed().size).toBe(0);
     const row = m.rows("tl_linkedin_connections").find((r) => r.person_id === P_DANA)!;
     expect(row).toMatchObject({ member_urn: null, refused_reason: "wrong_account", refused_at: NOW.toISOString() });
   });
@@ -171,7 +166,7 @@ describe("the callback", () => {
     const { state } = await started(m);
     const { f } = linkedin({ scope: "email,openid,profile" });
     expect((await finishConnect(m.db, CONFIG, { code: "c", state, error: null, redirectUri: REDIRECT }, NOW, f)).outcome).toBe("no_posting");
-    expect(m.vault.size).toBe(0);
+    expect(m.sealed().size).toBe(0);
   });
 
   it("refuses an unknown state, an expired one, and a cancelled sign-in without calling LinkedIn", async () => {
@@ -233,9 +228,13 @@ describe("the connection as the screens see it", () => {
     const m = world();
     const { state } = await started(m);
     await finishConnect(m.db, CONFIG, { code: "c", state, error: null, redirectUri: REDIRECT }, NOW, linkedin().f);
-    expect(await accessFor(m.db, P_DANA, NOW)).toEqual({ token: TOKEN, memberUrn: "urn:li:person:782bbtaQ" });
-    expect(await accessFor(m.db, P_DANA, new Date(NOW.getTime() + 61 * 86_400_000))).toBeNull();
-    expect(await accessFor(m.db, P_OMER, NOW)).toBeNull();
+    expect(await accessFor(m.db, CONFIG, P_DANA, NOW)).toEqual({ token: TOKEN, memberUrn: "urn:li:person:782bbtaQ" });
+    expect(await accessFor(m.db, CONFIG, P_DANA, new Date(NOW.getTime() + 61 * 86_400_000))).toBeNull();
+    expect(await accessFor(m.db, CONFIG, P_OMER, NOW)).toBeNull();
+    // Another app secret, or Dana's sealed token on Omer's row, opens nothing.
+    expect(await accessFor(m.db, { ...CONFIG, clientSecret: "another-secret-0000" }, P_DANA, NOW)).toBeNull();
+    const danas = m.sealed().get(P_DANA)!;
+    expect(await openToken(CONFIG.clientSecret, P_OMER, danas)).toBeNull();
   });
 
   it("disconnecting removes the token and the connection", async () => {
@@ -243,8 +242,28 @@ describe("the connection as the screens see it", () => {
     const { state } = await started(m);
     await finishConnect(m.db, CONFIG, { code: "c", state, error: null, redirectUri: REDIRECT }, NOW, linkedin().f);
     await disconnect(m.db, P_DANA);
-    expect(m.vault.size).toBe(0);
+    expect(m.sealed().size).toBe(0);
     expect(m.rows("tl_linkedin_connections")).toHaveLength(0);
     expect(await connectionStatus(m.db, P_DANA, NOW, true)).toMatchObject({ connected: false, expired: false });
+  });
+});
+
+describe("the sealed token", () => {
+  it("opens only for its person with the same app secret, and never shows the token", async () => {
+    const box = await sealToken(CONFIG.clientSecret, P_DANA, TOKEN);
+    expect(box).toMatch(/^v1:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
+    expect(box).not.toContain(TOKEN);
+    expect(await sealToken(CONFIG.clientSecret, P_DANA, TOKEN)).not.toBe(box);
+    expect(await openToken(CONFIG.clientSecret, P_DANA, box)).toBe(TOKEN);
+    expect(await openToken(CONFIG.clientSecret, P_OMER, box)).toBeNull();
+    expect(await openToken("another-secret-0000", P_DANA, box)).toBeNull();
+    expect(await openToken(CONFIG.clientSecret, P_DANA, box.slice(0, -4) + "AAAA")).toBeNull();
+    expect(await openToken(CONFIG.clientSecret, P_DANA, null)).toBeNull();
+    expect(await openToken(CONFIG.clientSecret, P_DANA, TOKEN)).toBeNull();
+  });
+
+  it("refuses to seal nothing", async () => {
+    await expect(sealToken(CONFIG.clientSecret, P_DANA, "  ")).rejects.toThrow();
+    await expect(sealToken("", P_DANA, TOKEN)).rejects.toThrow();
   });
 });
