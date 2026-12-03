@@ -340,7 +340,7 @@ const HEADING_MAX = 90;
 export interface PlannedPiece { kind: PieceKind; planned_for: string; topic: string; angle: string; heading?: string; why_now: string; proof_ref: string }
 
 /** The model's heading when it is short and says more than the topic's name. */
-function headingOf(raw: unknown, topic: string): string | undefined {
+export function headingOf(raw: unknown, topic: string): string | undefined {
   const h = str(raw, 400).replace(/\s+/g, " ").trim();
   if (!h || h.length > HEADING_MAX || h.toLowerCase() === topic.trim().toLowerCase()) return undefined;
   return h;
@@ -374,6 +374,40 @@ export function parsePlan(text: string, slots: Slot[], options: ProofOption[], d
     if (ref !== "opinion") cited.add(ref);
     const heading = headingOf(r?.heading, topic);
     out.push({ kind, planned_for: date, topic, angle, ...(heading ? { heading } : {}), why_now: str(r?.why_now, 400), proof_ref: ref });
+  }
+  return out;
+}
+
+/**
+ * An idea the board heads by its topic: no title or opening line, and an angle too long to be its own heading (the
+ * board shows an angle of up to 90 characters as the heading, src/lib/thoughtLeadership.ts HEADLINE_MAX).
+ */
+export const ANGLE_AS_HEADING_MAX = 90;
+export interface HeadingIdea { ref: string; topic: string; angle: string }
+
+/** Headings for ideas planned before the plan wrote one (3 Dec 2026). The angles are the plan's own words. */
+export function headingPrompt(name: string | null, ideas: HeadingIdea[]): string {
+  const who = name?.trim() || "this person";
+  return [
+    `Write a short heading for each of these LinkedIn ideas by ${who}: ${HEADING_WORDS} words at most, the idea's point in ${who}'s plain words. Never the topic's name, and no two headings the same.`,
+    ideas.map((i) => `[${i.ref}] Topic: ${str(i.topic, 120)}\n  Idea: ${str(i.angle, 400)}`).join("\n"),
+    'Reply with JSON only: {"headings":[{"ref":"I1","heading":"..."}]}',
+  ].join("\n\n");
+}
+
+/** Each idea's heading by ref: kept when short, more than the topic's name, and not the same as one already kept. */
+export function parseHeadings(text: string, ideas: HeadingIdea[]): Map<string, string> {
+  const data = jsonObject(text);
+  const byRef = new Map(ideas.map((i) => [i.ref, i]));
+  const out = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const r of Array.isArray(data?.headings) ? (data!.headings as Array<Record<string, unknown>>) : []) {
+    const idea = byRef.get(str(r?.ref, 20).toUpperCase());
+    if (!idea || out.has(idea.ref)) continue;
+    const h = headingOf(r?.heading, idea.topic);
+    if (!h || seen.has(h.toLowerCase())) continue;
+    seen.add(h.toLowerCase());
+    out.set(idea.ref, h);
   }
   return out;
 }
