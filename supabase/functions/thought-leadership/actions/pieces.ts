@@ -97,7 +97,7 @@ async function swap(db: Db, p: Piece, patch: Record<string, unknown>) {
   if (!((must(await q.select("id"), "save the piece") ?? []) as unknown[]).length) throw new HttpError(409, CHANGED);
 }
 
-function decodeImage(v: unknown): { bytes: Uint8Array; ext: string } {
+export function decodeImage(v: unknown): { bytes: Uint8Array; ext: string } {
   const m = typeof v === "string" ? /^data:image\/(?:png|jpe?g);base64,([A-Za-z0-9+/]+={0,2})$/.exec(v.trim()) : null;
   if (!m || m[1].length > Math.ceil((8 * 1024 * 1024) / 3) * 4) throw new HttpError(400, BAD_IMAGE);
   let bytes: Uint8Array;

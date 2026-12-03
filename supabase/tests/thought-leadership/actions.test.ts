@@ -15,6 +15,7 @@ import { mergeTopics } from "../../functions/thought-leadership-jobs/learn/promp
 import { LIMITS } from "../../functions/thought-leadership/actions/limits.ts";
 import { MAX_PEOPLE } from "../../../src/lib/thoughtLeadership";
 import { IMAGE_BUCKET } from "../../functions/thought-leadership/common.ts";
+import { isUploadedPhoto } from "../../functions/thought-leadership/reader.ts";
 import type { CallEnv, CallResult, callFunction } from "../../functions/_shared/invoke.ts";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import { useTestMeter } from "../paid/testMeter";
@@ -517,6 +518,24 @@ describe("versions and approval", () => {
     const huge = `data:image/png;base64,${Buffer.from(big).toString("base64")}`;
     expect((await act(m, "piece.upload_image", STAFF_C, { action: "piece.upload_image", piece_id: PC_OMER, image: huge })).status).toBe(400);
     expect(m.files(IMAGE_BUCKET)).toEqual([]);
+  });
+
+  // 3 Dec 2026: Jonathan Wolf's LinkedIn photo is shown only to signed-in members, so no reader can fetch it and his
+  // picture stayed "JW". Change photo sets a person's photo by hand, with no spend; a later read never replaces it.
+  it("Change photo stores the person's photo and sets it, with no spend, and refuses a file that is not a PNG or JPEG", async () => {
+    const m = world();
+    const before = paidCalls.length;
+    const r = await act(m, "person.update", STAFF_C, { action: "person.update", person_id: P_OMER, photo: pngDataUrl() });
+    expect(r.status).toBe(200);
+    const path = personOf(m, P_OMER)!.photo_path as string;
+    expect(path).toMatch(new RegExp(`^${A}/people/${P_OMER}/photo-uploaded-\\d+\\.png$`));
+    expect(isUploadedPhoto(path)).toBe(true);
+    expect(m.files(IMAGE_BUCKET)).toEqual([path]);
+    expect(paidCalls.length).toBe(before);
+    const gif = `data:image/gif;base64,${Buffer.from("GIF89a").toString("base64")}`;
+    expect((await act(m, "person.update", STAFF_C, { action: "person.update", person_id: P_OMER, photo: gif })).status).toBe(400);
+    expect(personOf(m, P_OMER)!.photo_path).toBe(path);
+    expect(isUploadedPhoto(`${A}/people/${P_OMER}/photo.jpg`)).toBe(false);
   });
 });
 

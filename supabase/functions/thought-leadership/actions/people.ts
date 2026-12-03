@@ -3,8 +3,9 @@
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
 import { queueJob, spendOn } from "../jobs.ts";
-import { profileUrl, slugOf } from "../reader.ts";
+import { isUploadedPhoto, profileUrl, slugOf, uploadedPhotoPath } from "../reader.ts";
 import { IMAGE_BUCKET } from "../common.ts";
+import { decodeImage } from "./pieces.ts";
 import { addSignal } from "./preferences.ts";
 import { type ActionDeps, DAY, LIMITS, limitJobs, must, NOT_FOUND, requester, TAG, textField } from "./limits.ts";
 
@@ -16,8 +17,8 @@ const REFS = "design-references";
 const STATES = ["pinned", "added", "dropped", "learned"];
 
 async function personOf(db: Db, id: string) {
-  const p = must(await db.from("tl_people").select("id, status, archived_at, last_good_read_at, user_id, voice, topics").eq("id", id).maybeSingle(), "read the person") as
-    { id: string; status: string; archived_at: string | null; last_good_read_at: string | null; user_id: string | null; voice: unknown; topics: unknown } | null;
+  const p = must(await db.from("tl_people").select("id, status, archived_at, last_good_read_at, user_id, voice, topics, photo_path").eq("id", id).maybeSingle(), "read the person") as
+    { id: string; status: string; archived_at: string | null; last_good_read_at: string | null; user_id: string | null; voice: unknown; topics: unknown; photo_path?: string | null } | null;
   if (!p) throw new HttpError(404, NOT_FOUND);
   return p;
 }
@@ -178,8 +179,19 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
         }
         if ("topic" in body) patch.topics = (topic = withTopic(p.topics, body.topic)).topics;
       }
+      // Change photo (3 Dec 2026): a LinkedIn photo shown only to signed-in members cannot be read, so the team sets it.
+      let oldPhoto: string | null = null;
+      if ("photo" in body) {
+        const img = decodeImage(body.photo);
+        oldPhoto = (await personOf(db, t.personId!)).photo_path ?? null;
+        const path = uploadedPhotoPath(t.clientId!, t.personId!, img.ext, deps.now());
+        const up = await db.storage.from(IMAGE_BUCKET).upload(path, img.bytes, { contentType: img.ext === "png" ? "image/png" : "image/jpeg", upsert: true });
+        if (up.error) throw new Error(`Could not store the photo: ${up.error.message}`);
+        patch.photo_path = path;
+      }
       if (!Object.keys(patch).length) throw new HttpError(400, "Nothing to change.");
       must(await db.from("tl_people").update(patch).eq("id", t.personId), "save the person");
+      if (oldPhoto && oldPhoto !== patch.photo_path && isUploadedPhoto(oldPhoto)) await db.storage.from(IMAGE_BUCKET).remove([oldPhoto]);
       if (topic?.signal) await addSignal(db, caller, t.clientId!, t.personId!, topic.signal, { topic: topic.name }, deps.now());
       return { ok: true };
     },

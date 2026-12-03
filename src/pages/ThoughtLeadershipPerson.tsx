@@ -32,7 +32,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Archive, ArrowLeft, ArrowRight, CalendarPlus, ExternalLink, FileText, Lightbulb, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarPlus, Camera, ExternalLink, FileText, Lightbulb, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { STUCK_MS, tlImageUrl, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlOwnPost, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
@@ -55,6 +55,7 @@ import { HeldButton } from "@/components/thought-leadership/Held";
 import { JobProgress } from "@/components/thought-leadership/JobProgress";
 import { DisconnectLinkedIn, LinkedInMenuItems, useLinkedInReturn } from "@/components/thought-leadership/LinkedInPosting";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
+import { MAX_IMAGE, readAsDataUrl } from "@/components/thought-leadership/PieceActions";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
@@ -199,6 +200,7 @@ export default function ThoughtLeadershipPerson() {
   // A read asked for is held as under way until the person's state moves (the job takes it within a minute).
   const readAsk = useAsked(person.data?.status ?? "");
   const extendFrom = useRef<number | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const wasReading = useRef(false);
 
   const p = person.data;
@@ -260,6 +262,13 @@ export default function ThoughtLeadershipPerson() {
     : readAgainOn ? <DropdownMenuItem disabled><RefreshCw className="h-4 w-4 mr-2" aria-hidden />{`Read posts again on ${formatDate(readAgainOn, { year: false })}`}</DropdownMenuItem>
     : <DropdownMenuItem onSelect={async () => { if (await run("person.read", { person_id: p.id })) { readAsk.ask(); watch(); } }}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>;
 
+  // Change photo: a LinkedIn photo shown only to signed-in members cannot be read, so the team sets it (no spend).
+  const changePhoto = async (f: File | undefined) => {
+    if (!f || !p) return;
+    if (!/^image\/(png|jpeg)$/.test(f.type) || f.size > MAX_IMAGE) return void toast({ title: "Upload a PNG or JPEG image of at most 8 MB." });
+    if (await run("person.update", { person_id: p.id, photo: await readAsDataUrl(f) }, { done: "Photo changed" })) void person.refetch();
+  };
+
   const deleteItem = isAdmin && (
     <DropdownMenuItem className="text-destructive" onSelect={() => setDeleting(true)}>
       <Trash2 className="h-4 w-4 mr-2" aria-hidden />Delete person
@@ -305,8 +314,10 @@ export default function ThoughtLeadershipPerson() {
               <CalendarPlus aria-hidden />Extend the plan
             </HeldButton>
           ))}
+          <input ref={photoInput} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Photo to upload" onChange={(e) => { void changePhoto(e.target.files?.[0]); e.target.value = ""; }} />
           <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
             {readItem}
+            <DropdownMenuItem onSelect={() => photoInput.current?.click()}><Camera className="h-4 w-4 mr-2" aria-hidden />Change photo</DropdownMenuItem>
             {isMoburstStaff && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
             <LinkedInMenuItems person={p} viewer={viewer} li={linkedin} onDisconnect={() => setDisconnecting(true)} />
             <DropdownMenuItem onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
