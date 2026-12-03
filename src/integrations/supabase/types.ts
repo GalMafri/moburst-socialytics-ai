@@ -5099,7 +5099,6 @@ export type Database = {
           linkedin_url: string
           look: Json | null
           performance: Json | null
-          photo_path: string | null
           preferences: NonNullable<Json>
           role: string | null
           status: string
@@ -5127,7 +5126,6 @@ export type Database = {
           linkedin_url: string
           look?: Json | null
           performance?: Json | null
-          photo_path?: string | null
           preferences?: NonNullable<Json>
           role?: string | null
           status?: string
@@ -5154,7 +5152,6 @@ export type Database = {
           linkedin_url?: string
           look?: Json | null
           performance?: Json | null
-          photo_path?: string | null
           preferences?: NonNullable<Json>
           role?: string | null
           status?: string
