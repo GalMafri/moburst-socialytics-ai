@@ -33,10 +33,12 @@ async function waitingReads(db: Db, clientId: string): Promise<string[]> {
 }
 
 async function queueWaiting(db: Db, caller: TlCaller, clientId: string, now: Date) {
+  // The proof first: a read also queues the company's first proof read (people.ts firstProof), which this counts.
+  const c = must(await db.from("clients").select("thought_leadership_enabled").eq("id", clientId).maybeSingle(), "read the client") as { thought_leadership_enabled: boolean } | null;
+  const proof = c?.thought_leadership_enabled && (await queueWaitingProof(db, caller, clientId, now)) ? 1 : 0;
   let reads = 0;
   for (const id of await waitingReads(db, clientId)) if (await startRead(db, caller, clientId, id, now)) reads++;
-  const c = must(await db.from("clients").select("thought_leadership_enabled").eq("id", clientId).maybeSingle(), "read the client") as { thought_leadership_enabled: boolean } | null;
-  return { reads, proof: c?.thought_leadership_enabled && (await queueWaitingProof(db, caller, clientId, now)) ? 1 : 0 };
+  return { reads, proof };
 }
 
 export function adminActions(deps: ActionDeps): TlActionTable {

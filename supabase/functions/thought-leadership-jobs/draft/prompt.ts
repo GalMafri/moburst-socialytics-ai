@@ -154,7 +154,7 @@ function context(i: WriteInput): string {
     performanceBlock(who, i.kind, i.performance),
     i.topic ? `Topic: ${line(i.topic, 120)}` : "",
     `The view this piece argues: ${line(i.angle, 400) || "a view on the topic that is new for them"}`,
-    i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "",
+    i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "Nothing makes this piece timely: never open on or mention the time of year, a holiday or the season.",
     proof,
     "Never invent a figure, a result, a client or a quote. Never claim anything the material above does not support.",
     // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.

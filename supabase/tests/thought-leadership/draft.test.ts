@@ -433,6 +433,14 @@ describe("runTlDraft", () => {
     expect(piece(m).body).toBe(JSON.parse(GOOD_POST).body);
   });
 
+  it("tells the writer not to open on the time of year when nothing makes the piece timely", async () => {
+    const m = seed({ piece: { why_now: null } });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toMatch(/nothing makes this piece timely: never open on or mention the time of year, a holiday or the season/i);
+    expect(calls[0].prompt).not.toContain("Why now:");
+  });
+
   it("tells the writer never to retell the person's stories or reuse their lines unless the piece is built on that post", async () => {
     const m = seed();
     const { ask, calls } = fakeAsk([GOOD_POST, PASS]);

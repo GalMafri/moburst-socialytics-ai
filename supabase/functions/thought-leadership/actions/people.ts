@@ -37,7 +37,23 @@ async function readRoom(db: Db, caller: TlCaller, clientId: string, personId: st
 export async function startRead(db: Db, caller: TlCaller, clientId: string, personId: string, now: Date): Promise<boolean> {
   const r = await queueJob(db, "tl_read", clientId, { person_id: personId, ...requester(caller) }, now, caller.staff ? TAG.read : TAG.userRead);
   if (r.queued) must(await db.from("tl_people").update({ status: "reading" }).eq("id", personId).neq("status", "reading"), "mark the person reading");
+  if (r.queued) await firstProof(db, caller, clientId, now);
   return r.queued;
+}
+
+/**
+ * The company's first proof read, with whichever read comes first: queued when its site was never read (no proof
+ * and no proof job, ever) and its tab is on. 3 Dec 2026, Wendover Housing: the person was added with spend off and
+ * read later from the Read button, so the site was never read and the drafts had no facts or sources.
+ */
+export async function firstProof(db: Db, caller: TlCaller, clientId: string, now: Date): Promise<boolean> {
+  const proof = (must(await db.from("tl_proof").select("id").eq("client_id", clientId).limit(1), "read the proof") ?? []) as unknown[];
+  if (proof.length) return false;
+  const ran = (must(await db.from("scheduled_jobs").select("id").eq("kind", "tl_proof").eq("client_id", clientId).limit(1), "read the proof jobs") ?? []) as unknown[];
+  if (ran.length) return false;
+  const c = must(await db.from("clients").select("thought_leadership_enabled").eq("id", clientId).maybeSingle(), "read the client") as { thought_leadership_enabled: boolean } | null;
+  if (c?.thought_leadership_enabled !== true) return false;
+  return (await queueJob(db, "tl_proof", clientId, { site: true, ...requester(caller) }, now, TAG.refresh)).queued;
 }
 
 function profile(body: Record<string, unknown>) {
@@ -110,10 +126,8 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       const reads = spend && (!old || old.status === "new" || old.status === "read_failed");
       if (reads) await readRoom(db, caller, clientId, old?.id ?? null, now);
       let id = old?.id ?? "";
-      let first = false;
       if (old) must(await db.from("tl_people").update({ archived_at: null, ...fields }).eq("id", id), "restore the person");
       else {
-        first = !((must(await db.from("tl_people").select("id").eq("client_id", clientId).limit(1), "read the people") ?? []) as unknown[]).length;
         const { data, error } = await db.from("tl_people").insert({
           client_id: clientId, linkedin_url: profileUrl(slug), linkedin_slug: slug, ...fields, status: "new", created_by: caller.userId, created_at: now.toISOString(),
         }).select("id").single();
@@ -123,10 +137,8 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       }
       let queued = false, proofQueued = false;
       if (spend) {
+        proofQueued = await firstProof(db, caller, clientId, now);
         if (reads) queued = await startRead(db, caller, clientId, id, now);
-        if (first && !((must(await db.from("tl_proof").select("id").eq("client_id", clientId).limit(1), "read the proof") ?? []) as unknown[]).length) {
-          proofQueued = (await queueJob(db, "tl_proof", clientId, { site: true, ...requester(caller) }, now, TAG.refresh)).queued;
-        }
       }
       return new Reply({ person_id: id, restored: !!old, queued, proof_queued: proofQueued }, 202);
     },
