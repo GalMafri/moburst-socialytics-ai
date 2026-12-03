@@ -230,6 +230,24 @@ export function formatKind(format: string | null | undefined, platform?: string 
   return "image";
 }
 
+/**
+ * The kinds a platform takes, where it does not take every kind: YouTube takes
+ * clips only. QA 2 Dec 2026, new platform pace: a platform the strategy
+ * launches is planned now, and the planner could write a still for YouTube.
+ */
+const PLATFORM_KINDS: Array<[RegExp, readonly FormatKind[]]> = [[/youtube/i, ["video", "short video"]]];
+
+/** The kinds a post on the platform can be; null when it takes every kind. */
+export function platformKinds(platform: string | null | undefined): readonly FormatKind[] | null {
+  return PLATFORM_KINDS.find(([re]) => re.test(String(platform ?? "")))?.[1] ?? null;
+}
+
+/** A kind the platform takes: the kind itself, or the platform's first kind (a still on YouTube is a video). */
+export function kindOnPlatform(kind: FormatKind | null, platform: string | null | undefined): FormatKind | null {
+  const kinds = platformKinds(platform);
+  return !kinds || (kind && kinds.includes(kind)) ? kind : kinds[0];
+}
+
 /** A format as a card shows it: its kind's label; "" when it has no kind. */
 export function formatLabel(format: string | null | undefined, platform?: string | null): string {
   const kind = formatKind(format, platform);
