@@ -211,6 +211,20 @@ describe("company.add with nothing picked", () => {
     expect(sited.status).toBe(409);
   });
 
+  it("never takes a page on a shared platform for a company's website, and reads a LinkedIn company page typed as the website as its page", async () => {
+    const m = world([client(u(6), "Linden Row", "https://www.instagram.com/lindenrow/")]);
+    // Another company's Instagram page is not this company.
+    expect(ids(await act(m, "company.find", STAFF_C, { website: "instagram.com/wendover_hp" }))).toEqual([]);
+    const made = await act(m, "company.add", STAFF_C, { name: "Northgate Homes", website: "https://www.instagram.com/northgate_homes/?hl=en" });
+    expect(made.status).toBe(200);
+    expect(row(m, String(made.body.client_id)).website_url).toBe("https://instagram.com/northgate_homes");
+    // A LinkedIn company page in the website box is the LinkedIn page.
+    expect(ids(await act(m, "company.find", STAFF_C, { website: "https://www.linkedin.com/company/quiet-mill-co/about/" }))).toEqual([OTHER]);
+    const paged = await act(m, "company.add", STAFF_C, { name: "Fairway Partners", website: "linkedin.com/company/fairway-partners" });
+    expect(row(m, String(paged.body.client_id)).website_url).toBeNull();
+    expect(m.rows("client_public_profiles").filter((p) => p.client_id === paged.body.client_id)).toEqual([expect.objectContaining({ handle: "fairway-partners" })]);
+  });
+
   it("needs a name", async () => {
     expect((await act(world(), "company.add", STAFF_C, { website: "northgatehomes.org" })).status).toBe(400);
   });

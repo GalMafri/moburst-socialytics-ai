@@ -20,7 +20,7 @@
 
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
-import { siteKeyOf } from "../../_shared/net/domains.ts";
+import { sharedPlatformKind, siteKeyOf } from "../../_shared/net/domains.ts";
 import { type ActionDeps, must, NOT_FOUND, textField } from "./limits.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -66,13 +66,24 @@ export function linkedinSlugOf(value: string | null | undefined): string | null 
 /** Lowercase words, punctuation and company suffixes' dots aside: "Pine-Street Labs, LLC" reads "pine street labs llc". */
 const nameKey = (v: string | null | undefined) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** The website as stored for a new company: https and its host, without www or a path. Null for anything that is not a web address. */
+/** A LinkedIn company page's address (not a bare slug): what was typed in the website box may be one. */
+const isLinkedinPage = (value: string) => /^(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/company\//i.test(value);
+
+/**
+ * The website as stored for a new company: https and its host, without www.
+ * A page on a shared platform (an Instagram profile, a Linktree) keeps its
+ * path, since the host alone is every company on it. Null for a LinkedIn
+ * company page (kept as the LinkedIn page instead) and for anything that is
+ * not a web address.
+ */
 function websiteOf(value: string | null | undefined): string | null {
   const s = String(value ?? "").trim();
-  if (!s || /\s/.test(s) || !siteKeyOf(s)) return null;
+  if (!s || /\s/.test(s) || !siteKeyOf(s) || isLinkedinPage(s)) return null;
   try {
-    const host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`).hostname.toLowerCase().replace(/^www\./, "");
-    return `https://${host}`;
+    const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = sharedPlatformKind(s) ? url.pathname.replace(/\/+$/, "") : "";
+    return `https://${host}${path}`;
   } catch {
     return null;
   }
@@ -82,8 +93,10 @@ interface Query { name: string; site: string | null; slug: string | null }
 
 function queryOf(body: Record<string, unknown>): Query {
   const name = nameKey(textField(body, "name", 200));
-  const site = siteKeyOf(String(textField(body, "website", 500) ?? "").trim() || null);
-  const slug = linkedinSlugOf(textField(body, "linkedin", 500));
+  const website = String(textField(body, "website", 500) ?? "").trim();
+  // A page on a shared platform says nothing about which company it is by its host; a LinkedIn company page there is the company's page.
+  const site = website && !sharedPlatformKind(website) ? siteKeyOf(website) : null;
+  const slug = linkedinSlugOf(textField(body, "linkedin", 500)) ?? (isLinkedinPage(website) ? linkedinSlugOf(website) : null);
   return { name: name.length >= MIN_NAME ? name : "", site, slug };
 }
 
