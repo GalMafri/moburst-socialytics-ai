@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fakeState, pageText, TOOL_STATE, type FakeState } from "./fakeDb";
@@ -84,6 +84,29 @@ describe("a client's Thought leadership page", () => {
     const omer = screen.getByRole("link", { name: /Omer Katz/ });
     expect(within(omer).getByText("Reading posts").className).toMatch(/text-info/);
     expect(omer.textContent).toMatch(/0this month/);
+  });
+
+  // 3 Dec 2026: a finished read queues the person's plan, which lands a minute or so after they turn ready.
+  it("counts the plan that follows a person's read without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    try {
+      who.auth = staff;
+      const month = new Date().toISOString().slice(0, 8);
+      at("/clients/c1/thought-leadership");
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      const omer = () => screen.getByRole("link", { name: /Omer Katz/ });
+      expect(omer().textContent).toMatch(/0this month/);
+      // Learning ends (a new row, as the database returns), then the plan job writes the pieces.
+      who.db.tables.tl_people[1] = { ...who.db.tables.tl_people[1], status: "ready" };
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+      expect(within(omer()).getByText("Ready")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      who.db.tables.tl_pieces = ["02", "05", "09"].map((d, i) => ({ id: `n${i}`, person_id: "p2", client_id: "c1", status: "idea", planned_for: `${month}${d}` }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(16_000); });
+      expect(omer().textContent).toMatch(/3this month/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("draws People and the Proof library each as one card with its title inside, and shows names and page titles whole", async () => {

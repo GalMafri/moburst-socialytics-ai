@@ -230,9 +230,13 @@ export default function ThoughtLeadershipPerson() {
   const readingNow = !!p && (p.status === "reading" || readAsk.waiting);
 
   // Say when work asked for from this page lands: the read finished, or the plan grew.
+  // A finished read queues the plan (learnJob.ts), which lands a minute or so later: keep looking for it.
   useEffect(() => {
     if (!p) return;
-    if (wasReading.current && !readingNow && p.status === "ready") toast({ title: `Finished reading ${first}'s posts. The voice and topics are up to date.` });
+    if (wasReading.current && !readingNow) {
+      setWatchUntil(Date.now() + WATCH_MS);
+      if (p.status === "ready") toast({ title: `Finished reading ${first}'s posts. The voice and topics are up to date.` });
+    }
     wasReading.current = readingNow;
   }, [p, readingNow, first]);
   useEffect(() => {

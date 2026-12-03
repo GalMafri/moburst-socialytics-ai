@@ -195,11 +195,12 @@ export function useTlPieces(personId: string | undefined, watchUntil = 0) {
   });
 }
 
-/** How many pieces each of a client's people has planned this month. */
-export function useTlMonthCounts(clientId: string | undefined, monthStart: string, monthEnd: string) {
+/** How many pieces each of a client's people has planned this month. Looked at again every 10 seconds until `watchUntil`. */
+export function useTlMonthCounts(clientId: string | undefined, monthStart: string, monthEnd: string, watchUntil = 0) {
   return useQuery({
     queryKey: ["tl", "month", clientId, monthStart],
     enabled: !!clientId,
+    refetchInterval: () => (Date.now() < watchUntil ? 10_000 : false),
     queryFn: async () => {
       const { data, error } = await supabase.from("tl_pieces").select("person_id, status").eq("client_id", clientId!).gte("planned_for", monthStart).lte("planned_for", monthEnd);
       if (error) throw error;
@@ -316,6 +317,23 @@ export function useAsked(state: string, ms = STUCK_MS): { waiting: boolean; ask:
   }, [mark]);
   const waiting = !!mark && mark.state === state && Date.now() < mark.until;
   return { waiting, since: waiting ? mark!.at : null, ask: () => setMark({ state, until: Date.now() + ms, at: Date.now() }) };
+}
+
+/**
+ * Until when to keep looking for the plan a finished read queues
+ * (learnJob.ts): 5 minutes after any of `people` leaves "reading". The plan
+ * lands a minute or so after the person turns ready.
+ */
+export function useReadsLanding(people: TlPerson[] | undefined): number {
+  const [until, setUntil] = useState(0);
+  const reading = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!people) return;
+    const now = new Set(people.filter((p) => p.status === "reading").map((p) => p.id));
+    if (reading.current && [...reading.current].some((id) => !now.has(id))) setUntil(Date.now() + STUCK_MS);
+    reading.current = now;
+  }, [people]);
+  return until;
 }
 
 /** Sweeps once more (no spend) when a piece has been writing or waiting for its image for 5 minutes while the page is open, so a dead job lets go. */
