@@ -17,7 +17,7 @@ Uproar wants to test Thought Leadership (TL) as an upsell for Wendover Housing P
 
 - Company-page content that features the person (asked by Uproar; Lital did not decide it yet). Later step.
 - Posting. Direct LinkedIn posting stays switched off.
-- Turning a TL-only client into a social client from this dialog. Client setup does that by switching TL-only off.
+- Turning a TL-only client into a social client, from this dialog or from client setup. For now that is a database change (`clients.tl_only = false`), made by the team; a screen for it is a later build.
 
 ## Anti-goals
 
@@ -35,10 +35,10 @@ Uproar wants to test Thought Leadership (TL) as an upsell for Wendover Housing P
 
 - **Find** (`company.find`, staff): normalises the website to its domain, the LinkedIn company page to its slug and the name to lowercase words; returns up to 5 clients that match any of them, with name, website, archived or not, TL-only or not, TL on or not.
 - **Add** (`company.add`, staff):
-  - an existing active client: TL is switched on; nothing else changes (a social client stays a social client);
+  - an existing active client: TL is switched on, by an admin only (as the client's own switch); nothing else changes (a social client stays a social client);
   - an existing archived client: restored as TL-only with TL on. Its brand data is kept and used by TL. Bringing back socials is a separate decision in client setup;
   - nothing picked: a new TL-only client with the name and website, TL on, spend off. If a match exists and the caller did not pick it, the server refuses and returns the matches (no duplicates by accident).
-- **Guardrail**: every place that lists clients for social work excludes `tl_only` clients. The Thought Leadership page shows them. Client setup lets an admin switch TL-only off.
+- **Guardrail**: every place that lists clients for social work excludes `tl_only` clients. The Thought Leadership page shows them. Switching TL-only off is a database change for now (see Non-goals). An archived client brought back as TL-only keeps its report schedules paused.
 
 ## Decided by the builder (Claude), open to correction
 
