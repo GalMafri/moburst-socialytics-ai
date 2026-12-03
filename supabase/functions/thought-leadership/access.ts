@@ -13,7 +13,8 @@ export type TlAction =
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
   | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
   | "client.switch" | "spend.switch" | "client.sweep" | "estimate"
-  | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin";
+  | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin"
+  | "company.find" | "company.add";
 
 export const TL_ACTIONS: readonly TlAction[] = [
   "person.add", "person.archive", "person.restore", "person.update", "person.link", "person.linkable_users", "person.read", "person.delete",
@@ -21,6 +22,7 @@ export const TL_ACTIONS: readonly TlAction[] = [
   "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard",
   "client.switch", "spend.switch", "client.sweep", "estimate",
   "linkedin.status", "linkedin.connect", "linkedin.disconnect", "piece.post_linkedin",
+  "company.find", "company.add",
 ];
 
 export const isTlAction = (v: unknown): v is TlAction => typeof v === "string" && (TL_ACTIONS as readonly string[]).includes(v);
@@ -63,6 +65,8 @@ const ANCHOR: Partial<Record<TlAction, RowKind[]>> = {
 };
 
 const NO_CLIENT: string | null = null;
+// Finding or adding a company (actions/companies.ts): the company is what is looked for, so there is no client to start from.
+const COMPANY: ReadonlySet<TlAction> = new Set(["company.find", "company.add"]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND = "That was not found.";
@@ -91,6 +95,8 @@ export async function targetOf(db: Db, action: TlAction, body: Record<string, un
     own_post: idIn(body, "own_post_id"),
     user: idIn(body, "user_id"),
   };
+
+  if (COMPANY.has(action)) return { clientId: NO_CLIENT, linkedUserId: null, switchOn: false };
 
   let clientId: string;
   let anchor: { kind: RowKind; row: Row } | null = null;
@@ -185,6 +191,8 @@ export function allowed(action: TlAction, caller: TlCaller, t: Target & { member
     case "person.link":
     case "person.linkable_users":
     case "estimate":
+    case "company.find":
+    case "company.add":
       return staff;
     case "client.sweep":
       return t.member || t.canWrite;

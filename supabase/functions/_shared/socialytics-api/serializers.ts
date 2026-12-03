@@ -29,6 +29,8 @@ export interface ClientRow {
   content_pillars: unknown; social_keywords: string[] | null; brand_identity: BrandIdentity | null; brand_notes?: string | null; brief_text: string | null; logo_url: string | null;
   design_style_synthesis: unknown; harvested_design_references: unknown; design_references: unknown; sprout_customer_id?: string | null; hub_company_name?: string | null; media_backend?: string | null;
   archived_at: string | null; created_at: string; updated_at?: string | null; created_by?: string | null; demo_job_id: string | null; pillars_source?: string | null; pillars_derived_at?: string | null;
+  /** Buys only thought leadership (20261203130000): no social work runs for it. */
+  tl_only?: boolean | null;
 }
 export interface SproutProfileRow { id: string; client_id: string; sprout_profile_id: number | string; profile_name: string | null; native_name: string | null; network_type: string | null; native_link: string | null; is_active: boolean | null }
 export interface CompetitorSetRow { id: string; client_id: string; status: string; notes: string | null; source: string | null; rivaliq_landscape_id: string | null; confirmed_by?: string | null; confirmed_at: string | null; created_at: string; updated_at?: string | null; demo_job_id: string | null }
@@ -74,7 +76,7 @@ export interface ClientOut {
   sprout: { profiles: number; networks: string[] }; competitors: { set_status: string | null; selected: string[]; tracked: boolean };
   counts: { reports: number; competitive_reports: number; posts: number; schedules: number };
   last_report: { id: string; status: string; period: { start: string | null; end: string | null }; completed_at: string | null } | null;
-  setup: Setup; archived: boolean; demo_job_id: string | null; created_at: string; links: Links;
+  setup: Setup; archived: boolean; tl_only: boolean; demo_job_id: string | null; created_at: string; links: Links;
   sprout_profiles?: Array<{ name: string | null; handle: string | null; network: string | null; url: string | null }>; competitor_sets?: CompetitorSetOut[]; schedules?: ScheduleOut[];
 }
 export interface ReportOut {
@@ -186,7 +188,7 @@ export function clientOut(row: ClientRow, extras: { sproutProfiles: SproutProfil
     counts: extras.counts,
     last_report: last ? { id: last.id, status: last.status, period: { start: last.date_range_start ?? str(obj(obj(lastData.report_period).current_month).start), end: last.date_range_end ?? str(obj(obj(lastData.report_period).current_month).end) }, completed_at: str(lastData.completed_at) } : null,
     setup: clientSetup(row, { sproutProfiles: extras.sproutProfiles, sets: extras.sets, designSettings: extras.designSettings, designSteps: extras.designSteps, schedules: Math.max(extras.counts.schedules, activeSchedules) }),
-    archived: !!row.archived_at, demo_job_id: row.demo_job_id, created_at: row.created_at, links: { app: `${APP_URL}/clients/${row.id}/setup`, api: `/v1/clients/${row.id}` },
+    archived: !!row.archived_at, tl_only: row.tl_only === true, demo_job_id: row.demo_job_id, created_at: row.created_at, links: { app: `${APP_URL}/clients/${row.id}/setup`, api: `/v1/clients/${row.id}` },
   };
   if (extras.detail) {
     out.sprout_profiles = active.map((p) => ({ name: p.profile_name ?? p.native_name, handle: p.native_name, network: p.network_type, url: str(p.native_link) }));

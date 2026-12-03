@@ -47,7 +47,7 @@ export function HubCompanySync() {
     queryKey: ["clients-hub-sync"],
     queryFn: async () => {
       // Active clients only, the one shared definition.
-      return fetchActiveClients<{ id: string; name: string; hub_company_name: string | null; logo_url: string | null; design_brand_settings?: { logo_path?: string | null; background?: string | null } | null }>("id, name, hub_company_name, logo_url");
+      return fetchActiveClients<{ id: string; name: string; hub_company_name: string | null; logo_url: string | null; design_brand_settings?: { logo_path?: string | null; background?: string | null } | null }>("id, name, hub_company_name, logo_url", undefined, { includeTlOnly: true });
     },
   });
 

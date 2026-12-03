@@ -46,7 +46,7 @@ export interface Store {
   listDesignSystems(scope: ClientScope, f: { client_id?: string }, page: Page): Promise<DesignSystemRow[]>;
 }
 
-export const CLIENT_COLUMNS = "id, name, website_url, company_slug, primary_platforms, geo, language, timezone, content_pillars, social_keywords, brand_identity, brand_notes, brief_text, logo_url, design_style_synthesis, harvested_design_references, design_references, sprout_customer_id, hub_company_name, media_backend, archived_at, created_at, updated_at, created_by, demo_job_id, pillars_source, pillars_derived_at";
+export const CLIENT_COLUMNS = "id, name, website_url, company_slug, primary_platforms, geo, language, timezone, content_pillars, social_keywords, brand_identity, brand_notes, brief_text, logo_url, design_style_synthesis, harvested_design_references, design_references, sprout_customer_id, hub_company_name, media_backend, archived_at, tl_only, created_at, updated_at, created_by, demo_job_id, pillars_source, pillars_derived_at";
 export const SPROUT_PROFILE_COLUMNS = "id, client_id, sprout_profile_id, profile_name, native_name, network_type, native_link, is_active";
 export const SET_COLUMNS = "id, client_id, status, notes, source, rivaliq_landscape_id, confirmed_by, confirmed_at, created_at, updated_at, demo_job_id";
 export const COMPETITOR_COLUMNS = "id, set_id, client_id, name, website_url, rationale, similarity_score, source, is_selected, selected_rank, rivaliq_company_id, profile_detection, created_at";

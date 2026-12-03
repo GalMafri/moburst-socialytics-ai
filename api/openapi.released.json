@@ -1129,6 +1129,9 @@
               "null"
             ]
           },
+          "tl_only": {
+            "type": "boolean"
+          },
           "website": {
             "type": [
               "string",

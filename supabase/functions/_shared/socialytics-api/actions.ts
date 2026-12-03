@@ -155,6 +155,8 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
   const mustClient = async (ctx: ActionContext) => {
     const c = await store.getClient(ctx.clientId, ctx.auth.clients);
     if (!c) throw notFound("Client");
+    // A company that buys only thought leadership has no social work (20261203130000_tl_only_clients.sql).
+    if (c.tl_only === true) throw new ApiError(409, "conflict", `${c.name} has thought leadership only, so its social work does not run.`);
     return c;
   };
   const actor = async (ctx: ActionContext): Promise<string> => {

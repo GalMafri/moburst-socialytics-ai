@@ -753,6 +753,7 @@ Returns: [Status](#status)
 | `data.sprout_profiles[].network` |  |  |
 | `data.sprout_profiles[].url` |  |  |
 | `data.timezone` |  |  |
+| `data.tl_only` |  |  |
 | `data.website` |  |  |
 
 ### ClientList
@@ -852,6 +853,7 @@ Returns: [Status](#status)
 | `data[].sprout_profiles[].network` |  |  |
 | `data[].sprout_profiles[].url` |  |  |
 | `data[].timezone` |  |  |
+| `data[].tl_only` |  |  |
 | `data[].website` |  |  |
 | `next_cursor` | yes |  |
 
@@ -951,6 +953,7 @@ Returns: [Status](#status)
 | `sprout_profiles[].network` |  |  |
 | `sprout_profiles[].url` |  |  |
 | `timezone` |  |  |
+| `tl_only` |  |  |
 | `website` |  |  |
 
 ### CompetitiveReport

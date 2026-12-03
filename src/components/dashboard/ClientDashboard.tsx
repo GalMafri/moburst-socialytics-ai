@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useActiveClients, viewerClients } from "@/lib/activeClients";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/display";
@@ -37,12 +37,17 @@ export function ClientDashboard() {
   const navigate = useNavigate();
   const { user, isGosSession } = useAuth();
 
-  // Active clients only, as every client list reads them; row access decides which.
-  const { data: allClients, isLoading, error, refetch } = useActiveClients<{ id: string; name: string; logo_url: string | null; hub_company_name: string | null }>("id, name, logo_url, hub_company_name", { enabled: !!user });
+  // Active clients only, as every client list reads them; row access decides which. Companies that buy only
+  // thought leadership are read too, to know where such a viewer belongs (3 Dec 2026).
+  const { data: allClients, isLoading, error, refetch } = useActiveClients<{ id: string; name: string; logo_url: string | null; hub_company_name: string | null; tl_only: boolean | null; thought_leadership_enabled: boolean | null }>(
+    "id, name, logo_url, hub_company_name, tl_only, thought_leadership_enabled", { enabled: !!user, includeTlOnly: true },
+  );
 
   // The viewer's clients by the one rule the Calendar and Analytics tabs
-  // share (src/lib/activeClients.ts): several are chosen between here.
-  const matchingClients = viewerClients(allClients, { company: user?.company, isGosSession });
+  // share (src/lib/activeClients.ts): several are chosen between here. A
+  // TL-only company has no social dashboard.
+  const viewerAll = viewerClients(allClients, { company: user?.company, isGosSession });
+  const matchingClients = viewerAll.filter((c) => c.tl_only !== true);
   // The company last chosen in this tab, so a way back to "/" (the sidebar's Dashboard link, the logo) keeps it
   // (QA 2 Dec 2026, F2-06).
   const [pickedId, setPickedId] = useState<string | null>(rememberedClient);
@@ -81,6 +86,9 @@ export function ClientDashboard() {
   }
 
   if (matchingClients.length === 0) {
+    // Every company of theirs buys only thought leadership: that page is their dashboard, while its tab is
+    // on (ThoughtLeadershipGate sends them here otherwise, so the two never send each other round).
+    if (viewerAll.some((c) => c.thought_leadership_enabled === true)) return <Navigate to="/thought-leadership" replace />;
     return <ClientNotLinked />;
   }
 

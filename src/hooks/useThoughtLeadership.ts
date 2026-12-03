@@ -24,7 +24,8 @@ export type TlActionName =
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
   | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
   | "client.switch" | "client.sweep"
-  | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin";
+  | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin"
+  | "company.find" | "company.add";
 
 /** The action's answer, or the plain words for why it did not go through (data is null then). */
 type Answer = { ok: boolean; data: Record<string, unknown> | null; message: string | null };

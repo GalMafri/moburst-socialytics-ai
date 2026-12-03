@@ -52,7 +52,7 @@ function ClientChoice({ starting, onStarting, onClose }: { starting: boolean; on
   // The same list every client picker reads: the active clients this person can see, less demo clients.
   // QA 2 Dec 2026, F2-03: a demo is shown to admins only, so in its preview (the client role) it and its rows
   // are hidden and the preview was an empty account. It is not offered.
-  const clients = useActiveClients<{ id: string; name: string; demo_job_id: string | null }>("id, name, demo_job_id");
+  const clients = useActiveClients<{ id: string; name: string; demo_job_id: string | null }>("id, name, demo_job_id", { includeTlOnly: true });
   const offered = clients.data?.filter((c) => !isDemoClient(c));
   const switchIdentity = useIdentitySwitch();
   const queryClient = useQueryClient();

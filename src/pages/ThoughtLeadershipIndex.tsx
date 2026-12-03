@@ -3,7 +3,9 @@
  * the Calendar tab: staff choose a client from cards with its logo, its
  * people, its pieces this month and what waits for approval; a client user
  * goes straight to their company when one of their clients has the tab on, or
- * chooses when several do.
+ * chooses when several do. Staff add a company here (AddCompanyDialog), and a
+ * company that buys only thought leadership is listed here and on no social
+ * screen.
  */
 
 import { useEffect } from "react";
@@ -18,6 +20,7 @@ import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClickableCard } from "@/components/ui/clickable-card";
+import { AddCompanyDialog } from "@/components/thought-leadership/AddCompanyDialog";
 import { CardContent } from "@/components/ui/card";
 import { useActiveClients, viewerClients } from "@/lib/activeClients";
 import { addDays, isoDate } from "@/lib/calendarPosts";
@@ -43,8 +46,8 @@ function Chip({ icon, value, label, warn = false }: { icon: ReactNode; value: nu
 
 export default function ThoughtLeadershipIndex() {
   const navigate = useNavigate();
-  const { isClient, user, isGosSession } = useAuth();
-  const clients = useActiveClients<Row>("id, name, hub_company_name, thought_leadership_enabled, logo_url");
+  const { isClient, isMoburstStaff, user, isGosSession } = useAuth();
+  const clients = useActiveClients<Row>("id, name, hub_company_name, thought_leadership_enabled, logo_url", { includeTlOnly: true });
   const [monthStart, monthEnd] = thisMonth();
   const overview = useTlOverview(monthStart, monthEnd);
 
@@ -57,7 +60,11 @@ export default function ThoughtLeadershipIndex() {
   }, [only, navigate]);
 
   return (
-    <AppLayout title="Thought leadership" description="LinkedIn posts and articles for the people who speak for each company.">
+    <AppLayout
+      title="Thought leadership"
+      description="LinkedIn posts and articles for the people who speak for each company."
+      actions={isMoburstStaff && !isClient ? <AddCompanyDialog /> : undefined}
+    >
       {clients.isError ? (
         <LoadRetry context="thought leadership clients" error={clients.error} onRetry={() => void clients.refetch()} />
       ) : !list || only ? (

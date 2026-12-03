@@ -116,6 +116,7 @@ describe("the actions", () => {
       "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard",
       "client.switch", "spend.switch", "client.sweep", "estimate",
       "linkedin.status", "linkedin.connect", "linkedin.disconnect", "piece.post_linkedin",
+      "company.find", "company.add",
     ].sort());
   });
 });
@@ -138,6 +139,8 @@ describe("allowed", () => {
   const TABLE: Array<[TlAction[], boolean[]]> = [
     [WORK, [true, true, true, false, true, false]],
     [["person.link", "person.linkable_users", "estimate"], [true, true, false, false, false, false]],
+    // Finding or adding a company for thought leadership (actions/companies.ts): staff only.
+    [["company.find", "company.add"], [true, true, false, false, false, false]],
     [["person.delete", "client.switch", "spend.switch"], [true, false, false, false, false, false]],
     [["client.sweep"], [true, true, true, true, true, true]],
     // A linked client user acts only while the switch is on, like any client user.
@@ -250,8 +253,15 @@ describe("targetOf", () => {
 
   it("never takes the client from the body for anything else", async () => {
     const { db } = world();
-    for (const action of TL_ACTIONS.filter((a) => !BODY_CLIENT.includes(a))) {
+    for (const action of TL_ACTIONS.filter((a) => !BODY_CLIENT.includes(a) && !a.startsWith("company."))) {
       await expect(targetOf(db, action, { client_id: A }), action).rejects.toMatchObject({ status: 400 });
+    }
+  });
+
+  it("starts from no client for finding or adding a company, whatever the body names", async () => {
+    const { db } = world();
+    for (const action of ["company.find", "company.add"] as TlAction[]) {
+      expect(await targetOf(db, action, { client_id: A, name: "Acme" }), action).toEqual({ clientId: null, linkedUserId: null, switchOn: false });
     }
   });
 

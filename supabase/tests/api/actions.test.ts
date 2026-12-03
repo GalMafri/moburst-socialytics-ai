@@ -31,7 +31,7 @@ type Answer = { status: number; data?: unknown };
 
 async function app(answers: Record<string, Answer> = {}) {
   const calls: Array<{ name: string; body: Record<string, unknown>; actAs: string }> = [];
-  const store = makeFakeStore(emptyData({ clients: [CLIENT, { ...CLIENT, id: "c-other", name: "Other", company_slug: "other" }] }));
+  const store = makeFakeStore(emptyData({ clients: [CLIENT, { ...CLIENT, id: "c-other", name: "Other", company_slug: "other" }, { ...CLIENT, id: "c-tl", name: "Pine Street", company_slug: "pine", tl_only: true }] }));
   const defs = socialyticsActions({
     store,
     call: async (name, body, actAs): Promise<CallResult> => {
@@ -93,6 +93,19 @@ describe("starting reports", () => {
     const r = await post("/v1/clients/c-bader/reports");
     expect(r.status).toBe(502);
     expect(JSON.stringify(r.body)).not.toContain("scheduled_jobs");
+  });
+});
+
+describe("a company that buys only thought leadership", () => {
+  // 3 Dec 2026: no social work runs for a TL-only company, from any door.
+  it("is refused every social action, and nothing is called", async () => {
+    const { post, calls } = await app();
+    for (const path of ["/v1/clients/c-tl/reports", "/v1/clients/c-tl/competitive-reports"]) {
+      const r = await post(path);
+      expect(r.status).toBe(409);
+      expect(r.body.error.message).toMatch(/thought leadership only/);
+    }
+    expect(calls).toEqual([]);
   });
 });
 

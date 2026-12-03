@@ -152,7 +152,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
   const { data: slugs = [] } = useQuery({
     queryKey: ["token-companies"],
     queryFn: async () => {
-      const rows = await fetchActiveClients<{ company_slug: string | null }>("company_slug");
+      const rows = await fetchActiveClients<{ company_slug: string | null }>("company_slug", undefined, { includeTlOnly: true });
       return Array.from(new Set(rows.map((c) => c.company_slug).filter((x): x is string => !!x))).sort();
     },
     enabled: open,
