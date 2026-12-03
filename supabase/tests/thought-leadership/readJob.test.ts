@@ -12,7 +12,7 @@ import { functionsDir } from "../paths.ts";
 import { memDb } from "./memDb.ts";
 import { ApifyTokenMissing, type ApifyClient, type ApifyRun } from "../../functions/_shared/apify/client.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
-import { POSTS_ACTOR, postsInput } from "../../functions/thought-leadership/reader.ts";
+import { POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "../../functions/thought-leadership/reader.ts";
 import {
   FIRST_READ_DAYS, GIVE_UP_MINUTES, LOOK_AGAIN_MINUTES, MAX_LOOK_IMAGES, READ_MAX_POSTS, RUN_RETRIES, runTlRead,
 } from "../../functions/thought-leadership-jobs/readJob.ts";
@@ -25,11 +25,20 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 
 type Script = { status: string; items: unknown[]; usd?: number; looks?: number };
 
-function fakeApify(script: Script[]) {
+/** script: the posts runs, in order. profile: the one profile run (default: succeeded with no items; "refused": the start throws). */
+function fakeApify(script: Script[], profile: Script | "refused" = { status: "SUCCEEDED", items: [], usd: 0 }) {
   const started: Array<{ actor: string; input: unknown; opts: unknown }> = [];
+  const profileStarted: Array<{ actor: string; input: unknown }> = [];
   const runs = new Map<string, Script & { seen: number }>();
   const client: ApifyClient = {
     async startRun(actor, input, opts) {
+      if (actor === PROFILE_ACTOR.id) {
+        profileStarted.push({ actor, input });
+        if (profile === "refused") throw new Error("Apify refused the profile run");
+        const id = `profile-${profileStarted.length}`;
+        runs.set(id, { ...profile, seen: 0 });
+        return { id, status: "RUNNING", defaultDatasetId: `ds-${id}` } as ApifyRun;
+      }
       started.push({ actor, input, opts });
       const next = script.shift() ?? { status: "SUCCEEDED", items: [] };
       const id = `run-${started.length}`;
@@ -49,7 +58,7 @@ function fakeApify(script: Script[]) {
       return runs.get(ds.replace(/^ds-/, ""))!.items;
     },
   };
-  return { client, started };
+  return { client, started, profileStarted };
 }
 
 function images(fail: string[] = []) {
@@ -185,7 +194,7 @@ describe("runTlRead: checks before any Apify call", () => {
 });
 
 describe("runTlRead: start then look", () => {
-  it("starts the posts run for 12 months, at most 100 posts, and looks again in 3 minutes", async () => {
+  it("starts the posts run for three years, at most 100 posts, beside the profile run, and looks again in 3 minutes", async () => {
     const m = setup();
     const { client: apify, started } = fakeApify([{ status: "SUCCEEDED", items: [] }]);
     const { fetchImage } = images();
@@ -195,12 +204,15 @@ describe("runTlRead: start then look", () => {
       payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true, state: { stage: "posts", run_id: "run-1", tries: 0 } },
     });
     expect(LOOK_AGAIN_MINUTES).toBe(3);
-    expect(FIRST_READ_DAYS).toBe(365);
+    // 3 Dec 2026: a year held 2 of Jonathan Wolf's posts; his posts on housing policy and data were older. Three years,
+    // still at most 100 posts, so a frequent poster costs no more.
+    expect(FIRST_READ_DAYS).toBe(3 * 365);
     expect(READ_MAX_POSTS).toBe(100);
-    const since = new Date(NOW.getTime() - 365 * 86_400_000).toISOString().slice(0, 10);
+    const since = new Date(NOW.getTime() - 3 * 365 * 86_400_000).toISOString().slice(0, 10);
     expect(started).toEqual([{ actor: POSTS_ACTOR.id, input: postsInput("jane-doe", since, 100), opts: { timeoutSecs: POSTS_ACTOR.timeoutSecs, memoryMbytes: POSTS_ACTOR.memoryMbytes } }]);
     expect(m.rows("tl_reads")).toEqual([expect.objectContaining({
-      person_id: "p1", client_id: "c1", job_id: "j1", status: "running", runs: [expect.objectContaining({ run_id: "run-1", actor: POSTS_ACTOR.name })],
+      person_id: "p1", client_id: "c1", job_id: "j1", status: "running",
+      runs: [expect.objectContaining({ run_id: "run-1", actor: POSTS_ACTOR.name }), expect.objectContaining({ run_id: "profile-1", actor: PROFILE_ACTOR.name })],
     })]);
   });
 
@@ -226,7 +238,8 @@ describe("runTlRead: start then look", () => {
     const out = await runTlRead(m.db, job(first.payload as Record<string, unknown>), { now: () => late, apify: () => apify, fetchImage, storage: m.db.storage });
     expect(out).toMatchObject({ status: "queued", deferred: true, resetAttempts: true, payload: { person_id: "p1", state: { run_id: "run-2", tries: 1 } } });
     expect(started).toHaveLength(2);
-    expect((m.rows("tl_reads")[0].runs as Array<{ status: string }>).map((r) => r.status)).toEqual(["TIMED-OUT", "RUNNING"]);
+    const posts = (m.rows("tl_reads")[0].runs as Array<{ actor: string; status: string }>).filter((r) => r.actor === POSTS_ACTOR.name);
+    expect(posts.map((r) => r.status)).toEqual(["TIMED-OUT", "RUNNING"]);
   });
 });
 
@@ -280,6 +293,53 @@ describe("runTlRead: a read that succeeds", () => {
     const { client: none } = fakeApify([{ status: "SUCCEEDED", items: [item("7002", "2026-11-21T10:00:00.000Z")] }]);
     await drive(again.db, none, images().fetchImage, again.db.storage);
     expect(again.rows("tl_people")[0]).toMatchObject({ photo_path: "c1/people/p1/photo.png" });
+  });
+
+  // 3 Dec 2026: the posts reader gave Jonathan Wolf's posts with no avatar, so his picture stayed "JW". The profile
+  // reader gives the photo, the About text and the current title; the photo is kept, the rest fill what is empty.
+  it("takes the photo and About from the profile when the posts carry no avatar", async () => {
+    const photo = "https://media.licdn.com/dms/image/v2/xyz/profile-displayphoto-shrink_800_800/0/2?e=1&t=y";
+    const m = setup({ person: { about: null, role: null } });
+    const profile = {
+      status: "SUCCEEDED", usd: 0.004,
+      items: [{ publicIdentifier: "jane-doe", headline: "Founder and CEO of Acme", about: "I build homes people can afford.", photo, currentPosition: [{ companyName: "Acme" }], experience: [{ position: "Founder and CEO", companyName: "Acme" }] }],
+    };
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }], profile);
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(fetched).toContain(photo);
+    expect(m.rows("tl_people")[0]).toMatchObject({ photo_path: "c1/people/p1/photo.jpg", about: "I build homes people can afford.", role: "Founder and CEO" });
+    expect(m.rows("tl_reads")[0]).toMatchObject({ status: "done", runs: [expect.objectContaining({ actor: POSTS_ACTOR.name }), expect.objectContaining({ actor: PROFILE_ACTOR.name, status: "SUCCEEDED", usd: 0.004 })] });
+    expect(outcomes.at(-1)).toMatchObject({ status: "done" });
+  });
+
+  it("keeps About and a title the team wrote, and finishes the read when the profile run is refused or fails", async () => {
+    const photo = "https://media.licdn.com/dms/image/v2/xyz/profile-displayphoto-shrink_800_800/0/2?e=1&t=y";
+    const kept = setup({ person: { about: "Written by the team.", role: "President" } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }], {
+      status: "SUCCEEDED", items: [{ publicIdentifier: "jane-doe", about: "From LinkedIn.", photo, currentPosition: [{ companyName: "Acme" }], experience: [{ position: "Founder and CEO" }] }],
+    });
+    await drive(kept.db, apify, images().fetchImage, kept.db.storage);
+    expect(kept.rows("tl_people")[0]).toMatchObject({ about: "Written by the team.", role: "President", photo_path: "c1/people/p1/photo.jpg" });
+
+    for (const profile of ["refused", { status: "FAILED", items: [] }] as const) {
+      const m = setup();
+      const { client } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }], profile);
+      const outcomes = await drive(m.db, client, images().fetchImage, m.db.storage);
+      expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 1 } });
+      expect(m.rows("tl_reads")[0]).toMatchObject({ status: "done" });
+    }
+  });
+
+  it("never takes a photo from another person's profile or off LinkedIn's media host", async () => {
+    for (const p of [{ publicIdentifier: "someone-else", photo: "https://media.licdn.com/a.jpg" }, { publicIdentifier: "jane-doe", photo: "https://evil.example/a.jpg" }]) {
+      const m = setup();
+      const { client } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }], { status: "SUCCEEDED", items: [p] });
+      const { fetchImage, fetched } = images();
+      await drive(m.db, client, fetchImage, m.db.storage);
+      expect(fetched).not.toContain(p.photo);
+      expect(m.rows("tl_people")[0].photo_path ?? null).toBeNull();
+    }
   });
 
   it("copies at most 8 images, newest posts first, and skips one that cannot be fetched", async () => {

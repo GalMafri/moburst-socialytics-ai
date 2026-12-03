@@ -1,10 +1,12 @@
 // Copy of thought-leadership/reader.ts; edit the source and run scripts/tl-copy-shared.mjs
-// The harvestapi/linkedin-profile-posts input and output mapping; no network.
+// The harvestapi/linkedin-profile-posts and harvestapi/linkedin-profile-scraper inputs and output mapping; no network.
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
 
 export const POSTS_ACTOR = { id: "A3cAPGpwBEG8RJwse", name: "harvestapi/linkedin-profile-posts", timeoutSecs: 600, memoryMbytes: 512 };
+/** The person's profile (photo, About, current title), $4 per 1,000 profiles. The posts reader often gives no avatar (3 Dec 2026). */
+export const PROFILE_ACTOR = { id: "LpVuK3Zozwuipa5bp", name: "harvestapi/linkedin-profile-scraper", timeoutSecs: 300, memoryMbytes: 256 };
 
 export type PostFormat = "text" | "image" | "carousel" | "video" | "link" | "article";
 
@@ -139,4 +141,29 @@ export function personPosts(items: unknown, slug: string): { posts: PersonPost[]
     });
   }
   return { posts, author, others };
+}
+
+export const profileInput = (slug: string) => ({ profileScraperMode: "Profile details no email ($4 per 1k)", queries: [profileUrl(slug)] });
+
+export interface PersonProfile { photo: string | null; about: string | null; headline: string | null; title: string | null }
+
+/** The person's own profile from the profile reader's answer; null when it holds no profile of theirs. */
+export function personProfile(items: unknown, slug: string): PersonProfile | null {
+  const wanted = str(slug).toLowerCase();
+  if (!Array.isArray(items)) return null;
+  for (const r of items as Any[]) {
+    if (!r || typeof r !== "object" || r.error) continue;
+    const ids = [decoded(str(r.publicIdentifier)), slugOf(str(r.linkedinUrl)) ?? ""].filter(Boolean);
+    if (!ids.includes(wanted)) continue;
+    const photo = str(r.photo) || str(obj(r.profilePicture).url);
+    const current = Array.isArray(r.currentPosition) && r.currentPosition.length > 0;
+    const first = Array.isArray(r.experience) ? obj(r.experience[0]) : {};
+    return {
+      photo: isLinkedInMediaUrl(photo) ? photo : null,
+      about: str(r.about).slice(0, 2600) || null,
+      headline: str(r.headline) || null,
+      title: current ? str(first.position).slice(0, 120) || null : null,
+    };
+  }
+  return null;
 }

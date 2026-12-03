@@ -8,6 +8,8 @@ import { DEFAULT_CADENCE, PLAN_WEEKS } from "../common.ts";
 import { type ActionDeps, must } from "./limits.ts";
 
 export const APIFY = { actor: "harvestapi/linkedin-profile-posts", tier: "Silver", per_post: 0.00175, per_empty_query: 0.001, per_start: 0.00005, read_on: "2026-11-29" } as const;
+/** The profile run beside each read: USD 4 per 1,000 profiles (store page, 3 Dec 2026). */
+export const APIFY_PROFILE = { actor: "harvestapi/linkedin-profile-scraper", per_profile: 0.004, read_on: "2026-12-03" } as const;
 const POSTS = 100, PAGES = 25, IMAGE_MODEL = "gemini-3.1-flash-image";
 export const TOKENS = {
   voice: [30_000, 3_000], angles: [10_000, 3_000], topics: [8_000, 2_000], look: [15_000, 2_000], proof: [10_000, 4_000], plan: [15_000, 4_000],
@@ -30,7 +32,7 @@ export function estimateFigures(at: Date) {
   const sum = (ks: Array<keyof typeof TOKENS>) => ks.reduce((s, k) => s + cost(k), 0);
   const posts = DEFAULT_CADENCE.posts_per_week * PLAN_WEEKS, articles = DEFAULT_CADENCE.articles_per_month;
   const f = {
-    first_read: round(APIFY.per_start + POSTS * APIFY.per_post),
+    first_read: round(APIFY.per_start + POSTS * APIFY.per_post + APIFY_PROFILE.per_profile),
     learning: round(sum(["voice", "topics", "look"]) + Math.ceil(POSTS / 25) * cost("angles")),
     first_plan: round(cost("plan")),
     first_month_drafts: round(posts * sum(["post", "check", "rewrite"]) + articles * sum(["outline", "sections", "article_check", "article_rewrite"])),
@@ -54,7 +56,7 @@ export function estimateAction(deps: ActionDeps): TlActionHandler {
       people: people.map((p) => ({ person_id: p.id, name: p.full_name ?? p.linkedin_slug, ...perPerson })),
       proof_library: { usd: proofLibrary, pages: PAGES },
       total: { people: people.length, setup: round(people.length * perPerson.setup + proofLibrary), monthly: round(people.length * perPerson.monthly) },
-      assumptions: { posts_read: POSTS, proof_pages: PAGES, cadence: DEFAULT_CADENCE, weeks_a_month: PLAN_WEEKS, rewrites_per_draft: 1, model: COPY_MODEL, image_model: IMAGE_MODEL, tokens: TOKENS, apify: APIFY },
+      assumptions: { posts_read: POSTS, proof_pages: PAGES, cadence: DEFAULT_CADENCE, weeks_a_month: PLAN_WEEKS, rewrites_per_draft: 1, model: COPY_MODEL, image_model: IMAGE_MODEL, tokens: TOKENS, apify: APIFY, apify_profile: APIFY_PROFILE },
     };
   };
 }

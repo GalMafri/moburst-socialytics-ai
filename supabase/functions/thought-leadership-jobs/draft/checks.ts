@@ -102,3 +102,30 @@ export function unbackedFigures(draft: string, quotes: string[]): string[] {
   const backed = new Set(figuresOf(quotes.join("\n")));
   return figuresOf(draft).filter((f) => !backed.has(f));
 }
+
+/** A shared run of this many words or more is a lifted line, however small a part of the draft it is. */
+export const LIFT_WORDS = 6;
+
+/**
+ * The runs of LIFT_WORDS or more words a draft shares with a document, each the longest run, in the draft's order.
+ * Hashtags and link addresses are left out: a person's own hashtags may come back. 3 Dec 2026: every Jonathan Wolf
+ * draft closed on his own line, under the overlap limit.
+ */
+export function liftedRuns(draft: string, doc: string, n = LIFT_WORDS): string[] {
+  const a = words(withoutAddresses(draft));
+  const b = words(withoutAddresses(doc));
+  if (a.length < n || b.length < n) return [];
+  const theirs = new Set<string>();
+  for (let i = 0; i + n <= b.length; i++) theirs.add(b.slice(i, i + n).join(" "));
+  const hit = (i: number) => i + n <= a.length && theirs.has(a.slice(i, i + n).join(" "));
+  const out: string[] = [];
+  for (let i = 0; i + n <= a.length; i++) {
+    if (!hit(i)) continue;
+    let j = i;
+    while (hit(j + 1)) j++;
+    const run = a.slice(i, j + n).join(" ");
+    if (!out.includes(run)) out.push(run);
+    i = j + n - 1;
+  }
+  return out;
+}

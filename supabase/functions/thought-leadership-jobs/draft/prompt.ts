@@ -157,6 +157,8 @@ function context(i: WriteInput): string {
     i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "",
     proof,
     "Never invent a figure, a result, a client or a quote. Never claim anything the material above does not support.",
+    // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.
+    `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts unless the piece rests on that post, and never reuse their sentences, sign-offs or closing lines.`,
   ].filter(Boolean).join("\n\n");
 }
 

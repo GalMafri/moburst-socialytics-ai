@@ -828,7 +828,8 @@ describe("estimate", () => {
     expect(b.estimate).toBe(true);
     expect(b.people.map((p) => p.person_id).sort()).toEqual([P_DANA, P_OMER].sort());
     // 100 posts at 0.00175 plus one actor start at 0.00005.
-    expect(b.per_person.first_read).toBeCloseTo(0.17505, 4);
+    // the posts run (100 posts) and the profile run (USD 0.004 a profile, store page 3 Dec 2026)
+    expect(b.per_person.first_read).toBeCloseTo(0.17905, 4);
     for (const k of ["learning", "first_plan", "first_month_drafts", "first_month_images", "setup", "monthly"]) expect(b.per_person[k]).toBeGreaterThan(0);
     expect(b.proof_library.usd).toBeGreaterThan(0);
     expect(b.total.setup).toBeCloseTo(2 * Number(b.per_person.setup) + Number(b.proof_library.usd), 6);
