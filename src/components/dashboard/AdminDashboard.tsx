@@ -196,8 +196,9 @@ export function AdminDashboard() {
     if (linked && clients?.some((c) => c.id === linked)) rememberClient(linked);
   }, [linked, clients]);
 
-  // The tiles and the header count the agency's clients: a demo client is a prospect's (QA 2 Dec 2026, F2-05).
-  const active = (clients ?? []).filter((c) => isActiveClient(c) && !isDemoClient(c));
+  // The tiles and the header count the agency's clients: a demo client is a prospect's (QA 2 Dec 2026, F2-05),
+  // and a company that buys only thought leadership is counted on the Thought leadership page.
+  const active = (clients ?? []).filter((c) => isActiveClient(c) && !isDemoClient(c) && c.tl_only !== true);
   // The tiles describe the active clients; an archived client's reports are not theirs,
   // and a strategy-only client's stored monthly reports are not shown anywhere. Its
   // competitor reports are, as every client's are (1 Dec 2026: 14 November competitor
