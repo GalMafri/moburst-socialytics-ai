@@ -3,6 +3,7 @@
 import { Link } from "react-router-dom";
 import { ChevronRight, Users } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
+import { tlImageUrl } from "@/hooks/useThoughtLeadership";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { personStatusLabel, personStatusTone, type TlPerson } from "@/lib/thoughtLeadership";
@@ -23,7 +24,7 @@ export function PeopleList({ clientId, people, monthCounts }: { clientId: string
               className="glass-inner hover-lift group flex h-full flex-col gap-4 p-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <Avatar name={name} />
+                <Avatar name={name} src={tlImageUrl(p.photo_path)} />
                 <span className="min-w-0 flex-1">
                   <span className="t-h4 block break-words">{name}</span>
                   {p.role && <span className="t-label block break-words">{p.role}</span>}

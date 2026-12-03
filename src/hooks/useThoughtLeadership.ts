@@ -180,13 +180,16 @@ export function useTlPostCount(personId: string | undefined) {
 }
 
 const working = (p: TlPiece) => p.status === "drafting" || p.image_source === "pending";
+/** A new plan queues a draft of each idea it writes (planJob.ts): an idea this recent may be taken any moment. */
+const FRESH_IDEA_MS = 15 * 60_000;
+const freshIdea = (p: TlPiece) => p.status === "idea" && !!p.created_at && Date.now() - new Date(p.created_at).getTime() < FRESH_IDEA_MS;
 
-/** A person's pieces by date. Looked at again every 10 seconds while one is being written or its image made, or until `watchUntil` after work was asked for. */
+/** A person's pieces by date. Looked at again every 10 seconds while one is being written or its image made, while a new plan's ideas wait for their drafts, or until `watchUntil` after work was asked for. */
 export function useTlPieces(personId: string | undefined, watchUntil = 0) {
   return useQuery({
     queryKey: ["tl", "pieces", personId],
     enabled: !!personId,
-    refetchInterval: (q) => ((q.state.data as TlPiece[] | undefined)?.some(working) || Date.now() < watchUntil ? 10_000 : false),
+    refetchInterval: (q) => ((q.state.data as TlPiece[] | undefined)?.some((p) => working(p) || freshIdea(p)) || Date.now() < watchUntil ? 10_000 : false),
     queryFn: async () => {
       const { data, error } = await supabase.from("tl_pieces").select("*").eq("person_id", personId!).order("planned_for");
       if (error) throw error;

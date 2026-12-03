@@ -86,8 +86,15 @@ describe("personPosts", () => {
     expect(r.posts[0]).toMatchObject({ publishedAt: "2026-11-20T10:00:00.000Z", url: "https://www.linkedin.com/posts/jane-doe_text-activity-7001", text: "Plain text post about leadership #leadership", imageUrls: [] });
     expect(r.posts[1].imageUrls).toEqual(["https://media.licdn.com/dms/image/abc"]);
   });
+  it("reads the author's profile photo when LinkedIn hosts it, and nothing else as a photo", () => {
+    const post = (avatar: unknown) => ({ type: "post", id: "9", content: "x", linkedinUrl: "https://www.linkedin.com/posts/a", author: { publicIdentifier: "jane-doe", avatar }, postedAt: { date: "2026-11-01T00:00:00.000Z" } });
+    const photo = "https://media.licdn.com/dms/image/v2/abc/profile-displayphoto-shrink_800_800/0/1?e=1&t=x";
+    expect(personPosts([post({ url: photo, width: 800, height: 800, expiresAt: 1 })], "jane-doe").author.photo).toBe(photo);
+    expect(personPosts([post({ url: "https://evil.example.com/me.jpg" })], "jane-doe").author.photo).toBeNull();
+    expect(personPosts([post("not an object")], "jane-doe").author.photo).toBeNull();
+  });
   it("reads the author's name and headline", () => {
-    expect(r.author).toEqual({ name: "Jane Doe", headline: "CMO at Example Co" });
+    expect(r.author).toEqual({ name: "Jane Doe", headline: "CMO at Example Co", photo: null });
   });
   it("matches an encoded or differently cased identifier, and falls back to the profile address when the identifier differs", () => {
     const post = (a: Record<string, unknown>) => ({ type: "post", id: "9", content: "x", linkedinUrl: "https://www.linkedin.com/posts/a", author: a, postedAt: { date: "2026-11-01T00:00:00.000Z" } });
@@ -103,7 +110,7 @@ describe("personPosts", () => {
   });
 
   it("gives nothing for an empty or error payload, never throws", () => {
-    const empty = { posts: [], author: { name: null, headline: null }, others: 0 };
+    const empty = { posts: [], author: { name: null, headline: null, photo: null }, others: 0 };
     expect(personPosts([], "jane-doe")).toEqual(empty);
     expect(personPosts([{ error: "not_found" }], "jane-doe")).toEqual(empty);
     expect(personPosts(null as never, "jane-doe")).toEqual(empty);

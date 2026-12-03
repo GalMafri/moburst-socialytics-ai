@@ -5,7 +5,7 @@ import type { AnthropicResult } from "../../_shared/anthropic.ts";
 import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.ts";
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
-import { stillRunnable } from "../jobs.ts";
+import { queueJob, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { performanceStatements } from "../learn/performance.ts";
@@ -34,7 +34,7 @@ export interface TlPlanDeps {
 }
 
 interface PersonRow {
-  id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; expertise: string | null; about: string | null; cadence: unknown;
+  id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; expertise: string | null; about: string | null; cadence: unknown; auto_draft?: boolean | null;
   voice: { overall?: { summary?: string }; platforms?: Record<string, { summary?: string }> } | null;
   performance: { enough?: boolean; statements?: Array<{ text?: string; posts?: number }> } | null;
   preferences: unknown;
@@ -117,7 +117,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
 
   const stop = await stillRunnable(db, job, {});
   if (stop) return { status: "skipped", reason: stop, payload: base };
-  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, cadence, voice, performance, preferences, topics").eq("id", payload.person_id).maybeSingle(), "read the person") as
+  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, cadence, voice, performance, preferences, topics, auto_draft").eq("id", payload.person_id).maybeSingle(), "read the person") as
     PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: base };
 
@@ -206,12 +206,22 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
       drafted_by: null, created_at: at, updated_at: at,
     };
   });
-  must(await db.from("tl_pieces").insert(rows), "write the planned pieces");
+  const inserted = (must(await db.from("tl_pieces").insert(rows).select("id"), "write the planned pieces") ?? []) as Array<{ id: string }>;
+  // Owner, 3 Dec 2026: a plan is drafted, not left as ideas. Each piece gets its own scheduled draft; the draft job
+  // checks spend and Auto-draft again and makes no design (the design is made by its button).
+  let draftsQueued = 0;
+  if (person.auto_draft !== false) {
+    const by: Record<string, unknown> = {};
+    for (const k of ["requested_by", "requested_by_staff"] as const) if (payload[k] !== undefined) by[k] = payload[k];
+    for (const r of inserted) {
+      if ((await queueJob(db, "tl_draft", job.client_id, { piece_id: r.id, person_id: person.id, scheduled: true, ...by }, now)).queued) draftsQueued++;
+    }
+  }
   return {
     status: "done",
     reason: `Planned ${rows.length} of ${slots.length} open date(s).`,
     result: {
-      slots: slots.length, written: rows.length, date_passed: passed, options: options.length, used_angles: angles.length, thin, headed,
+      slots: slots.length, written: rows.length, drafts_queued: draftsQueued, date_passed: passed, options: options.length, used_angles: angles.length, thin, headed,
       own_post: rows.filter((r) => r.proof_kind === "own_post").length, proof: rows.filter((r) => r.proof_kind === "proof").length,
     },
     payload: base,

@@ -431,6 +431,42 @@ describe("a person's page", () => {
     }
   });
 
+  // Owner, 3 Dec 2026: "have it write the drafts not ideas". A new plan's ideas are each queued for a draft at
+  // once (planJob.ts), so the page keeps looking while ideas are fresh, until the drafts take them.
+  it("shows the drafts that follow a new plan without a reload", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    try {
+      who.auth = staff;
+      const fresh = new Date().toISOString();
+      who.db.tables.tl_pieces = [{ id: "n1", person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: "2026-12-08", title: "A fresh idea", hook: null, hashtags: [], image_source: null, created_at: fresh }];
+      open();
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      const card = () => within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("A fresh idea").closest("button")!;
+      expect(within(card()).queryByText("Writing")).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      who.db.tables.tl_pieces = [{ ...who.db.tables.tl_pieces[0], status: "drafting" }];
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      expect(within(card()).getByText("Writing")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // Owner, 3 Dec 2026: "their logo should also be their real profile pic".
+  it("shows the person's profile photo once a read kept it, and their initials until then", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].photo_path = "c1/people/p1/photo.jpg";
+    open();
+    const heading = await screen.findByRole("heading", { name: /Dana Levi/ });
+    expect(heading.querySelector("img")).toHaveAttribute("src", "https://media.example/c1/people/p1/photo.jpg");
+    cleanup();
+    who.db.tables.tl_people[0].photo_path = null;
+    open();
+    const again = await screen.findByRole("heading", { name: /Dana Levi/ });
+    expect(again.querySelector("img")).toBeNull();
+    expect(within(again).getByText("DL")).toBeInTheDocument();
+  });
+
   // 2 Dec 2026: "some of the buttons don't work". A press the server cannot act on in the page's
   // state (a full plan, a person still being read, work already asked for) is held, with its reason.
   describe("holds a press that could not do anything, and says why", () => {

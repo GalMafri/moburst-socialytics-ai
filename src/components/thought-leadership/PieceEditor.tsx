@@ -210,7 +210,7 @@ export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQu
         <div className="flex min-w-0 justify-center lg:justify-start">
           <article className="glass-inner w-full max-w-[555px] min-w-0 overflow-hidden !rounded-[12px] p-0" aria-label={idea ? "Idea" : "LinkedIn preview"}>
             <header className="flex min-w-0 items-start gap-3 px-4 pt-4">
-              <Avatar name={name} size="lg" />
+              <Avatar name={name} src={tlImageUrl(person.photo_path)} size="lg" />
               <div className="min-w-0">
                 <p className="t-h4 break-words">{name}</p>
                 {(person.headline || person.role) && <p className="t-label break-words">{person.headline || person.role}</p>}

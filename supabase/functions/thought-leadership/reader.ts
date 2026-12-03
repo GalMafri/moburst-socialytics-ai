@@ -105,9 +105,9 @@ const quotePost = (r: Any, mine: boolean): boolean => {
 
 // others: posts by someone else (reshares never count). A quote post (the person's words over a reshared post in
 // `repost`) is the person's post, with their words only; a reshare with no words of their own is skipped.
-export function personPosts(items: unknown, slug: string): { posts: PersonPost[]; author: { name: string | null; headline: string | null }; others: number } {
+export function personPosts(items: unknown, slug: string): { posts: PersonPost[]; author: { name: string | null; headline: string | null; photo: string | null }; others: number } {
   const posts: PersonPost[] = [];
-  const author = { name: null as string | null, headline: null as string | null };
+  const author = { name: null as string | null, headline: null as string | null, photo: null as string | null };
   const wanted = str(slug).toLowerCase();
   let others = 0;
   if (!Array.isArray(items)) return { posts, author, others };
@@ -127,6 +127,8 @@ export function personPosts(items: unknown, slug: string): { posts: PersonPost[]
     if (!at || !key) continue;
     if (!author.name) author.name = str(a.name) || null;
     if (!author.headline) author.headline = str(a.info) || null;
+    // The profile photo, only from LinkedIn's own media host. Its address expires: the read keeps a copy.
+    if (!author.photo && isLinkedInMediaUrl(str(obj(a.avatar).url))) author.photo = str(obj(a.avatar).url);
     const imageUrls = (Array.isArray(r.postImages) ? r.postImages : []).map((i: Any) => str(obj(i).url)).filter(Boolean);
     const e = obj(r.engagement);
     posts.push({
