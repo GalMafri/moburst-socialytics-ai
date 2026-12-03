@@ -12,7 +12,7 @@ import {
   openSlots, parsePlan, planPrompt, type ProofOption, proofCap, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, STALE_DAYS, THIN_PIECES, THIN_POSTS,
   USED_ANGLES_CAP, usedAngles,
 } from "../../functions/thought-leadership-jobs/plan/prompt.ts";
-import { PLAN_FEATURE, runTlPlan } from "../../functions/thought-leadership-jobs/plan/planJob.ts";
+import { HEADING_FEATURE, PLAN_FEATURE, runTlPlan } from "../../functions/thought-leadership-jobs/plan/planJob.ts";
 
 // A Monday: the window is Tuesday 1 Dec to Monday 28 Dec 2026, whose first Wednesday of a month is 2 Dec.
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -651,5 +651,75 @@ describe("runTlPlan", () => {
     const b = fakeAsk();
     await runTlPlan(thin.db, job(), deps(b.ask));
     expect(promptOf(b.calls[0].body)).not.toMatch(/performs/i);
+  });
+});
+
+describe("runTlPlan gives an idea headed by its topic a heading of its own", () => {
+  const LONG = (n: number) => `When teams move optimization from form fills to qualified opportunities, lead volume drops first and panic sets in, case ${n}.`;
+  const untitled = (n: number, o: Record<string, unknown> = {}) => ({
+    id: `idea-${n}`, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: `2026-12-${String(n).padStart(2, "0")}`, date_passed: false,
+    created_at: daysAgo(1), angle: LONG(n), topic: "Zero trust", title: null, hook: null, proof_id: null, own_post_id: null, ...o,
+  });
+  /** Answers the heading call with a heading per ref, and a plan call as planReply does. */
+  const replies = (headings: (refs: string[]) => Record<string, string>) => (body: Record<string, unknown>) => {
+    const p = promptOf(body);
+    if (/Write a short heading for each/.test(p)) {
+      const refs = [...p.matchAll(/^\[(I\d+)\]/gm)].map((m) => m[1]);
+      const h = headings(refs);
+      return JSON.stringify({ headings: refs.map((ref) => ({ ref, heading: h[ref] })) });
+    }
+    return planReply()(body);
+  };
+  const title = (m: ReturnType<typeof seed>, id: string) => m.rows("tl_pieces").find((r) => r.id === id)?.title;
+
+  it("in a headings-only run: one call, recorded as its own feature, each idea its own heading, and nothing planned", async () => {
+    const m = seed({ pieces: [untitled(1), untitled(3), untitled(8, { title: "Kept as it is" }), untitled(10, { angle: "A short angle is its own heading" }), untitled(15, { status: "draft", hook: "A hook" })] });
+    const { ask, calls } = fakeAsk(replies((refs) => Object.fromEntries(refs.map((r, i) => [r, `Judge the switch on pipeline ${i}`]))));
+    const o = await runTlPlan(m.db, job({ headings_only: true }), deps(ask));
+    expect(o).toMatchObject({ status: "done", result: { headed: 2 } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ feature: HEADING_FEATURE, clientId: "c1", executionId: "job-9" });
+    expect(HEADING_FEATURE).toBe("tl.plan.heading");
+    expect(promptOf(calls[0].body)).toContain(LONG(1));
+    expect(promptOf(calls[0].body)).not.toContain(LONG(8));
+    expect([title(m, "idea-1"), title(m, "idea-3")]).toEqual(["Judge the switch on pipeline 0", "Judge the switch on pipeline 1"]);
+    expect(title(m, "idea-8")).toBe("Kept as it is");
+    expect(title(m, "idea-10")).toBeNull();
+    expect(m.rows("tl_pieces")).toHaveLength(5);
+  });
+
+  it("drops a heading that is only the topic, too long, or the same as another, and keeps the idea as it was", async () => {
+    const m = seed({ pieces: [untitled(1), untitled(3), untitled(5), untitled(8)] });
+    const { ask } = fakeAsk(replies(() => ({ I1: "zero trust", I2: "word ".repeat(30), I3: "Same heading", I4: "same HEADING" })));
+    await runTlPlan(m.db, job({ headings_only: true }), deps(ask));
+    expect(["idea-1", "idea-3", "idea-5", "idea-8"].map((id) => title(m, id))).toEqual([null, null, "Same heading", null]);
+  });
+
+  it("heads untitled ideas before planning, and a failed heading call never stops the plan", async () => {
+    const m = seed({ pieces: [untitled(1)] });
+    const { ask, calls } = fakeAsk(replies(() => ({ I1: "Judge the switch on qualified pipeline" })));
+    const o = await runTlPlan(m.db, job(), deps(ask));
+    expect(o.status).toBe("done");
+    expect(calls.map((c) => c.feature)).toEqual([HEADING_FEATURE, PLAN_FEATURE]);
+    expect(title(m, "idea-1")).toBe("Judge the switch on qualified pipeline");
+
+    const broken = seed({ pieces: [untitled(1)] });
+    let n = 0;
+    const flaky = async (cost: { feature: string; clientId: string | null; executionId?: string | null }, body: Record<string, unknown>) => {
+      if (n++ === 0) throw new Error("overloaded");
+      return { text: planReply()(body), stopReason: "end_turn", raw: null };
+    };
+    const o2 = await runTlPlan(broken.db, job(), { now: () => NOW, ask: flaky as never });
+    expect(o2.status).toBe("done");
+    expect(title(broken, "idea-1")).toBeNull();
+    expect(ideas(broken).length).toBeGreaterThan(1);
+  });
+
+  it("makes no heading call when every idea already has a heading", async () => {
+    const m = seed({ pieces: [untitled(1, { title: "Already headed" })] });
+    const { ask, calls } = fakeAsk(replies(() => ({})));
+    const o = await runTlPlan(m.db, job({ headings_only: true }), deps(ask));
+    expect(o).toMatchObject({ status: "done", result: { headed: 0 } });
+    expect(calls).toHaveLength(0);
   });
 });

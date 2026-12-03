@@ -10,7 +10,7 @@ import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { performanceStatements } from "../learn/performance.ts";
 import {
-  type AnglePiece, type OwnPostRow, parsePlan, piecesInWindow, type PlannedPiece, planPrompt, type PlanTopic, proofCap, proofChoices, type ProofRow, type ProofUse,
+  ANGLE_AS_HEADING_MAX, type AnglePiece, type HeadingIdea, headingPrompt, type OwnPostRow, parseHeadings, parsePlan, piecesInWindow, type PlannedPiece, planPrompt, type PlanTopic, proofCap, proofChoices, type ProofRow, type ProofUse,
   type SlotPiece, openSlots, spreadSlots, STALE_DAYS, THIN_PIECES, THIN_POSTS, usedAngles,
 } from "./prompt.ts";
 
@@ -18,6 +18,8 @@ import {
 type Db = any;
 
 export const PLAN_FEATURE = "tl.plan";
+/** Headings for ideas planned before the plan wrote one: a small call of its own. */
+export const HEADING_FEATURE = "tl.plan.heading";
 export const RETRY_MINUTES = 5;
 const TOKENS_PER_PIECE = 250;
 const FIELD_DAYS = 60;
@@ -41,7 +43,7 @@ interface PersonRow {
 
 interface PieceRow extends SlotPiece, AnglePiece {
   id: string; person_id: string; kind: string; status: string; planned_for: string | null; date_passed: boolean | null; created_at: string | null;
-  angle: string | null; proof_id: string | null; own_post_id: string | null;
+  angle: string | null; proof_id: string | null; own_post_id: string | null; topic: string | null; title: string | null; hook: string | null;
 }
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
@@ -74,6 +76,39 @@ function preferenceLines(v: unknown): string[] {
   });
 }
 
+/**
+ * Ideas the board still heads by their topic (planned before the plan wrote a heading) get one of their own, in one small
+ * call. 3 Dec 2026, owner: two ideas on one topic looked the same on the board. A failed call leaves them as they were and
+ * never stops the plan. Returns how many were headed.
+ */
+async function headIdeas(db: Db, job: ScheduledJob, person: PersonRow, mine: PieceRow[], deps: TlPlanDeps, now: Date): Promise<number> {
+  const bare = mine.filter((p) => p.status === "idea" && !p.date_passed && !p.title?.trim() && !p.hook?.trim() && (p.angle ?? "").trim().length > ANGLE_AS_HEADING_MAX)
+    .sort((a, b) => String(a.planned_for ?? "").localeCompare(String(b.planned_for ?? "")));
+  if (!bare.length) return 0;
+  const ideas: HeadingIdea[] = bare.map((p, i) => ({ ref: `I${i + 1}`, topic: p.topic ?? "", angle: p.angle ?? "" }));
+  let headings: Map<string, string>;
+  try {
+    const reply = await deps.ask(costCtx({ clientId: job.client_id, feature: HEADING_FEATURE, actor: "schedule", executionId: job.id }), {
+      model: COPY_MODEL, max_tokens: roomFor(bare.length * 40 + 100), messages: [{ role: "user", content: headingPrompt(person.full_name, ideas) }],
+    });
+    headings = parseHeadings(answerText(reply), ideas);
+  } catch (e) {
+    console.warn(`[thought-leadership] headings for ${person.id} failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
+    return 0;
+  }
+  let n = 0;
+  for (const [i, p] of bare.entries()) {
+    const h = headings.get(ideas[i].ref);
+    if (!h) continue;
+    const rows = must(await db.from("tl_pieces").update({ title: h, updated_at: now.toISOString() }).eq("id", p.id).eq("status", "idea").is("title", null).select("id"), "write a heading") as unknown[] | null;
+    if ((rows ?? []).length) {
+      p.title = h;
+      n++;
+    }
+  }
+  return n;
+}
+
 export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
   const base = carried(payload, CARRIED);
@@ -86,7 +121,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
     PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: base };
 
-  const all = (must(await db.from("tl_pieces").select("id, person_id, kind, status, planned_for, date_passed, created_at, angle, proof_id, own_post_id").eq("client_id", job.client_id), "read the pieces") ??
+  const all = (must(await db.from("tl_pieces").select("id, person_id, kind, status, planned_for, date_passed, created_at, angle, proof_id, own_post_id, topic, title, hook").eq("client_id", job.client_id), "read the pieces") ??
     []) as PieceRow[];
 
   const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - STALE_DAYS * DAY).toISOString().slice(0, 10);
@@ -102,6 +137,8 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   }
 
   const mine = all.filter((p) => p.person_id === person.id);
+  const headed = await headIdeas(db, job, person, mine, deps, now);
+  if (payload.headings_only === true) return { status: "done", reason: `Gave ${headed} idea(s) a heading.`, result: { headed, date_passed: passed }, payload: base };
   const ownPosts = (must(await db.from("tl_person_posts").select("id, text, angle, url, published_at").eq("person_id", person.id), "read the posts") ?? []) as OwnPostRow[];
   const postCount = ownPosts.filter((p) => (p.text ?? "").trim()).length;
   // A thin history gets fewer pieces (THIN_PIECES in the window, spread out), never dates filled with company pages.
@@ -110,7 +147,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   const slots = thin ? spreadSlots(open, THIN_PIECES - piecesInWindow(mine, now)) : open;
   if (!slots.length) {
     const reason = thin && open.length ? `A short history: the next four weeks already hold ${THIN_PIECES} pieces.` : "No open dates in the next four weeks.";
-    return { status: "done", reason, result: { slots: 0, written: 0, date_passed: passed, thin }, payload: base };
+    return { status: "done", reason, result: { slots: 0, written: 0, date_passed: passed, thin, headed }, payload: base };
   }
 
   const proof = ((must(await db.from("tl_proof").select("id, person_id, title, url, status, removed_at, facts").eq("client_id", job.client_id).eq("status", "read").is("removed_at", null), "read the proof") ?? []) as
@@ -174,7 +211,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
     status: "done",
     reason: `Planned ${rows.length} of ${slots.length} open date(s).`,
     result: {
-      slots: slots.length, written: rows.length, date_passed: passed, options: options.length, used_angles: angles.length, thin,
+      slots: slots.length, written: rows.length, date_passed: passed, options: options.length, used_angles: angles.length, thin, headed,
       own_post: rows.filter((r) => r.proof_kind === "own_post").length, proof: rows.filter((r) => r.proof_kind === "proof").length,
     },
     payload: base,
