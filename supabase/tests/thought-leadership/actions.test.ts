@@ -198,6 +198,31 @@ describe("person.add", () => {
     expect(jobs(m, "tl_read")).toHaveLength(0);
   });
 
+  // 3 Dec 2026, Wendover Housing: Jonathan Wolf was added with spend off and read later from the Read button, so the
+  // company site was never read and every draft had no facts or sources. Any read starts the company's first proof read.
+  it("a read started from the Read button queues the company's first proof read, once", async () => {
+    const m = world();
+    expect(jobs(m, "tl_proof")).toHaveLength(0);
+    expect(await act(m, "person.read", STAFF_C, { action: "person.read", person_id: P_OMER })).toMatchObject({ status: 202, body: { queued: true } });
+    expect(jobs(m, "tl_read")).toHaveLength(1);
+    expect(jobs(m, "tl_proof")).toEqual([expect.objectContaining({ payload: expect.objectContaining({ site: true }) })]);
+
+    // The site was read once (even if it found nothing): a later read queues no other.
+    finishJobs(m);
+    expect(await act(m, "person.read", STAFF_C, { action: "person.read", person_id: P_OMER })).toMatchObject({ status: 202, body: { queued: true } });
+    expect(jobs(m, "tl_proof")).toHaveLength(1);
+  });
+
+  it("queues no proof read with a read when the tab is off or the company has proof", async () => {
+    const off = world();
+    off.rows("clients").find((c) => c.id === A)!.thought_leadership_enabled = false;
+    await act(off, "person.read", STAFF_C, { action: "person.read", person_id: P_OMER });
+    expect(jobs(off, "tl_proof")).toHaveLength(0);
+    const has = world({ proof: [{ id: u(900), client_id: A, person_id: null, kind: "site", status: "read", url: "https://acme.com/", removed_at: null, created_at: ago(DAY) }] });
+    await act(has, "person.read", STAFF_C, { action: "person.read", person_id: P_OMER });
+    expect(jobs(has, "tl_proof")).toHaveLength(0);
+  });
+
   it("with spend off queues nothing; turning the client's spend on queues the read and the proof", async () => {
     const m = world({ people: [], pieces: [], versions: [], clientSpend: false });
     const r = await act(m, "person.add", STAFF_C, { action: "person.add", client_id: A, linkedin_url: "https://www.linkedin.com/in/new-one" });

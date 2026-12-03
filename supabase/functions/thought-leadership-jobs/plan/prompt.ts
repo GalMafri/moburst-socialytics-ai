@@ -325,7 +325,8 @@ export function planPrompt(i: PlanInput): string {
       "- topic: one of the topics above.",
       `- angle: one sentence stating the view or lesson ${who} argues from their own experience, new against the used angles.`,
       `- heading: a short heading for the idea, ${HEADING_WORDS} words at most, saying its point in ${who}'s plain words. Never the topic's name: two ideas on one topic need different headings.`,
-      "- why_now: one sentence on why this suits now.",
+      // 3 Dec 2026: with nothing timely, every why_now was the calendar ("year-end", "Christmas Eve") and each draft opened on it.
+      `- why_now: one sentence, only when something above makes the piece timely now (a discussion in ${who}'s field, a fact on a company page, or a date ${who}'s own posts mark); otherwise an empty string. Never the time of year, a holiday, the season or the end of the year.`,
       `- proof: the ref the piece rests on, each ref at most once in the plan: an own post it builds on (such as ${own[0]?.ref ?? "O1"}), a company page that backs it (such as ${pages[0]?.ref ?? "P1"}), or "opinion" for a piece from ${who}'s view and experience that states no figures or results. Prefer an own post to a company page, and opinion to a page that does not fit.`,
       "An article is a longer piece with a stronger claim than a post.",
     ].join("\n"),

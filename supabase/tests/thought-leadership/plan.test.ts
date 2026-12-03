@@ -217,6 +217,14 @@ describe("planPrompt", () => {
     }
   });
 
+  // 3 Dec 2026: every why_now in Jonathan Wolf's plan was the calendar ("year-end", "December budgeting", "Christmas
+  // Eve"), and each draft opened on it. why_now is asked for only when something real makes the piece timely.
+  it("asks for why_now only from something real, never the season or a holiday", () => {
+    expect(prompt).toMatch(/why_now: [^\n]*empty/i);
+    expect(prompt).toMatch(/never the time of year, a holiday, the season or the end of the year/i);
+    expect(prompt).not.toContain("- why_now: one sentence on why this suits now.");
+  });
+
   it("carries the slots, the options by ref, the used and rejected angles, opinion, and the topics pinned first without the dropped one", () => {
     expect(prompt).toContain("- post on 2026-12-01");
     expect(prompt).toContain("- article on 2026-12-02");
