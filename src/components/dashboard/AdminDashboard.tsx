@@ -173,6 +173,8 @@ export function AdminDashboard() {
   // The dashboard is the one screen that shows the archive, on request. The
   // active list uses the shared definition every other client list uses.
   const filtered = clients?.filter((c: any) => {
+    // A company that buys only thought leadership is on the Thought leadership page, not here (src/lib/activeClients.ts).
+    if (c.tl_only === true) return false;
     const matchesSearch = c.name.toLowerCase().includes(search.trim().toLowerCase());
     return matchesSearch && (showArchived ? !isActiveClient(c) : isActiveClient(c));
   });
