@@ -79,7 +79,6 @@ function contentAfter(p: Piece, body: Record<string, unknown>): Content {
 
 const key = (c: Content) => JSON.stringify([c.title, c.hook, c.body, c.sections ?? null, c.hashtags ?? []]);
 // The words a generated image carries: a post's opening line, an article's title. A change to them remakes the image.
-const imageWords = (kind: string, c: Content) => ((kind === "article" ? c.title : c.hook) ?? "").trim();
 
 function approval(p: Piece, own: boolean, versionId: string, c: TlCaller, at: string): Record<string, unknown> {
   if (p.status !== "approved" && p.status !== "waiting_approval") return {};
@@ -141,19 +140,6 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
   const paidJob = async (db: Db, caller: TlCaller, kind: "tl_plan" | "tl_draft" | "tl_image", clientId: string, ids: Record<string, string>, tag: string) =>
     (await spendOn(db, clientId)) && (await queueJob(db, kind, clientId, { ...ids, ...requester(caller) }, deps.now(), tag)).queued;
 
-  // An edit to the words a generated image carries remakes it, up to the day's image limit for the piece.
-  const remakeImage = async (db: Db, caller: TlCaller, p: Piece, now: Date): Promise<boolean> => {
-    try {
-      await limitJobs(db, "tl_image", p.client_id, p.id, TAG.editImage, DAY, LIMITS.newImagePerDay, now, "");
-    } catch (e) {
-      if (e instanceof HttpError && e.status === 429) return false;
-      throw e;
-    }
-    const q = await paidJob(db, caller, "tl_image", p.client_id, { piece_id: p.id, person_id: p.person_id }, TAG.editImage);
-    if (q) must(await db.from("tl_pieces").update({ image_source: "pending", updated_at: now.toISOString() }).eq("id", p.id), "mark the image pending");
-    return q;
-  };
-
   return {
     "plan.extend": async (db, caller, t) => {
       await readyPerson(db, t.personId!);
@@ -196,8 +182,8 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
       await swap(db, p, { ...next, current_version_id: versionId, edited_by: caller.userId, updated_at: at, ...status });
       const before = textOf(p), after = textOf(next);
       if (before && after && before !== after) await addSignal(db, caller, p.client_id, p.person_id, "edit", { before, after }, now);
-      const image = p.image_source === "generated" && imageWords(p.kind, p) !== imageWords(p.kind, next) ? await remakeImage(db, caller, p, now) : false;
-      return { changed: true, status: status.status ?? p.status, version_id: versionId, image_queued: image };
+      // An edit never makes a design; the design is made only by its button (owner, 3 Dec 2026).
+      return { changed: true, status: status.status ?? p.status, version_id: versionId, image_queued: false };
     },
 
     "piece.upload_image": async (db, caller, t, body) => {

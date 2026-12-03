@@ -353,7 +353,16 @@ describe("the piece editor", () => {
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.new_image", piece_id: "pc1" } }));
   });
 
-  it("lets an idea take an uploaded image, and never offers it a generated one (Write the draft makes that)", async () => {
+  it("offers a draft without a design Make the design, the only way one is made (owner, 3 Dec 2026)", async () => {
+    show({ piece: { ...piece, status: "draft", image_path: null, image_source: null } });
+    const design = await screen.findByRole("group", { name: "Image" });
+    const make = await within(design).findByRole("button", { name: "Make the design" });
+    expect(within(design).queryByRole("button", { name: "New image" })).toBeNull();
+    fireEvent.click(make);
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.new_image", piece_id: "pc1" } }));
+  });
+
+  it("lets an idea take an uploaded image, and never offers it a generated one (the draft comes first)", async () => {
     show({ piece: { ...piece, status: "idea", hook: null, body: null, image_path: null, image_source: null } });
     await screen.findByRole("button", { name: "Write the draft" });
     const design = screen.getByRole("group", { name: "Image" });

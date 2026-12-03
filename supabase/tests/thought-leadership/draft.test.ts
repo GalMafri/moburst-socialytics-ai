@@ -207,7 +207,7 @@ async function drive(m: ReturnType<typeof seed>, j: ScheduledJob, d: ReturnType<
 const piece = (m: ReturnType<typeof seed>, id = "piece-1") => m.rows("tl_pieces").find((r) => r.id === id)!;
 
 describe("runTlDraft", () => {
-  it("claims, writes, checks and saves a post: a new version, a draft, the image job queued before pending, the claim released", async () => {
+  it("claims, writes, checks and saves a post: a new version, a draft and the claim released, with no design made", async () => {
     const m = seed();
     const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
     const outs = await drive(m, job(), deps(ask), calls);
@@ -222,7 +222,7 @@ describe("runTlDraft", () => {
 
     const p = piece(m);
     expect(p).toMatchObject({
-      status: "draft", hook: "I stopped trusting alert counts.", hashtags: ["#security"], image_source: "pending",
+      status: "draft", hook: "I stopped trusting alert counts.", hashtags: ["#security"], image_source: null,
       claim_job_id: null, claimed_at: null, status_before_claim: null, drafted_by: "u1",
     });
     expect(String(p.body)).toContain("40 percent");
@@ -233,13 +233,8 @@ describe("runTlDraft", () => {
     expect(p.current_version_id).toBe(versions[0].id);
     expect(p.check).toMatchObject({ new_view: true, sounds_like: true, notes: [], unbacked_figures: [] });
 
-    const image = m.rows("scheduled_jobs").filter((r) => r.kind === "tl_image");
-    expect(image).toHaveLength(1);
-    expect(image[0].payload).toMatchObject({ piece_id: "piece-1", person_id: "p1", requested_by: "u1", requested_by_staff: true });
-    const queuedAt = m.writes.findIndex((w) => w.table === "scheduled_jobs" && w.op === "insert" && w.rows.some((r) => r.kind === "tl_image"));
-    const pendingAt = m.writes.findIndex((w) => w.table === "tl_pieces" && w.op === "update" && w.rows.some((r) => r.image_source === "pending"));
-    expect(queuedAt).toBeGreaterThanOrEqual(0);
-    expect(queuedAt).toBeLessThan(pendingAt);
+    expect(m.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
+    expect(outs.at(-1)).toMatchObject({ result: { image_queued: false } });
   });
 
   it("writes from the person's voice, corrections and preferences, the angle and the proof inside a source block", async () => {
@@ -650,21 +645,18 @@ describe("runTlDraft", () => {
     expect(m.rows("tl_piece_versions")[0]).toMatchObject({ image_path: "c1/tl/piece-1-1.png", reason: "draft" });
   });
 
-  it("queues an image for a piece whose image is none, and remakes a generated one so it matches the new words", async () => {
+  it("never makes a design: a piece with none keeps none, and New copy keeps a generated design (owner, 3 Dec 2026: designs only by their button)", async () => {
     const none = seed({ piece: { image_source: "none" } });
     const a = fakeAsk([GOOD_POST, PASS]);
     await drive(none, job(), deps(a.ask), a.calls);
-    expect(none.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(1);
-    expect(piece(none).image_source).toBe("pending");
+    expect(none.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
+    expect(piece(none).image_source).toBe("none");
 
     const generated = seed({ piece: { status: "approved", image_path: "c1/tl/piece-1-2.png", image_source: "generated" } });
     const b = fakeAsk([GOOD_POST, PASS]);
     await drive(generated, job(), deps(b.ask), b.calls);
-    const remade = generated.rows("scheduled_jobs").filter((r) => r.kind === "tl_image");
-    expect(remade).toHaveLength(1);
-    expect(remade[0].payload).toMatchObject({ piece_id: piece(generated).id });
-    // The old image stays on the piece until the new one replaces it.
-    expect(piece(generated)).toMatchObject({ status: "waiting_approval", image_source: "pending", image_path: "c1/tl/piece-1-2.png" });
+    expect(generated.rows("scheduled_jobs").filter((r) => r.kind === "tl_image")).toHaveLength(0);
+    expect(piece(generated)).toMatchObject({ status: "waiting_approval", image_source: "generated", image_path: "c1/tl/piece-1-2.png" });
   });
 
   it("skips with the spend off and leaves the piece as it was", async () => {
