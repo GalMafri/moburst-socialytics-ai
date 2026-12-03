@@ -12,7 +12,7 @@ import type { Ask } from "../learn/learnJob.ts";
 import { PLATFORM } from "../learn/prompts.ts";
 import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
 import { articleMarkdown } from "../common.ts";
-import { maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
+import { liftedRuns, maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
 import { measureStyle, readStyle, type Style, styleBlock, styleProblems } from "./style.ts";
 import {
   type ArticleOutline, type CheckVerdict, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
@@ -343,6 +343,12 @@ class Context {
     const unbacked = unbackedFigures(text, (snapshot?.facts ?? []).map((f) => f.quote));
     const problems: string[] = [];
     if (score > OVERLAP_LIMIT) problems.push(`It repeats ${docs[index].label} too closely (${Math.round(score * 100)}% of its five-word runs). Say it in new words, keeping the view.`);
+    // A lifted line from their posts or another piece, however short a part of the draft (the proof page may be quoted).
+    const lifted = docs.filter((d) => d.label !== "the proof page").flatMap((d) => liftedRuns(text, d.text).map((run) => ({ run, label: d.label })));
+    if (lifted.length) {
+      const shown = lifted.slice(0, 3).map((l) => `"${l.run}" (from ${l.label})`).join("; ");
+      problems.push(`It reuses wording word for word: ${shown}. Write those lines in new words; ${name}'s own posts show how they write, never lines to repeat.`);
+    }
     if (unbacked.length) {
       problems.push(snapshot
         ? `These figures are not stated in the proof quotes: ${unbacked.join(", ")}. Remove them, or use only figures the quotes state.`

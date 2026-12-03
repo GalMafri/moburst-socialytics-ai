@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
-import { figuresOf, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
+import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
 import { checkPrompt, parseCheck } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
@@ -17,6 +17,23 @@ const DAY = 86_400_000;
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * DAY).toISOString();
 
 // ── Overlap ─────────────────────────────────────────────────────────────────
+
+// 3 Dec 2026: every Jonathan Wolf draft closed on his own line ("housing is about more than buildings, it's about people")
+// and opened a paragraph with his "those outcomes absolutely matter. But I believe": under 20% of each draft, so the
+// overlap check passed them. A run of six words or more taken from his posts or another piece is a lifted line.
+describe("liftedRuns", () => {
+  const his = "These are the moments that remind us that housing is about more than buildings — it's about people, connection, and community. #HousingMatters #WendoverWay";
+  it("finds each run of six or more words the draft shares, longest run once, ignoring case, punctuation and hashtags", () => {
+    expect(LIFT_WORDS).toBe(6);
+    const draft = "We opened a new community in Orlando this fall. Housing is about more than buildings. It's about people. #HousingMatters #WendoverWay";
+    expect(liftedRuns(draft, his)).toEqual(["housing is about more than buildings it s about people"]);
+    expect(liftedRuns("Housing is about more than rent; neighbors make it home. #HousingMatters #WendoverWay #Community", his)).toEqual([]);
+  });
+  it("finds nothing in an unrelated draft or a short one", () => {
+    expect(liftedRuns("A smoothie workshop at Haley Park", his)).toEqual([]);
+    expect(liftedRuns("", his)).toEqual([]);
+  });
+});
 
 describe("overlap", () => {
   const a = "Security teams that measure response time learn faster than teams that only count alerts every single week";
@@ -402,6 +419,26 @@ describe("runTlDraft", () => {
     expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
     expect((piece(m).check as Record<string, number>).overlap).toBeGreaterThan(OVERLAP_LIMIT);
     expect(piece(m).status).toBe("draft");
+  });
+
+  it("rewrites once a draft that lifts a line from the person's own posts, naming the line", async () => {
+    const signature = "Housing is about more than buildings. It is about people, connection and community.";
+    const m = seed({ posts: [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: `A good week at Haley Park. ${signature}`, angle: "a", topic: "t" }] });
+    const lifted = post("I stopped trusting alert counts.", `Timing each response told me more than any dashboard. When we did it, we cut response time by 40 percent. ${signature}`);
+    const { ask, calls } = fakeAsk([lifted, GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    expect(calls[1].prompt).toContain("housing is about more than buildings it is about people connection and community");
+    expect(calls[1].prompt).toMatch(/one of Dana Levi's own posts/);
+    expect(piece(m).body).toBe(JSON.parse(GOOD_POST).body);
+  });
+
+  it("tells the writer never to retell the person's stories or reuse their lines unless the piece is built on that post", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toMatch(/never retell a story, event or example from these posts/i);
+    expect(calls[0].prompt).toMatch(/never reuse their sentences, sign-offs or closing lines/i);
   });
 
   it("rewrites once a draft with a percentage no quote states, then saves it with the figure marked", async () => {
