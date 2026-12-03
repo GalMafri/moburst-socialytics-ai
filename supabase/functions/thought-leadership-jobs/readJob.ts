@@ -4,7 +4,7 @@ import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatu
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { queueJob, releaseReading, stillRunnable } from "./jobs.ts";
 import { carried, must } from "./util.ts";
-import { isLinkedInMediaUrl, type PersonPost, personPosts, type PersonProfile, personProfile, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "./reader.ts";
+import { isLinkedInMediaUrl, isUploadedPhoto, type PersonPost, personPosts, type PersonProfile, personProfile, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "./reader.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -62,7 +62,7 @@ export interface TlReadDeps {
   storage: Storage;
 }
 
-interface PersonRow { id: string; client_id: string; linkedin_slug: string; headline: string | null; about: string | null; role: string | null; last_good_read_at: string | null }
+interface PersonRow { id: string; client_id: string; linkedin_slug: string; headline: string | null; about: string | null; role: string | null; photo_path?: string | null; last_good_read_at: string | null }
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -80,7 +80,7 @@ export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Pr
     if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
-  const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, headline, about, role, last_good_read_at").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
+  const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, headline, about, role, photo_path, last_good_read_at").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: { ...base, state: null } };
 
   if (state?.stage === "images") return await images(db, job, person, deps, base, state, now);
@@ -231,8 +231,8 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
   const urls = (state.images ?? []).filter(isLinkedInMediaUrl).slice(0, MAX_LOOK_IMAGES);
   const copied = await Promise.all(urls.map((url, i) => copyImage(deps, url, `${folder}/${i + 1}`)));
   const imagesCopied = copied.filter(Boolean).length;
-  // A read that finds no photo, or cannot fetch it, leaves the one the person has.
-  const photo = state.photo && isLinkedInMediaUrl(state.photo) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
+  // A read that finds no photo, or cannot fetch it, leaves the one the person has; a photo the team uploaded stays.
+  const photo = state.photo && isLinkedInMediaUrl(state.photo) && !isUploadedPhoto(person.photo_path) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
 
   const learnPayload: Record<string, unknown> = { person_id: person.id };
   for (const k of ["requested_by", "requested_by_staff", "scheduled"] as const) if (base[k] !== undefined) learnPayload[k] = base[k];

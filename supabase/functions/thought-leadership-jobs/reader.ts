@@ -58,6 +58,10 @@ export function slugOf(url: string): string | null {
 
 export const profileUrl = (slug: string): string => `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
 
+/** A photo set by hand with Change photo (a LinkedIn photo may be shown to signed-in members only); a read never replaces it. */
+export const uploadedPhotoPath = (clientId: string, personId: string, ext: string, at: Date): string => `${clientId}/people/${personId}/photo-uploaded-${at.getTime()}.${ext}`;
+export const isUploadedPhoto = (path: string | null | undefined): boolean => !!path && /\/photo-uploaded-[^/]+$/.test(path);
+
 // Quote posts (a reshare with the person's own words) are theirs; bare reposts are not. Same inputs as the company
 // readers (social-read/readers/linkedin.ts). Quote posts count toward maxPosts, so the cost per read is unchanged.
 export const postsInput = (slug: string, since: string, max: number) => ({

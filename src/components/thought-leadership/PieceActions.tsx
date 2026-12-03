@@ -35,9 +35,9 @@ import { canApprove, canMarkPosted, firstName, isLinkedInUrl, WORKING, type TlPe
 import { HeldButton } from "./Held";
 import { offersLinkedInPost, PostToLinkedIn } from "./LinkedInPosting";
 
-const MAX_IMAGE = 8 * 1024 * 1024;
+export const MAX_IMAGE = 8 * 1024 * 1024;
 
-const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+export const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   const r = new FileReader();
   r.onload = () => resolve(String(r.result));
   r.onerror = () => reject(r.error);

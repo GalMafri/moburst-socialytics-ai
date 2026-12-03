@@ -331,6 +331,18 @@ describe("runTlRead: a read that succeeds", () => {
     }
   });
 
+  // 3 Dec 2026: a photo the team set with Change photo (the person's LinkedIn photo is for members only) stays.
+  it("never replaces a photo the team uploaded", async () => {
+    const photo = "https://media.licdn.com/dms/image/v2/xyz/profile-displayphoto-shrink_800_800/0/2?e=1&t=y";
+    const m = setup({ person: { photo_path: "c1/people/p1/photo-uploaded-1.png" } });
+    const { client } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }], { status: "SUCCEEDED", items: [{ publicIdentifier: "jane-doe", photo }] });
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, client, fetchImage, m.db.storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done" });
+    expect(fetched).not.toContain(photo);
+    expect(m.rows("tl_people")[0]).toMatchObject({ photo_path: "c1/people/p1/photo-uploaded-1.png" });
+  });
+
   it("never takes a photo from another person's profile or off LinkedIn's media host", async () => {
     for (const p of [{ publicIdentifier: "someone-else", photo: "https://media.licdn.com/a.jpg" }, { publicIdentifier: "jane-doe", photo: "https://evil.example/a.jpg" }]) {
       const m = setup();

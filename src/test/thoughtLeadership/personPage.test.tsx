@@ -89,11 +89,11 @@ describe("a person's page", () => {
     who.auth = { ...staff, isAdmin: true };
     open();
     const extend = await screen.findByRole("button", { name: "Extend the plan" });
-    for (const name of ["Read posts again", "Link to an account", "Archive", "Delete person"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    for (const name of ["Read posts again", "Change photo", "Link to an account", "Archive", "Delete person"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(extend).toBeEnabled();
     const menu = await openMore();
     const items = within(menu).getAllByRole("menuitem").map((i) => i.textContent);
-    expect(items).toEqual(["Read posts again", "Link to an account", "Archive", "Delete person"]);
+    expect(items).toEqual(["Read posts again", "Change photo", "Link to an account", "Archive", "Delete person"]);
     expect(within(menu).getByRole("menuitem", { name: "Delete person" }).className).toMatch(/text-destructive/);
   });
 
@@ -465,6 +465,17 @@ describe("a person's page", () => {
     const again = await screen.findByRole("heading", { name: /Dana Levi/ });
     expect(again.querySelector("img")).toBeNull();
     expect(within(again).getByText("DL")).toBeInTheDocument();
+  });
+
+  // 3 Dec 2026: a LinkedIn photo shown only to signed-in members cannot be read, so the photo can be set by hand.
+  it("sets the person's photo from Change photo in the More menu, with no spend", async () => {
+    who.auth = staff;
+    open();
+    const menu = await openMore();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Change photo" }));
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "me.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Photo to upload"), { target: { files: [file] } });
+    await waitFor(() => expect(who.db.invoked.some((c) => c.body.action === "person.update" && c.body.person_id === "p1" && String(c.body.photo).startsWith("data:image/png;base64,"))).toBe(true));
   });
 
   // 2 Dec 2026: "some of the buttons don't work". A press the server cannot act on in the page's
