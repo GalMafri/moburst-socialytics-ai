@@ -403,6 +403,34 @@ describe("a person's page", () => {
     }
   });
 
+  // 3 Dec 2026, Jonathan Wolf: the read took 6 minutes, the plan came 13 seconds after the person
+  // turned ready, and the page kept "Nothing planned yet" until it was reloaded.
+  it("shows the plan that follows a read without a reload, however long the read took", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    try {
+      who.auth = staff;
+      who.db.tables.tl_people[0].status = "reading";
+      const plan = who.db.tables.tl_pieces.filter((x: any) => x.status !== "published");
+      who.db.tables.tl_pieces = who.db.tables.tl_pieces.filter((x: any) => x.status === "published");
+      open();
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(screen.getByText("Nothing planned yet")).toBeInTheDocument();
+      // The read runs past the page's own watch.
+      await act(async () => { await vi.advanceTimersByTimeAsync(STUCK_MS + 60_000); });
+      // Learning ends: the person is ready and the plan job is queued (a new row, as the database returns).
+      who.db.tables.tl_people[0] = { ...who.db.tables.tl_people[0], status: "ready" };
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      // The plan job writes the pieces a little later.
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      who.db.tables.tl_pieces.push(...plan);
+      await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+      expect(screen.queryByText("Nothing planned yet")).toBeNull();
+      expect(screen.getByText("Why we stopped A/B testing onboarding")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // 2 Dec 2026: "some of the buttons don't work". A press the server cannot act on in the page's
   // state (a full plan, a person still being read, work already asked for) is held, with its reason.
   describe("holds a press that could not do anything, and says why", () => {

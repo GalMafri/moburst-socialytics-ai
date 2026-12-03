@@ -8,7 +8,7 @@
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Feather } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { useTlClient, useTlMonthCounts, useTlPeople, useTlProof } from "@/hooks/useThoughtLeadership";
+import { useReadsLanding, useTlClient, useTlMonthCounts, useTlPeople, useTlProof } from "@/hooks/useThoughtLeadership";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -33,7 +33,8 @@ export default function ClientThoughtLeadership() {
   const people = useTlPeople(id);
   const proof = useTlProof(id);
   const [monthStart, monthEnd] = thisMonth();
-  const counts = useTlMonthCounts(id, monthStart, monthEnd);
+  const readsLanding = useReadsLanding(people.data);
+  const counts = useTlMonthCounts(id, monthStart, monthEnd, readsLanding);
   const unread = [client, people, proof].find((q) => q.isError && q.data === undefined);
 
   return (
