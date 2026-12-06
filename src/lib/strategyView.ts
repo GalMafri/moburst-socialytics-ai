@@ -5,7 +5,7 @@
 
 import { formatDate, NO_DATA } from "@/lib/display";
 import { dataLine, type PlatformFigures } from "../../supabase/functions/_shared/strategy/basis";
-import { dayWords, editShown, metricWords, plannedPace, type Goal } from "../../supabase/functions/_shared/strategy/sections";
+import { dayWords, editShown, goalTargetPosts, metricWords, plannedPace, type Goal } from "../../supabase/functions/_shared/strategy/sections";
 import type { Cadence, WrittenState } from "../../supabase/functions/_shared/strategy/platforms";
 
 /** A competitor's figures on a platform, as the strategy stores them. */
@@ -164,13 +164,14 @@ export const rateLabel = (kind: string | null | undefined) => (kind === "view" ?
  * A goal as sentences: today's figure with what it measures ("0.5" and
  * "posts a week today") and the target ("Raise it above 0.5 by Feb 9, 2027").
  * A posts-a-week goal whose platform has a planned pace above today's figure
- * (sections.ts goalPace) states that pace: "Reach 3 a week by Feb 23, 2027".
+ * (sections.ts goalPace) states that pace in whole posts (goalTargetPosts):
+ * "Reach 3 a week by Feb 23, 2027".
  */
 export function goalFigure(g: Goal, pace = 0): { figure: string; measure: string; target: string } {
   const by = dayWords(g.by);
   const unit = metricWords(g.metric);
   const verb = g.direction === "below" ? "Bring it below" : "Raise it above";
-  const planned = pace > 0 ? `Reach ${figure(pace)} a week by ${by}` : "";
+  const planned = pace > 0 ? `Reach ${goalTargetPosts(pace)} a week by ${by}` : "";
   if (g.baseline === null || g.baseline === undefined) return { figure: "", measure: `${capital(unit)} today: ${NOT_AVAILABLE}`, target: planned || `${verb} today's level by ${by}` };
   const n = g.metric === "engagement_rate" ? percentOf(g.baseline) : figure(g.baseline);
   return { figure: n, measure: `${unit} today`, target: planned || `${verb} ${n} by ${by}` };

@@ -133,12 +133,22 @@ export function goalPace(g: Pick<Goal, "metric" | "direction" | "baseline" | "pl
   return pace > (g.baseline ?? 0) ? pace : 0;
 }
 
+/**
+ * The posts a week a goal's target states: whole posts, the planned pace
+ * rounded to the nearest whole number, never below 1 (owner, 6 Dec 2026:
+ * 1.19 reads "Reach 1 a week", 2.6 "Reach 3 a week"). Only the goal's words
+ * round: the weekly plan's pace and "Planned a week" keep their decimals.
+ */
+export function goalTargetPosts(pace: number): number {
+  return Math.max(1, Math.round(pace));
+}
+
 /** "Median engagement per post: 42 today, above it by Feb 1, 2027"; with a planned pace, "LinkedIn posts a week: 0 today, 3 a week by Feb 23, 2027". */
 export function targetLine(g: Pick<Goal, "metric" | "direction" | "baseline" | "by" | "platform">, pace = 0): string {
   const what = metricWords(g.metric);
   const name = `${g.platform} ${what}`;
   const by = dayWords(g.by);
-  const target = pace > 0 ? `${figureWords(g.metric, pace)} a week by ${by}` : "";
+  const target = pace > 0 ? `${goalTargetPosts(pace)} a week by ${by}` : "";
   if (g.baseline === null) return target ? `${name}: ${target}` : `${name}: ${g.direction} today's by ${by}`;
   return `${name}: ${figureWords(g.metric, g.baseline)} today, ${target || `${g.direction} it by ${by}`}`;
 }
