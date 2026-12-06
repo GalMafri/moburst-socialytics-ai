@@ -9,7 +9,8 @@ import { imageAspectRatio, platformDesignSpec} from '../_shared/design-prompts/a
 import { brandFootingAdvice, footingOf, resolveBrandContext } from "./design-prompts/resolveBrand.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { type MediaBackend, mediaBackendFor } from "../_shared/higgsfield/backend.ts";
-import { loadPersonLook, NEUTRAL_PERSON_STYLE, PERSON_REFERENCES_NOTE, type PersonLookInput, REFERENCE_PIPELINE_V1, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
+import { buildPersonImagePrompt } from "./design-prompts/personImagePrompt.ts";
+import { loadPersonLook, PERSON_REFERENCES_NOTE, type PersonLookInput, REFERENCE_PIPELINE_V1, rotateReferences, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
 import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
@@ -167,6 +168,8 @@ Deno.serve(async (req) => {
       creative_plan_id, creative_frame_index = 0, creative_correction,
       render_text,                    // false → imagery only; the app types the words on top
       person_id,                      // opt-in: a thought leadership person's look (personLook.ts)
+      headline,                       // person images only: the exact words in the image, or none (null) for a picture only
+      variant_index,                  // person images only: the piece's place in the plan, which moves the references shown
     } = await req.json();
 
     if (!prompt && !post?.copy) {
@@ -218,7 +221,8 @@ Deno.serve(async (req) => {
     const footing = footingOf(brand);
 
     const resolvedBrand = brand.brandIdentity;
-    let resolvedRefs: string[] = brand.designReferences;
+    // A person's image sees a few of the person's references, a different few for each piece (rotateReferences).
+    let resolvedRefs: string[] = personId ? rotateReferences(brand.designReferences, Number.isFinite(Number(variant_index)) ? Number(variant_index) : 0) : brand.designReferences;
     const resolvedBrandBookPath: string | null = brand.brandBookPath;
     const resolvedSynthesis = brand.synthesis;
     const resolvedPillars = brand.pillars;
@@ -293,7 +297,15 @@ Deno.serve(async (req) => {
     // Rules learned from this client's rejected designs, if any.
     // A person's image follows the person alone: the client's review rules are about the client's brand.
     const learnings = personId ? null : await loadDesignLearnings(brandDb, client_id || client_context?.client_id);
-    let designPrompt = creative ? creativeImagePrompt(creative.plan, creative_frame_index, typeof creative_correction === "string" ? creative_correction : "", platformDesignSpec(platform, format)) : buildImagePrompt({
+    // QA 2 Dec 2026, TL images: a person's image has its own prompt (personImagePrompt.ts), not the calendar's brand prompt.
+    let designPrompt = creative ? creativeImagePrompt(creative.plan, creative_frame_index, typeof creative_correction === "string" ? creative_correction : "", platformDesignSpec(platform, format)) : personId ? buildPersonImagePrompt({
+      concept: String(prompt || post?.copy || ""),
+      kind: /article/i.test(String(format || "")) ? "article" : "post",
+      headline: typeof headline === "string" && headline.trim() ? headline.trim() : null,
+      synthesis: resolvedSynthesis,
+      layout: variant_angle || null,
+      spec: platformDesignSpec(platform, format),
+    }) : buildImagePrompt({
       basePrompt: prompt,
       noText: render_text === false,
       learnings,
@@ -310,7 +322,6 @@ Deno.serve(async (req) => {
       slideContext: slide_context,
       variantAngle: variant_angle || null,
     });
-    if (personId && !personLook) designPrompt = `${designPrompt}\n\n${NEUTRAL_PERSON_STYLE}`;
     if (personId) designPrompt = withNoPeopleRule(designPrompt);
 
     console.log("[generate-post-image] prompt (first 2000 chars):", designPrompt.slice(0, 2000));

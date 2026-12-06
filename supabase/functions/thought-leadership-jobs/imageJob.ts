@@ -69,15 +69,18 @@ async function actingUser(db: Db, clientId: string, candidates: Array<string | n
  * (it is sent as the calendar's variant angle). Taken in turn along the
  * person's plan by date, so neighbouring pieces differ, and moved on by the
  * images the piece already had, so New image brings another layout. 2 Dec
- * 2026: every piece of a person came out as the same card.
+ * 2026: every piece of a person came out as the same card. QA 2 Dec 2026, TL
+ * images: the layouts asked for diagrams, two halves and two objects side by
+ * side, which broke looks that forbid charts and collage; each is now one
+ * subject placed, scaled or viewed differently.
  */
 export const LAYOUTS = [
-  "Let one large visual metaphor for this post's point fill most of the canvas, with the headline kept compact.",
-  "Let the headline lead, set large, with a small supporting visual for the point.",
-  "Put the visual on one side and the headline on the other, in two clear halves.",
-  "Show the point as a simple diagram or contrast (before and after, two paths, cause and effect) drawn in the person's style.",
-  "Crop in close on one detail of the metaphor so it fills the frame, with the headline over a calm area.",
-  "Show the point with two objects in tension (big against small, full against empty), staged side by side.",
+  "Centre the one subject large, filling about two thirds of the frame, on a calm ground.",
+  "Set the one subject small and off-centre, a third in from an edge, in a wide field of empty space that is part of the idea.",
+  "Crop in tight on one detail of the one subject so it runs past the frame edges.",
+  "View the one subject from directly above, flat and graphic, with a plain ground around it.",
+  "Set the one subject low in the frame with a tall calm field above it.",
+  "Tilt the one subject on a strong diagonal across the frame, with calm space at the opposite corner.",
 ] as const;
 
 export function layoutFor(position: number, made: number): string {
@@ -99,12 +102,34 @@ function briefOf(piece: PieceRow): { prompt: string; copy: string } {
   const lines = [`Design ${what} for a thought leadership piece.`];
   if (piece.topic) lines.push(`Topic: ${piece.topic}.`);
   if (piece.angle) lines.push(`Its point: ${piece.angle}.`);
-  if (piece.why_now) lines.push(`Why it matters now: ${piece.why_now}.`);
-  lines.push("Show this post's own point through a visual metaphor made for it, not one reused from the person's other posts.");
+  if (piece.why_now) lines.push(`Why it matters now: ${piece.why_now}. (Background only: do not illustrate it.)`);
+  lines.push("Show this post's own point through one visual metaphor made for it, not one reused from the person's other posts.");
   const copy = piece.kind === "article"
     ? [piece.title, piece.hook].filter((s): s is string => !!str(s)).join("\n\n")
     : [piece.hook, piece.body].filter((s): s is string => !!str(s)).join("\n\n");
   return { prompt: lines.join(" "), copy: copy || piece.topic || piece.angle || "A thought leadership piece" };
+}
+
+const cleanWords = (v: unknown): string => String(v ?? "").replace(/#[\p{L}\p{N}_]+/gu, "").replace(/\s+/g, " ").trim().replace(/[.,;:!?]+$/, "");
+const SAFE_HEADLINE = /^[\p{L}\p{N}][\p{L}\p{N} '’&%$,.-]*$/u;
+const within = (s: string, min: number, max: number) => {
+  const n = s.split(" ").filter(Boolean).length;
+  return n >= min && n <= max && s.length <= 48 && SAFE_HEADLINE.test(s);
+};
+
+/**
+ * The words the image carries, if any: short enough for the image model to spell
+ * (QA 2 Dec 2026, TL images: the whole hook, up to 12 words, was painted by the
+ * model and came back misspelled). A post's hook when its first sentence is at most
+ * six words, an article's title likewise, else the piece's topic (up to five
+ * words), else none and the image is a picture only.
+ */
+export function imageHeadline(piece: Pick<PieceRow, "kind" | "title" | "hook" | "topic">): string | null {
+  const first = (v: unknown) => cleanWords(String(v ?? "").split(/(?<=[.!?])\s+|\n+/)[0]);
+  const lead = first(piece.kind === "article" ? piece.title : piece.hook);
+  if (lead && within(lead, 2, 6)) return lead;
+  const topic = cleanWords(piece.topic);
+  return topic && within(topic, 1, 5) ? topic : null;
 }
 
 function decodeDataUrl(url: unknown): { bytes: Uint8Array; mime: string } | null {
@@ -176,7 +201,7 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   const place = await placeOf(db, piece);
   const res = await deps.call("generate-post-image", {
     client_id: job.client_id, platform: "linkedin", format: piece.kind === "article" ? "article" : "single_image", prompt, post: { copy }, person_id: piece.person_id,
-    variant_angle: layoutFor(place.position, place.made),
+    variant_angle: layoutFor(place.position, place.made), variant_index: place.position + place.made, headline: imageHeadline(piece),
   },{ ...deps.env, actAs: user, fetchImpl: timedFetch(deps.env.fetchImpl, deps.timeoutMs ?? IMAGE_TIMEOUT_MS) });
 
   const data = (res.data && typeof res.data === "object" ? res.data : {}) as { image_url?: unknown; error?: unknown; code?: unknown };

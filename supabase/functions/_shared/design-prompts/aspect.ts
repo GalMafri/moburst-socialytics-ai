@@ -97,6 +97,8 @@ export function platformDesignSpec(platform?: string | null, format?: string | n
   if (/youtube/.test(plat)) return spec("a YouTube thumbnail", "16:9", { top: 0.06, bottom: 0.14, left: 0.06, right: 0.12 }, 0.075, 0.16, "The bottom-right corner shows the duration badge.");
   if (/linkedin/.test(plat)) {
     if (/carousel|document|slide/.test(fmt)) return spec("a LinkedIn document carousel", "1:1", { top: 0.07, bottom: 0.09, left: 0.07, right: 0.07 }, 0.058, 0.22, "Slides are viewed at feed width, so type runs large and the frame is not crowded.");
+    // QA 2 Dec 2026, TL images: an article's cover was composed as a feed image. It is a header, cropped to about 1.91:1 and shown small in shares.
+    if (/article/.test(fmt)) return spec("a LinkedIn article cover", "16:9", { top: 0.09, bottom: 0.09, left: 0.07, right: 0.07 }, 0.05, 0.16, "It is a header image cropped to about 1.91:1 and shown as a small thumbnail in shares, so the subject sits near the centre and reads at a glance.");
     return spec("a LinkedIn feed image", "16:9", { top: 0.07, bottom: 0.07, left: 0.06, right: 0.06 }, 0.048, 0.16, "It is viewed at feed width in a wide frame, so the hero sits in one half and the other half stays open.");
   }
   if (/(x|twitter)/.test(plat)) return spec("an X post image", "16:9", { top: 0.06, bottom: 0.06, left: 0.06, right: 0.06 }, 0.048, 0.16);

@@ -25,7 +25,7 @@ export const REFERENCE_PIPELINE_V1 = "reference_pipeline_v1";
 /** Added to every person image's prompt. */
 export const NO_PEOPLE_RULE =
   "This image shows no realistic people, faces or events: no photographs or lifelike renderings of anyone, real or invented. " +
-  "Express the idea with graphic, typographic, illustrative or abstract visuals only.";
+  "Show the idea through objects, shapes, space and light, in the person's own medium.";
 
 /**
  * What a person's reference images are, said before them (in place of the
@@ -43,6 +43,21 @@ export const PERSON_REFERENCES_NOTE =
 export const NEUTRAL_PERSON_STYLE =
   "## Style\nThis person has no visual history yet. Use a clean, neutral editorial style: a light or soft-toned ground, one restrained accent colour, " +
   "a simple sans-serif, generous space and one clear visual for this post's idea. Do not imitate any company's branding.";
+
+/** How many of the person's reference images go with one image. All of them anchored every image to the same few pictures (QA 2 Dec 2026, TL images). */
+export const PERSON_REFERENCES_PER_IMAGE = 3;
+
+/**
+ * The references for one piece's image: a window of the person's references that
+ * moves by one with each seed (the piece's place in the plan plus its earlier
+ * images), so neighbouring pieces see different pictures and each sees fewer,
+ * which also sends less to the model.
+ */
+export function rotateReferences(paths: string[], seed: number, n = PERSON_REFERENCES_PER_IMAGE): string[] {
+  if (paths.length <= n) return [...paths];
+  const start = ((Math.trunc(seed) % paths.length) + paths.length) % paths.length;
+  return Array.from({ length: n }, (_, k) => paths[(start + k) % paths.length]);
+}
 
 export function withNoPeopleRule(prompt: string): string {
   return `${prompt}\n\n## People\n${NO_PEOPLE_RULE}`;
