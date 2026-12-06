@@ -77,13 +77,15 @@ describe('client overview', () => {
     expect([w.planned, w.designed, w.approved]).toEqual([4, 1, 1]);
     expect(w.withoutDesign.map((p) => p.id)).toEqual(['2']);
     expect(w.unapprovedSoon.map((p) => p.id)).toEqual(['2']);
-    const items = actionItems({ clientId: 'c', isStaff: false, week, content: w, openTopics: 4, endorsedTests: 0 });
-    // A client sees only their content items.
-    expect(items.map((i) => i.key)).toEqual(['approve', 'design']);
-    expect(items[0].href).toBe('/clients/c/calendar?week=2026-10-12');
+    // QA 2 Dec 2026, F2-02 (Lital: "fix structurally"): approving and choosing designs on the calendar are
+    // Moburst's until the client's designs are set up, so a client reads them as status lines with no link, never
+    // as to-dos. Topics are not read for a client (the feed is staff-only), so they make no line.
+    const items = actionItems({ clientId: 'c', viewer: { isClient: true }, week, content: w, openTopics: 0, endorsedTests: 0 });
+    expect(items.map((i) => [i.key, i.tone, i.canAct, i.href])).toEqual([['approve', 'info', false, undefined], ['design', 'info', false, undefined]]);
     // Work the product runs on its own (reports, tracking) is never an item, for staff either.
-    const staff = actionItems({ clientId: 'c', isStaff: true, week, content: w, openTopics: 4, endorsedTests: 2 });
+    const staff = actionItems({ clientId: 'c', viewer: { isClient: false }, week, content: w, openTopics: 4, endorsedTests: 2 });
     expect(staff.map((i) => i.key)).toEqual(['approve', 'design', 'topics', 'tests']);
+    expect(staff[0].href).toBe('/clients/c/calendar?week=2026-10-12');
   });
   it('takes the week in the client time zone', () => {
     // 23:30 UTC on Sunday is already Monday in Tel Aviv, still Sunday in New York.

@@ -394,7 +394,7 @@ export function AdminDashboard() {
                   {/* The client's status at a glance, with what needs doing. */}
                   {closed
                     ? <StrategyOnlyNotice clientId={client.id} clientName={client.name} compact setupLink={false} />
-                    : !client.archived_at && <ClientOverview clientId={client.id} isStaff />}
+                    : !client.archived_at && <ClientOverview clientId={client.id} />}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 t-label">
                     {!closed && (
                     <span className="inline-flex items-center gap-1.5">

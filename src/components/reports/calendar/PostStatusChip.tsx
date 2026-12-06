@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
+import { canAct } from "@/lib/whoActs";
 import { statusLabel, type PostStatus } from "./postStatus";
 import type { SendState } from "@/components/reports/SchedulePostModal";
 
@@ -23,8 +24,9 @@ interface Props {
 
 export function PostStatusChip({ status, onToggleApproved, sendState }: Props) {
   const { isClient, isMoburstStaff } = useAuth();
+  // Who can approve is the shared rule the Dashboard words its items with (QA 2 Dec 2026, F2-02, whoActs.ts).
   const clickable =
-    !isClient &&
+    canAct("approve", { isClient }) &&
     (status === "designed" || status === "approved") &&
     !!onToggleApproved;
 

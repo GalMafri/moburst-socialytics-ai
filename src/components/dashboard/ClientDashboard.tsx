@@ -116,7 +116,7 @@ export function ClientDashboard() {
       <>
       <Card>
         <CardContent>
-          <ClientOverview clientId={firstClient.id} isStaff={false} />
+          <ClientOverview clientId={firstClient.id} />
         </CardContent>
       </Card>
 

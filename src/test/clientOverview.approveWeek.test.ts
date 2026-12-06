@@ -9,7 +9,7 @@ describe("P13 overview approve link", () => {
     const post: WeekPost = { id: "1", post_key: "k1", post_date: "2026-11-23", platform: "Instagram", source: "plan", copy: "Monday post" };
     const content = contentWeek([post], [], week);
     expect(content.unapprovedSoon).toHaveLength(1); // counted in "going out in the next three days"
-    const approve = actionItems({ clientId: "c", isStaff: true, week, content, openTopics: 0, endorsedTests: 0 }).find((a) => a.key === "approve")!;
+    const approve = actionItems({ clientId: "c", viewer: { isClient: false }, week, content, openTopics: 0, endorsedTests: 0 }).find((a) => a.key === "approve")!;
     expect(approve.href).toContain("week=2026-11-23");
   });
 });

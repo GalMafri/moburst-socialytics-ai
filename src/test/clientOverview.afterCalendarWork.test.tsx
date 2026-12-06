@@ -9,6 +9,8 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const f = vi.hoisted(() => ({ approved: false }));
+// The overview reads who is looking from the role (F2-02); this one is staff.
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isClient: false, isMoburstStaff: true }) }));
 vi.mock("@/lib/openTopics", () => ({ fetchOpenTopics: async () => [] }));
 vi.mock("@/lib/nextRun", () => ({ fetchNextRun: async () => null }));
 vi.mock("../../supabase/functions/_shared/reports/shownFields", () => ({ readShownInsights: async () => null }));
@@ -38,7 +40,7 @@ describe("F2-04 overview after work on the calendar", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-03T09:00:00Z"));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const view = () => render(<QueryClientProvider client={qc}><MemoryRouter><ClientOverview clientId="c" isStaff /></MemoryRouter></QueryClientProvider>);
+    const view = () => render(<QueryClientProvider client={qc}><MemoryRouter><ClientOverview clientId="c" /></MemoryRouter></QueryClientProvider>);
     const first = view();
     expect(await screen.findByText(/1 post going out in the next three days is not approved yet/)).toBeInTheDocument();
     first.unmount(); // the person follows the item to the calendar

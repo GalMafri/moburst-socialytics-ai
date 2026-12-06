@@ -8,6 +8,8 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// The overview reads who is looking from the role (F2-02); this one is staff.
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isClient: false, isMoburstStaff: true }) }));
 vi.mock("@/lib/openTopics", () => ({ fetchOpenTopics: async () => [] }));
 vi.mock("@/lib/nextRun", () => ({ fetchNextRun: async () => null }));
 vi.mock("../../supabase/functions/_shared/reports/shownFields", () => ({ readShownInsights: async () => null }));
@@ -37,7 +39,7 @@ describe("F2-09 a post sent to Sprout on the Dashboard", () => {
   it("is not listed as waiting for approval once it is a draft in Sprout", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-03T09:00:00Z"));
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><ClientOverview clientId="c" isStaff /></MemoryRouter></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><ClientOverview clientId="c" /></MemoryRouter></QueryClientProvider>);
     await screen.findByText("Action items");
     expect(screen.queryByText(/not approved yet/)).not.toBeInTheDocument();
   });

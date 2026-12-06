@@ -13,6 +13,8 @@ const f = vi.hoisted(() => ({
   iterationRanges: [] as Array<[number, number]>,
 }));
 
+// The overview reads who is looking from the role (F2-02); this one is staff.
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isClient: false, isMoburstStaff: true }) }));
 vi.mock("@/lib/openTopics", () => ({ fetchOpenTopics: async () => [] }));
 vi.mock("@/lib/nextRun", () => ({ fetchNextRun: async () => null }));
 vi.mock("../../supabase/functions/_shared/reports/shownFields", () => ({ readShownInsights: async () => null }));
@@ -44,7 +46,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 function mount() {
-  return render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ClientOverview clientId="c" isStaff /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ClientOverview clientId="c" /></MemoryRouter></QueryClientProvider>);
 }
 beforeEach(() => { f.competitive = []; f.posts = []; f.iterationRows = 0; f.iterationError = false; f.iterationRanges = []; });
 afterEach(() => cleanup());
@@ -53,8 +55,8 @@ describe("a client's overview", () => {
   it("keeps loading when a read page does not answer, instead of removing the overview", async () => {
     f.iterationError = true;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { container } = render(<QueryClientProvider client={qc}><MemoryRouter><ClientOverview clientId="c" isStaff /></MemoryRouter></QueryClientProvider>);
-    await waitFor(() => expect(qc.getQueryState(["client-overview", "c", true])?.status).toBe("error"));
+    const { container } = render(<QueryClientProvider client={qc}><MemoryRouter><ClientOverview clientId="c" /></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(qc.getQueryState(["client-overview", "c", false])?.status).toBe("error"));
     expect(container).not.toBeEmptyDOMElement();
     expect(screen.getByText(/Loading the overview/)).toBeInTheDocument();
     expect(screen.queryByText(/could not|failed|try again|went wrong/i)).not.toBeInTheDocument();
