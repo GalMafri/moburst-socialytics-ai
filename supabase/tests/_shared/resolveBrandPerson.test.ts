@@ -177,7 +177,9 @@ describe("generate-post-image takes person_id as an opt-in", () => {
     expect(src).toMatch(/forPerson: !!personId/);
     expect(src).toMatch(/const learnings = personId \? null : await loadDesignLearnings\(/);
     expect(src).toMatch(/personId \? PERSON_REFERENCES_NOTE :/);
-    expect(src).toMatch(/if \(personId && !personLook\) designPrompt = `\$\{designPrompt\}\\n\\n\$\{NEUTRAL_PERSON_STYLE\}`/);
+    // A person's own prompt (personImagePrompt.ts) carries the neutral style when there is no look.
+    expect(src).toMatch(/personId \? buildPersonImagePrompt\(/);
+    expect(readFileSync("supabase/functions/generate-post-image/design-prompts/personImagePrompt.ts", "utf8")).toContain("NEUTRAL_PERSON_STYLE");
   });
 
   it("refuses a first-pipeline client with the same status and message, plus a stable code", () => {

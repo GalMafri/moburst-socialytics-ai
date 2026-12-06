@@ -40,7 +40,7 @@ const MARK_WORDS = /\b(logo|logos|lockup|monogram|lettermark|wordmark|watermark|
  * watermark and a lockup; the generated image must carry none of them, and a
  * model told "the watermark lives behind the text zone" will draw one.
  */
-function withoutMarkSentences(text: string): string {
+export function withoutMarkSentences(text: string): string {
   return text
     .split(/(?<=[.!?])\s+/)
     .filter((s) => !MARK_WORDS.test(s))
