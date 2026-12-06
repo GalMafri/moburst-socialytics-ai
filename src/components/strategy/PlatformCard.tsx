@@ -26,8 +26,8 @@ export function PlatformCard({ p, ...props }: SectionProps & { p: PagePlatform }
   const text = typeof e.shown === "string" ? textLines(e.shown) : null;
   const v = (e.shown ?? {}) as Partial<PlatformValue>;
   const f = figuresOf(p);
-  const planned = plannedPerWeek(p.cadence);
-  const usual = usualPace(p.cadence);
+  const planned = plannedPerWeek(p.cadence, p.state);
+  const usual = usualPace(p.cadence, p.state);
   return (
     <article className="glass p-card space-y-4 min-w-0 break-inside-avoid" data-testid={`strategy-platform-${p.key}`}>
       <div className="flex items-start justify-between gap-3">

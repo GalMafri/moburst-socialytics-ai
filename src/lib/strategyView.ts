@@ -5,7 +5,7 @@
 
 import { formatDate, NO_DATA } from "@/lib/display";
 import { dataLine, type PlatformFigures } from "../../supabase/functions/_shared/strategy/basis";
-import { dayWords, editShown, metricWords, plannedPace, type Goal } from "../../supabase/functions/_shared/strategy/sections";
+import { dayWords, editShown, goalTargetPosts, metricWords, plannedPace, type Goal } from "../../supabase/functions/_shared/strategy/sections";
 import type { Cadence, WrittenState } from "../../supabase/functions/_shared/strategy/platforms";
 
 /** A competitor's figures on a platform, as the strategy stores them. */
@@ -130,28 +130,30 @@ export const stateWords = (state: string) => STATE_WORDS[state] ?? "";
 /**
  * The one definition of "planned": a rate this client's plan sets. A rate that
  * is the usual pace of other brands (all_tracked) is a guess about the category,
- * so it is not planned. The plan tile and every platform card read this.
+ * so it is not planned, except on a platform the strategy launches (new), which
+ * the weekly plan posts on at that pace (sections.ts plannedPace). The plan tile
+ * and every platform card read this.
  */
-export function plannedRate(c: Cadence | null | undefined): number {
-  return plannedPace(c);
+export function plannedRate(c: Cadence | null | undefined, state?: string): number {
+  return plannedPace(c, state);
 }
 
 const oneDecimal = (n: number) => String(Math.round(n * 10) / 10);
 
 /** A planned rate for a tile labeled "Planned a week": "2.4", or "" with no planned rate. */
-export function plannedPerWeek(c: Cadence | null | undefined): string {
-  const r = plannedRate(c);
+export function plannedPerWeek(c: Cadence | null | undefined, state?: string): string {
+  const r = plannedRate(c, state);
   return r > 0 ? oneDecimal(r) : "";
 }
 
 /** The usual pace of other brands in the category, for its own tile; "" when the rate is a plan. */
-export function usualPace(c: Cadence | null | undefined): string {
-  return c && c.per_week > 0 && c.source === "all_tracked" ? oneDecimal(c.per_week) : "";
+export function usualPace(c: Cadence | null | undefined, state?: string): string {
+  return c && c.per_week > 0 && c.source === "all_tracked" && !plannedRate(c, state) ? oneDecimal(c.per_week) : "";
 }
 
 /** The plan's posts a week: the platforms' planned rates added up, so the tile equals its cards. */
 export function plannedTotal(platforms: PagePlatform[]): number {
-  const sum = platforms.filter((p) => p.state !== "not_now").reduce((s, p) => s + plannedRate(p.cadence), 0);
+  const sum = platforms.filter((p) => p.state !== "not_now").reduce((s, p) => s + plannedRate(p.cadence, p.state), 0);
   return Math.round(sum * 10) / 10;
 }
 
@@ -162,13 +164,14 @@ export const rateLabel = (kind: string | null | undefined) => (kind === "view" ?
  * A goal as sentences: today's figure with what it measures ("0.5" and
  * "posts a week today") and the target ("Raise it above 0.5 by Feb 9, 2027").
  * A posts-a-week goal whose platform has a planned pace above today's figure
- * (sections.ts goalPace) states that pace: "Reach 3 a week by Feb 23, 2027".
+ * (sections.ts goalPace) states that pace in whole posts (goalTargetPosts):
+ * "Reach 3 a week by Feb 23, 2027".
  */
 export function goalFigure(g: Goal, pace = 0): { figure: string; measure: string; target: string } {
   const by = dayWords(g.by);
   const unit = metricWords(g.metric);
   const verb = g.direction === "below" ? "Bring it below" : "Raise it above";
-  const planned = pace > 0 ? `Reach ${figure(pace)} a week by ${by}` : "";
+  const planned = pace > 0 ? `Reach ${goalTargetPosts(pace)} a week by ${by}` : "";
   if (g.baseline === null || g.baseline === undefined) return { figure: "", measure: `${capital(unit)} today: ${NOT_AVAILABLE}`, target: planned || `${verb} today's level by ${by}` };
   const n = g.metric === "engagement_rate" ? percentOf(g.baseline) : figure(g.baseline);
   return { figure: n, measure: `${unit} today`, target: planned || `${verb} ${n} by ${by}` };

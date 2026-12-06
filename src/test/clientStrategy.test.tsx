@@ -413,23 +413,25 @@ describe('the strategy page: labels, bars and states', () => {
     expect(writtenFrom(['brief', 'competitors', 'posts'])).not.toMatch(/tracked/);
   });
 
-  it('names the two per-week numbers apart and leaves a category pace out of the plan total', async () => {
+  it('names the two per-week numbers apart, and plans a new platform at the category pace', async () => {
     edit((s) => { s.platforms[1].cadence = { per_week: 5, source: 'all_tracked' }; });
     mount();
     const plan = within(await screen.findByTestId('strategy-goals').then(() => section('strategy-plan')));
-    // 2.4 on Instagram and 1 on LinkedIn; the 5 a week that is the usual pace of other brands is not a plan.
-    expect(plan.getByText('Planned a week').closest('div')!.parentElement).toHaveTextContent('3.4');
+    // QA 2 Dec 2026, new platform pace (owner decision): TikTok is new, and the weekly plan posts on a new platform
+    // at its strategy pace, here the usual pace of other brands. 2.4 on Instagram, 5 on TikTok and 1 on LinkedIn.
+    expect(plan.getByText('Planned a week').closest('div')!.parentElement).toHaveTextContent('8.4');
     expect(within(screen.getByTestId('strategy-platform-instagram')).getByText('Planned a week')).toBeInTheDocument();
-    // The plan tile is the sum of the cards' own "Planned a week" values; the category pace sits under its own label.
+    // The plan tile is the sum of the cards' own "Planned a week" values.
     const cardPlanned = ['instagram', 'tiktok', 'linkedin'].flatMap((k) => {
       const card = within(screen.getByTestId(`strategy-platform-${k}`));
       const tile = card.queryByText('Planned a week');
       return tile ? [Number(tile.closest('div')!.parentElement!.textContent!.match(/\d+(\.\d+)?/)![0])] : [];
     });
-    expect(cardPlanned.reduce((a, b) => a + b, 0)).toBeCloseTo(3.4, 5);
+    expect(cardPlanned.reduce((a, b) => a + b, 0)).toBeCloseTo(8.4, 5);
+    // The category pace is TikTok's plan, so it is not shown a second time as the usual pace.
     const tiktok = within(screen.getByTestId('strategy-platform-tiktok'));
-    expect(tiktok.queryByText('Planned a week')).toBeNull();
-    expect(tiktok.getByText('Usual pace in this category')).toBeInTheDocument();
+    expect(tiktok.getByText('Planned a week')).toBeInTheDocument();
+    expect(tiktok.queryByText('Usual pace in this category')).toBeNull();
     expect(within(screen.getByTestId('strategy-start-instagram')).getByText('a week, last 90 days')).toBeInTheDocument();
   });
 
