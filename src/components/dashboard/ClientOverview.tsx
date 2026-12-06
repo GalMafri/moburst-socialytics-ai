@@ -25,15 +25,21 @@ import { readShownInsights } from "../../../supabase/functions/_shared/reports/s
 import { actionItems, competitiveStanding, contentWeek, reportHeadline, type PostMedia, type WeekPost } from "@/lib/clientOverview";
 import { scheduledFor, type ScheduledRow } from "@/components/reports/SchedulePostModal";
 import { isStoryPost } from "@/lib/platform";
+import { useAuth } from "@/hooks/useAuth";
+import { canAct } from "@/lib/whoActs";
 
 /** Figures inside a tile wrap like the tiles do, so three never squeeze into a narrow column. */
 const FIGURES = { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 84px), 1fr))" } as const;
 
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
-export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaff: boolean }) {
+export function ClientOverview({ clientId }: { clientId: string }) {
+  // QA 2 Dec 2026, F2-02: who is looking, by role, as the calendar reads it. The items say who can act on them
+  // by the same rule (whoActs.ts); staff previewing as a client hold the client role and see what a client sees.
+  const { isClient } = useAuth();
+  const viewer = { isClient };
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ["client-overview", clientId, isStaff],
+    queryKey: ["client-overview", clientId, isClient],
     queryFn: async () => {
       // QA 22 Nov 2026: a read that did not answer is an error, so the overview keeps loading and reads
       // again (LoadRetry). Reading only `data` turned a failed read into "No monthly report yet." and
@@ -43,7 +49,7 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
       const timeZone = client?.timezone || "UTC";
       // "This week" is Monday to Sunday in the client's time zone, as on the calendar.
       const week = thisWeek(timeZone);
-      const [report, competitive, feedback, posts, media, sent, topics, nextMonthly, nextCompetitive] = await Promise.all([
+      const [report, competitive, feedback, posts, media, sent, designSetup, topics, nextMonthly, nextCompetitive] = await Promise.all([
         supabase.from("reports").select("id, report_data, date_range_start, date_range_end, created_at").eq("client_id", clientId).eq("status", "completed").order("created_at", { ascending: false }).limit(1).maybeSingle(),
         // The newest ready one, a few rows at a time: a report's data is large, and only that one is used.
         fetchNewestReadyCompetitive((from, to) => supabase.from("competitive_reports").select("id, created_at, report_data").eq("client_id", clientId).eq("status", "complete").order("created_at", { ascending: false }).order("id").range(from, to)),
@@ -55,12 +61,17 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
         readAll((from, to) => supabase.from("post_iterations").select("calendar_post_key, is_selected, is_approved, media_urls").eq("client_id", clientId).is("rejected_at", null).is("archived_at", null).not("calendar_post_key", "is", null).order("created_at", { ascending: false }).order("id").range(from, to)),
         // The posts sent to Sprout, read as the calendar reads them: a post there is past approval (F2-09).
         supabase.from("scheduled_posts").select("id, platform, post_content, status, calendar_post_key, sprout_post_id, created_at").eq("client_id", clientId),
-        // The one definition of open topics, shared with the feed page and the planner.
-        isStaff ? fetchOpenTopics(clientId).catch(() => []) : Promise.resolve([]),
+        // Whether the client's designs are set up: then the client's own users make and choose designs on the
+        // calendar too, so the design item is theirs (F2-02, whoActs.ts).
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase.from("design_brand_settings" as never) as any).select("confirmed_at").eq("client_id", clientId).maybeSingle(),
+        // The one definition of open topics, shared with the feed page and the planner. Read for those who can take
+        // a topic: the feed is staff-only.
+        canAct("topics", viewer) ? fetchOpenTopics(clientId).catch(() => []) : Promise.resolve([]),
         fetchNextRun(clientId, "monthly").catch(() => null),
         fetchNextRun(clientId, "competitive").catch(() => null),
       ]);
-      for (const read of [report, feedback, posts, sent]) if (read.error) throw read.error;
+      for (const read of [report, feedback, posts, sent, designSetup]) if (read.error) throw read.error;
       // The newest report that passed its checks: a newer held one never hides an older ready one.
       const compRow = competitive.row;
       // Read as every reader reads it: its insights where it has them, through the evidence limits (shownFields.ts).
@@ -82,7 +93,8 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
         // A run that was held back is not shown; the next one is a fact worth stating.
         firstCompetitive: firstRunSentence("competitive", nextCompetitive, timeZone, { first: !competitive.seen }),
         actions: actionItems({
-          clientId, isStaff, week, content,
+          clientId, viewer, week, content,
+          designsReady: !!designSetup.data?.confirmed_at,
           openTopics: topics.length,
           endorsedTests: fb.filter((r) => r.verdict === "up").length,
         }),
@@ -171,20 +183,27 @@ export function ClientOverview({ clientId, isStaff }: { clientId: string; isStaf
         </section>
       </StatGrid>
 
-      {/* What needs doing, linked to where it is done. */}
+      {/* What needs doing, linked to where it is done. What someone else is doing reads as a status line (F2-02). */}
       <section className="glass-inner p-inner space-y-2">
-          <p className="t-subhead">Action items</p>
+          <p className="t-subhead">{actions.length && !actions.some((a) => a.canAct) ? "In progress" : "Action items"}</p>
           {actions.length === 0 ? (
             <p className="t-secondary flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-success" aria-hidden /> Nothing needs attention right now.</p>
           ) : (
             <ul className="divide-y divide-white/[0.06]">
               {actions.map((a) => (
                 <li key={a.key}>
-                  <Link to={a.href} className="flex items-start gap-3 py-2.5 group">
-                    {a.tone === "attention" ? <CircleAlert className="h-4 w-4 mt-1 shrink-0 text-warning" /> : <Info className="h-4 w-4 mt-1 shrink-0 text-muted-foreground" />}
-                    <span className="t-body min-w-0 flex-1 break-words">{a.text}</span>
-                    <ArrowRight className="h-4 w-4 mt-1 shrink-0 opacity-50 group-hover:opacity-100" />
-                  </Link>
+                  {a.canAct && a.href ? (
+                    <Link to={a.href} className="flex items-start gap-3 py-2.5 group">
+                      {a.tone === "attention" ? <CircleAlert className="h-4 w-4 mt-1 shrink-0 text-warning" /> : <Info className="h-4 w-4 mt-1 shrink-0 text-muted-foreground" />}
+                      <span className="t-body min-w-0 flex-1 break-words">{a.text}</span>
+                      <ArrowRight className="h-4 w-4 mt-1 shrink-0 opacity-50 group-hover:opacity-100" />
+                    </Link>
+                  ) : (
+                    <p className="flex items-start gap-3 py-2.5">
+                      <Info className="h-4 w-4 mt-1 shrink-0 text-muted-foreground" aria-hidden />
+                      <span className="t-body min-w-0 flex-1 break-words">{a.text}</span>
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>

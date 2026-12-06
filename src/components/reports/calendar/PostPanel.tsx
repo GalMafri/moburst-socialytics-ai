@@ -40,6 +40,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { postCopyOf } from "@/lib/postCopy";
 import { finishIterations, type ProductionPlan } from "@/lib/creativeProduction";
+import { canAct } from "@/lib/whoActs";
 
 interface Props {
   open: boolean;
@@ -526,7 +527,8 @@ export function PostPanel({
                           tileAspect={tileAspectFor(post)}
                           filenameStub={`design-${post.platform || "post"}`}
                           onPreview={() => openPreview(tile.url, false)}
-                          onUse={isClient ? undefined : applyDesign}
+                          // Who can put an older design in use: the shared rule (QA 2 Dec 2026, F2-02, whoActs.ts).
+                          onUse={canAct("design", { isClient }, { designsReady }) ? applyDesign : undefined}
                           using={usingId === tile.iterationId}
                           feedbackLine={notYet.line === NOT_YET.feedback ? notYet.line : null}
                           onFeedback={isClient || !onFeedback ? undefined : tileFeedback}

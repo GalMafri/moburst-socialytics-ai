@@ -8,6 +8,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+// The overview reads who is looking from the role (F2-02); this one is staff.
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isClient: false, isMoburstStaff: true }) }));
 vi.mock('@/integrations/supabase/client', () => {
   const from = (table: string) => {
     const q: any = {
@@ -28,7 +30,7 @@ import { ClientOverview } from '@/components/dashboard/ClientOverview';
 
 it('does not say there is no monthly report when the reports read failed', async () => {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter><ClientOverview clientId="c1" isStaff /></MemoryRouter></QueryClientProvider>);
+    <MemoryRouter><ClientOverview clientId="c1" /></MemoryRouter></QueryClientProvider>);
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   // The read has answered (with an error) once the overview has either filled in or gone to reading again.
   await waitFor(() => expect(screen.queryByText('No monthly report yet.') ?? (warn.mock.calls.some((c) => c[0] === '[load retry]') ? true : null)).not.toBeNull());

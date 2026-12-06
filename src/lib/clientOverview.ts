@@ -11,6 +11,7 @@
 
 import { inWeek, type WeekWindow } from "@/lib/weekWindow";
 import { mondayOf, weekCountLabel } from "@/lib/calendarPosts";
+import { canAct, type Viewer, type Work } from "@/lib/whoActs";
 
 const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
@@ -131,24 +132,43 @@ export function contentWeek(posts: WeekPost[], media: PostMedia[], week: WeekWin
   };
 }
 
-export interface ActionItem { key: string; text: string; href: string; tone: "attention" | "info" }
+export interface ActionItem {
+  key: Work;
+  text: string;
+  tone: "attention" | "info";
+  /** Whether the person looking can do this (canAct). One who cannot reads it as a status line, with no link. */
+  canAct: boolean;
+  /** Where it is done, for one who can do it. */
+  href?: string;
+}
+
+const s = (n: number) => (n === 1 ? "" : "s");
 
 /**
- * What a person can act on, most urgent first: posts to approve or design,
- * and for staff the competitor topics and endorsed tests. Work the product
- * runs on its own (reports, tracking, the first analysis) is never an item:
- * it runs without anyone, so there is nothing to ask. A scheduled report that
- * does not finish runs again on its own (run-scheduled-jobs/dispatch.ts).
+ * What needs doing, most urgent first: posts to approve or design, the
+ * competitor topics and the endorsed tests. Work the product runs on its own
+ * (reports, tracking, the first analysis) is never an item: it runs without
+ * anyone, so there is nothing to ask. A scheduled report that does not finish
+ * runs again on its own (run-scheduled-jobs/dispatch.ts).
+ *
+ * QA 2 Dec 2026, F2-02: each item says who can act on it, by the rule the
+ * calendar shows its controls with (canAct, whoActs.ts). The person who can
+ * gets the to-do, linked to where it is done; one who cannot (a client, or
+ * staff previewing as one) gets the fact as a calm status line. A client was
+ * asked to approve posts on a calendar that gives them nothing to press.
  */
 export function actionItems(args: {
   clientId: string;
-  isStaff: boolean;
+  viewer: Viewer;
   week: WeekWindow;
   content: ContentWeek;
   openTopics: number;
   endorsedTests: number;
+  /** The client's design setup is confirmed, so designs are made and chosen on request (design_brand_settings). */
+  designsReady?: boolean;
 }): ActionItem[] {
-  const { clientId, isStaff, content } = args;
+  const { clientId, viewer, content } = args;
+  const can = (work: Work) => canAct(work, viewer, { designsReady: args.designsReady });
   const week = `/clients/${clientId}/calendar?week=${args.week.start}`;
   const items: ActionItem[] = [];
   if (content.unapprovedSoon.length) {
@@ -157,21 +177,29 @@ export function actionItems(args: {
     // next week, so the item opens the week of the soonest post it counts
     // (unapprovedSoon is soonest first), where that post is.
     const at = `/clients/${clientId}/calendar?week=${mondayOf(content.unapprovedSoon[0].post_date)}`;
-    items.push({ key: "approve", tone: "attention", href: at, text: `${n} post${n === 1 ? "" : "s"} going out in the next three days ${n === 1 ? "is" : "are"} not approved yet.` });
+    items.push(can("approve")
+      ? { key: "approve", canAct: true, tone: "attention", href: at, text: `${n} post${s(n)} going out in the next three days ${n === 1 ? "is" : "are"} not approved yet.` }
+      : { key: "approve", canAct: false, tone: "info", text: `${n} post${s(n)} go${n === 1 ? "es" : ""} out in the next three days; Moburst is finishing ${n === 1 ? "its" : "their"} approval.` });
   }
   if (content.withoutDesign.length) {
     const n = content.withoutDesign.length;
     // QA 2 Dec 2026, F2-01: the item counts today to Sunday, so it says "still to go this week"; it stands
     // beside the This week tile, which counts Monday to Sunday, and "this week" alone read as the same week.
-    items.push({ key: "design", tone: "attention", href: week, text: `${n} post${n === 1 ? "" : "s"} still to go this week ${n === 1 ? "has" : "have"} no design chosen yet.` });
+    items.push(can("design")
+      ? { key: "design", canAct: true, tone: "attention", href: week, text: `${n} post${s(n)} still to go this week ${n === 1 ? "has" : "have"} no design chosen yet.` }
+      : { key: "design", canAct: false, tone: "info", text: `Moburst is finishing the design${s(n)} for ${n} post${s(n)} still to go this week.` });
   }
-  if (isStaff && args.openTopics > 0) {
+  if (args.openTopics > 0) {
     const n = args.openTopics;
-    items.push({ key: "topics", tone: "info", href: `/clients/${clientId}/competitive/feed`, text: `${n} topic${n === 1 ? "" : "s"} competitors are posting about, ready for a take.` });
+    items.push(can("topics")
+      ? { key: "topics", canAct: true, tone: "info", href: `/clients/${clientId}/competitive/feed`, text: `${n} topic${s(n)} competitors are posting about, ready for a take.` }
+      : { key: "topics", canAct: false, tone: "info", text: `Moburst is reviewing ${n} topic${s(n)} competitors are posting about.` });
   }
   if (args.endorsedTests > 0) {
     const n = args.endorsedTests;
-    items.push({ key: "tests", tone: "info", href: `/clients/${clientId}/competitive/reports`, text: `${n} suggested test${n === 1 ? "" : "s"} from the competitive analysis ${n === 1 ? "is" : "are"} in the content plan.` });
+    items.push(can("tests")
+      ? { key: "tests", canAct: true, tone: "info", href: `/clients/${clientId}/competitive/reports`, text: `${n} suggested test${s(n)} from the competitive analysis ${n === 1 ? "is" : "are"} in the content plan.` }
+      : { key: "tests", canAct: false, tone: "info", text: `Moburst has added ${n} suggested test${s(n)} from the competitive analysis to the content plan.` });
   }
   return items;
 }

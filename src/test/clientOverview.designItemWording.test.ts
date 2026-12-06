@@ -13,7 +13,7 @@ describe("F2-01 design action item and the This week tile", () => {
     const days = ["2026-11-30", "2026-11-30", "2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"];
     const content = contentWeek(days.map((d, i) => post(String(i), d)), [], week);
     expect([content.planned, content.designed]).toEqual([9, 0]); // the tile: "9 posts this week", "0 designed"
-    const item = actionItems({ clientId: "c", isStaff: true, week, content, openTopics: 0, endorsedTests: 0 }).find((a) => a.key === "design")!;
+    const item = actionItems({ clientId: "c", viewer: { isClient: false }, week, content, openTopics: 0, endorsedTests: 0 }).find((a) => a.key === "design")!;
     const n = Number(/^(\d+)/.exec(item.text)![1]);
     const saysWholeWeek = /this week/.test(item.text) && !/(still to go|from today|rest of|left this week|coming days|still ahead)/i.test(item.text);
     // A sentence that says "this week" must count what the tile counts as this week: 9 posts, 0 designed.

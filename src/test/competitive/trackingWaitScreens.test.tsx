@@ -17,6 +17,8 @@ const f = vi.hoisted(() => ({
   asked: [] as string[],
 }));
 
+// The overview reads who is looking from the role (F2-02); this one is a client.
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isClient: true, isMoburstStaff: false }) }));
 vi.mock("@/lib/openTopics", () => ({ fetchOpenTopics: async () => [] }));
 vi.mock("../../../supabase/functions/_shared/reports/shownFields", () => ({ readShownInsights: async () => null }));
 vi.mock("@/components/competitive/CompetitiveSnapshot", () => ({ buildCompetitiveContext: () => ({ competitors: [], benchmark_dimensions: [] }) }));
@@ -68,7 +70,7 @@ describe("the next run a screen reads from the schedule", () => {
 });
 
 describe("a client's overview, as the client reads it", () => {
-  const mount = () => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ClientOverview clientId="c" isStaff={false} /></MemoryRouter></QueryClientProvider>);
+  const mount = () => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><ClientOverview clientId="c" /></MemoryRouter></QueryClientProvider>);
 
   it("tracked: says when the first competitive analysis runs", async () => {
     f.schedules = { competitive: { next_run_at: DEC7, last_result: null } };
