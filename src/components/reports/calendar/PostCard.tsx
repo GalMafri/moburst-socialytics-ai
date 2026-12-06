@@ -149,7 +149,7 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
               )}
             </div>
             {designing && designRequest && (
-              <span className="absolute bottom-1 inset-x-1 inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full bg-black/75 text-white t-badge !text-[11px] !leading-4">
+              <span className="absolute bottom-1 inset-x-1 inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full bg-black/75 text-white t-badge">
                 <Loader2 className="h-3 w-3 animate-spin text-[#b9e045]" aria-hidden />
                 New version
               </span>
