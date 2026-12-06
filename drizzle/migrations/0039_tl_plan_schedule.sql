@@ -1,0 +1,22 @@
+-- Thought leadership: the plan extension runs on its own (QA 6 Dec 2026, TLJ-01).
+--
+-- enqueue_tl_plan_jobs (20261130090000_thought_leadership.sql) queues a tl_plan
+-- job for every ready, active person of a client whose tab and spend are on,
+-- while spend is approved globally. Nothing scheduled it, so after the first
+-- plan a person's dates ran out about four weeks later and past-dated pieces
+-- were never set aside (that happens inside a plan run).
+--
+-- tl-plan-extend: every day at 06:05 UTC, ahead of the 06:20 drafting sweep, so
+-- the pieces a plan run adds are drafted the same morning. A daily run is safe:
+--   - a person with a tl_plan job already queued or running gets no second one
+--     (scheduled_jobs_one_open_tl_plan);
+--   - the job makes no paid call when the next four weeks hold no open date
+--     (or, for a short history, already hold its pieces): it only sets aside
+--     stale pieces and ends "No open dates in the next four weeks.";
+--   - the job checks spend, the client's tab and the person's state again.
+-- Paid only when there is a date to plan: Claude, recorded as tl.plan.
+--
+-- Additive, and safe to run twice (cron.schedule replaces a job of the same
+-- name).
+
+select cron.schedule('tl-plan-extend', '5 6 * * *', $cron$ select public.enqueue_tl_plan_jobs(); $cron$);
