@@ -133,7 +133,7 @@ function ClientTiles({ list, overview, staff, onOpen }: { list: Row[]; overview:
                 >
                   <ClientLogo client={c} size="compact" />
                   <span className="t-h4 min-w-0 flex-1 break-words">{c.name}</span>
-                  <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-medium text-primary" aria-hidden>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 text-[15px] font-medium text-primary" aria-hidden>
                     {staff ? <><UserPlus className="h-3.5 w-3.5" />Add a person</> : <>Open<ChevronRight className="h-3.5 w-3.5" /></>}
                   </span>
                 </Link>

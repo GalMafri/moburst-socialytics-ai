@@ -6,7 +6,7 @@
  * Looks and layout only: opening a piece, the dates and the statuses are what they were.
  */
 
-import { CalendarDays, FileText, Lightbulb, Loader2, MessageSquareText } from "lucide-react";
+import { CalendarDays, FileText, Lightbulb, Loader2, MessageSquareText, Quote } from "lucide-react";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { RedatePiece } from "@/components/thought-leadership/RedatePiece";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 
 /** A heading's size follows its length, so a long one fits the cover whole. */
 function coverSize(title: string): string {
-  return title.length > 110 ? "text-[16px] leading-[22px]" : title.length > 60 ? "text-[19px] leading-6" : "text-[22px] leading-7";
+  return title.length > 110 ? "text-[15px] leading-[22px]" : title.length > 60 ? "text-[18px] leading-6" : "text-[20px] leading-7";
 }
 
 /** The first line of a draft's copy, for the cover's muted line; an idea shows its angle. Nothing when it only repeats the heading. */
@@ -44,9 +44,9 @@ function Cover({ piece, title, idea, working }: { piece: TlPiece; title: string;
       data-testid="piece-cover"
     >
       {/* The graphic is clipped on its own layer, so the cover itself can grow with its text instead of cutting it. */}
-      <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[11px]" aria-hidden>
+      <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[12px]" aria-hidden>
         {quote ? (
-        <span className="pointer-events-none absolute -right-1 -top-5 select-none font-serif text-[150px] leading-none text-primary/15" data-testid="cover-graphic">&ldquo;</span>
+        <Quote className="pointer-events-none absolute -right-2 -top-2 h-28 w-28 text-primary/15" data-testid="cover-graphic" />
       ) : (
         <Icon className={cn("pointer-events-none absolute -bottom-4 -right-3 h-28 w-28", idea ? "text-info/15" : "text-primary/15")} data-testid="cover-graphic" />
       )}
@@ -62,7 +62,7 @@ function Cover({ piece, title, idea, working }: { piece: TlPiece; title: string;
           </span>
         ) : null}
         <span className={cn("line-clamp-4 break-words font-semibold tracking-[-0.5px] text-white", coverSize(title))} title={title}>{title}</span>
-        {line && <span className="line-clamp-2 break-words text-[13px] leading-[18px] text-[#9ca3af]" data-testid="cover-line">{line}</span>}
+        {line && <span className="line-clamp-2 break-words t-label" data-testid="cover-line">{line}</span>}
       </span>
     </span>
   );
