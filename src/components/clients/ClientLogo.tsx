@@ -27,7 +27,7 @@ function surfaceOf(client: ClientLogoClient): { src: string | null; background: 
 }
 
 /**
- * The one place a client's logo is drawn: a fixed square tile, the same size,
+ * The one place a client's logo is drawn: a fixed rounded-rectangle tile (64x40, 48x32 compact: wide enough for a wordmark, a square mark centres in it), the same size,
  * padding, radius and edge in every list and picker (Dec 2026 design pass), the
  * logo contained whole inside it so a wide wordmark is never cropped. The tile's
  * background is the surface the client chose for its logo (the design settings'
@@ -40,7 +40,7 @@ export function ClientLogo({ client, size = "default", className }: { client: Cl
   const compact = size === "compact";
   const tile = cn(
     "inline-flex shrink-0 items-center justify-center overflow-hidden border border-white/10",
-    compact ? "h-8 w-8 rounded-[8px] p-1" : "h-10 w-10 rounded-[12px] p-1.5",
+    compact ? "h-8 w-12 rounded-[8px] p-1" : "h-10 w-16 rounded-[12px] p-1.5",
     className,
   );
   if (src) {

@@ -16,7 +16,7 @@ describe("a client's logo", () => {
     expect(img.getAttribute("src")).toBe("https://example.com/logo.png");
     expect(img.className).toContain("object-contain");
     expect(img.className).not.toContain("object-cover");
-    // Contained whole inside a fixed square tile: a wordmark keeps its shape.
+    // Contained whole inside a fixed 64x40 tile: a wordmark keeps its shape.
     expect(img.className).toContain("h-full");
     expect(img.className).toContain("w-full");
     expect(img.parentElement!.hasAttribute("data-logo-tile")).toBe(true);
@@ -53,9 +53,9 @@ describe("a client's logo", () => {
     const tile = img.parentElement as HTMLElement;
     expect(tile.style.backgroundColor).toBe("rgb(255, 255, 255)");
     expect(img.className).toContain("object-contain");
-    // The same fixed square as a logo with no surface.
+    // The same fixed tile as a logo with no surface.
     expect(tile.className).toContain("h-10");
-    expect(tile.className).toContain("w-10");
+    expect(tile.className).toContain("w-16");
   });
 
   it("falls back to the client's logo_url on that surface when no copy is stored, and reads a one-item list of settings", () => {
@@ -74,7 +74,7 @@ describe("a client's logo", () => {
     const { container } = render(<ClientLogo client={{ name: "Moburst", logo_url: "https://example.com/m.png" }} size="compact" />);
     const compact = container.querySelector("[data-logo-tile]")!;
     expect(compact.className).toContain("h-8");
-    expect(compact.className).toContain("w-8");
+    expect(compact.className).toContain("w-12");
     const clients = [{ id: "a", name: "Twos", logo_url: "https://example.com/black.svg", design_brand_settings: { logo_path: "a/logo.png", background: "#FFFFFF" } }];
     const picker = render(<ClientPicker clients={clients} selectedId="a" onSelect={() => {}} search="" onSearch={() => {}} />);
     const img = picker.container.querySelector("img")!;
@@ -82,13 +82,13 @@ describe("a client's logo", () => {
     expect((img.parentElement as HTMLElement).style.backgroundColor).toBe("rgb(255, 255, 255)");
     expect(img.className).toContain("object-contain");
     expect(img.parentElement!.className).toContain("h-10");
-    expect(img.parentElement!.className).toContain("w-10");
+    expect(img.parentElement!.className).toContain("w-16");
   });
 
   it("the letter avatar is the same tile as a logo: same size, radius and edge", () => {
     const withLogo = render(<ClientLogo client={{ name: "Moburst", logo_url: "https://example.com/m.png" }} />).container.querySelector("[data-logo-tile]")!;
     const letters = render(<ClientLogo client={{ name: "Moburst", logo_url: null }} />).container.querySelector("[data-logo-tile]")!;
-    for (const cls of ["h-10", "w-10", "rounded-[12px]", "border-white/10"]) {
+    for (const cls of ["h-10", "w-16", "rounded-[12px]", "border-white/10"]) {
       expect(withLogo.className).toContain(cls);
       expect(letters.className).toContain(cls);
     }
