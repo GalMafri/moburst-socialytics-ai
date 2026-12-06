@@ -125,7 +125,7 @@ const PILLAR_SOURCES: Record<string, string> = {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
-interface SproutProfile { id: string | number; name?: string; native_name?: string; network_type?: string; network_display?: string; native_link?: string; missing?: boolean; declined?: { brand?: string; declined_at?: string } | null }
+interface SproutProfile { id: string | number; name?: string; native_name?: string; network_type?: string; network_display?: string; native_link?: string; missing?: boolean; declined?: { brand?: string; declined_at?: string } | null; held_by?: { client_id: string; client_name: string } | null }
 
 /** Where a value came from, in an info icon beside its label; nothing when nobody set it yet. `about` names the icon ("About the time zone"). */
 function Origin({ about, children }: { about: string; children: React.ReactNode }) {
@@ -177,6 +177,8 @@ export default function ClientSetup() {
   // or only the Sprout accounts when the client's details were written first
   // (QA 22 Nov 2026: a partial save was told as nothing saved).
   const [notSaved, setNotSaved] = useState<"all" | "accounts" | null>(null);
+  // QA 2 Dec 2026, F1-10: the database's reason when it refused an account another client uses (it names that client).
+  const [accountsRefused, setAccountsRefused] = useState<string | null>(null);
   // QA 2 Dec 2026, F1-02: a new client the database refused because its brand
   // is already a client (clients_one_per_brand). The refusal would only come
   // again, so Save stays off for that name and website, and the page says
@@ -300,6 +302,7 @@ export default function ClientSetup() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       setNotSaved(null);
+      setAccountsRefused(null);
       setRefused(null);
       // QA 22 Nov 2026: what this save sends, read once. The form can change
       // while the save is on its way; those later edits are not part of it
@@ -393,6 +396,9 @@ export default function ClientSetup() {
       }
       console.warn("[client setup] not saved yet", err);
       setNotSaved(e?.part === "accounts" ? "accounts" : "all");
+      // One Sprout account belongs to one client: a refusal says which client uses the account, in the database's words.
+      const cause = (err as { cause?: { code?: string; message?: string } }).cause;
+      setAccountsRefused(e?.part === "accounts" && cause?.code === "23505" && cause.message ? cause.message : null);
     },
   });
 
@@ -479,7 +485,7 @@ export default function ClientSetup() {
                 : <>Not saved. {refusedNow.message || "This brand is already a client."}</>}
             </p>
           )}
-          {notSaved === "accounts" && <p role="status" className="t-label">The client details are saved. The Sprout account changes are kept here and are not saved yet.</p>}
+          {notSaved === "accounts" && <p role="status" className="t-label">The client details are saved.{accountsRefused ? ` ${accountsRefused}` : ""} The Sprout account changes are kept here and are not saved yet.</p>}
           {notRelearned && !notSaved && <p role="status" className="t-label">Saved. The design style is not set to be learned again from the new references yet.</p>}
         </>
       ) : undefined}
@@ -684,6 +690,7 @@ export default function ClientSetup() {
             >
                 {clientId ? (
                   <SproutProfileSelector
+                    clientId={clientId}
                     assigned={assignedProfiles ?? null}
                     parked={parkedProfiles ?? []}
                     selected={selectedProfiles}
@@ -1051,7 +1058,9 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
  * a minute later when it does not come back; the assigned accounts show
  * either way.
  */
-function SproutProfileSelector({ assigned, parked, selected, onChange }: {
+function SproutProfileSelector({ clientId, assigned, parked, selected, onChange }: {
+  /** This client: an account another client holds is shown as used by it and not offered. */
+  clientId: string;
   assigned: Row[] | null;
   /** The client's accounts that are not used (src/lib/parkedAccounts.ts). */
   parked: ParkedAccount[];
@@ -1086,7 +1095,14 @@ function SproutProfileSelector({ assigned, parked, selected, onChange }: {
   });
   const current = selected ?? fromAssigned;
   const isSelected = (p: SproutProfile) => current.some((s) => String(s.id) === String(p.id));
-  const toggleProfile = (p: SproutProfile) => onChange(isSelected(p) ? current.filter((s) => String(s.id) !== String(p.id)) : [...current, p]);
+  // QA 2 Dec 2026, F1-10: one Sprout account belongs to one client. An account another client holds
+  // (sprout-profiles' held_by) is shown as used by that client and is not offered; the database refuses it too.
+  const usedBy = (p: SproutProfile) => (p.held_by && String(p.held_by.client_id) !== String(clientId) ? p.held_by.client_name : null);
+  const offered = (p: SproutProfile) => isSelected(p) || !usedBy(p);
+  const toggleProfile = (p: SproutProfile) => {
+    if (!offered(p)) return;
+    onChange(isSelected(p) ? current.filter((s) => String(s.id) !== String(p.id)) : [...current, p]);
+  };
   // An account that is not used, until a person adds it back: then it is one of the selected accounts, saved with the page.
   const notUsed = parked.filter((a) => !current.some((s) => String(s.id) === String(a.sprout_profile_id)));
   const addBack = (a: ParkedAccount) => {
@@ -1137,16 +1153,18 @@ function SproutProfileSelector({ assigned, parked, selected, onChange }: {
           <div className="max-h-96 overflow-y-auto space-y-1.5 pr-1">
             {filtered.map((profile) => {
               const on = isSelected(profile);
+              const holder = usedBy(profile);
               return (
                 <div key={String(profile.id)}
-                  className={`glass-inner flex items-center gap-3 px-3 py-2.5 cursor-pointer ${on ? "is-selected" : ""}`}
+                  className={`glass-inner flex items-center gap-3 px-3 py-2.5 ${offered(profile) ? "cursor-pointer" : ""} ${on ? "is-selected" : ""}`}
                   onClick={() => toggleProfile(profile)}>
-                  <Checkbox checked={on} onCheckedChange={() => toggleProfile(profile)} aria-label={`Assign ${profile.name}`} />
+                  <Checkbox checked={on} disabled={!offered(profile)} onCheckedChange={() => toggleProfile(profile)} aria-label={`Assign ${profile.name}`} />
                   <div className="flex-1 min-w-0">
                     <span className="font-medium t-body">{profile.name}</span>
                     {profile.native_name && <span className="t-label ml-1.5">@{profile.native_name}</span>}
                     {/* A brand a person chose not to add as a client (sprout_brand_declines); a person may still assign it here. */}
                     {profile.declined && <span className="t-label block">{declinedBrandLine(profile.declined)}</span>}
+                    {holder && <span className="t-label block">Used by {holder}</span>}
                   </div>
                   <Badge variant={on ? "default" : "secondary"} className="shrink-0 gap-1">
                     <PlatformIcon platform={profile.network_type || profile.network_display} className="h-3 w-3" /> {platformName(profile.network_type || profile.network_display)}
