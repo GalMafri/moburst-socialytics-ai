@@ -77,6 +77,8 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const id = React.useId();
     // A press that returns its promise (an async handler) shows its own busy state until it settles.
     const [running, setRunning] = React.useState(false);
+    // The reason's tooltip is always controlled, so a button that turns from held to ready never switches modes.
+    const [tipOpen, setTipOpen] = React.useState(false);
     const mounted = React.useRef(true);
     React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
     const isBusy = busy || running;
@@ -119,7 +121,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     if (why === undefined || asChild) return button;
     return (
       <TooltipProvider delayDuration={150}>
-        <Tooltip open={saying ? undefined : false}>
+        <Tooltip open={saying && tipOpen} onOpenChange={setTipOpen}>
           <TooltipTrigger asChild>
             {/* A turned-off button takes no pointer or focus, so its wrapper carries the tooltip. */}
             <span tabIndex={saying ? 0 : undefined} className={saying ? cn("inline-flex rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", wrapperClasses(className)) : "contents"}>
