@@ -3,7 +3,7 @@
 // F1-10). The accounts step never assigns an account another client holds:
 // it reads who holds each account first, and when another client takes one
 // between that read and the write, the database refuses it
-// (20261202161000_sprout_profile_one_client.sql). That account is then left
+// (20261206090000_sprout_profile_one_client.sql). That account is then left
 // to the client that holds it, listed with why, and the client's other
 // matched accounts are still assigned: the step does not fail over it.
 import { afterEach, describe, expect, it } from "vitest";

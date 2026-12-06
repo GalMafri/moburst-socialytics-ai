@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 20261202161000_sprout_profile_one_client.sql, applied twice to PGlite. One
+// 20261206090000_sprout_profile_one_client.sql, applied twice to PGlite. One
 // Sprout account belongs to one client (owner, 2 Dec 2026; QA 2 Dec 2026,
 // F1-10): Client setup let staff assign an account another client held, and
 // both clients then read and published to it. An account is held by a client
@@ -14,7 +14,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
 
-const migration = readFileSync(join(functionsDir, "..", "migrations", "20261202161000_sprout_profile_one_client.sql"), "utf8");
+const migration = readFileSync(join(functionsDir, "..", "migrations", "20261206090000_sprout_profile_one_client.sql"), "utf8");
 
 const SETUP = `
 create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;

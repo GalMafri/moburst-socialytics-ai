@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Which client holds each Sprout account, as sprout-profiles answers it to
 // Client setup (QA 2 Dec 2026, F1-10). One Sprout account belongs to one
-// client (20261202161000_sprout_profile_one_client.sql): the list says who
+// client (20261206090000_sprout_profile_one_client.sql): the list says who
 // holds each account, so the page shows it as used by that client and does
 // not offer it to another. An account is held while its row is in use or
 // parked by the one-account-per-network rule; a row a person switched off,

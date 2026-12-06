@@ -1,7 +1,7 @@
 // Which client holds each Sprout account (QA 2 Dec 2026, F1-10).
 //
 // One Sprout account belongs to one client (owner, 2 Dec 2026; the database
-// rule is 20261202161000_sprout_profile_one_client.sql). Client setup offered
+// rule is 20261206090000_sprout_profile_one_client.sql). Client setup offered
 // every account on the agency's Sprout account with no word of who had it, so
 // staff could give a client an account another client used. sprout-profiles
 // now says, per account, which client holds it, and the page shows "Used by"

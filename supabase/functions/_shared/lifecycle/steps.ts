@@ -1554,7 +1554,7 @@ export const STEPS: Record<string, StepDef> = {
         const write = (rows: ReturnType<typeof rowOf>[]) => db.from("sprout_profiles").upsert(rows, { onConflict: "client_id,sprout_profile_id", ignoreDuplicates: true });
         const { error: insertError } = await write(matches.map(rowOf));
         // QA 2 Dec 2026, F1-10: one Sprout account belongs to one client. An account another client took after the
-        // read above is refused by the database (20261202161000_sprout_profile_one_client.sql, its reason names that
+        // read above is refused by the database (20261206090000_sprout_profile_one_client.sql, its reason names that
         // client): it is left to that client and listed, and the client's other accounts are written one by one.
         if (insertError?.code === "23505") {
           const kept: ProfileMatch[] = [];
