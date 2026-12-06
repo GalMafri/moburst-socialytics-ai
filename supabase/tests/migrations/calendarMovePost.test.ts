@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 20261202160000_calendar_move_post_with_story.sql, applied twice to PGlite
+// 20261206120000_calendar_move_post_with_story.sql, applied twice to PGlite
 // over the calendar table. Moving a post moves its Story to the same date, so
 // the Story is posted on the post's new day and the post keeps its "Story"
 // chip in another week; moving a Story alone moves only the Story.
@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
 import { weekBoard, type CalendarPostRow } from "../../../src/lib/calendarPosts";
 
-const migration = readFileSync(join(functionsDir, "..", "migrations", "20261202160000_calendar_move_post_with_story.sql"), "utf8");
+const migration = readFileSync(join(functionsDir, "..", "migrations", "20261206120000_calendar_move_post_with_story.sql"), "utf8");
 const C = "00000000-0000-4000-8000-0000000000c1";
 const C2 = "00000000-0000-4000-8000-0000000000c2";
 const P1 = "00000000-0000-4000-8000-000000000001";

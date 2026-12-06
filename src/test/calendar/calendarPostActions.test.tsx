@@ -3,7 +3,7 @@
 // post, its Story and their designs (20261113100720_calendar_delete_post.sql);
 // the button never deletes the table's row itself. Moving it is one server
 // function too, which takes its Story to the new date with it
-// (20261202160000_calendar_move_post_with_story.sql; QA 2 Dec 2026, C1-05).
+// (20261206120000_calendar_move_post_with_story.sql; QA 2 Dec 2026, C1-05).
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";

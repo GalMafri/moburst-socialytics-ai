@@ -1,4 +1,4 @@
--- supabase/migrations/20261202160000_calendar_move_post_with_story.sql
+-- supabase/migrations/20261206120000_calendar_move_post_with_story.sql
 --
 -- QA 2 Dec 2026, C1-05. Move in a post's panel changed only the post's row
 -- (an update of calendar_posts from the browser). Its Story (the post whose
