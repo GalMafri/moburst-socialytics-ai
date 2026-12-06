@@ -144,7 +144,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   // A thin history gets fewer pieces (THIN_PIECES in the window, spread out), never dates filled with company pages.
   const thin = postCount < THIN_POSTS;
   const open = openSlots(person, mine, now);
-  const slots = thin ? spreadSlots(open, THIN_PIECES - piecesInWindow(mine, now)) : open;
+  const slots = thin ? spreadSlots(open, THIN_PIECES - piecesInWindow(mine, now), mine.filter((p) => p.status !== "discarded" && !p.date_passed && p.planned_for).map((p) => String(p.planned_for))) : open;
   if (!slots.length) {
     const reason = thin && open.length ? `A short history: the next four weeks already hold ${THIN_PIECES} pieces.` : "No open dates in the next four weeks.";
     return { status: "done", reason, result: { slots: 0, written: 0, date_passed: passed, thin, headed }, payload: base };
