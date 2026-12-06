@@ -81,7 +81,7 @@ export function buildImagePrompt(input: BuildImagePromptInput): string {
       "Create ONE polished social graphic matching the attached client social-post references. They define visual design, not content to copy.",
       `THE ONLY VISIBLE TEXT, reproduce exactly in sentence case: "${headline}". Break into balanced lines, large and legible. No other words, caption, CTA, labels, statistics or microcopy.`,
       "Deliver the artwork edge-to-edge, never a preview of a post inside a frame. Do not render any platform name, format label, title bar or outer mat.",
-      "Build the composition around this headline and one restrained visual metaphor for its meaning. Do not render a literal dashboard, scorecard, phone, product interface or fabricated performance chart. Do not use stock portraits unless this post identifies that person. Avoid generic growth arrows and scattered decorative gems. Give the headline generous breathing room.",
+      "Build the composition around this headline and one restrained visual metaphor for its meaning. Do not render a literal dashboard, scorecard or fabricated performance chart. Do not use stock portraits unless this post identifies that person. Avoid generic growth arrows and scattered decorative gems. Give the headline generous breathing room.",
       stripHex(compactGuide),
       correction ? stripHex(correction) : "",
       "Use the reference typography, contrast, spacing, background treatment and text containers. Follow recurring patterns; do not copy campaign props or text from a reference. A frosted headline card is allowed when present in the references. Keep the focal point clear and the composition uncluttered.",
@@ -224,8 +224,8 @@ export function buildImagePrompt(input: BuildImagePromptInput): string {
       ...(never
         ? [never.split(/(?<=[.!?])\s+/).filter((sentence) => !/\b(logo|lockup|monogram|watermark)\b/i.test(sentence)).join(" ").trim()]
         : []),
-      "Never draw interface furniture: no search bars, input fields, empty button-shaped rectangles, phone or app frames, tab bars, icon rows or placeholder blocks. " +
-        "A post is a picture, not a screenshot of an app.",
+      // 6 Dec 2026: naming search bars, buttons and icon rows here made the image model draw them. Said as what the post is.
+      "A post is one picture that fills the whole frame edge to edge, like a printed poster: the area kept for type is a flat field of the brand's colour.",
       "Never fill the canvas with a grid of small panels or a collage of scenes. Exactly ONE photograph or one subject in the image zone: " +
         "not two side by side, not a 2x2 of stock shots, not a strip of thumbnails. If several ideas are in the brief, pick the single strongest and drop the rest.",
       "Never depict what the creative direction describes if it is on this list: keep its subject, drop its setting, lighting, mood and styling, and re-stage the subject the way this brand shoots.",

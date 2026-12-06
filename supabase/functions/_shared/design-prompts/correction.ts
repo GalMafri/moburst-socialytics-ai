@@ -74,8 +74,8 @@ export function correctionFor(
 
   if (v.off_brand) {
     notes.push(
-      "The previous attempt broke the brand's own rules, drew interface furniture, left a blank placeholder rectangle, or tiled several photographs. " +
-        "Draw NO search bars, input fields, empty button shapes, phone or app frames, tab bars or blank rectangles, and use exactly ONE photograph: " +
+      "The previous attempt broke the brand's own rules, framed the picture like a page, left an empty rectangle, or tiled several photographs. " +
+        "Make the whole frame one picture, edge to edge, like a printed poster, and use exactly ONE photograph: " +
         "the area kept for type is a flat field of the brand's colour and nothing else. " +
         (avoid
           ? `And obey these rules exactly: ${avoid.slice(0, 600)}`

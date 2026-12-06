@@ -134,7 +134,7 @@ describe("the frame fits the kind", () => {
     expect(cover.aspect).toBe("16:9");
     expect(cover.safe.top).toBeGreaterThan(SPEC.safe.top);
     const out = buildPersonImagePrompt({ ...base, kind: "article", spec: cover, synthesis: GILAD });
-    expect(out).toMatch(/cover of a LinkedIn article/);
+    expect(out).toMatch(/cover of an article/);
     expect(out).toMatch(/small thumbnail/);
   });
 });
