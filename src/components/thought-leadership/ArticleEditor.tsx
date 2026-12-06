@@ -112,7 +112,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[1100px] flex-col gap-section" data-testid="article-workspace">
-      <div role="group" aria-label="Piece actions" className="sticky top-0 z-10 -mx-2 -mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 bg-[rgb(10,11,15)] px-2 py-2">
+      <div role="group" aria-label="Piece actions" className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center gap-x-3 gap-y-2 bg-[rgb(10,11,15)] px-2 pb-2 pt-section">
         <StatusBadge tone={pieceStatusTone(underWay && idea ? "drafting" : piece.status)}>{pieceStatusLabel(underWay && idea ? "drafting" : piece.status, firstName(person.full_name))}</StatusBadge>
         <span className="flex-1" />
         {editing ? (

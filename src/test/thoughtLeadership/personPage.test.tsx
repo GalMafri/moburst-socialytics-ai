@@ -271,6 +271,10 @@ describe("a person's page", () => {
     await screen.findByRole("region", { name: "Figures" });
     fireEvent.click(within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("Why we stopped A/B testing onboarding").closest("button")!);
     expect(await screen.findByRole("article", { name: "LinkedIn preview" })).toBeInTheDocument();
+    // The scroll area has no top padding of its own, so the sticky actions bar sits flush at its top (6 Dec 2026).
+    const scroll = screen.getByTestId("piece-scroll");
+    expect(scroll.className).toMatch(/overflow-y-auto/);
+    expect(scroll.className).not.toMatch(/\b(py|pt)-/);
   });
 
   it("hides the paid buttons quietly while spend is off, and keeps the rest", async () => {

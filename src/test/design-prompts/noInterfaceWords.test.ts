@@ -14,6 +14,12 @@ import { NEUTRAL_PERSON_STYLE, NO_PEOPLE_RULE } from "../../../supabase/function
 
 const UI_WORDS = /\binterface|search bar|input field|tab bar|icon (row|column)|\bbuttons?\b|screenshot|app frame|reply bar|profile name|duration badge|\bnavigation\b|\bnav bar\b|\btoolbar\b|\bbrowser\b/i;
 
+// 6 Dec 2026, the remake of the same image: the prompt then said "with generous margins" and "like a printed poster",
+// and the picture came back inside a white border. No prompt names a margin, border, poster or the platform; each places
+// the subject by distance from the sides and says the scene fills the picture.
+const BAND_WORDS = /\bmargins?\b|\bborders?\b|\bposter\b|\bpage\b|passe-?partout|\bmat(te)?\b|\bwhite edge/i;
+const PLATFORMS = /linkedin|instagram|facebook|tiktok|youtube|pinterest|twitter|\bX post\b|stories|reels|shorts/i;
+
 const SURFACES: Array<[string | null, string | null]> = [
   ["LinkedIn", "Single Image"], ["LinkedIn", "article"], ["LinkedIn", "Carousel"], ["Instagram", "Single Image"], ["Instagram", "Story"],
   ["Facebook", "Story"], ["Instagram", "Reel/Video"], ["TikTok", "Video"], ["YouTube", "Video"], ["YouTube", "Thumbnail"], ["Pinterest", "Pin"],
@@ -22,7 +28,12 @@ const SURFACES: Array<[string | null, string | null]> = [
 
 describe("no image prompt names an interface or its parts", () => {
   it.each(SURFACES)("the frame note for %s %s", (platform, format) => {
-    expect(platformDesignSpec(platform, format).note).not.toMatch(UI_WORDS);
+    const { note } = platformDesignSpec(platform, format);
+    expect(note).not.toMatch(UI_WORDS);
+    expect(note).not.toMatch(BAND_WORDS);
+    expect(note).not.toMatch(PLATFORMS);
+    expect(note).toMatch(/Place the hero subject .* at least \d+% below the top/);
+    expect(note).toMatch(/fill the whole picture right up to all four sides/);
   });
 
   it("a person's image, with no look and with a learned look, for a post and an article", () => {
@@ -31,9 +42,12 @@ describe("no image prompt names an interface or its parts", () => {
         const out = buildPersonImagePrompt({ concept: "Design the image of a post. Topic: transit. Its point: time is a kind of affordability.", kind, headline: "Time is affordability", synthesis, layout: "Centre the one subject.", spec: platformDesignSpec("linkedin", kind === "article" ? "article" : "single_image") });
         expect(out).not.toMatch(UI_WORDS);
         expect(out).not.toMatch(/linkedin/i);
+        expect(out.split("## The idea")[0]).not.toMatch(BAND_WORDS);
+        expect(out).toMatch(/at least \d+% below the top/);
       }
     }
     for (const rule of [...STANDING_NEVER, NEUTRAL_PERSON_STYLE, NO_PEOPLE_RULE]) expect(rule).not.toMatch(UI_WORDS);
+    for (const rule of STANDING_NEVER) expect(rule).not.toMatch(BAND_WORDS);
   });
 
   it("a company post image with a strong brand", () => {
@@ -50,12 +64,14 @@ describe("no image prompt names an interface or its parts", () => {
 
   it("the retry correction after an off-brand image", () => {
     expect(correctionFor({ off_brand: true } as never, {})).not.toMatch(UI_WORDS);
+    expect(correctionFor({ off_brand: true } as never, {})).not.toMatch(BAND_WORDS);
   });
 
   it("the reference creative's frame and video prompts", () => {
     const frames = Array.from({ length: 3 }, (_, i) => ({ headline: `Message ${i}`, subject: `Subject ${i}`, composition: `Composition ${i}`, action: `Movement ${i}`, reference_indices: [i, (i + 1) % 3], layout: { reference_index: i, headline_position: ["top", "left", "center"][i], subject_position: ["bottom", "right", "background"][i], logo_position: "top-center" } }));
     const plan = parseCreativePlan({ brand_system: "A measured brand system", frames, logo: { reference_index: 0, x: 0.1, y: 0.1, width: 0.2, height: 0.06 }, caption_style: { color: "#ffffff", surface: "#101820", font_weight: 400 } }, 3, 3, true);
     expect(creativeImagePrompt(plan, 0, "", platformDesignSpec("Instagram", "Single Image"))).not.toMatch(UI_WORDS);
+    expect(creativeImagePrompt(plan, 0, "", platformDesignSpec("Instagram", "Single Image"))).not.toMatch(BAND_WORDS);
     expect(creativeVideoPrompt(plan)).not.toMatch(UI_WORDS);
   });
 });

@@ -393,7 +393,8 @@ export default function ThoughtLeadershipPerson() {
                 <DialogTitle className="t-h3 mt-1 line-clamp-2 break-words !leading-[24px]">{pieceHeadline(open)}</DialogTitle>
                 <DialogDescription className="sr-only">{`The ${open.kind === "article" ? "article" : "post"} as it will look, with what can be done with it.`}</DialogDescription>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto px-inner py-section sm:px-section">
+              {/* No top padding here: the actions bar carries it, so the bar sticks at the very top and no text shows above it (6 Dec 2026). */}
+              <div className="min-h-0 flex-1 overflow-y-auto px-inner pb-section sm:px-section" data-testid="piece-scroll">
                 {open.kind === "article"
                   ? <ArticleEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} />
                   : <PieceEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} />}
