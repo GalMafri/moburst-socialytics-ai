@@ -15,7 +15,7 @@
  */
 
 import { useState } from "react";
-import { ExternalLink, Globe, Lightbulb, Loader2, MessageSquare, Pencil, Repeat2, Send, ThumbsUp } from "lucide-react";
+import { BadgeCheck, CalendarDays, Clock, ExternalLink, Globe, Hash, Lightbulb, Loader2, MessageSquare, Pencil, Repeat2, Send, Target, ThumbsUp, type LucideIcon } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -94,7 +94,24 @@ function linkLabel(title: string | null, url: string, shown: string | null): str
 /** Longest quote shown in the rail; a longer one is summed up by its claim. */
 const QUOTE_MAX = 240;
 
-/** Why the piece exists, in short lines: angle, why now, topic, date and the proof it rests on. Nothing is said twice. */
+/** One fact about the piece as a tile: an icon, a short name, what it says, and anything that goes with it. */
+function ContextTile({ icon: Icon, label, extra, accent = false, children }: { icon: LucideIcon; label: string; extra?: React.ReactNode; accent?: boolean; children: React.ReactNode }) {
+  return (
+    <div className={cn("glass-inner min-w-0 space-y-2 p-3", accent && "border-[rgba(185,224,69,0.35)]")} role="group" aria-label={label}>
+      <p className="t-subhead flex items-center gap-2">
+        <span className={cn("flex h-6 w-6 shrink-0 items-center justify-center rounded-[8px]", accent ? "bg-primary/15 text-primary" : "bg-[rgba(255,255,255,0.06)] text-muted-foreground")}><Icon className="h-3.5 w-3.5" aria-hidden /></span>
+        {label}{extra}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Why the piece exists, as tiles (6 Dec 2026, owner: "a wall of text"): the topic and the date as chips, then the
+ * angle (accented), why now, the proof and the person's own post it builds on, each a small tile with an icon.
+ * Every line is shown whole; nothing is said twice.
+ */
 export function PieceContext({ piece, proof, ownPost = null, who, angleShown = false }: { piece: TlPiece; proof: EditorProps["proof"]; ownPost?: TlOwnPost | null; who: string; angleShown?: boolean }) {
   const snap = snapshotOf(piece);
   const link = snap?.url ?? proof?.url ?? null;
@@ -103,55 +120,52 @@ export function PieceContext({ piece, proof, ownPost = null, who, angleShown = f
   const whyNow = piece.why_now && !sameText(piece.why_now, angle ?? headline) ? piece.why_now : null;
   // The proof in one or two lines: its quote when short, else what it shows. A quote can be a whole post (2 Dec 2026).
   const first = (snap?.facts ?? [])[0];
-  const fact = first?.quote && first.quote.length <= QUOTE_MAX ? `"${first.quote}"` : first?.claim || null;
+  const quoted = !!(first?.quote && first.quote.length <= QUOTE_MAX);
+  const fact = quoted ? `"${first!.quote}"` : first?.claim || null;
   // A piece built on the person's own post names that post: when, how it opens, and where it is.
   const own = piece.proof_kind === "own_post" && ownPost ? ownPost : null;
   const opening = own ? postOpening(own.text) : "";
   const ownLabel = own ? (own.published_at ? `${who}'s post, ${shortDate(own.published_at.slice(0, 10))}` : `${who}'s post`) : "";
+  const chip = "inline-flex max-w-full items-center gap-1.5 break-words rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.05)] px-2.5 py-1 t-label !text-white";
   return (
-    <section aria-label="Why this piece" className="min-w-0 space-y-4">
+    <section aria-label="Why this piece" className="min-w-0 space-y-3">
       <h3 className="t-subhead">Why this piece</h3>
-      <dl className="min-w-0 divide-y divide-[rgba(255,255,255,0.06)]">
-        {angle && <SummaryRow label="Angle" text={angle} />}
-        {whyNow && <SummaryRow label="Why now" text={whyNow} />}
-        {piece.topic && (
-          <div className="min-w-0 space-y-1 py-2.5">
-            <dt className="t-subhead">Topic</dt>
-            <dd><span className="inline-flex max-w-full break-words rounded-[12px] bg-[rgba(255,255,255,0.06)] px-3 py-0.5 t-label !text-white">{piece.topic}</span></dd>
-          </div>
-        )}
-        {piece.planned_for && (
-          <div className="min-w-0 space-y-0.5 py-2.5">
-            <dt className="t-subhead">Planned for</dt>
-            <dd className="t-body">{shortDate(piece.planned_for)}</dd>
-          </div>
-        )}
-      </dl>
-      {(snap || proof) && (
-        <div className="space-y-2">
-          <h3 className="t-subhead flex items-center gap-2">Proof{proof?.outside_domain && <OutsideSource />}</h3>
-          <div className="glass-inner space-y-2 p-3">
-            {fact && <SummaryRow label="What it shows" text={fact} />}
-            {link && (
-              <a href={link} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
-                {linkLabel(snap?.title || proof?.title || null, link, fact)}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
-              </a>
-            )}
-          </div>
+      {(piece.topic || piece.planned_for) && (
+        <div className="flex flex-wrap gap-1.5">
+          {piece.topic && <span className={chip} title="Topic"><Hash className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden /><span className="sr-only">Topic: </span><span>{piece.topic}</span></span>}
+          {piece.planned_for && <span className={chip} title="Planned for"><CalendarDays className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden /><span className="sr-only">Planned for </span>{shortDate(piece.planned_for)}</span>}
         </div>
       )}
+      {angle && (
+        <ContextTile icon={Target} label="Angle" accent>
+          <p className="t-body break-words !text-white" data-testid="summary-Angle">{angle}</p>
+        </ContextTile>
+      )}
+      {whyNow && (
+        <ContextTile icon={Clock} label="Why now">
+          <p className="t-body break-words" data-testid="summary-Why now">{whyNow}</p>
+        </ContextTile>
+      )}
+      {(snap || proof) && (
+        <ContextTile icon={BadgeCheck} label="Proof" extra={proof?.outside_domain ? <OutsideSource /> : undefined}>
+          {fact && <p className={cn("t-body break-words", quoted && "border-l-2 border-primary/60 pl-3 italic")} data-testid="summary-What it shows">{fact}</p>}
+          {link && (
+            <a href={link} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
+              {linkLabel(snap?.title || proof?.title || null, link, fact)}<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+            </a>
+          )}
+        </ContextTile>
+      )}
       {own && (opening || own.url) && (
-        <div className="space-y-2">
-          <h3 className="t-subhead">Builds on</h3>
-          <div className="glass-inner space-y-2 p-3">
-            {opening && <SummaryRow label={ownLabel} text={opening} />}
-            {own.url && (
-              <a href={own.url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
-                See the post<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
-              </a>
-            )}
-          </div>
-        </div>
+        <ContextTile icon={Repeat2} label="Builds on">
+          <p className="t-label">{ownLabel}</p>
+          {opening && <p className="t-body break-words border-l-2 border-[rgba(255,255,255,0.12)] pl-3 italic" data-testid={`summary-${ownLabel}`}>{opening}</p>}
+          {own.url && (
+            <a href={own.url} target="_blank" rel="noopener noreferrer" className="t-link inline-flex max-w-full items-center gap-1 break-words">
+              See the post<ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+            </a>
+          )}
+        </ContextTile>
       )}
     </section>
   );

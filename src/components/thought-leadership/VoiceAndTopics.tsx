@@ -2,16 +2,18 @@
  * What was learned about a person (spec 7, "Voice and topics"): how they
  * write, what performs as figures, the topics as pills with their pin and
  * drop controls inside, the cadence, Auto-draft and the look of their images.
- * Each section is one card with its title inside; the writing traits and the
- * graphic style are label and value rows shown in full. Every correction is
+ * Each section is one card with its title inside. The summary is said whole; the
+ * writing traits and the graphic style are tiles (6 Dec 2026, owner: "a wall of
+ * text"): quoted examples as chips, a range as a figure, the rest as short points. Every correction is
  * kept on the person and survives a re-read. A new topic past the 30 the
  * server keeps is held, with the reason, instead of being refused.
  */
 
 import { useState } from "react";
-import { Pin, PinOff, TrendingUp, Undo2, X } from "lucide-react";
+import { Image as ImageIcon, LayoutGrid, ListTree, Palette, PenLine, Pin, PinOff, Quote, Ruler, Smile, Sparkles, TrendingUp, Undo2, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { InsightCard, extractMetrics } from "@/components/ui/insight-card";
+import { extractMetrics } from "@/components/ui/insight-card";
+import { traitParts } from "@/lib/traitParts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Section } from "@/components/ui/section";
@@ -40,6 +42,7 @@ const TOPIC_TONE: Record<string, string> = {
   learned: "border-white/10 bg-[rgba(255,255,255,0.04)]",
 };
 const LOOK: Array<[string, string]> = [["imagery_style", "Imagery"], ["color_usage", "Color"], ["composition_patterns", "Composition"], ["mood_and_voice_visual", "Mood"]];
+const TRAIT_ICON: Record<string, LucideIcon> = { Opening: Quote, Length: Ruler, Structure: ListTree, Imagery: ImageIcon, Color: Palette, Composition: LayoutGrid, Mood: Smile };
 
 /**
  * The figure a statement turns on, signed so a drop never reads as a gain: "-87%" for "87% less", "+40%"
@@ -61,17 +64,41 @@ function figureOf(text: string): { value: string; way: "up" | "down" | null } | 
 
 const WAY_TONE = { up: "text-success", down: "text-destructive" } as const;
 
-/** Traits as label and value rows, every sentence in full. */
+/** One trait as a tile: its icon and name, a figure when it gives a range, quoted examples as chips, the rest as points. */
+function TraitTile({ label, text }: { label: string; text: string }) {
+  const { examples, figure, points } = traitParts(text);
+  const Icon = TRAIT_ICON[label] ?? PenLine;
+  return (
+    <article className="glass-inner flex min-w-0 flex-col gap-3 p-4" aria-label={label}>
+      <header className="flex items-center gap-2.5">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-primary/10 text-primary"><Icon className="h-4 w-4" aria-hidden /></span>
+        <h4 className="t-subhead">{label}</h4>
+      </header>
+      {figure && <p className="t-stat tabular-nums" data-testid="trait-figure">{figure}</p>}
+      {examples.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label={`${label} examples`}>
+          {examples.map((e) => (
+            <li key={e} className="t-label !text-white rounded-full border border-[rgba(255,255,255,0.08)] bg-[rgba(255,255,255,0.05)] px-2.5 py-1 italic">{e}</li>
+          ))}
+        </ul>
+      )}
+      {points.length > 0 && (
+        <ul className="space-y-1.5">
+          {points.map((point) => (
+            <li key={point} className="t-body flex gap-2.5"><span aria-hidden className="text-primary">•</span><span className="min-w-0 break-words">{point}</span></li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
+}
+
+/** Traits as a grid of tiles, every word kept. */
 function Traits({ rows, label }: { rows: Array<[string, string]>; label: string }) {
   return (
-    <dl className="divide-y divide-[rgba(255,255,255,0.06)]" aria-label={label}>
-      {rows.map(([k, v]) => (
-        <div key={k} className="grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
-          <dt className="t-label">{k}</dt>
-          <dd className="t-body break-words">{v}</dd>
-        </div>
-      ))}
-    </dl>
+    <div className={cn("grid gap-inner", rows.length >= 3 ? "md:grid-cols-2 xl:grid-cols-3" : rows.length === 2 && "md:grid-cols-2")} aria-label={label} role="group">
+      {rows.map(([k, v]) => <TraitTile key={k} label={k} text={v} />)}
+    </div>
   );
 }
 
@@ -99,7 +126,15 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
       <Section layout="card" title={`How ${first} writes`}>
           {voice ? (
             <>
-              {voice.summary && <InsightCard text={voice.summary} label="In short" accent />}
+              {voice.summary && (
+                <div className="glass-inner flex items-start gap-3 border-[rgba(185,224,69,0.35)] p-4" data-testid="voice-summary">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[12px] bg-primary/10 text-primary"><Sparkles className="h-4 w-4" aria-hidden /></span>
+                  <div className="min-w-0 space-y-1">
+                    <p className="t-subhead">In short</p>
+                    <p className="t-h3 break-words leading-snug">{voice.summary}</p>
+                  </div>
+                </div>
+              )}
               {traits.length > 0 && <Traits rows={traits} label="Writing traits" />}
             </>
           ) : <p className="t-secondary">Nothing learned yet.</p>}
@@ -165,7 +200,12 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
           </div>
       </Section>
 
-      <div className={cn("grid gap-section", lookShown.length > 0 && "lg:grid-cols-2")}>
+      {lookShown.length > 0 && (
+        <Section layout="card" title="Graphic style">
+          <Traits rows={lookShown.map(([k, label]) => [label, String(look[k])])} label="Graphic style" />
+        </Section>
+      )}
+
         <Section layout="card" title="Cadence">
             <div className="flex flex-wrap items-center gap-4">
               <Label className="flex items-center gap-2">Posts a week
@@ -188,12 +228,6 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
             </div>
         </Section>
 
-        {lookShown.length > 0 && (
-          <Section layout="card" title="Graphic style">
-            <Traits rows={lookShown.map(([k, label]) => [label, String(look[k])])} label="Graphic style" />
-          </Section>
-        )}
-      </div>
     </div>
   );
 }
