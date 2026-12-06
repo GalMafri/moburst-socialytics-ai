@@ -50,7 +50,9 @@ export function spelled(headline: string): string {
 /** What every image of every person never contains, whatever the person's look says. */
 export const STANDING_NEVER = [
   "No charts, graphs, dashboards, tables, scorecards, statistics, percentages or invented numbers.",
-  "No screenshots or interface furniture: no search bars, buttons, phone or app frames, tab bars or icon rows.",
+  // 6 Dec 2026: this line listed search bars, buttons and icon rows, and the image model drew them (Jonathan Wolf's
+  // image came back framed as a LinkedIn page). Image models paint the nouns they are given, so this is said as what the image is.
+  "The picture is the whole frame, edge to edge, like a printed poster or a magazine illustration.",
   "No logos, wordmarks, initials, monograms or watermarks.",
   "No collage, grid, split screen or several scenes, and no second subject competing with the first.",
   "No stock business cliches: handshakes, laptops with coffee, glowing light bulbs, rising arrows, gears, puzzle pieces.",
@@ -58,13 +60,14 @@ export const STANDING_NEVER = [
 
 export function buildPersonImagePrompt(i: PersonImagePromptInput): string {
   const s = i.synthesis;
-  const what = i.kind === "article" ? "the cover of a LinkedIn article" : "a LinkedIn post";
+  // No platform is named: "LinkedIn" and "its interface" in this prompt made the model paint LinkedIn's page around the picture (6 Dec 2026).
+  const what = i.kind === "article" ? "the cover of an article" : "a professional's post";
   const sections: string[] = [];
 
   sections.push(
     `## The image\nMake ONE finished image for ${what}, in a ${i.spec.aspect} frame. ` +
-      `LinkedIn's own interface and cropping cover about ${pct(i.spec.safe.top)} at the top, ${pct(i.spec.safe.bottom)} at the bottom and ${pct(i.spec.safe.left)} at each side, ` +
-      `so the subject and any words stay inside the middle of the frame with generous margins, and the ground runs to every edge.` +
+      `Keep the subject and any words in the middle of the frame, clear of the outer ${pct(i.spec.safe.top)} at the top, ${pct(i.spec.safe.bottom)} at the bottom and ${pct(i.spec.safe.left)} at each side, ` +
+      `with generous margins, and let the ground run to every edge.` +
       (i.kind === "article" ? " An article cover is also shown as a small thumbnail: the subject must read at a glance when small and sit near the centre." : ""),
   );
 

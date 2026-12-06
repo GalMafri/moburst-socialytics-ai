@@ -98,7 +98,7 @@ async function placeOf(db: Db, piece: PieceRow): Promise<{ position: number; mad
 }
 
 function briefOf(piece: PieceRow): { prompt: string; copy: string } {
-  const what = piece.kind === "article" ? "the cover image of a LinkedIn article" : "the image of a LinkedIn post";
+  const what = piece.kind === "article" ? "the cover image of an article" : "the image of a post";
   const lines = [`Design ${what} for a thought leadership piece.`];
   if (piece.topic) lines.push(`Topic: ${piece.topic}.`);
   if (piece.angle) lines.push(`Its point: ${piece.angle}.`);

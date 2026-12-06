@@ -10,7 +10,7 @@
  *
  * A piece whose day has gone by (the plan job set it aside, or its date is before today) leaves "Planned" and the
  * Next step, shows under "Date passed" with that status, and staff give it a new date (RedatePiece). Each week is a
- * full-width row on the one board grid (BOARD_GRID, PieceCard.tsx).
+ * full-width agenda row on one list (BOARD_LIST, PieceCard.tsx).
  *
  * A piece opens in a large workspace over the page (PieceEditor, ArticleEditor)
  * and its address carries ?piece=, so a link opens it and Back closes it.
@@ -60,7 +60,7 @@ import { JobProgress } from "@/components/thought-leadership/JobProgress";
 import { DisconnectLinkedIn, LinkedInMenuItems, useLinkedInReturn } from "@/components/thought-leadership/LinkedInPosting";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
 import { PieceCard } from "@/components/thought-leadership/PieceCard";
-import { BOARD_GRID, packWeeks, when } from "@/components/thought-leadership/pieceBoard";
+import { BOARD_LIST, when } from "@/components/thought-leadership/pieceBoard";
 import { MAX_IMAGE, readAsDataUrl } from "@/components/thought-leadership/PieceActions";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { RedatePiece } from "@/components/thought-leadership/RedatePiece";
@@ -351,24 +351,18 @@ export default function ThoughtLeadershipPerson() {
                             <span className="t-h4">Date passed</span>
                             <span className="t-label">{shownLate.length === 1 ? "1 piece" : `${shownLate.length} pieces`}</span>
                           </h3>
-                          <ul className={BOARD_GRID}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
+                          <ul className={BOARD_LIST}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
                         </section>
                       )}
-                      {packWeeks(byWeek(shownAhead)).map((run) => {
-                        const week = ([monday, list]: [string, TlPiece[]], single: boolean) => (
-                          <section key={monday || "undated"} className={cn("min-w-0 space-y-3", !single && list.length === 2 && "sm:col-span-2")} aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
-                            <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
-                              <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
-                              <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
-                            </h3>
-                            <ul className={single ? BOARD_GRID : list.length === 2 ? "grid gap-inner sm:grid-cols-2" : "grid gap-inner"}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
-                          </section>
-                        );
-                        // A week of three or more is a row of its own; short weeks share one, each under its own label.
-                        return run.length === 1 && run[0][1].length > 2
-                          ? week(run[0], true)
-                          : <div key={run[0][0] || "undated"} className={cn(BOARD_GRID, "gap-y-section")} data-testid="short-weeks">{run.map((w) => week(w, false))}</div>;
-                      })}
+                      {byWeek(shownAhead).map(([monday, list]) => (
+                        <section key={monday || "undated"} className="min-w-0 space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
+                          <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                            <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
+                            <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
+                          </h3>
+                          <ul className={BOARD_LIST}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
+                        </section>
+                      ))}
                     </div>
                   )}
                 </>
@@ -376,18 +370,9 @@ export default function ThoughtLeadershipPerson() {
             </TabsContent>
             <TabsContent value="published" className="mt-section">
               {published.length ? (
-                <ul className={BOARD_GRID} aria-label="Published pieces">
+                <ul className={BOARD_LIST} aria-label="Published pieces">
                   {published.map((x) => (
-                    <li key={x.id} className="glass-inner flex min-w-0 flex-col gap-3 p-3">
-                      <PieceThumb piece={x} />
-                      <span className="t-label">{formatDate(x.published_at, { year: false })}</span>
-                      <button type="button" className="t-h4 line-clamp-3 break-words text-left hover:underline" onClick={() => setOpenId(x.id)}>{pieceHeadline(x)}</button>
-                      {x.published_url && (
-                        <a href={x.published_url} target="_blank" rel="noopener noreferrer" className="t-link mt-auto inline-flex items-center gap-1">
-                          Open on LinkedIn<ExternalLink className="h-3 w-3" aria-hidden />
-                        </a>
-                      )}
-                    </li>
+                    <PieceCard key={x.id} piece={{ ...x, planned_for: x.published_at ? x.published_at.slice(0, 10) : x.planned_for }} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />
                   ))}
                 </ul>
               ) : <EmptyState compact title="Nothing posted yet" />}
