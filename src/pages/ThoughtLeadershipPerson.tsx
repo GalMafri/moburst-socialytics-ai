@@ -8,6 +8,10 @@
  * "Drafts" list that looked the same as the plan. Published and Voice and
  * topics are their own tabs.
  *
+ * A piece whose day has gone by (the plan job set it aside, or its date is before today) leaves "Planned" and the
+ * Next step, shows under "Date passed" with that status, and staff give it a new date (RedatePiece). The weeks sit
+ * side by side on a wide screen, each as wide as its pieces (WEEKS).
+ *
  * A piece opens in a large workspace over the page (PieceEditor, ArticleEditor)
  * and its address carries ?piece=, so a link opens it and Back closes it.
  *
@@ -57,11 +61,12 @@ import { DisconnectLinkedIn, LinkedInMenuItems, useLinkedInReturn } from "@/comp
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
 import { MAX_IMAGE, readAsDataUrl } from "@/components/thought-leadership/PieceActions";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
+import { RedatePiece } from "@/components/thought-leadership/RedatePiece";
 import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
 import {
-  firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, WORKING, type TlPiece,
+  datePassed, firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, todayIso, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 
@@ -102,18 +107,18 @@ function ArticleCover() {
   );
 }
 
-function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; onOpen: () => void }) {
+function PieceCard({ piece, first, late, canRedate, onOpen }: { piece: TlPiece; first: string; late: boolean; canRedate: boolean; onOpen: () => void }) {
   const title = pieceHeadline(piece);
   const idea = piece.status === "idea";
   const hasPicture = !!piece.image_path || piece.image_source === "pending";
   return (
-    <li className="min-w-0" data-kind={idea ? "idea" : "written"}>
+    <li className="flex min-w-0 flex-col gap-2" data-kind={idea ? "idea" : "written"}>
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open ${title}`}
         className={cn(
-          "hover-lift flex h-full w-full flex-col gap-3 rounded-[12px] p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          "hover-lift flex w-full flex-1 flex-col gap-3 rounded-[12px] p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
           idea ? "border border-dashed border-info/40 bg-info/5 hover:bg-info/10" : "glass-inner",
         )}
       >
@@ -142,9 +147,13 @@ function PieceCard({ piece, first, onOpen }: { piece: TlPiece; first: string; on
             {piece.kind === "article" && <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
             {when(piece)}
           </span>
-          {!idea && <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>}
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            {late && <StatusBadge tone="warning">Date passed</StatusBadge>}
+            {!idea && <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>}
+          </span>
         </span>
       </button>
+      {late && canRedate && <RedatePiece piece={piece} />}
     </li>
   );
 }
@@ -161,16 +170,40 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
 /** Up to three cards a row on a wide screen, two from small screens, one on a phone. */
 const GRID = "grid gap-inner sm:grid-cols-2 xl:grid-cols-3";
 
-/** The one thing to do next for this person, and the piece it is on. */
-function nextStep(pieces: TlPiece[], viewerIsPerson: boolean, first: string): { piece: TlPiece; what: string } | null {
-  const waiting = pieces.find((p) => p.status === "waiting_approval");
-  if (viewerIsPerson && waiting) return { piece: waiting, what: "Review and approve" };
-  const draft = pieces.find((p) => p.status === "draft");
-  if (draft) return { piece: draft, what: viewerIsPerson ? "Review the draft" : `Review the draft and send it to ${first}` };
-  const approved = pieces.find((p) => p.status === "approved");
+/**
+ * The board's weeks sit side by side on a wide screen (QA 6 Dec 2026, TL-L3): a week takes as many of three columns
+ * as it has pieces, so a week of two pieces no longer leaves the right third empty. Each card keeps one column's
+ * width, and the weeks stay in order. Full class names, so Tailwind finds them.
+ */
+const WEEKS = "grid gap-x-inner gap-y-section xl:grid-cols-3";
+const WEEK_SPAN = ["", "xl:col-span-1", "xl:col-span-2", "xl:col-span-3"];
+const WEEK_COLS = ["", "xl:grid-cols-1", "xl:grid-cols-2", "xl:grid-cols-3"];
+const weekWidth = (n: number) => Math.min(Math.max(n, 1), 3);
+
+/** Who is looking and what they can press, so the Next step only names something that can be done. */
+interface Viewing { isPerson: boolean; staff: boolean; linked: boolean; spend: boolean }
+
+/**
+ * The one thing to do next for this person, and the piece it is on. Pieces whose date passed are not offered (they
+ * are given a new date first). The words follow what the viewer can press: a person with no account is never sent
+ * anything (staff post it for them), and Write the draft is named only while paid work is on, since without it the
+ * piece has no such button. QA 6 Dec 2026, TLS-01, TLS-02, TLS-04.
+ */
+function nextStep(pieces: TlPiece[], v: Viewing, first: string, today = todayIso()): { piece: TlPiece; what: string } | null {
+  const live = pieces.filter((p) => !datePassed(p, today));
+  const waiting = live.find((p) => p.status === "waiting_approval");
+  if (v.isPerson && waiting) return { piece: waiting, what: "Review and approve" };
+  const draft = live.find((p) => p.status === "draft");
+  if (draft) {
+    const what = v.isPerson ? "Review the draft"
+      : !v.linked ? (v.staff ? `Review the draft, post it for ${first} and mark it as posted` : "Review the draft")
+      : `Review the draft and send it to ${first}`;
+    return { piece: draft, what };
+  }
+  const approved = live.find((p) => p.status === "approved");
   if (approved) return { piece: approved, what: "Post it" };
-  const idea = pieces.find((p) => p.status === "idea");
-  if (idea) return { piece: idea, what: "Write the draft" };
+  const idea = live.find((p) => p.status === "idea");
+  if (idea && v.spend) return { piece: idea, what: "Write the draft" };
   return null;
 }
 
@@ -208,7 +241,9 @@ export default function ThoughtLeadershipPerson() {
   const name = p ? p.full_name || p.linkedin_slug : "";
   const all = pieces.data ?? [];
   const planned = all.filter((x) => x.status !== "published" && x.status !== "discarded");
-  const drafts = all.filter((x) => WORKING.includes(x.status) || x.status === "drafting");
+  const today = todayIso();
+  // Pieces whose day went by are not "planned" any more: they wait for a new date (QA 6 Dec 2026, TLS-02).
+  const ahead = planned.filter((x) => !datePassed(x, today));
   const published = all.filter((x) => x.status === "published").reverse();
   const waitingAll = all.filter((x) => x.status === "waiting_approval").length;
   const publishedThisMonth = published.filter((x) => inThisMonth(x.published_at)).length;
@@ -227,7 +262,9 @@ export default function ThoughtLeadershipPerson() {
   const proofOf = (x: TlPiece) => (proof.data ?? []).find((r) => r.id === x.proof_id) ?? null;
   const unread = [person, pieces].find((q) => q.isError && q.data === undefined);
   const shown = planned.filter((x) => matches(filter, x));
-  const next = nextStep(planned, isPerson, first);
+  const shownLate = shown.filter((x) => datePassed(x, today));
+  const shownAhead = shown.filter((x) => !datePassed(x, today));
+  const next = nextStep(planned, { isPerson, staff: !!isMoburstStaff, linked: !!p?.user_id, spend }, first, today);
   const count = (f: Filter) => planned.filter((x) => matches(f, x)).length;
   const readingNow = !!p && (p.status === "reading" || readAsk.waiting);
 
@@ -361,8 +398,9 @@ export default function ThoughtLeadershipPerson() {
           )}
           <section aria-label="Figures">
             <StatGrid min={180}>
-              <StatCard label="Planned" value={planned.length} />
-              <StatCard label="Drafts" value={drafts.length} />
+              <StatCard label="Planned" value={ahead.length} />
+              {/* The same pieces as the Drafts filter below. QA 6 Dec 2026, TLS-03. */}
+              <StatCard label="Drafts" value={count("draft")} />
               {/* Only a linked person approves; nothing of anyone else ever waits. QA 2 Dec 2026, L6. */}
               {p.user_id && <StatCard label="Waiting for approval" value={waitingAll} />}
               <StatCard label="Published this month" value={publishedThisMonth} />
@@ -385,15 +423,29 @@ export default function ThoughtLeadershipPerson() {
                       </Button>
                     ))}
                   </div>
-                  {shown.length === 0 ? <EmptyState compact title="Nothing here this time" /> : byWeek(shown).map(([monday, list]) => (
-                    <section key={monday || "undated"} className="space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
-                      <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
-                        <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
-                        <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
-                      </h3>
-                      <ul className={GRID}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} onOpen={() => setOpenId(x.id)} />)}</ul>
-                    </section>
-                  ))}
+                  {shown.length === 0 ? <EmptyState compact title="Nothing here this time" /> : (
+                    <div className={WEEKS}>
+                      {/* Pieces whose day went by wait in one place for a new date, not in the weeks they were set for. */}
+                      {shownLate.length > 0 && (
+                        <section className="space-y-3 xl:col-span-3" aria-label="Date passed">
+                          <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                            <span className="t-h4">Date passed</span>
+                            <span className="t-label">{shownLate.length === 1 ? "1 piece" : `${shownLate.length} pieces`}</span>
+                          </h3>
+                          <ul className={GRID}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
+                        </section>
+                      )}
+                      {byWeek(shownAhead).map(([monday, list]) => (
+                        <section key={monday || "undated"} className={cn("min-w-0 space-y-3", WEEK_SPAN[weekWidth(list.length)])} aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
+                          <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                            <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
+                            <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
+                          </h3>
+                          <ul className={cn("grid gap-inner sm:grid-cols-2", WEEK_COLS[weekWidth(list.length)])}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
+                        </section>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
             </TabsContent>

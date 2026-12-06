@@ -19,6 +19,8 @@ vi.mock("@/integrations/supabase/client", async () => {
 import ThoughtLeadershipPerson from "@/pages/ThoughtLeadershipPerson";
 import { STUCK_MS, useStuckSweep } from "@/hooks/useThoughtLeadership";
 
+/** A date this many days from today: pieces dated before today are set aside, so fixtures never use fixed dates. */
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const staff = { isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false, user: { name: "Neria" } };
 const client = { ...staff, isMoburstStaff: false, isClient: true, user: { name: "Dana" } };
 
@@ -54,9 +56,9 @@ beforeEach(() => {
       look: { synthesis: { imagery_style: "Clean product shots" }, reference_paths: [] },
     }],
     tl_pieces: [
-      { id: "pc1", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: "2026-12-08", hook: "Why we stopped A/B testing onboarding", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none", proof_id: "pr1", proof_snapshot: { kind: "proof", id: "pr1", title: "Study", url: "https://news.example.com/x", facts: [] } },
-      { id: "pc2", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: "2026-12-10", hook: "What 40k support tickets taught us", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none" },
-      { id: "pc3", person_id: "p1", client_id: "c1", kind: "article", status: "idea", planned_for: "2026-12-14", title: "The case against vanity retention metrics", angle: "Vanity", hashtags: [], image_source: null },
+      { id: "pc1", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: inDays(2), hook: "Why we stopped A/B testing onboarding", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none", proof_id: "pr1", proof_snapshot: { kind: "proof", id: "pr1", title: "Study", url: "https://news.example.com/x", facts: [] } },
+      { id: "pc2", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: inDays(4), hook: "What 40k support tickets taught us", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none" },
+      { id: "pc3", person_id: "p1", client_id: "c1", kind: "article", status: "idea", planned_for: inDays(8), title: "The case against vanity retention metrics", angle: "Vanity", hashtags: [], image_source: null },
       { id: "pc4", person_id: "p1", client_id: "c1", kind: "post", status: "published", planned_for: "2026-11-20", hook: "An older post", published_url: "https://www.linkedin.com/feed/update/1", published_at: "2026-11-20T10:00:00Z", hashtags: [] },
     ],
     tl_proof: [{ id: "pr1", client_id: "c1", url: "https://news.example.com/x", title: "Study", outside_domain: true, status: "read", removed_at: null, facts: [] }],
@@ -104,7 +106,8 @@ describe("a person's page", () => {
     const figures = await screen.findByRole("region", { name: "Figures" });
     const figure = async (label: string) => within(figures).getByText(label).closest("div")!.parentElement!.textContent;
     expect(await figure("Planned")).toMatch(/Planned3/);
-    expect(await figure("Drafts")).toMatch(/Drafts2/);
+    // The Drafts figure counts what the Drafts filter counts: the two waiting pieces are Waiting, not Drafts (QA 6 Dec 2026, TLS-03).
+    expect(await figure("Drafts")).toMatch(/Drafts0/);
     expect(await figure("Waiting for approval")).toMatch(/Waiting for approval2/);
     expect(await figure("Published this month")).toMatch(/Published this month1/);
   });
@@ -169,6 +172,30 @@ describe("a person's page", () => {
     for (const el of ideaCard.querySelectorAll("span")) expect(el.className).not.toMatch(/\btruncate\b/);
     const making = within(plan.getByText("What 40k support tickets taught us").closest("button")!).getByTestId("piece-thumb-making");
     expect(making.querySelector(".animate-spin")).not.toBeNull();
+  });
+
+  // QA 6 Dec 2026, TL-L3: at 1568px a week of two pieces filled two of three columns and left the right third empty.
+  // The weeks sit side by side on a wide screen, each taking as many of three columns as it has pieces; a card keeps one column's width.
+  it("lays the weeks out side by side on a wide screen, each as wide as its pieces, one column on a phone and two on a tablet", async () => {
+    who.auth = staff;
+    const monday = (iso: string) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
+    const nextMonday = (() => { const t = new Date(`${monday(inDays(7))}T00:00:00Z`); return t.toISOString().slice(0, 10); })();
+    const day = (offset: number) => { const t = new Date(`${nextMonday}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + offset); return t.toISOString().slice(0, 10); };
+    const mk = (id: string, planned_for: string) => ({ id, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for, date_passed: false, title: `Idea ${id}`, hashtags: [] });
+    // Week A: two pieces. Week B (the next): one piece. Week C: three.
+    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17))];
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    const weeks = screen.getAllByRole("region", { name: /^Week of/ });
+    expect(weeks.length).toBe(3);
+    const grid = weeks[0].parentElement!;
+    expect(grid.className).toMatch(/xl:grid-cols-3/);
+    expect(weeks.map((w) => w.className.match(/xl:col-span-(\d)/)![1])).toEqual(["2", "1", "3"]);
+    expect(weeks.map((w) => within(w).getByRole("list").className.match(/xl:grid-cols-(\d)/)![1])).toEqual(["2", "1", "3"]);
+    for (const w of weeks) expect(within(w).getByRole("list").className).toMatch(/sm:grid-cols-2/);
+    // The gap between columns is the same inside a week and between weeks, so a card is one column wide either way.
+    expect(grid.className).toMatch(/gap-x-inner/);
+    expect(within(weeks[0]).getByRole("list").className).toMatch(/gap-inner/);
   });
 
   it("closes the piece's panel with Escape, even after the pointer or focus rested on its details", async () => {
@@ -369,7 +396,7 @@ describe("a person's page", () => {
 
   it("leaves discarded pieces out of the plan and the drafts", async () => {
     who.auth = staff;
-    who.db.tables.tl_pieces.push({ id: "pc5", person_id: "p1", client_id: "c1", kind: "post", status: "discarded", planned_for: "2026-12-09", hook: "A piece put aside", hashtags: [] });
+    who.db.tables.tl_pieces.push({ id: "pc5", person_id: "p1", client_id: "c1", kind: "post", status: "discarded", planned_for: inDays(3), hook: "A piece put aside", hashtags: [] });
     open();
     await screen.findAllByText("Why we stopped A/B testing onboarding");
     expect(screen.queryByText("A piece put aside")).toBeNull();
@@ -438,7 +465,7 @@ describe("a person's page", () => {
     try {
       who.auth = staff;
       const fresh = new Date().toISOString();
-      who.db.tables.tl_pieces = [{ id: "n1", person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: "2026-12-08", title: "A fresh idea", hook: null, hashtags: [], image_source: null, created_at: fresh }];
+      who.db.tables.tl_pieces = [{ id: "n1", person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: inDays(2), title: "A fresh idea", hook: null, hashtags: [], image_source: null, created_at: fresh }];
       open();
       await act(async () => { await vi.advanceTimersByTimeAsync(100); });
       const card = () => within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("A fresh idea").closest("button")!;
@@ -506,7 +533,6 @@ describe("a person's page", () => {
       who.auth = staff;
       // Neria's shape: 3 posts. Posts with only spaces do not count, as in the plan job.
       who.db.tables.tl_person_posts = [...["One", "Two", "Three"], "   ", ""].map((text, i) => ({ id: `op${i}`, person_id: "p1", client_id: "c1", text }));
-      const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
       who.db.tables.tl_pieces = [3, 6, 9, 12].map((n, i) => ({ id: `w${i}`, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: inDays(n), date_passed: false, hook: `Piece ${i}`, hashtags: [] }));
       open();
       await waitFor(() => expect(screen.getByRole("button", { name: "Extend the plan" })).toBeDisabled());

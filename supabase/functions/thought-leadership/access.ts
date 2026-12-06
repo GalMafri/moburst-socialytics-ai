@@ -11,7 +11,7 @@ type Db = any;
 export type TlAction =
   | "person.add" | "person.archive" | "person.restore" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
-  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
+  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard" | "piece.redate"
   | "client.switch" | "spend.switch" | "client.sweep" | "estimate"
   | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin"
   | "company.find" | "company.add";
@@ -19,7 +19,7 @@ export type TlAction =
 export const TL_ACTIONS: readonly TlAction[] = [
   "person.add", "person.archive", "person.restore", "person.update", "person.link", "person.linkable_users", "person.read", "person.delete",
   "proof.add", "proof.remove", "proof.refresh", "plan.extend",
-  "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard",
+  "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard", "piece.redate",
   "client.switch", "spend.switch", "client.sweep", "estimate",
   "linkedin.status", "linkedin.connect", "linkedin.disconnect", "piece.post_linkedin",
   "company.find", "company.add",
@@ -60,7 +60,7 @@ const ANCHOR: Partial<Record<TlAction, RowKind[]>> = {
   "person.linkable_users": ["person"], "person.read": ["person"], "person.delete": ["person"], "plan.extend": ["person"],
   "proof.remove": ["proof"],
   "piece.draft": ["piece"], "piece.edit": ["piece"], "piece.new_copy": ["piece"], "piece.new_image": ["piece"], "piece.upload_image": ["piece"],
-  "piece.send": ["piece"], "piece.approve": ["piece"], "piece.mark_posted": ["piece"], "piece.discard": ["piece"],
+  "piece.send": ["piece"], "piece.approve": ["piece"], "piece.mark_posted": ["piece"], "piece.discard": ["piece"], "piece.redate": ["piece"],
   "linkedin.status": ["person"], "linkedin.connect": ["person"], "linkedin.disconnect": ["person"], "piece.post_linkedin": ["piece"],
 };
 
@@ -190,6 +190,8 @@ export function allowed(action: TlAction, caller: TlCaller, t: Target & { member
       return caller.admin;
     case "person.link":
     case "person.linkable_users":
+    // Giving a piece a new date is the team's call, like linking a person.
+    case "piece.redate":
     case "estimate":
     case "company.find":
     case "company.add":
@@ -198,8 +200,10 @@ export function allowed(action: TlAction, caller: TlCaller, t: Target & { member
       return t.member || t.canWrite;
     case "piece.approve":
       return linked && (caller.staff || t.switchOn);
+    // Staff record that a post went out, for a person with or without an account (QA 6 Dec 2026, TLS-05); the handler
+    // still wants a linked person's piece approved at its current version. The linked person does it for their own.
     case "piece.mark_posted":
-      return t.linkedUserId === null ? staff : linked && (caller.staff || t.switchOn);
+      return staff || (linked && t.switchOn);
     // A person's own LinkedIn: staff, or the person themselves while the switch is on; never another client user.
     case "linkedin.connect":
     case "linkedin.disconnect":

@@ -113,7 +113,7 @@ describe("the actions", () => {
     expect([...TL_ACTIONS].sort()).toEqual([
       "person.add", "person.archive", "person.restore", "person.update", "person.link", "person.linkable_users", "person.read", "person.delete",
       "proof.add", "proof.remove", "proof.refresh", "plan.extend",
-      "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard",
+      "piece.draft", "piece.edit", "piece.new_copy", "piece.new_image", "piece.upload_image", "piece.send", "piece.approve", "piece.mark_posted", "piece.discard", "piece.redate",
       "client.switch", "spend.switch", "client.sweep", "estimate",
       "linkedin.status", "linkedin.connect", "linkedin.disconnect", "piece.post_linkedin",
       "company.find", "company.add",
@@ -138,14 +138,16 @@ describe("allowed", () => {
   // [admin, staff, member (switch on), member (switch off), linked person (on), linked person (off)], on a person linked to Dana.
   const TABLE: Array<[TlAction[], boolean[]]> = [
     [WORK, [true, true, true, false, true, false]],
-    [["person.link", "person.linkable_users", "estimate"], [true, true, false, false, false, false]],
+    // A piece is given a new date by the team (QA 6 Dec 2026, TLS-02).
+    [["person.link", "person.linkable_users", "estimate", "piece.redate"], [true, true, false, false, false, false]],
     // Finding or adding a company for thought leadership (actions/companies.ts): staff only.
     [["company.find", "company.add"], [true, true, false, false, false, false]],
     [["person.delete", "client.switch", "spend.switch"], [true, false, false, false, false, false]],
     [["client.sweep"], [true, true, true, true, true, true]],
     // A linked client user acts only while the switch is on, like any client user.
     [["piece.approve"], [false, false, false, false, true, false]],
-    [["piece.mark_posted"], [false, false, false, false, true, false]],
+    // Staff record a linked person's post too (QA 6 Dec 2026, TLS-05); the person does their own while the switch is on.
+    [["piece.mark_posted"], [true, true, false, false, true, false]],
     // Whether a person's LinkedIn is connected reads like the rest of their page.
     [["linkedin.status"], [true, true, true, false, true, false]],
     // Their LinkedIn is connected, disconnected and posted to by staff or by the person themselves, never another client user.
@@ -164,7 +166,10 @@ describe("allowed", () => {
     });
   }
 
-  it("lets staff mark posted only for an unlinked person, and never a client member", () => {
+  it("lets staff mark posted for a person with or without an account, and never a client member who is not that person", () => {
+    const linkedTo = target();
+    expect(may("piece.mark_posted", STAFF, linkedTo)).toBe(true);
+    expect(may("piece.mark_posted", MEMBER, linkedTo)).toBe(false);
     const unlinked = target({ personId: P_A, linkedUserId: null });
     expect(may("piece.mark_posted", STAFF, unlinked)).toBe(true);
     expect(may("piece.mark_posted", ADMIN, unlinked)).toBe(true);
