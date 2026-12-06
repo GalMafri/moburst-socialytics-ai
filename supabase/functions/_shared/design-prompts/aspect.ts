@@ -77,15 +77,27 @@ export interface PlatformDesignSpec {
   note: string;
 }
 
+/** The scene fills the picture: said as what the picture is, with no word for a band, border or frame inside it. */
+export const FULL_BLEED = "The scene's own background, light and colour fill the whole picture right up to all four sides.";
+
+/** Where the subject sits, as distances in from each side of the picture. */
+export function placement(safe: PlatformDesignSpec["safe"]): string {
+  const pct = (n: number) => `${Math.round(n * 100)}%`;
+  const sides = safe.left === safe.right ? `${pct(safe.left)} in from each side` : `${pct(safe.left)} in from the left and ${pct(safe.right)} in from the right`;
+  return `Place the hero subject and every important detail at least ${pct(safe.top)} below the top, ${pct(safe.bottom)} above the bottom and ${sides}.`;
+}
+
 export function platformDesignSpec(platform?: string | null, format?: string | null): PlatformDesignSpec {
   const plat = String(platform || "").toLowerCase();
   const fmt = String(format || "").toLowerCase();
   const pct = (n: number) => `${Math.round(n * 100)}%`;
   const spec = (label: string, aspect: string, safe: PlatformDesignSpec["safe"], headlineScale: number, logoWidth: number, extra = ""): PlatformDesignSpec => ({
     label, aspect, safe, headlineScale, logoWidth,
-    // 6 Dec 2026: the note named "the platform interface" and the image model drew one (a LinkedIn search bar and icon row
-    // inside Jonathan Wolf's image). The margins are said as plain space: no interface, bar, badge or icon is ever named.
-    note: `This artwork is a ${aspect} picture for ${label}. Keep the hero subject and every important detail in the middle of the frame, clear of the top ${pct(safe.top)}, the bottom ${pct(safe.bottom)}, the left ${pct(safe.left)} and the right ${pct(safe.right)}, with generous margins, and let the backdrop run to every edge. ${extra}`.trim(),
+    // 6 Dec 2026: image models paint the nouns they are given. The note named "the platform interface" and the model drew
+    // one (a LinkedIn search bar and icon row in Jonathan Wolf's image); it then said "generous margins" and the model drew
+    // a white border. So the note names neither the platform nor any band: it places the subject by distance from each side
+    // and says the scene itself fills the picture.
+    note: `This artwork is a ${aspect} picture. ${placement(safe)} ${FULL_BLEED} ${extra}`.trim(),
   });
   // A Story keeps its words in Meta's band (_shared/design/story.ts): clear of the profile name above and the reply bar below.
   if (isStoryFormat(format) && canBeStory(platform)) {
@@ -96,7 +108,7 @@ export function platformDesignSpec(platform?: string | null, format?: string | n
     return spec(name, "9:16", { top: 0.14, bottom: 0.22, left: 0.06, right: 0.14 }, 0.062, 0.3, "The right edge and the lower part stay calm, so the composition sits high and left of centre.");
   }
   if (/pinterest/.test(plat)) return spec("Pinterest", "2:3", { top: 0.06, bottom: 0.08, left: 0.06, right: 0.06 }, 0.06, 0.24);
-  if (/youtube/.test(plat)) return spec("a YouTube thumbnail", "16:9", { top: 0.06, bottom: 0.14, left: 0.06, right: 0.12 }, 0.075, 0.16, "The bottom-right corner stays calm.");
+  if (/youtube/.test(plat)) return spec("a YouTube thumbnail", "16:9", { top: 0.06, bottom: 0.14, left: 0.06, right: 0.12 }, 0.075, 0.16, "It is seen small, so the hero reads at a glance, and the bottom-right corner stays calm.");
   if (/linkedin/.test(plat)) {
     if (/carousel|document|slide/.test(fmt)) return spec("a LinkedIn document carousel", "1:1", { top: 0.07, bottom: 0.09, left: 0.07, right: 0.07 }, 0.058, 0.22, "Slides are viewed at feed width, so type runs large and the frame is not crowded.");
     // QA 2 Dec 2026, TL images: an article's cover was composed as a feed image. It is a header, cropped to about 1.91:1 and shown small in shares.

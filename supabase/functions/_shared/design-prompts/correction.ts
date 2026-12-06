@@ -74,8 +74,8 @@ export function correctionFor(
 
   if (v.off_brand) {
     notes.push(
-      "The previous attempt broke the brand's own rules, framed the picture like a page, left an empty rectangle, or tiled several photographs. " +
-        "Make the whole frame one picture, edge to edge, like a printed poster, and use exactly ONE photograph: " +
+      "The previous attempt broke the brand's own rules or did not fill the picture with one photograph. " +
+        "Make it one full-bleed picture whose scene runs off all four sides, and use exactly ONE photograph: " +
         "the area kept for type is a flat field of the brand's colour and nothing else. " +
         (avoid
           ? `And obey these rules exactly: ${avoid.slice(0, 600)}`

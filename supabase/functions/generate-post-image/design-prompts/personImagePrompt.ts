@@ -13,7 +13,7 @@
 
 import { type DesignStyleSynthesis, withoutMarkSentences } from "../../_shared/design-prompts/flattenSynthesis.ts";
 import { NEUTRAL_PERSON_STYLE } from "../../_shared/design-prompts/personLook.ts";
-import type { PlatformDesignSpec } from "../../_shared/design-prompts/aspect.ts";
+import { FULL_BLEED, placement, type PlatformDesignSpec } from "../../_shared/design-prompts/aspect.ts";
 
 export interface PersonImagePromptInput {
   /** What the image is about (the piece's topic, point and why it matters now). */
@@ -29,7 +29,6 @@ export interface PersonImagePromptInput {
 }
 
 const HEX_RE = /#[0-9A-Fa-f]{3,8}\b/g;
-const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 /** A field cut at a sentence end when it runs long, so one long field cannot outweigh the idea. */
 export function capText(text: string, max: number): string {
@@ -51,8 +50,9 @@ export function spelled(headline: string): string {
 export const STANDING_NEVER = [
   "No charts, graphs, dashboards, tables, scorecards, statistics, percentages or invented numbers.",
   // 6 Dec 2026: this line listed search bars, buttons and icon rows, and the image model drew them (Jonathan Wolf's
-  // image came back framed as a LinkedIn page). Image models paint the nouns they are given, so this is said as what the image is.
-  "The picture is the whole frame, edge to edge, like a printed poster or a magazine illustration.",
+  // image came back framed as a LinkedIn page); "like a printed poster" then brought a poster's white border. Image models
+  // paint the nouns they are given, so this is said as what the image is.
+  "A full-bleed image: the scene runs off all four sides of the picture.",
   "No logos, wordmarks, initials, monograms or watermarks.",
   "No collage, grid, split screen or several scenes, and no second subject competing with the first.",
   "No stock business cliches: handshakes, laptops with coffee, glowing light bulbs, rising arrows, gears, puzzle pieces.",
@@ -66,8 +66,7 @@ export function buildPersonImagePrompt(i: PersonImagePromptInput): string {
 
   sections.push(
     `## The image\nMake ONE finished image for ${what}, in a ${i.spec.aspect} frame. ` +
-      `Keep the subject and any words in the middle of the frame, clear of the outer ${pct(i.spec.safe.top)} at the top, ${pct(i.spec.safe.bottom)} at the bottom and ${pct(i.spec.safe.left)} at each side, ` +
-      `with generous margins, and let the ground run to every edge.` +
+      `${placement(i.spec.safe)} ${FULL_BLEED}` +
       (i.kind === "article" ? " An article cover is also shown as a small thumbnail: the subject must read at a glance when small and sit near the centre." : ""),
   );
 

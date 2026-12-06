@@ -127,7 +127,7 @@ describe("platformDesignSpec", () => {
     expect(reel.aspect).toBe("9:16");
     expect(reel.safe.bottom).toBeGreaterThan(0.2);
     expect(reel.safe.right).toBeGreaterThan(0.1);
-    expect(reel.note).toContain("Instagram Reels");
+    expect(reel.note).not.toMatch(/instagram|reels/i);
     const feed = platformDesignSpec("Instagram", "Single Image");
     expect(feed.aspect).toBe("4:5");
     expect(feed.headlineScale).toBeGreaterThan(reel.headlineScale - 0.01);
@@ -143,12 +143,12 @@ describe("platformDesignSpec", () => {
       const story = platformDesignSpec(platform, "Story");
       expect(story.aspect).toBe("9:16");
       expect(story.safe).toEqual({ top: 0.14, bottom: 0.35, left: 0.06, right: 0.06 });
-      expect(story.note).toContain(platform === "Instagram" ? "Instagram Stories" : "Facebook Stories");
-      expect(story.note).toContain("the bottom 35%");
+      expect(story.note).not.toMatch(/instagram|facebook|stories/i);
+      expect(story.note).toContain("35% above the bottom");
     }
     const reel = platformDesignSpec("Instagram", "Reel/Video");
     expect(reel.safe).toEqual({ top: 0.14, bottom: 0.22, left: 0.06, right: 0.14 });
-    expect(reel.note).toContain("Instagram Reels");
+    expect(reel.note).toContain("6% in from the left and 14% in from the right");
     expect(platformDesignSpec("TikTok", "Video").safe).toEqual(reel.safe);
   });
 });

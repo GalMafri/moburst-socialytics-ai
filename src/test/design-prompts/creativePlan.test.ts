@@ -24,7 +24,8 @@ describe('reference-directed creative',()=>{
     const prompt=creativeImagePrompt(plan as never,0);
     expect(prompt).toContain('Render NO logo');
     expect(prompt).toContain('software to place the real client logo');
-    expect(prompt).toContain('do not draw any header band');
+    expect(prompt).toContain("the scene's own backdrop simply continues");
+    expect(prompt).not.toMatch(/header band|placeholder for the logo/);
     expect(prompt).toContain('PRIMARY layout reference');
   });
   it('keeps the emphasis inside the headline',()=>{

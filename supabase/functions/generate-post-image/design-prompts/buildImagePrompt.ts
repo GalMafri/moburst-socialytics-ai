@@ -225,7 +225,7 @@ export function buildImagePrompt(input: BuildImagePromptInput): string {
         ? [never.split(/(?<=[.!?])\s+/).filter((sentence) => !/\b(logo|lockup|monogram|watermark)\b/i.test(sentence)).join(" ").trim()]
         : []),
       // 6 Dec 2026: naming search bars, buttons and icon rows here made the image model draw them. Said as what the post is.
-      "A post is one picture that fills the whole frame edge to edge, like a printed poster: the area kept for type is a flat field of the brand's colour.",
+      "A post is one full-bleed picture: the scene runs off all four sides, and the area kept for type is a flat field of the brand's colour.",
       "Never fill the canvas with a grid of small panels or a collage of scenes. Exactly ONE photograph or one subject in the image zone: " +
         "not two side by side, not a 2x2 of stock shots, not a strip of thumbnails. If several ideas are in the brief, pick the single strongest and drop the rest.",
       "Never depict what the creative direction describes if it is on this list: keep its subject, drop its setting, lighting, mood and styling, and re-stage the subject the way this brand shoots.",
