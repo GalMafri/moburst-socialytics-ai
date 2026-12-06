@@ -43,6 +43,9 @@ describe("the calendar's screens", () => {
         .map((line, i) => ({ line, i }))
         // Comments may name the classes; only class strings count.
         .filter(({ line }) => !/^\s*(\/\/|\*|\{\/\*)/.test(line))
+        // Dec 2026 design pass: a board card clamps its copy to three lines (the full text is in the post's panel).
+        // Only those two paragraphs may; the pillar, reasons and everything else stay whole.
+        .filter(({ line }) => !/data-testid="(post|story)-card-copy"/.test(line))
         .filter(({ line }) => /["'`\s]truncate["'`\s]|\bline-clamp-\d/.test(line))
         .map(({ i, line }) => `${path}:${i + 1}: ${line.trim()}`),
     );

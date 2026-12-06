@@ -9,7 +9,7 @@
  * Scheduled: a Story is posted by hand (postStatus.ts).
  */
 
-import { Loader2 } from "lucide-react";
+import { Clock, Loader2 } from "lucide-react";
 import { platformName } from "@/lib/display";
 import { copyOpening, postCopyOf } from "@/lib/postCopy";
 import { isPreparing } from "@/lib/designRequests";
@@ -34,21 +34,31 @@ export function StoryCard({ post, iteration, status, onOpen, onToggleApproved }:
   const follows = !!post._storyFollows;
   const name = `${platformName(post.platform)} Story`;
   return (
-    <div className={follows ? "relative pl-5" : undefined} data-story-card>
-      {/* The rail from the post above to this Story. */}
-      {follows && <span aria-hidden data-story-rail className="absolute left-2 -top-3 bottom-1/2 w-3 border-l border-b border-white/15 rounded-bl-[8px]" />}
+    <div className="h-full" data-story-card>
       {/* One button covers the card and opens the Story; the chip is a button of its own above it. */}
-      <div className="glass-inner hover-lift w-full text-left p-2.5 group relative">
+      <div className="glass-inner hover-lift w-full h-full text-left p-inner group relative">
+        {/* The mark from the post above to this Story: an accent edge on the card's left. */}
+        {follows && <span aria-hidden data-story-rail className="absolute left-0 top-4 bottom-4 w-0.5 rounded-full bg-[#b9e045]/50" />}
         <button
           type="button"
           onClick={onOpen}
           aria-label={`Open ${name}: ${copy.slice(0, 60)}`}
           className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         />
-        <div className="relative pointer-events-none flex items-start gap-3">
+        <div className="relative pointer-events-none flex h-full flex-col gap-3">
+        {/* The same chip row as a post's: the Story's name, the time at the end. */}
+        <div className="flex items-start gap-2 min-w-0">
+          <p className="t-label font-semibold !text-white min-w-0 flex-1 h-6 inline-flex items-center">{name}</p>
+          {post.posting_time && (
+            <span className="t-label shrink-0 whitespace-nowrap inline-flex items-center gap-1 h-6">
+              <Clock className="h-3.5 w-3.5" aria-hidden /> {post.posting_time}
+            </span>
+          )}
+        </div>
+        <div className="flex items-start gap-3 min-w-0 flex-1">
         {/* QA 2 Dec 2026: a Story with no design shows no empty frame; while one is being made, only a small spinner. */}
         {thumb ? (
-          <div data-story-thumb className="relative w-12 shrink-0 aspect-[9/16] rounded-[8px] overflow-hidden">
+          <div data-story-thumb className="relative w-14 shrink-0 aspect-[9/16] rounded-[8px] overflow-hidden">
             <img src={thumb} alt="" className="w-full h-full object-cover bg-black" />
             {designing && (
               <span className="absolute inset-0 flex items-center justify-center bg-black/60">
@@ -61,12 +71,9 @@ export function StoryCard({ post, iteration, status, onOpen, onToggleApproved }:
             <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden />
           </div>
         ) : null}
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-center gap-2">
-            <p className="t-label font-semibold !text-white">{name}</p>
-            {post.posting_time && <span className="t-label ml-auto">{post.posting_time}</span>}
-          </div>
-          <p className="t-secondary whitespace-pre-line">{copy ? copyOpening(copy, 140) : "No message yet."}</p>
+        <p data-testid="story-card-copy" className="t-body min-w-0 flex-1 whitespace-pre-line line-clamp-3">{copy ? copyOpening(copy, 140) : "No message yet."}</p>
+        </div>
+        <div className="mt-auto pt-3 border-t border-white/[0.06]">
           <PostStatusChip status={status} onToggleApproved={onToggleApproved} />
         </div>
         </div>
