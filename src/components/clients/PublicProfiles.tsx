@@ -135,7 +135,7 @@ export function PublicProfiles({ clientId }: { clientId: string }) {
           <Label htmlFor="public-profile-handle">Handle</Label>
           <Input id="public-profile-handle" value={handle} onChange={(e) => { setHandle(e.target.value); setProblem(null); }} placeholder="@handle or profile link" onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
         </div>
-        <Button variant="outline" onClick={() => void add()} disabled={!!busy || !handle.trim()}>
+        <Button variant="outline" onClick={() => void add()} disabled={!!busy || !handle.trim()} why={!handle.trim() ? "Type the @handle or profile link first." : null}>
           {busy === "add" ? <Loader2 className="animate-spin" /> : <Plus />} Add
         </Button>
       </div>

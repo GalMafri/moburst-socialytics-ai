@@ -223,7 +223,7 @@ export function CalendarExportButton({ clientId, clientName, week, timeZone, pos
           )}
 
           {!held && doc && <p className="t-body">{exportCountLabel(doc.counts)}</p>}
-          <Button className="w-full" onClick={exportNow} disabled={!!held}>
+          <Button className="w-full" onClick={exportNow} disabled={!!held} why={held ? "Choose dates with posts and at least one network first." : null}>
             <FileDown className="h-4 w-4 mr-2" />Export
           </Button>
           {held

@@ -25,6 +25,8 @@ const POLL_MS = 10_000;
 export function useLifecycleStep(clientId: string | undefined, step: LifecycleStepName, opts: { onDone?: () => void } = {}) {
   const queryClient = useQueryClient();
   const [asking, setAsking] = useState(false);
+  /** The last ask did not get through (QA 6 Dec 2026: a refused Refresh said nothing). Cleared by the next ask. */
+  const [notStarted, setNotStarted] = useState(false);
   const key = ["lifecycle-step", clientId, step];
   const { data: row } = useQuery({
     queryKey: key,
@@ -55,13 +57,15 @@ export function useLifecycleStep(clientId: string | undefined, step: LifecycleSt
   const refresh = useCallback(async () => {
     if (!clientId) return;
     setAsking(true);
+    setNotStarted(false);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const { error } = await sendQuietly(() => (supabase.rpc as any)("lifecycle_request", { p_client: clientId, p_step: step }), { again: writeResendable });
+    if (error) setNotStarted(true);
     if (!error) queryClient.setQueryData(key, (r: LifecycleStepRow | null | undefined) => ({ status: "running", attempted_at: new Date().toISOString(), done_at: r?.done_at ?? null }));
     void queryClient.invalidateQueries({ queryKey: key });
     setAsking(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientId, step, queryClient]);
 
-  return { row: row ?? null, running: running || asking, refresh };
+  return { row: row ?? null, running: running || asking, refresh, notStarted };
 }

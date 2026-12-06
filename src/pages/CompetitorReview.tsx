@@ -444,6 +444,9 @@ export default function CompetitorReview() {
         .eq("id", handleId), { again: writeResendable });
       if (error) throw error;
     },
+    onMutate: () => setNotSaved(null),
+    // QA 6 Dec 2026 (button audit): a refused Remove profile said nothing.
+    onError: () => setNotSaved("Not removed yet."),
     // Either way the list shows what the database has.
     onSettled: () => refreshAll(),
   });
@@ -496,6 +499,9 @@ export default function CompetitorReview() {
         }
       }
     },
+    onMutate: () => setNotSaved(null),
+    // QA 6 Dec 2026 (button audit): a refused Select or Unselect said nothing.
+    onError: (_e, row) => setNotSaved(row.is_selected ? "Not unselected yet." : "Not selected yet."),
     onSettled: refreshAll,
   });
 
@@ -713,6 +719,7 @@ export default function CompetitorReview() {
                   onClick={() => confirmSet.mutate()}
                   // Three ranked competitors are the whole rule (the lifecycle's own); their profiles are read once confirmed.
                   disabled={selected.length !== 3 || confirmSet.isPending}
+                  why={selected.length !== 3 ? "Select exactly three competitors first." : null}
                 >
                   <ShieldCheck />
                   Confirm top 3 {selected.length !== 3 ? `(${selected.length}/3 selected)` : ""}
@@ -723,6 +730,7 @@ export default function CompetitorReview() {
                   <Button
                     onClick={() => navigate(`/clients/${clientId}/competitive/run`)}
                     disabled={currentSet?.id !== runnableSet?.id}
+                    why={currentSet?.id !== runnableSet?.id ? "Another selection is the one to run. Open it from the history." : null}
                   >
                     <Play /> Run deep analysis
                   </Button>
@@ -733,7 +741,7 @@ export default function CompetitorReview() {
                       back: every edit control is gated on draft and this
                       was the only door. Two clients were already stranded
                       that way. */}
-                  <Button variant="outline" onClick={() => reopenSet.mutate()} disabled={reopenSet.isPending || currentSet?.status === "analyzing"}>
+                  <Button variant="outline" onClick={() => reopenSet.mutate()} disabled={reopenSet.isPending || currentSet?.status === "analyzing"} why={currentSet?.status === "analyzing" ? "The analysis is running. Reopen once it is done." : null}>
                     Reopen for edits
                   </Button>
                 </>
@@ -812,6 +820,7 @@ export default function CompetitorReview() {
                             variant={c.is_selected ? "default" : "outline"}
                             onClick={() => toggleSelect.mutate(c)}
                             disabled={toggleSelect.isPending || (!c.is_selected && (selected.length >= 3 || (profileCheck?.state === "unverified" && !compHandles.some(isReviewReadyHandle))))}
+                            why={!c.is_selected && selected.length >= 3 ? "Three are already selected. Unselect one first." : !c.is_selected && profileCheck?.state === "unverified" && !compHandles.some(isReviewReadyHandle) ? "Add a profile that can be read first." : null}
                           >
                             {c.is_selected ? `#${c.selected_rank}` : "Select"}
                           </Button>
@@ -909,7 +918,7 @@ export default function CompetitorReview() {
                             }
                           }}
                         />
-                        <Button size="sm" onClick={() => addHandle.mutate({ competitorId: c.id })} disabled={addHandle.isPending || !readTypedHandle(newHandle, newHandlePlatform)}>
+                        <Button size="sm" onClick={() => addHandle.mutate({ competitorId: c.id })} disabled={addHandle.isPending || !readTypedHandle(newHandle, newHandlePlatform)} why={!readTypedHandle(newHandle, newHandlePlatform) ? "Type the profile's @handle or link first." : null}>
                           Save profile
                         </Button>
                         {newHandle.trim() && !readTypedHandle(newHandle, newHandlePlatform) && (
@@ -959,6 +968,7 @@ export default function CompetitorReview() {
               <Button
                 onClick={() => addManual.mutate()}
                 disabled={!manualName.trim() || addManual.isPending}
+                why={!manualName.trim() ? "Type the competitor's name first." : null}
               >
                 {addManual.isPending ? <Loader2 className="animate-spin" /> : <Plus />}
                 Add

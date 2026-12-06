@@ -467,7 +467,7 @@ export function SchedulePostModal({
         {/* Cancel and Send stay at the bottom of the dialog while the copy and media scroll. */}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={() => void handleSend()} disabled={scheduling || !ready}>
+          <Button onClick={() => void handleSend()} disabled={scheduling || !ready} why={!ready ? "Choose the profile, date and time first, and fix any line above." : null}>
             {scheduling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
             {sentState ? "Send again" : "Send"}
           </Button>

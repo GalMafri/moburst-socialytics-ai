@@ -1,3 +1,5 @@
+import { useCopy } from "@/hooks/useCopy";
+import { NotYet } from "@/components/ui/not-yet";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -38,7 +40,7 @@ export function HubCompanySync() {
   const queryClient = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
-  const [copied, setCopied] = useState(false);
+  const { copied, line: notCopied, copy: copyMissing } = useCopy();
 
   // The portal hands its sign-in over only when Socialytics is opened from it.
   const hubToken = getHubToken();
@@ -115,11 +117,7 @@ export function HubCompanySync() {
 
   const mapped = (clients || []).filter((c) => !!c.hub_company_name?.trim()).length;
 
-  const handleCopyMissing = async () => {
-    await navigator.clipboard.writeText(missingInHub.join("\n"));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const handleCopyMissing = () => copyMissing(() => navigator.clipboard.writeText(missingInHub.join("\n")));
 
   return (
     <Section
@@ -127,7 +125,7 @@ export function HubCompanySync() {
       eyebrow="Portal access"
       title={<>Hub company mapping <InfoTip label="About Hub company mapping" text="moburst.ai matches client users by company slug, set for every client. tools.moburst matches them by the Hub company name. A client without one is linked by its own name at its first sign-in." /></>}
       action={
-        <Button variant="outline" size="sm" onClick={() => refetchHub()} disabled={!hubToken || hubLoading}>
+        <Button variant="outline" size="sm" onClick={() => refetchHub()} disabled={!hubToken || hubLoading} why={!hubToken ? "Open Socialytics from the Hub first: the companies are read with its sign-in." : null}>
           <RefreshCw className={hubLoading ? "animate-spin" : ""} />
           Reload Hub companies
         </Button>
@@ -189,6 +187,7 @@ export function HubCompanySync() {
                 {copied ? "Copied" : "Copy list"}
               </Button>
             </div>
+            {notCopied && <NotYet>{notCopied}</NotYet>}
             <p className="t-label">Add these in the Hub admin.</p>
             <div className="flex flex-wrap gap-1.5">
               {missingInHub.map((n) => (

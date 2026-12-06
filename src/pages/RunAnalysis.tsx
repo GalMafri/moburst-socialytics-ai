@@ -201,7 +201,7 @@ export default function RunAnalysis() {
           <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 space-y-4">
             {run.view.state === "idle" && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button onClick={runAnalysis} disabled={!profiles || profiles.length === 0 || !!rangeError || run.isLoading || run.sending}>
+                <Button onClick={runAnalysis} disabled={!profiles || profiles.length === 0 || !!rangeError || run.isLoading || run.sending} why={!profiles ? "Reading the connected profiles." : profiles.length === 0 ? "No profile is connected for this client yet." : rangeError ? "Fix the period first." : null}>
                   <Play /> Run monthly report
                 </Button>
                 <p className="t-secondary">{run.notStarted ? "The monthly report has not started yet." : RUN_ESTIMATE}</p>

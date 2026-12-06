@@ -59,7 +59,7 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
     >
       <div className="flex max-w-2xl gap-2">
         <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" aria-label="A page to add as proof" />
-        <Button size="sm" onClick={add} disabled={!!busy || !url.trim()}>
+        <Button size="sm" onClick={add} disabled={!!busy || !url.trim()} why={!url.trim() ? "Paste the page's link first." : null}>
           {busy === "proof.add" && <Loader2 className="animate-spin" aria-hidden />}
           Add
         </Button>

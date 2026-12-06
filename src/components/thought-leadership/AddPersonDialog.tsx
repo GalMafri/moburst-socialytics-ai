@@ -56,7 +56,7 @@ export function AddPersonDialog({ clientId, active }: { clientId: string; active
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={!!busy}>Cancel</Button>
-            <Button onClick={add} disabled={!!busy || !url.trim()}>
+            <Button onClick={add} disabled={!!busy || !url.trim()} why={!url.trim() ? "Paste the person's LinkedIn link first." : null}>
               {busy && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />}
               Add
             </Button>

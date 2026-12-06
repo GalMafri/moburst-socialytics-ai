@@ -78,6 +78,7 @@ export function PostToLinkedIn({ piece, person, li }: { piece: TlPiece; person: 
             <Button variant="outline" onClick={() => setAsking(false)} disabled={!!busy}>Cancel</Button>
             <Button
               disabled={!!busy || !!linkedInHold(piece, person, li)}
+              why={linkedInHold(piece, person, li)}
               onClick={async () => { if (await run("piece.post_linkedin", { piece_id: piece.id, version_id: piece.current_version_id }, { done: "Posting to LinkedIn now" })) setAsking(false); }}
             >
               {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}Post now

@@ -72,7 +72,7 @@ export function LinkPersonDialog({ person, open: shownFromOutside, onOpenChange 
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpen(false)} disabled={!!busy}>Cancel</Button>
-            <Button onClick={save} disabled={!!busy || users === null || chosen === (person.user_id ?? NOBODY)}>Save</Button>
+            <Button onClick={save} disabled={!!busy || users === null || chosen === (person.user_id ?? NOBODY)} why={users === null ? "Reading the accounts you can link to." : chosen === (person.user_id ?? NOBODY) ? "Choose a different account first." : null}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -123,7 +123,7 @@ export function SuggestionEditor({ reportId, originalGap, shown, edited, onSave,
                 onChange={(e) => setFeedback(e.target.value)}
                 placeholder="For example: focus on LinkedIn only, and make the target a posting cadence we can hold"
               />
-              <Button size="sm" variant="outline" onClick={rewrite} disabled={rewriting || saving || !feedback.trim()}>
+              <Button size="sm" variant="outline" onClick={rewrite} disabled={rewriting || saving || !feedback.trim()} why={!feedback.trim() ? "Say what to change first." : null}>
                 {rewriting ? <Loader2 className="animate-spin" /> : <Sparkles />}
                 {rewriting ? "Rewriting…" : "Rewrite with this feedback"}
               </Button>
@@ -155,7 +155,7 @@ export function SuggestionEditor({ reportId, originalGap, shown, edited, onSave,
             ) : <span />}
             <div className="flex gap-2">
               <Button variant="outline" onClick={() => setOpen(false)} disabled={saving || rewriting}>Cancel</Button>
-              <Button onClick={save} disabled={saving || rewriting || !complete}>
+              <Button onClick={save} disabled={saving || rewriting || !complete} why={!complete ? "Both the gap and the suggested play need text." : null}>
                 {saving && <Loader2 className="animate-spin" />} Save
               </Button>
             </div>

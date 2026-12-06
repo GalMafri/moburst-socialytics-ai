@@ -253,6 +253,7 @@ export default function CompetitiveRun() {
                 variant={preset === p ? "default" : "outline"}
                 aria-pressed={preset === p}
                 disabled={active}
+                why={active ? "A run is under way." : null}
                 onClick={() => { if (p === "custom") setCustom(range); setPreset(p); }}
               >
                 {PRESET_LABELS[p]}
@@ -282,7 +283,7 @@ export default function CompetitiveRun() {
 
             {run.view.state === "idle" && canRun && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button onClick={runAnalysis} disabled={!rangeOk || run.isLoading || run.sending}>
+                <Button onClick={runAnalysis} disabled={!rangeOk || run.isLoading || run.sending} why={!rangeOk ? "Fix the period first." : null}>
                   <Play /> Run competitive analysis
                 </Button>
                 <p className="t-secondary">

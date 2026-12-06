@@ -117,7 +117,7 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
             )}
             <div className="flex max-w-xl gap-2">
               <Input value={newCorrection} onChange={(e) => setNewCorrection(e.target.value)} maxLength={500} aria-label="A correction" placeholder="For example: never uses emojis" />
-              <Button size="sm" variant="outline" disabled={!!busy || !newCorrection.trim() || corrections.length >= 20} onClick={async () => { if (await update({ voice_corrections: [...corrections, newCorrection.trim()] })) setNewCorrection(""); }}>Add</Button>
+              <Button size="sm" variant="outline" disabled={!!busy || !newCorrection.trim() || corrections.length >= 20} why={corrections.length >= 20 ? "A person can have at most 20 corrections." : !newCorrection.trim() ? "Type the correction first." : null} onClick={async () => { if (await update({ voice_corrections: [...corrections, newCorrection.trim()] })) setNewCorrection(""); }}>Add</Button>
             </div>
           </div>
       </Section>

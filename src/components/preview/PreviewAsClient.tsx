@@ -145,7 +145,7 @@ function ClientChoice({ starting, onStarting, onClose }: { starting: boolean; on
       )}
       <DialogFooter className="gap-2 sm:gap-0">
         <Button variant="outline" onClick={onClose} disabled={starting}>Cancel</Button>
-        <Button onClick={start} disabled={!clientId || starting}>
+        <Button onClick={start} disabled={!clientId || starting} why={!clientId ? "Choose a client first." : null}>
           {starting && <Loader2 className="animate-spin" aria-hidden="true" />}
           Start
         </Button>

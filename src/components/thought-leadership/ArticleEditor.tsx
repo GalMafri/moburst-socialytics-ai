@@ -203,7 +203,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
               <Label htmlFor={`live-${piece.id}`}>The article's link once it is live</Label>
               <div className="flex flex-wrap gap-2">
                 <Input id={`live-${piece.id}`} className="min-w-0 flex-1" value={live} onChange={(e) => setLive(e.target.value)} placeholder="https://www.linkedin.com/pulse/..." />
-                <Button size="sm" disabled={!!busy || !isLinkedInUrl(live)} onClick={async () => { if (await run("piece.mark_posted", { piece_id: piece.id, url: live.trim() }, { done: "Marked as posted" })) setLive(""); }}>Save the link</Button>
+                <Button size="sm" disabled={!!busy || !isLinkedInUrl(live)} why={!isLinkedInUrl(live) ? "Paste the article's LinkedIn link first." : null} onClick={async () => { if (await run("piece.mark_posted", { piece_id: piece.id, url: live.trim() }, { done: "Marked as posted" })) setLive(""); }}>Save the link</Button>
               </div>
             </div>
           )}

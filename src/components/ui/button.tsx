@@ -1,7 +1,9 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { Loader2 } from "lucide-react";
 
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 // The gap between icon and label is the button's own (gap-2), and every icon
@@ -40,12 +42,95 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /**
+   * Why the button cannot be pressed right now, said while it is turned off
+   * (QA 6 Dec 2026: "some buttons are not functional"). A turned-off button
+   * takes no pointer or focus, so a tooltip wrapper carries the reason and a
+   * screen reader reads it with the button. Pass null while the button is ready
+   * (the button then keeps its place in the page); leave it out when the button
+   * can never be held. Leave it null also when the button's own
+   * label already says (a busy label) or when it is enabled.
+   */
+  why?: string | null;
+  /** An action is under way: the button turns off at once, shows a spinner and says aria-busy. */
+  busy?: boolean;
 }
 
+/** True when something in the children already shows a spinner, so the button adds none. */
+function showsSpinner(node: React.ReactNode): boolean {
+  let found = false;
+  React.Children.forEach(node, (child) => {
+    if (found || !React.isValidElement(child)) return;
+    const props = child.props as { className?: unknown; children?: React.ReactNode };
+    if (child.type === Loader2 || (typeof props.className === "string" && props.className.includes("animate-spin")) || showsSpinner(props.children)) found = true;
+  });
+  return found;
+}
+
+const isThenable = (v: unknown): v is PromiseLike<unknown> => !!v && typeof (v as PromiseLike<unknown>).then === "function";
+
+/** The layout classes a button carries that its tooltip wrapper must carry too, so a turned-off button keeps its place. */
+const wrapperClasses = (className?: string) => (className ?? "").split(/\s+/).filter((c) => /^(w-full|flex-1|ml-auto|mr-auto|self-|shrink-0|justify-self-)/.test(c)).join(" ");
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ className, variant, size, asChild = false, why, busy = false, onClick, disabled, children, ...props }, ref) => {
+    const id = React.useId();
+    // A press that returns its promise (an async handler) shows its own busy state until it settles.
+    const [running, setRunning] = React.useState(false);
+    const mounted = React.useRef(true);
+    React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+    const isBusy = busy || running;
+    const saying = !!disabled && !!why && !asChild;
+
+    const press = onClick && !asChild
+      ? (e: React.MouseEvent<HTMLButtonElement>) => {
+          if (isBusy) return;
+          const out: unknown = onClick(e);
+          if (!isThenable(out)) return;
+          setRunning(true);
+          const done = () => { if (mounted.current) setRunning(false); };
+          // A failure still reaches whoever handles it (the page's status line, or the console): only the busy state ends here.
+          out.then(done, (err) => { done(); throw err; });
+        }
+      : onClick;
+
     const Comp = asChild ? Slot : "button";
-    return <Comp className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />;
+    const content = asChild ? children : (
+      <>
+        {isBusy && !showsSpinner(children) && <Loader2 className="animate-spin" aria-hidden />}
+        {children}
+      </>
+    );
+    const button = (
+      <Comp
+        className={cn(buttonVariants({ variant, size, className }))}
+        ref={ref}
+        onClick={press}
+        disabled={asChild ? disabled : disabled || isBusy}
+        aria-busy={isBusy || undefined}
+        aria-describedby={saying ? id : props["aria-describedby"]}
+        {...props}
+      >
+        {content}
+      </Comp>
+    );
+    // No `why` given: the plain button. With `why` (even null) the button always sits in the same wrapper, so it is the same
+    // element whether it is held or ready; the wrapper takes no space (display: contents) until the button says why.
+    if (why === undefined || asChild) return button;
+    return (
+      <TooltipProvider delayDuration={150}>
+        <Tooltip open={saying ? undefined : false}>
+          <TooltipTrigger asChild>
+            {/* A turned-off button takes no pointer or focus, so its wrapper carries the tooltip. */}
+            <span tabIndex={saying ? 0 : undefined} className={saying ? cn("inline-flex rounded-[8px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", wrapperClasses(className)) : "contents"}>
+              {button}
+              {saying && <span id={id} className="sr-only">{why}</span>}
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="max-w-[280px] text-[13px] leading-[18px]">{why}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    );
   },
 );
 Button.displayName = "Button";
