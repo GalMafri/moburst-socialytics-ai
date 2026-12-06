@@ -63,6 +63,20 @@ function PageTile({ icon: Icon, label, onClick }: { icon: typeof Settings; label
   );
 }
 
+/**
+ * The plain reason the database gave for refusing to bring a client back, or
+ * null for any other failure. Only the one-brand-per-client and one-client-per-
+ * Sprout-account rules refuse a restore (unique_violation), each with a sentence
+ * written for people: "Parure is already a client.", "The Sprout account "X" is
+ * already used by Y."
+ */
+function restoreRefusal(error: unknown): string | null {
+  const e = error as { code?: unknown; message?: unknown } | null;
+  if (!e || e.code !== "23505") return null;
+  const message = String(e.message ?? "").trim();
+  return message && !/duplicate key|violates|constraint/i.test(message) ? message : null;
+}
+
 export function AdminDashboard() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -133,6 +147,13 @@ export function AdminDashboard() {
     for (const r of runs) {
       if (r.m.variables !== clientId) continue;
       if (r.m.isPending) return { busy: true, line: r.busy };
+      // QA 2 Dec 2026, F1-10: a restore the database refuses (its brand is an active client again, or another
+      // client now uses one of its Sprout accounts) says so with the database's plain reason; trying again
+      // would not help, so it is not "not restored yet".
+      if (r.m.isError && r.m === restoreMutation) {
+        const refusal = restoreRefusal(r.m.error);
+        if (refusal) return { busy: false, line: `Not restored. ${refusal}` };
+      }
       if (r.m.isError) return { busy: false, line: r.notYet };
     }
     return null;

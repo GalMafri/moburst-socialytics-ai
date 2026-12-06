@@ -4,6 +4,7 @@ import { staffGate } from "../_shared/auth/requireStaff.ts";
 import { listCustomerGroups, listCustomerProfiles, SproutListError } from "../_shared/sprout/profiles.ts";
 import { declinedProfiles, groupBrands, type BrandDecline } from "../_shared/sprout/brands.ts";
 import { sproutSyncStatus, startSproutSync } from "./sprout/syncNow.ts";
+import { readHolders } from "./sprout/heldBy.ts";
 
 // The agency's Sprout account, for staff only (staffGate, before anything).
 //
@@ -69,6 +70,8 @@ serve(async (req) => {
   try {
     // The same list the client lifecycle matches profiles from (_shared/sprout/profiles.ts).
     const [listed, groups, declines] = await Promise.all([listCustomerProfiles(), listCustomerGroups(), readDeclines()]);
+    // QA 2 Dec 2026, F1-10: one Sprout account belongs to one client, so each says which client holds it (sprout/heldBy.ts).
+    const holders = await readHolders(serviceDb(), listed.map((p) => p.id));
     // A brand a person chose not to add as a client is marked on each of its profiles.
     const declined = declinedProfiles(groupBrands(listed, groups), declines);
     const profiles = listed.map((p) => ({
@@ -77,6 +80,7 @@ serve(async (req) => {
       id: /^\d+$/.test(p.id) ? Number(p.id) : p.id,
       network_display: networkDisplayMap[(p.network_type || "").toLowerCase()] || p.network_type,
       declined: declined.has(p.id) ? { brand: declined.get(p.id)!.brand, declined_at: declined.get(p.id)!.declined_at } : null,
+      held_by: holders.get(String(p.id)) ?? null,
     }));
 
     const grouped: Record<string, typeof profiles> = {};

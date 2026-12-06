@@ -1537,7 +1537,7 @@ export const STEPS: Record<string, StepDef> = {
       }
       const perNetwork = new Map<string, number>();
       for (const m of found) { const n = parkingNetwork(m.profile.network_type); if (n) perNetwork.set(n, (perNetwork.get(n) ?? 0) + 1); }
-      const matches: ProfileMatch[] = [];
+      let matches: ProfileMatch[] = [];
       const skipped: Array<{ id: string; network: string; handle: string; why: string }> = [];
       for (const m of found) {
         const n = parkingNetwork(m.profile.network_type);
@@ -1547,12 +1547,25 @@ export const STEPS: Record<string, StepDef> = {
       }
       const at = deps.now().toISOString();
       if (matches.length) {
-        const insert = matches.map((m) => ({
+        const rowOf = (m: ProfileMatch) => ({
           client_id: client.id, sprout_profile_id: Number(m.profile.id), profile_name: m.profile.name, native_name: m.profile.native_name,
           network_type: m.profile.network_type, native_link: m.profile.native_link, is_active: true,
-        }));
-        const { error: insertError } = await db.from("sprout_profiles").upsert(insert, { onConflict: "client_id,sprout_profile_id", ignoreDuplicates: true });
-        if (insertError) throw new Error(`Could not assign the matched accounts: ${insertError.message}`);
+        });
+        const write = (rows: ReturnType<typeof rowOf>[]) => db.from("sprout_profiles").upsert(rows, { onConflict: "client_id,sprout_profile_id", ignoreDuplicates: true });
+        const { error: insertError } = await write(matches.map(rowOf));
+        // QA 2 Dec 2026, F1-10: one Sprout account belongs to one client. An account another client took after the
+        // read above is refused by the database (20261206090000_sprout_profile_one_client.sql, its reason names that
+        // client): it is left to that client and listed, and the client's other accounts are written one by one.
+        if (insertError?.code === "23505") {
+          const kept: ProfileMatch[] = [];
+          for (const m of matches) {
+            const { error: oneError } = await write([rowOf(m)]);
+            if (oneError?.code === "23505") skipped.push({ id: String(m.profile.id), network: m.profile.network_type, handle: m.profile.native_name, why: oneError.message });
+            else if (oneError) throw new Error(`Could not assign the matched accounts: ${oneError.message}`);
+            else kept.push(m);
+          }
+          matches = kept;
+        } else if (insertError) throw new Error(`Could not assign the matched accounts: ${insertError.message}`);
       }
       // The client's public profiles follow the same links, so a stored handle written without its case is mended here, not by a paid read.
       // When neither gives the client a profile and no person added one (EPIC Studios's homepage links none; Faranak has
@@ -1641,7 +1654,7 @@ export const STEPS: Record<string, StepDef> = {
           display_names: await listedDisplayNames(db, client, profiles, new Map([...assigned, ...matches.map((m) => [String(m.profile.id), [String(client.id)]] as [string, string[]])])),
           // Each network that has, or had, two own accounts: which one stays and why; where no exact fact decides and both stay; when an account was last parked.
           own: own.picks, own_open: own.open, own_dropped_at: droppedAt,
-          // Profiles that match the client but would be a second account on a network: left for a person to add.
+          // Profiles that match the client but would be a second account on a network (left for a person to add), or that another client took meanwhile.
           skipped,
         },
       };
