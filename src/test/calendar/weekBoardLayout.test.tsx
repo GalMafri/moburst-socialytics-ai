@@ -33,6 +33,10 @@ describe("the week board", () => {
     // Both cards are cells of one stretching grid.
     const cards = monday.querySelectorAll("button[aria-label^='Open']");
     expect(cards.length).toBe(2);
+    // Cards are at least 300px wide and at most three to a row.
+    const gridClass = cards[0].closest(".items-stretch")!.className;
+    expect(gridClass).toContain("300px");
+    expect(gridClass).toContain("/3)");
     const grid = cards[0].closest(".items-stretch")!;
     expect(grid).toBe(cards[1].closest(".items-stretch"));
   });

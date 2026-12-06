@@ -149,7 +149,7 @@ export function CalendarKanban({
             </span>
           </div>
 
-          <div className="grid gap-3 items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))]">
+          <div className="grid gap-3 items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,max(300px,calc((100%_-_1.5rem)/3))),1fr))]">
             {posts.map(({ post, iteration, status, sendState }, postIdx) => (
               <PostCard
                 key={post._calendarPostKey ?? postIdx}
