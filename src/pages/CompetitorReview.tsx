@@ -6,7 +6,8 @@
 // change it at any time:
 //   - "Re-identify" runs the AI proposal into a new draft, then profile lookup.
 //   - The draft list supports deselect/select, manual add, remove, and
-//     ranking the top 3.
+//     ranking the top 3. Remove keeps a competitor Socialytics has read as a
+//     candidate, with its read history; only one never read is deleted.
 //   - "Confirm top 3" confirms three ranked competitors (confirm-competitor-set,
 //     the same rule the lifecycle confirms by), and the profile reads follow on their own.
 //
@@ -21,7 +22,7 @@ import { describeProfiles, describeSelection, pickRunSelection, profileStatus, r
 import { useReadProfiles } from "@/hooks/useReadProfiles";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 
-import { readTypedHandle } from "@/lib/competitorEdit";
+import { readTypedHandle, removeFromSet } from "@/lib/competitorEdit";
 import { isReviewReadyHandle } from "../../supabase/functions/_shared/competitive/extractSocialHandles";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -105,7 +106,7 @@ export default function CompetitorReview() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [identifying, setIdentifying] = useState(false);
-  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; name: string; keep: boolean } | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [showUnverified, setShowUnverified] = useState(false);
   const attemptedProfiles = useRef(new Set<string>());
@@ -217,6 +218,21 @@ export default function CompetitorReview() {
     // the page is open; until then the rows say the profiles are not read yet.
     refetchInterval: (query) => (query.state.status === "error" ? 10_000 : false),
   });
+
+  // The draft's competitors Socialytics has read (they have social_profiles
+  // rows). Remove keeps these, with their read history (QA 2 Dec 2026, K1-05).
+  const { data: readIds } = useQuery({
+    queryKey: ["competitor-read-history", currentSet?.id, (competitors || []).map(c => c.id).sort().join(",")],
+    queryFn: async () => {
+      const ids = (competitors || []).map((c) => c.id);
+      const { data, error } = await supabase.from("social_profiles").select("competitor_id").in("competitor_id", ids);
+      if (error) throw error;
+      return [...new Set((data || []).map((r: { competitor_id: string | null }) => r.competitor_id).filter(Boolean))] as string[];
+    },
+    enabled: currentSet?.status === "draft" && !!competitors && competitors.length > 0,
+  });
+  /** Whether Remove keeps this competitor as a candidate. Until the history is known, it is kept. */
+  const keptOnRemove = (id: string) => !readIds || readIds.includes(id);
 
   const handlesByCompetitor = useMemo(() => {
     const m = new Map<string, HandleRow[]>();
@@ -432,12 +448,20 @@ export default function CompetitorReview() {
     onSettled: () => refreshAll(),
   });
 
+  // QA 2 Dec 2026, K1-05: a competitor Socialytics has read leaves the three
+  // and stays a candidate with its read history; one never read is deleted
+  // (competitorEdit.ts removeFromSet). A refusal says so.
   const removeCompetitor = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await sendQuietly(() => supabase.from("competitors").delete().eq("id", id), { again: writeResendable });
-      if (error) throw error;
+    onMutate: () => setNotSaved(null),
+    mutationFn: async ({ id, keep }: { id: string; keep: boolean }) => {
+      await removeFromSet(supabase, { setId: currentSet!.id, competitorId: id, keep });
+      claimedRanks.current.delete(id);
     },
-    onSettled: refreshAll,
+    onError: () => setNotSaved("Not removed yet."),
+    onSettled: () => {
+      refreshAll();
+      queryClient.invalidateQueries({ queryKey: ["competitor-read-history"] });
+    },
   });
 
   /**
@@ -791,15 +815,18 @@ export default function CompetitorReview() {
                           >
                             {c.is_selected ? `#${c.selected_rank}` : "Select"}
                           </Button>
-                          <Button
-                            size="icon-sm"
-                            variant="ghost"
-                            className="text-[#b1b7c1] hover:text-destructive"
-                            aria-label={`Remove ${displayCompanyName(c.name)}`}
-                            onClick={() => setRemoving({ id: c.id, name: displayCompanyName(c.name) })}
-                          >
-                            <Trash2 />
-                          </Button>
+                          {/* Outside the three, Remove is offered once the read history is known, and only for one never read: a read one has nothing to take out. */}
+                          {(c.is_selected || (readIds && !readIds.includes(c.id))) && (
+                            <Button
+                              size="icon-sm"
+                              variant="ghost"
+                              className="text-[#b1b7c1] hover:text-destructive"
+                              aria-label={`Remove ${displayCompanyName(c.name)}`}
+                              onClick={() => setRemoving({ id: c.id, name: displayCompanyName(c.name), keep: keptOnRemove(c.id) })}
+                            >
+                              <Trash2 />
+                            </Button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -971,10 +998,12 @@ export default function CompetitorReview() {
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={`Remove ${removing?.name ?? "this competitor"}?`}
-        description={<p>It leaves this set, along with the social handles detected for it. Reports already run keep it.</p>}
-        confirmLabel="Remove competitor"
+        description={removing?.keep
+          ? <p>It is taken out of the three and stays in this set as a candidate you can select again. The profiles and posts already read for it are kept.</p>
+          : <p>It is deleted from this set, with the social profiles found for it. Socialytics has not read it yet. Reports already run keep it.</p>}
+        confirmLabel={removing?.keep ? "Take out of the three" : "Remove competitor"}
         onConfirm={() => {
-          if (removing) removeCompetitor.mutate(removing.id);
+          if (removing) removeCompetitor.mutate({ id: removing.id, keep: removing.keep });
           setRemoving(null);
         }}
       />

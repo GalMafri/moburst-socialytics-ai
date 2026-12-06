@@ -5,8 +5,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 export type Row = Record<string, any>;
-export const db: { tables: Record<string, Row[]>; calls: any[]; writes: any[]; invoke: (name: string, body: any) => Promise<any>; gate: (table: string) => Promise<void> | null; fail: Record<string, any> } = {
-  tables: {}, calls: [], writes: [], invoke: async () => ({ data: null, error: null }), gate: () => null, fail: {},
+export const db: { tables: Record<string, Row[]>; calls: any[]; writes: any[]; invoke: (name: string, body: any) => Promise<any>; gate: (table: string) => Promise<void> | null; fail: Record<string, any>; failWrites: Record<string, any> } = {
+  tables: {}, calls: [], writes: [], invoke: async () => ({ data: null, error: null }), gate: () => null, fail: {}, failWrites: {},
 };
 
 export function resetDb(tables: Record<string, Row[]>) {
@@ -15,6 +15,7 @@ export function resetDb(tables: Record<string, Row[]>) {
   db.invoke = async () => ({ data: null, error: null });
   db.gate = () => null;
   db.fail = {};
+  db.failWrites = {};
 }
 
 export const fakeSupabase = {
@@ -29,13 +30,14 @@ export const fakeSupabase = {
       const rows = (db.tables[table] ||= []);
       if (error) return { data: null, error };
       if (op.kind === "select" && db.fail[table]) return { data: null, error: db.fail[table] };
+      if (op.kind !== "select" && db.failWrites[table]) return { data: null, error: db.failWrites[table] };
       if (op.kind === "update") { const hit = rows.filter((r) => preds.every((p) => p(r))); hit.forEach((r) => Object.assign(r, op.value)); db.writes.push({ table, value: op.value, ids: hit.map((r) => r.id) }); return { data: hit, error: null }; }
       if (op.kind === "insert") { const v = { id: `new-${rows.length}`, ...op.value }; rows.push(v); db.writes.push({ table, value: v }); return { data: [v], error: null }; }
-      if (op.kind === "delete") { db.tables[table] = rows.filter((r) => !preds.every((p) => p(r))); return { data: null, error: null }; }
+      if (op.kind === "delete") { db.tables[table] = rows.filter((r) => !preds.every((p) => p(r))); db.writes.push({ table, deleted: true, ids: rows.filter((r) => preds.every((p) => p(r))).map((r) => r.id) }); return { data: null, error: null }; }
       return { data: rows.filter((r) => preds.every((p) => p(r))).map((r) => ({ ...r })), error: null };
     };
     const q: any = {
-      select: () => q, order: () => q,
+      select: () => q, order: () => q, limit: () => q,
       eq: (c: string, v: any) => { preds.push((r) => r[c] === v); return q; },
       neq: (c: string, v: any) => { preds.push((r) => r[c] !== v); return q; },
       in: (c: string, v: any[]) => { preds.push((r) => v.includes(r[c])); return q; },
