@@ -1,3 +1,5 @@
+import { useCopy } from "@/hooks/useCopy";
+import { NotYet } from "@/components/ui/not-yet";
 import { useMemo, useState, type FormEvent } from "react";
 import { Check, Copy, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -98,17 +100,9 @@ const UNCONFIRMED_LINE = "The new key is not confirmed yet. Check your keys belo
 type Created = { name: string; key: string; scopes: string[]; expires_at: string | null; tool: boolean };
 
 function OneTimeKey({ created, onDone }: { created: Created; onDone: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, line: notCopied, copy: copyKey } = useCopy();
   const until = formatDate(created.expires_at);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(created.key);
-      setCopied(true);
-    } catch (e) {
-      console.warn("[api key] copy to clipboard", e);
-      setCopied(false);
-    }
-  };
+  const copy = () => copyKey(() => navigator.clipboard.writeText(created.key));
   const what = created.tool ? "It is a tool key, not tied to a person" : created.scopes.includes("run") ? "It sees what you see in Socialytics and can start work for you" : "It sees what you see in Socialytics and is read only";
   return (
     <>
@@ -124,6 +118,7 @@ function OneTimeKey({ created, onDone }: { created: Created; onDone: () => void 
             {copied ? "Copied" : "Copy"}
           </Button>
         </div>
+        {notCopied && <NotYet>{notCopied}</NotYet>}
         <p className="t-label">Copy this key now. You won't see it again.</p>
         <div className="flex justify-end">
           <Button onClick={onDone}>Done</Button>
@@ -308,7 +303,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
               {line && <p role="status" className="t-secondary">{line}</p>}
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={close} disabled={sending}>Cancel</Button>
-                <Button type="submit" disabled={!name.trim() || sending}>Create</Button>
+                <Button type="submit" disabled={!name.trim() || sending} why={!name.trim() ? "Give the token a name first." : null}>Create</Button>
               </div>
             </form>
           </>

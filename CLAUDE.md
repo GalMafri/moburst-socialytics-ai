@@ -9,6 +9,13 @@ Read `.agents/qa-project-context.md` for the stack, test commands, data model an
 - Edge functions and database migrations go live through Lovable: ask the project's Lovable agent (the Lovable connector's `send_message`) to apply the new migrations and deploy the named functions. Read production data with the connector's `query_database`.
 - GitHub access: the owner's token is in the macOS Keychain and `gh` is signed in. Open, merge and follow pull requests yourself.
 
+## Buttons
+
+- Every press shows something at once. `Button` (`src/components/ui/button.tsx`) turns busy (spinner, `aria-busy`, off) for any `onClick` that returns its promise, and for `busy`. A paid or slow action returns its promise, or keeps its own busy flag and progress.
+- A button that is turned off for any reason other than "it is busy" carries `why` (a tooltip and a line for a screen reader): `why={!name.trim() ? "Give it a name first." : null}`. A button that does nothing when it is enabled (an Add with an empty box) is turned off instead. `src/test/buttons/disabledReason.test.ts` fails on a held `Button` with no `why`.
+- A press the server refuses says so in the app's own "Not ... yet" line (`NOT_YET`, `useNotYet`), or a Copy button's `useCopy`. The only silent ones are the ones the owner chose (the PDF that did not open, the deck request, Regenerate visual, a dismissed trend that stays on the list).
+- `src/test/buttons/*.buttons.test.tsx` press every button of a page with a backend that never answers and one that refuses (`pressEvery`). A new page with buttons gets one.
+
 ## Paid calls and cost tracking
 
 Every call to a paid provider (Claude, OpenAI, Gemini, Apify, Gamma, Firecrawl, Higgsfield, Jina) goes through the paying desk:

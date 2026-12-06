@@ -37,6 +37,7 @@ export function RedatePiece({ piece, className }: { piece: TlPiece; className?: 
             <Button variant="outline" onClick={() => setOpen(false)} disabled={!!busy}>Cancel</Button>
             <Button
               disabled={!!busy || date < earliest}
+              why={date < earliest ? "Pick a date from tomorrow on." : null}
               onClick={async () => { if (await run("piece.redate", { piece_id: piece.id, planned_for: date }, { done: "New date saved" })) { setOpen(false); setDate(""); } }}
             >
               Save the date

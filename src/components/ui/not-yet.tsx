@@ -15,6 +15,10 @@ export const NOT_YET = {
   stop: "Not stopped yet.",
   remove: "Not removed yet.",
   sent: "Not sent yet.",
+  copy: "Not copied yet.",
+  open: "Not opened yet.",
+  pick: "Not picked yet.",
+  refresh: "Not refreshed yet.",
 } as const;
 
 /** The state line itself: a polite status next to the control. */

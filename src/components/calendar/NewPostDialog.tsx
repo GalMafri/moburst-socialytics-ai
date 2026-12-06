@@ -207,7 +207,7 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
         </div>
         {/* Held at the bottom of the dialog while the fields scroll (the shared DialogFooter). */}
         <DialogFooter>
-          <Button className="w-full" onClick={create} disabled={busy || !ready}>
+          <Button className="w-full" onClick={create} disabled={busy || !ready} why={!ready ? (!date ? "Pick a date first." : !platform ? "Choose a platform first." : "Describe the idea first.") : null}>
             {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Plus className="h-4 w-4 mr-2" />}
             {busy ? "Writing the post…" : "Add to calendar"}
           </Button>

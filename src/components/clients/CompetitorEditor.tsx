@@ -18,6 +18,7 @@ import { LoadRetry } from "@/components/ui/load-error";
 import { StatusPill } from "@/components/ui/hint";
 import { Favicon, SiteHost } from "@/components/ui/favicon";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { NOT_YET, NotYet } from "@/components/ui/not-yet";
 import { PlatformIcon, prettyPlatformName } from "@/lib/platform-config";
 import { displayCompanyName } from "@/lib/companyName";
 import { useReadProfiles } from "@/hooks/useReadProfiles";
@@ -197,6 +198,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
             Pick automatically
           </Button>
         )}
+        {target.mode === "pick" && identify.isError && !identify.isPending && <NotYet>{NOT_YET.pick}</NotYet>}
       </div>
 
       <ol className="grid gap-inner sm:grid-cols-2 xl:grid-cols-3" aria-label="Chosen competitors">
@@ -282,7 +284,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
                       if (e.key === "Escape") setEditingHandle(null);
                     }}
                   />
-                  <Button type="button" size="sm" disabled={busy || handleSave.isPending || !readTypedHandle(handleText, editing.platform)} onClick={() => handleSave.mutate(editing)}>
+                  <Button type="button" size="sm" disabled={busy || handleSave.isPending || !readTypedHandle(handleText, editing.platform)} why={!readTypedHandle(handleText, editing.platform) ? "Type the profile's @handle or link first." : null} onClick={() => handleSave.mutate(editing)}>
                     Save
                   </Button>
                   {editingState?.handle && (
@@ -291,12 +293,14 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
                       <Trash2 />
                     </Button>
                   )}
+                  {/* QA 6 Dec 2026 (button audit): a refused save said nothing. */}
+                  {!handleSave.isPending && (handleSave.isError || handleSave.data === false) && <NotYet className="basis-full">Not saved yet. What you typed is kept here.</NotYet>}
                 </div>
               )}
 
               <div className="flex flex-wrap items-center gap-1">
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} up`} disabled={busy || index === 0} onClick={() => change(moveSlot(shown, index, -1))}><ArrowUp /></Button>
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} down`} disabled={busy || index === shown.length - 1} onClick={() => change(moveSlot(shown, index, 1))}><ArrowDown /></Button>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} up`} disabled={busy || index === 0} why={index === 0 ? "Already first." : null} onClick={() => change(moveSlot(shown, index, -1))}><ArrowUp /></Button>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} down`} disabled={busy || index === shown.length - 1} why={index === shown.length - 1 ? "Already last." : null} onClick={() => change(moveSlot(shown, index, 1))}><ArrowDown /></Button>
                 <Button type="button" size="sm" variant="ghost" aria-label={`Replace ${name}`} disabled={busy} onClick={() => setPanel({ kind: "replace", index })}><Replace /> Replace</Button>
                 <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} className="hover:text-destructive" disabled={busy} onClick={() => change(removeSlot(shown, index))}><Trash2 /></Button>
               </div>
@@ -340,18 +344,19 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
               <Label htmlFor="competitor-typed-site">Website</Label>
               <Input id="competitor-typed-site" value={typedSite} onChange={(e) => setTypedSite(e.target.value)} placeholder="example.com" />
             </div>
-            <Button type="submit" variant="outline" disabled={!typed}>Use</Button>
+            <Button type="submit" variant="outline" disabled={!typed} why={!typed ? "Type the competitor's website first." : null}>Use</Button>
           </form>
         </div>
       )}
 
       {changed && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN}>
+          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN} why={chosenAfterSave(rows, shown) !== MAX_CHOSEN ? `Keep ${MAX_CHOSEN} competitors in the set to save.` : null}>
             {save.isPending && <Loader2 className="animate-spin" />}
             Save competitors
           </Button>
           <Button type="button" variant="ghost" onClick={() => { setSlots(null); setPanel(null); }} disabled={save.isPending}>Cancel</Button>
+          {!save.isPending && (save.isError || save.data?.saved === false) && <NotYet>Not saved yet. Your choices are kept here.</NotYet>}
         </div>
       )}
 

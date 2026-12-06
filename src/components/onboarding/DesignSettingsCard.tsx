@@ -396,7 +396,7 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
           {(dirty || !data?.settings) && (
             <div className="flex flex-wrap items-center gap-3">
               {notSaved && <span role="status" className="t-secondary">Your changes are kept here and are not saved yet.</span>}
-              <Button onClick={() => void save()} disabled={!complete || saving || logo.uploading}>
+              <Button onClick={() => void save()} disabled={!complete || saving || logo.uploading} why={!complete ? "Add a logo and a background color first." : logo.uploading ? "The logo is still uploading." : null}>
                 {saving ? <Loader2 className="animate-spin" /> : <Check />}
                 Save changes
               </Button>

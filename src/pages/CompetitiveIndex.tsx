@@ -127,6 +127,7 @@ export default function CompetitiveIndex() {
                       variant="outline"
                       onClick={() => navigate(`/clients/${c.id}/competitive/run`)}
                       disabled={!c.runnable}
+                      why={!c.runnable ? "Confirm this client's competitors first." : null}
                     >
                       <Play /> {c.report?.status === "running" ? "View running report" : "Run competitive analysis"}
                     </Button>

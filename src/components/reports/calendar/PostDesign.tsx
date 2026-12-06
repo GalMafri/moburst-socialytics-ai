@@ -192,7 +192,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         <Hint text={`Makes a new ${noun} from the current copy. This one stays until it's ready.`}>
           {/* The wrapper keeps the tooltip working while the button is disabled. */}
           <span className="inline-flex">
-            <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen}>
+            <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen} why={noteOpen ? "Say what to change in the note above, or close it." : preparing ? "The shot brief is being prepared." : null}>
               {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
               Regenerate
             </Button>

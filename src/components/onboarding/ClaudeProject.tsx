@@ -7,7 +7,9 @@
 // a project. Staff only. A copy that the browser does not allow selects the
 // text instead, so it can be copied by hand.
 
-import { useRef, useState } from "react";
+import { useRef } from "react";
+import { useCopy } from "@/hooks/useCopy";
+import { NotYet } from "@/components/ui/not-yet";
 import { Check, Copy } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { SetupSection } from "@/components/onboarding/SetupSection";
@@ -15,21 +17,16 @@ import { Button } from "@/components/ui/button";
 import { knowledgePrompt, projectInstruction } from "@/lib/claudeProject";
 
 function CopyText({ id, label, hint, text }: { id: string; label: string; hint: string; text: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, line: notCopied, copy: copyText } = useCopy();
   const box = useRef<HTMLPreElement>(null);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Select it, so a person can copy it themselves.
-      const range = document.createRange();
-      if (box.current) {
-        range.selectNodeContents(box.current);
-        window.getSelection()?.removeAllRanges();
-        window.getSelection()?.addRange(range);
-      }
+    if (await copyText(() => navigator.clipboard.writeText(text))) return;
+    // Select it, so a person can copy it themselves.
+    const range = document.createRange();
+    if (box.current) {
+      range.selectNodeContents(box.current);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
     }
   };
   return (
@@ -44,6 +41,7 @@ function CopyText({ id, label, hint, text }: { id: string; label: string; hint: 
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
+      {notCopied && <NotYet>{notCopied}</NotYet>}
       <pre id={id} ref={box} tabIndex={0} aria-labelledby={`${id}-label`} className="glass-inner p-inner t-body whitespace-pre-wrap break-words font-sans max-h-72 overflow-auto">{text}</pre>
     </div>
   );

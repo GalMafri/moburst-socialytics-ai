@@ -105,7 +105,7 @@ export function ReviseWeekDialog({ plan, open, onOpenChange, onRequested }: { pl
         {notYet.line && <NotYet>{notYet.line}</NotYet>}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button onClick={send} disabled={busy || !note.trim()}>
+          <Button onClick={send} disabled={busy || !note.trim()} why={!note.trim() ? "Say what to change first." : null}>
             {busy && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
             Revise the week
           </Button>

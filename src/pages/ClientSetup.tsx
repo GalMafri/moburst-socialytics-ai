@@ -152,6 +152,7 @@ function StepRefresh({ step, working }: { step: ReturnType<typeof useLifecycleSt
         Refresh
       </Button>
       {step.running && <span role="status" className="t-secondary">{working}</span>}
+      {step.notStarted && !step.running && <NotYet>Not started yet.</NotYet>}
     </div>
   );
 }
@@ -496,7 +497,8 @@ export default function ClientSetup() {
               <Play /> Run monthly report
             </Button>
           )}
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || !!refusedNow || (!isNew && !dirty)}>
+          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || !!refusedNow || (!isNew && !dirty)}
+            why={!form.name.trim() ? "Add the client's name first." : siteProblem ? "Fix the website address first." : sameClient ? "A client with this name or website already exists." : refusedNow ? "This name and website were just refused. Change one of them first." : (!isNew && !dirty) ? "Nothing has changed yet." : null}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
             Save
           </Button>
@@ -766,7 +768,7 @@ export default function ClientSetup() {
                   </div>
                   <div className="flex gap-2">
                     <Input aria-label="Content pillar to add" value={newPillarName} onChange={(e) => setNewPillarName(e.target.value)} placeholder="Add a content pillar" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addPillar())} />
-                    <Button variant="outline" size="icon" onClick={addPillar} aria-label="Add content pillar">
+                    <Button variant="outline" size="icon" onClick={addPillar} aria-label="Add content pillar" disabled={!newPillarName.trim() || form.content_pillars.some((p) => p.name === newPillarName.trim())} why={!newPillarName.trim() ? "Type a pillar name first." : form.content_pillars.some((p) => p.name === newPillarName.trim()) ? "That pillar is already in the list." : null}>
                       <Plus aria-hidden="true" />
                     </Button>
                   </div>
@@ -789,7 +791,7 @@ export default function ClientSetup() {
                   </div>
                   <div className="flex gap-2">
                     <Input aria-label="Keyword phrase to add" value={newKeyword} onChange={(e) => setNewKeyword(e.target.value)} placeholder="Add keyword phrases (press Enter)" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addKeyword())} />
-                    <Button variant="outline" size="icon" onClick={addKeyword} aria-label="Add keyword phrase">
+                    <Button variant="outline" size="icon" onClick={addKeyword} aria-label="Add keyword phrase" disabled={keywordPhrases(newKeyword, form.social_keywords).length === 0} why={!newKeyword.trim() ? "Type a keyword phrase first." : keywordPhrases(newKeyword, form.social_keywords).length === 0 ? "Those phrases are already in the list." : null}>
                       <Plus aria-hidden="true" />
                     </Button>
                   </div>
@@ -1043,6 +1045,8 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
               <div className="space-y-1 min-w-0">
                 <p className="t-h4 flex items-center gap-2">{label} <InfoTip text={description} label={`About the ${label.toLowerCase()}`} /></p>
                 {lines.map((line) => <p key={line} className="t-label">{line}</p>)}
+                {/* QA 6 Dec 2026 (button audit): a refused switch snapped back and said nothing. */}
+                {toggle.isError && toggle.variables?.kind === kind && <NotYet>Not saved yet. The schedule is as it was.</NotYet>}
               </div>
             </div>
           );
@@ -1071,6 +1075,8 @@ function SproutProfileSelector({ clientId, assigned, parked, selected, onChange 
   const [allProfiles, setAllProfiles] = useState<SproutProfile[] | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
 
+  /** The last press of Refresh on the list of Sprout accounts did not get an answer (QA 6 Dec 2026: it said nothing). */
+  const [notRefreshed, setNotRefreshed] = useState(false);
   const fetchProfiles = useCallback(async (gone: () => boolean = () => false) => {
     const { data, error } = await sendQuietly(() => supabase.functions.invoke("sprout-profiles", { body: {} }), { again: (e) => !gone() && invokeResendable(e, { idempotent: true }) });
     if (gone()) return true;
@@ -1145,9 +1151,11 @@ function SproutProfileSelector({ clientId, assigned, parked, selected, onChange 
         <>
           <div className="flex flex-wrap items-center gap-2">
             <Input className="min-w-0 flex-1" placeholder="Search by name…" aria-label="Search Sprout profiles" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-            <Button variant="outline" onClick={() => void fetchProfiles()}>
+            {/* QA 6 Dec 2026 (button audit): the list comes from Sprout and can take a while; returning the promise turns the button busy at once. */}
+            <Button variant="outline" onClick={async () => { setNotRefreshed(false); if (!(await fetchProfiles())) setNotRefreshed(true); }}>
               <RefreshCw /> Refresh
             </Button>
+            {notRefreshed && <NotYet>{NOT_YET.refresh}</NotYet>}
           </div>
           <p className="t-label">{current.length} of {allProfiles.length} profiles in Sprout are assigned to this client.</p>
           <div className="max-h-96 overflow-y-auto space-y-1.5 pr-1">

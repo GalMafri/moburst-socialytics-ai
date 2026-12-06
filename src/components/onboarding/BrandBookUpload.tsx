@@ -144,7 +144,7 @@ export function BrandBookUpload({
                 className="pl-9"
               />
             </div>
-            <Button onClick={() => void read("research-brand-identity", { website_url: brandBookUrl.trim(), client_name: clientName }, "brand book page")} disabled={extracting || !brandBookUrl.trim()} size="sm">
+            <Button onClick={() => void read("research-brand-identity", { website_url: brandBookUrl.trim(), client_name: clientName }, "brand book page")} disabled={extracting || !brandBookUrl.trim()} why={!brandBookUrl.trim() ? "Paste the page's link first." : null} size="sm">
               {extracting ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <CheckCircle2 className="h-3 w-3 mr-1" />}
               Read the page
             </Button>

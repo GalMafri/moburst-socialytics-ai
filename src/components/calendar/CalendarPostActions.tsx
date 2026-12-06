@@ -80,7 +80,7 @@ function PostActions({ postId, clientId, date, onDone }: Props) {
         <PopoverContent className="w-64 max-w-[calc(100vw-2rem)] space-y-2" align="end" collisionPadding={16}>
           <p className="t-label">Move to</p>
           <Input type="date" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} aria-label="New date" />
-          <Button size="sm" className="w-full" onClick={move} disabled={moving || !moveTo || moveTo === date}>
+          <Button size="sm" className="w-full" onClick={move} disabled={moving || !moveTo || moveTo === date} why={!moveTo ? "Pick a date first." : moveTo === date ? "Pick a date other than the post's own." : null}>
             {moving ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}Move post
           </Button>
           {notMoved && <p role="status" className="t-secondary">Not moved yet. The post keeps its current date.</p>}

@@ -295,6 +295,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
               size="sm"
               onClick={handleSaveEdit}
               disabled={isSavingEdit || !editedCopy.trim()}
+              why={!editedCopy.trim() ? "Write the copy first." : null}
             >
               {isSavingEdit ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : null}
               Save

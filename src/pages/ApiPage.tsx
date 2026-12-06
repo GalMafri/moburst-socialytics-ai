@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCopy } from "@/hooks/useCopy";
+import { NotYet } from "@/components/ui/not-yet";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Check, Copy, Download } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -17,15 +18,8 @@ export const CONNECTOR_URL = `${PROJECT}/functions/v1/mcp`;
 type Tab = "docs" | "tokens";
 
 function CopyChip({ label, value, tip }: { label: string; value: string; tip?: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-    } catch (e) {
-      console.warn(`[api page] copy ${label}`, e);
-    }
-  };
+  const { copied, line: notCopied, copy: copyValue } = useCopy();
+  const copy = () => copyValue(() => navigator.clipboard.writeText(value));
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="t-label w-[150px] shrink-0 inline-flex items-center gap-1">
@@ -37,6 +31,7 @@ function CopyChip({ label, value, tip }: { label: string; value: string; tip?: s
         {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
         {copied ? "Copied" : "Copy"}
       </Button>
+      {notCopied && <NotYet className="basis-full">{notCopied}</NotYet>}
     </div>
   );
 }

@@ -12,6 +12,8 @@ export interface FakeState {
   spend: boolean;
   /** Tables whose reads have not answered yet (they never resolve while listed). */
   slow?: Set<string>;
+  /** Calls to the function (other than the sweep) are recorded and never answer: a paid or slow action in flight. */
+  hang?: boolean;
 }
 
 export function fakeState(): FakeState {
@@ -53,6 +55,7 @@ export function makeSupabase(state: FakeState) {
       invoke: async (name: string, opts: { body: Record<string, unknown> }) => {
         state.invoked.push({ name, body: opts.body });
         if (opts.body.action === "client.sweep") return { data: { pieces: 0, people: 0, images: 0, spend: state.spend }, error: null };
+        if (state.hang) return new Promise<never>(() => undefined);
         return state.answer(opts.body);
       },
     },

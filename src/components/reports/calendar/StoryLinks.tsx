@@ -99,7 +99,7 @@ export function StoryLinks({ post, clientId }: Props) {
   }
   return (
     <span className="inline-flex items-center gap-2">
-      <Button size="sm" variant="outline" className="h-7 px-2.5" onClick={() => void addStory()} disabled={adding || !postCopyOf(post).trim()}>
+      <Button size="sm" variant="outline" className="h-7 px-2.5" onClick={() => void addStory()} disabled={adding || !postCopyOf(post).trim()} why={!postCopyOf(post).trim() ? "The post needs copy before it can have a Story." : null}>
         {adding ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Smartphone className="h-3.5 w-3.5 mr-1.5" />}
         Add a Story
       </Button>

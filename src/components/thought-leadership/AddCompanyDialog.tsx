@@ -140,12 +140,12 @@ export function AddCompanyDialog() {
           <DialogFooter>
             <Button variant="outline" onClick={close} disabled={!!busy}>Cancel</Button>
             {matches === null || matches.length === 0 ? (
-              <Button onClick={() => void add({ name: name.trim(), website: website.trim(), linkedin: linkedin.trim() })} disabled={!ready}>
+              <Button onClick={() => void add({ name: name.trim(), website: website.trim(), linkedin: linkedin.trim() })} disabled={!ready} why={!name.trim() ? "Type the company's name first." : matches === null ? "Checking whether the company is already added." : null}>
                 {busy === "company.add" && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden />}
                 Add as a new company
               </Button>
             ) : !strong ? (
-              <Button variant="outline" onClick={() => void add({ name: name.trim(), website: website.trim(), linkedin: linkedin.trim(), new_anyway: true })} disabled={!ready}>
+              <Button variant="outline" onClick={() => void add({ name: name.trim(), website: website.trim(), linkedin: linkedin.trim(), new_anyway: true })} disabled={!ready} why={!name.trim() ? "Type the company's name first." : null}>
                 It's a different company
               </Button>
             ) : null}

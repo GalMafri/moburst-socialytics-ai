@@ -189,7 +189,7 @@ function TermGroup({ spec, terms, rewrites, onAdd, onRemove, onRestore }: {
       <div className="flex gap-2">
         <Input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={`Add ${spec.noun} (press Enter)`} aria-label={`New ${spec.noun}`}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), void add())} />
-        <Button variant="outline" size="icon" onClick={() => void add()} aria-label={`Add ${spec.noun}`}>
+        <Button variant="outline" size="icon" onClick={() => void add()} aria-label={`Add ${spec.noun}`} disabled={!termToSend(spec, typed) || adding} why={!termToSend(spec, typed) ? `Type ${/^[aeiou]/i.test(spec.noun) ? "an" : "a"} ${spec.noun} first.` : null}>
           <Plus aria-hidden="true" />
         </Button>
       </div>

@@ -207,7 +207,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
           <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.linkedin.com/feed/update/..." aria-label="The post's link on LinkedIn" />
           <DialogFooter>
             <Button variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
-            <Button disabled={!!busy || !isLinkedInUrl(link)} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() }, { done: "Marked as posted" })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
+            <Button disabled={!!busy || !isLinkedInUrl(link)} why={!isLinkedInUrl(link) ? "Paste the post's LinkedIn link first." : null} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() }, { done: "Marked as posted" })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

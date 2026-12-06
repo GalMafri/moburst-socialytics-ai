@@ -4,7 +4,7 @@
  * provider, so a component that uses one renders anywhere, tests included.
  */
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Info } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -20,18 +20,32 @@ export function Hint({ text, children, side = "top" }: { text: ReactNode; childr
   );
 }
 
-/** An info icon with its detail in a tooltip. label names the button for screen readers. */
+/**
+ * An info icon with its detail in a tooltip. label names the button for screen readers.
+ * Hover and focus show the detail, as for any tooltip; a press also shows it and a second
+ * press hides it, so a tap on a screen with no hover answers too (QA 6 Dec 2026: an info
+ * icon that did nothing when pressed).
+ */
 export function InfoTip({ text, label = "More info", className }: { text: ReactNode; label?: string; className?: string }) {
+  const [near, setNear] = useState(false);
+  const [pinned, setPinned] = useState(false);
   return (
-    <Hint text={text}>
-      <button
-        type="button"
-        aria-label={label}
-        className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", className)}
-      >
-        <Info className="h-3.5 w-3.5" aria-hidden />
-      </button>
-    </Hint>
+    <TooltipProvider delayDuration={150}>
+      <Tooltip open={near || pinned} onOpenChange={setNear}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            onClick={() => setPinned((p) => !p)}
+            onBlur={() => setPinned(false)}
+            className={cn("inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary", className)}
+          >
+            <Info className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" onEscapeKeyDown={() => setPinned(false)} className="max-w-[280px] text-[13px] leading-[18px]">{text}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 

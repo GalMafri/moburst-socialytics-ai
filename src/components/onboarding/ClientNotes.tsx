@@ -220,7 +220,7 @@ export function ClientNotes({ clientId, clientName, brandNotes, timeZone }: {
         <div className="flex flex-wrap items-center gap-2">
           <Input type="date" aria-label="Date of the new note" className="w-auto" value={date} max={tomorrowOf(localToday())}
             onChange={(e) => { if (e.target.value) { setDate(e.target.value); setDated(true); } }} />
-          <Button type="button" variant="outline" size="sm" onClick={() => void addNote()} disabled={adding || !typed.trim()}>
+          <Button type="button" variant="outline" size="sm" onClick={() => void addNote()} disabled={adding || !typed.trim()} why={!typed.trim() ? "Write the note first." : null}>
             {adding && <Loader2 className="h-4 w-4 animate-spin" />}
             Add note
           </Button>
