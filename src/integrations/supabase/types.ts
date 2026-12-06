@@ -6157,7 +6157,6 @@ export type Database = {
         }[]
       }
       calendar_delete_post: { Args: { p_post: string }; Returns: undefined }
-      calendar_move_post: { Args: { p_date: string; p_post: string }; Returns: undefined }
       calendar_post_worked: {
         Args: {
           p_client: string
