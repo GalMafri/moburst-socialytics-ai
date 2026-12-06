@@ -183,7 +183,10 @@ describe("the article editor", () => {
     expect(within(art).getByRole("heading", { level: 3, name: "What changed" })).toBeTruthy();
     const rail = screen.getByRole("complementary", { name: "About this piece" });
     expect(within(rail).getByText("Search title")).toBeTruthy();
-    expect(screen.getByRole("group", { name: "Piece actions" }).className).toContain("sticky");
+    const bar = screen.getByRole("group", { name: "Piece actions" });
+    expect(bar.className).toContain("sticky");
+    expect(bar.className).not.toMatch(/-mt-/);
+    expect(bar.className).toMatch(/\bpt-section\b/);
   });
 
   it("shows an article idea as a short title, the angle whole and a calm cover until there is one", () => {

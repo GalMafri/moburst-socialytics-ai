@@ -384,6 +384,10 @@ describe("the piece editor", () => {
       expect(footer.className).toMatch(/sticky/);
       expect(footer.className).toMatch(/top-0/);
       expect(footer.className).not.toMatch(/-mb-/);
+      // 6 Dec 2026: with the panel's own top padding, the bar stuck 24px down and a line of text showed above it.
+      // The bar carries that space itself, so it sits flush at the top of the scroll area.
+      expect(footer.className).not.toMatch(/-mt-/);
+      expect(footer.className).toMatch(/\bpt-section\b/);
       expect(within(footer).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
       const body = screen.getByLabelText("Body") as HTMLTextAreaElement;
       expect(body.style.height).toBe("480px");
