@@ -101,11 +101,36 @@ export function piecesInWindow(pieces: SlotPiece[], from: Date): number {
   }).length;
 }
 
-/** n of the slots, spread evenly through the window. */
-export function spreadSlots(slots: Slot[], n: number): Slot[] {
+/**
+ * n of the slots, spread through the window around the pieces it already holds (`held`, their dates). Each pick goes to
+ * the earliest week holding the fewest pieces, and within that week to the date farthest from every piece already there
+ * or chosen, so a short history's few pieces never bunch and no week is left empty while the few allow one a week.
+ * QA 6 Dec 2026, TLJ-02: one top-up piece was always the earliest open date, next to the pieces already held.
+ */
+export function spreadSlots(slots: Slot[], n: number, held: string[] = []): Slot[] {
   if (n <= 0) return [];
   if (n >= slots.length) return slots;
-  return Array.from({ length: n }, (_, i) => slots[Math.floor((i * slots.length) / n)]);
+  const day = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const taken = held.map((d) => String(d).slice(0, 10)).filter((d) => !Number.isNaN(day(d)));
+  const perWeek = new Map<string, number>();
+  for (const d of taken) perWeek.set(weekOf(d), (perWeek.get(weekOf(d)) ?? 0) + 1);
+  const left = [...slots];
+  const chosen: Slot[] = [];
+  for (let i = 0; i < n; i++) {
+    const near = (s: Slot) => taken.reduce((m, d) => Math.min(m, Math.abs(day(s.date) - day(d))), Infinity);
+    let best = 0;
+    for (let j = 1; j < left.length; j++) {
+      const a = left[j], b = left[best];
+      const wa = perWeek.get(weekOf(a.date)) ?? 0, wb = perWeek.get(weekOf(b.date)) ?? 0;
+      const by = wa - wb || weekOf(a.date).localeCompare(weekOf(b.date)) || near(b) - near(a) || a.date.localeCompare(b.date);
+      if (by < 0) best = j;
+    }
+    const [pick] = left.splice(best, 1);
+    chosen.push(pick);
+    taken.push(pick.date);
+    perWeek.set(weekOf(pick.date), (perWeek.get(weekOf(pick.date)) ?? 0) + 1);
+  }
+  return chosen.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? 0 : a.kind === "article" ? -1 : 1));
 }
 
 /** Company pages back at most a third of a plan's pieces (at least one): the person's own material leads. */
@@ -366,10 +391,13 @@ export function parsePlan(text: string, slots: Slot[], options: ProofOption[], d
     const angle = str(r?.angle, 400);
     const topic = str(r?.topic, 120);
     const proof = str(r?.proof ?? r?.proof_ref, 20);
-    const ref = proof.toLowerCase() === "opinion" ? "opinion" : proof.toUpperCase();
+    let ref = proof.toLowerCase() === "opinion" ? "opinion" : proof.toUpperCase();
     if (!kind || !open.has(slot) || taken.has(slot) || !angle) continue;
     if (topic && no.has(topic.toLowerCase())) continue;
-    if (ref !== "opinion" && (!refs.has(ref) || cited.has(ref))) continue;
+    if (ref !== "opinion" && !refs.has(ref)) continue;
+    // QA 6 Dec 2026, TLJ-03: a ref the reply already used is not a second proof, but the date it answered for stays
+    // planned, as an opinion piece, rather than being lost with the job still saying done.
+    if (ref !== "opinion" && cited.has(ref)) ref = "opinion";
     if (pages.has(ref) && pageCount >= maxProof) continue;
     if (pages.has(ref)) pageCount++;
     taken.add(slot);

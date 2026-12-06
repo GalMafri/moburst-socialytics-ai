@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import { DEFAULT_CADENCE, PLAN_WEEKS } from "../../functions/thought-leadership/common.ts";
 import {
-  openSlots, parsePlan, planPrompt, type ProofOption, proofCap, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, STALE_DAYS, THIN_PIECES, THIN_POSTS,
+  openSlots, parsePlan, piecesInWindow, planPrompt, type ProofOption, proofCap, proofOptions, PROOF_COMPANY_WEEKS, PROOF_PERSON_WEEKS, spreadSlots, STALE_DAYS, THIN_PIECES, THIN_POSTS,
   USED_ANGLES_CAP, usedAngles,
 } from "../../functions/thought-leadership-jobs/plan/prompt.ts";
 import { HEADING_FEATURE, PLAN_FEATURE, runTlPlan } from "../../functions/thought-leadership-jobs/plan/planJob.ts";
@@ -35,6 +35,43 @@ describe("the plan's numbers", () => {
 });
 
 // ── Open slots ──────────────────────────────────────────────────────────────
+
+// QA 6 Dec 2026, TLJ-02: a thin person's few pieces were the earliest open dates, so they bunched and later weeks stayed empty.
+describe("spreadSlots", () => {
+  const week = (d: string) => Math.floor((Date.parse(`${d}T00:00:00Z`) - Date.parse("2026-11-30T00:00:00Z")) / (7 * DAY));
+  const held = (dates: string[]) => dates.map((d) => ({ kind: "post", status: "draft", planned_for: d, date_passed: false }));
+
+  it("puts a thin person's top-up piece in a week that holds nothing, not next to the pieces already there", () => {
+    const now = new Date("2026-12-02T09:00:00.000Z");
+    const mine = held(["2026-12-03", "2026-12-08", "2026-12-10"]);
+    const open = openSlots({ cadence: null }, mine, now);
+    const chosen = spreadSlots(open, THIN_PIECES - piecesInWindow(mine, now), mine.map((p) => p.planned_for!));
+    expect(chosen).toHaveLength(1);
+    expect(chosen[0].date > "2026-12-14").toBe(true);
+  });
+
+  it("leaves no week of the four empty when the few pieces allow one a week", () => {
+    const now = new Date("2026-11-30T09:00:00.000Z");
+    const open = openSlots({ cadence: null }, [], now);
+    const chosen = spreadSlots(open, THIN_PIECES, []);
+    expect(chosen).toHaveLength(THIN_PIECES);
+    expect(new Set(chosen.map((s) => week(s.date))).size).toBe(THIN_PIECES);
+  });
+
+  it("fills the emptiest weeks first, one piece each, with two weeks already held", () => {
+    const now = new Date("2026-11-30T09:00:00.000Z");
+    const mine = held(["2026-12-01", "2026-12-03", "2026-12-08"]);
+    const open = openSlots({ cadence: null }, mine, now);
+    const chosen = spreadSlots(open, 1, mine.map((p) => p.planned_for!));
+    expect(week(chosen[0].date)).toBeGreaterThanOrEqual(2);
+  });
+
+  it("takes all of them when it needs more than are open, and none for none", () => {
+    const open = openSlots({ cadence: null }, [], NOW);
+    expect(spreadSlots(open, open.length + 3, [])).toEqual(open);
+    expect(spreadSlots(open, 0, [])).toEqual([]);
+  });
+});
 
 describe("openSlots", () => {
   it("gives 8 posts on Tuesdays and Thursdays and 1 article on the first Wednesday for four weeks by default, in UTC dates", () => {
@@ -348,7 +385,7 @@ describe("parsePlan", () => {
     ]);
   });
 
-  it("drops an unknown ref, a date or kind that is not an open slot, a second piece for a slot, a proof used twice and a piece with no angle", () => {
+  it("drops an unknown ref, a date or kind that is not an open slot, a second piece for a slot and a piece with no angle, and keeps a proof used twice as an opinion piece", () => {
     const text = JSON.stringify({ pieces: [
       item({ proof: "P9" }),
       item({ date: "2026-12-05" }),
@@ -360,7 +397,17 @@ describe("parsePlan", () => {
     ] });
     expect(parsePlan(text, SLOTS, OPTIONS)).toEqual([
       { kind: "post", planned_for: "2026-12-03", topic: "Zero trust", angle: "An angle", why_now: "Because", proof_ref: "P1" },
+      { kind: "article", planned_for: "2026-12-02", topic: "Zero trust", angle: "An angle", why_now: "Because", proof_ref: "opinion" },
     ]);
+  });
+
+  // QA 6 Dec 2026, TLJ-03: a reply that rested three dates on one own post lost two of them, and the job still said done.
+  it("plans every date the reply answered for when it rests several on one own post: the first keeps the proof, the others are opinion", () => {
+    const slots = [{ kind: "post" as const, date: "2026-12-08" }, { kind: "post" as const, date: "2026-12-10" }, { kind: "post" as const, date: "2026-12-15" }];
+    const options: ProofOption[] = [{ ref: "O1", kind: "own_post", title: "t", url: null, facts: [{ claim: "t", quote: "q" }] }];
+    const reply = JSON.stringify({ pieces: slots.map((s) => item({ date: s.date, proof: "O1" })) });
+    const out = parsePlan(reply, slots, options, [], 1);
+    expect(out.map((p) => [p.planned_for, p.proof_ref])).toEqual([["2026-12-08", "O1"], ["2026-12-10", "opinion"], ["2026-12-15", "opinion"]]);
   });
 
   it("keeps each idea's short heading, and drops one that is missing, only the topic's name, or too long (owner, 2 Dec 2026: two ideas on one topic showed the same heading)", () => {
