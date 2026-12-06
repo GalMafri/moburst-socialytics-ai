@@ -24,7 +24,8 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
 } }));
 afterEach(cleanup);
 
-const cuts = (root: Element) => Array.from(root.querySelectorAll("*")).filter((el) => /\btruncate\b|\bline-clamp-\d/.test(el.getAttribute("class") ?? ""));
+// A board card's copy is clamped to three lines on purpose (Dec 2026 design pass); nothing else may be cut.
+const cuts = (root: Element) => Array.from(root.querySelectorAll("*")).filter((el) => !/^(post|story)-card-copy$/.test(el.getAttribute("data-testid") ?? "")).filter((el) => /\btruncate\b|\bline-clamp-\d/.test(el.getAttribute("class") ?? ""));
 
 const LONG_PILLAR = "Thought leadership from the founders on measuring visibility in AI answers";
 const SLAB = "Most teams still measure search the way they did in 2019. That misses where buyers now ask their questions first. We tracked 1,200 prompts across four assistants for a quarter. The brands that showed up were the ones cited by trade press, not the ones with the most pages. Here is what we changed in our own plan after reading the results.";

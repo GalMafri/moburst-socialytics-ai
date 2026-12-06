@@ -18,10 +18,8 @@ export function ClientPicker({ clients, selectedId, onSelect, search, onSearch }
     <div className="flex gap-2 overflow-x-auto lg:flex-col lg:max-h-[65vh] lg:overflow-y-auto" role="group" aria-label="Clients">
       {clients.map(client => <button key={client.id} type="button" aria-pressed={selectedId === client.id} onClick={() => onSelect(client.id)}
         className={`flex shrink-0 items-center gap-3 px-3 py-2.5 text-left min-w-[180px] lg:min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selectedId === client.id ? 'glass-inner is-selected text-white' : 'rounded-[12px] border border-transparent hover:bg-white/5 text-muted-foreground'}`}>
-        {/* A fixed-width slot, so every name starts at the same place and a wide wordmark keeps its shape. */}
-        <span className="flex w-14 shrink-0 items-center justify-start">
-          <ClientLogo client={client} className="max-w-14" />
-        </span>
+        {/* The one logo tile, so every name starts at the same place. */}
+        <ClientLogo client={client} />
         <span className="flex-1 t-body font-medium break-words">{client.name}</span>
         {selectedId === client.id && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />}
       </button>)}
