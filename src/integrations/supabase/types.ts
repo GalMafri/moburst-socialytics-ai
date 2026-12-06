@@ -4861,6 +4861,7 @@ export type Database = {
         Row: {
           assigned_at: string | null
           client_id: string
+          client_live: boolean
           id: string
           is_active: boolean | null
           native_link: string | null
@@ -4875,6 +4876,7 @@ export type Database = {
         Insert: {
           assigned_at?: string | null
           client_id: string
+          client_live?: boolean
           id?: string
           is_active?: boolean | null
           native_link?: string | null
@@ -4888,6 +4890,7 @@ export type Database = {
         Update: {
           assigned_at?: string | null
           client_id?: string
+          client_live?: boolean
           id?: string
           is_active?: boolean | null
           native_link?: string | null
