@@ -10,12 +10,21 @@ import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
 import { engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
-import { DECIDE, decideAt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
+import { DECIDE, decideAt, lookPrompt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
 import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const DAY = 86_400_000;
 const BUCKET = "design-references";
+/** The first bytes of a PNG of this size: enough for imageSize (logoPick.ts) to read. */
+function pngOf(w: number, h: number): Uint8Array {
+  const b = new Uint8Array(33);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  const v = new DataView(b.buffer);
+  v.setUint32(16, w);
+  v.setUint32(20, h);
+  return b;
+}
 const CANDIDATES = "c1/people/p1/candidates";
 
 // ── Performance ─────────────────────────────────────────────────────────────
@@ -433,20 +442,51 @@ describe("runTlLearn", () => {
     expect(stored.reference_paths.some((p) => /2\.jpg$/.test(p))).toBe(true);
     expect(stored.reference_paths.some((p) => /4\.jpg$/.test(p))).toBe(true);
     expect(stored.synthesis).toMatchObject({ color_usage: "Navy and white with one orange accent", source_count: 2 });
+    expect(stored).toMatchObject({ mix: { graphics: 2, photos: 3, templates: 0 } });
+    // No photo style was described, so none is kept.
+    expect(stored).not.toHaveProperty("photo_style");
     // The earlier look's file goes once the new look replaces it.
     expect(m.files(BUCKET)).not.toContain("c1/people/p1/old-look.jpg");
     expect(m.files(BUCKET).filter((f) => f.startsWith("c1/people/p1/"))).toHaveLength(2);
   });
 
-  it("gives a feed of only photos no person style", async () => {
-    const files = [1, 2, 3].map((n) => `${CANDIDATES}/${n}.jpg`);
+  // 6 Dec 2026, owner: people who post photos got no look; "ask if they want an ai photo in xyz style".
+  it("gives a feed of only photos a photo style in the photos' own shape, and no card style", async () => {
+    const m = seed();
+    for (const n of [1, 2, 3]) await m.db.storage.from(BUCKET).upload(`${CANDIDATES}/${n}.png`, pngOf(1080, 1350));
+    const photo_style = { summary: "Warm natural-light shots of building sites", setting: "Sites and offices", light_and_colour: "Golden hour", framing: "Wide", finish: "Soft grain" };
+    const { ask } = fakeAsk({
+      "tl.look": JSON.stringify({ images: [{ n: 1, kind: "photo" }, { n: 2, kind: "photo" }, { n: 3, kind: "photo" }], style: { color_usage: "Warm stage lighting" }, photo_style }),
+    });
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const look = m.rows("tl_people")[0].look as Record<string, unknown>;
+    expect(look.synthesis ?? null).toBeNull();
+    expect(look.reference_paths).toEqual([]);
+    expect(look.photo_style).toEqual({ ...photo_style, aspect: "4:5" });
+    expect(look.mix).toEqual({ graphics: 0, photos: 3, templates: 0 });
+    expect(m.files(BUCKET)).toEqual([]);
+  });
+
+  // Neria Baruch's look was learned from one image, the "two buttons" meme.
+  it("makes no card style from one graphic, or from templates such as a meme, and no photo style from one photo", async () => {
+    const files = [1, 2, 3, 4].map((n) => `${CANDIDATES}/${n}.jpg`);
     const m = seed({ files });
     const { ask } = fakeAsk({
-      "tl.look": JSON.stringify({ images: [{ n: 1, kind: "photo" }, { n: 2, kind: "photo" }, { n: 3, kind: "photo" }], style: { color_usage: "Warm stage lighting" } }),
+      "tl.look": JSON.stringify({
+        images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "template" }, { n: 3, kind: "template" }, { n: 4, kind: "photo" }],
+        style: { color_usage: "Meme white" }, photo_style: { summary: "One stage shot" },
+      }),
     });
     await runAll(m.db, job(), deps(ask, m.db.storage));
     expect(m.rows("tl_people")[0].look).toBeNull();
     expect(m.files(BUCKET)).toEqual([]);
+  });
+
+  it("asks the model to tell the person's own graphics and photos from templates, and for a photo style without people", () => {
+    const prompt = lookPrompt("Jonathan Wolf", 4);
+    expect(prompt).toMatch(/template: .*meme/);
+    expect(prompt).toMatch(/photo_style/);
+    expect(prompt).toMatch(/never (describe )?people/i);
   });
 
   it("keeps the stored look and its files when a re-read leaves no candidates to judge", async () => {
@@ -460,10 +500,10 @@ describe("runTlLearn", () => {
   });
 
   it("keeps a look kept moments ago when the look stage runs again after a crash and finds no candidates", async () => {
-    const files = [1, 2].map((n) => `${CANDIDATES}/${n}.jpg`);
+    const files = [1, 2, 3].map((n) => `${CANDIDATES}/${n}.jpg`);
     const m = seed({ files });
     const { ask } = fakeAsk({
-      "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "photo" }], style: { color_usage: "Navy and white" } }),
+      "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "photo" }, { n: 3, kind: "graphic" }], style: { color_usage: "Navy and white" } }),
     });
     const first = await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: ["Zero trust"] } }), deps(ask, m.db.storage));
     const kept = (first.payload!.state as { look: { reference_paths: string[] } }).look;

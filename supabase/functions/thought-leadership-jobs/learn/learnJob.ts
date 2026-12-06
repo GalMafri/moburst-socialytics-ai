@@ -7,6 +7,9 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import { parseMergeOps, type PlatformVoice, type Preference, type VoiceExample } from "../../_shared/voice/voice.ts";
 import { type DesignStyleSynthesis, flattenSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
+import { MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle } from "../../_shared/design-prompts/personLook.ts";
+import { commonAspect } from "../../_shared/design-prompts/personShape.ts";
+import { imageSize } from "../../_shared/design/logoPick.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
 import { queueJob, releaseReading, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
@@ -54,7 +57,16 @@ export interface PersonVoice {
   provisional?: boolean;
 }
 
-export interface PersonLook { synthesis: DesignStyleSynthesis; reference_paths: string[] }
+/**
+ * tl_people.look. synthesis is the card style, kept only from MIN_GRAPHICS of the person's own graphics; photo_style, from
+ * MIN_PHOTOS of their own photos; mix counts what the last learning saw (templates, such as memes, count for nothing).
+ */
+export interface PersonLook {
+  synthesis: DesignStyleSynthesis | null;
+  reference_paths: string[];
+  photo_style?: PersonPhotoStyle;
+  mix?: { graphics: number; photos: number; templates: number };
+}
 
 type Stage = "voice" | "angles" | "topics" | "provisional" | "look" | "finish";
 
@@ -292,10 +304,14 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     content.push({ type: "text", text: `Image ${i + 1}:` });
     content.push({ type: "image", source: { type: "base64", media_type: mediaType(img.path), data: base64(img.bytes) } });
   });
-  const parsed = parseLook(await call(deps, job, person.client_id, FEATURES.look, { max_tokens: roomFor(2500), ...userMessage(content) }), images.length);
+  const parsed = parseLook(await call(deps, job, person.client_id, FEATURES.look, { max_tokens: roomFor(3000), ...userMessage(content) }), images.length);
   if (!parsed) throw new NoAnswer("the images could not be read");
-  const graphics = parsed.graphics.map((n) => images[n - 1]);
+  // One graphic is a one-off, never a style (Neria Baruch's look was one meme): a card style takes MIN_GRAPHICS of the person's own.
+  const graphics = parsed.graphics.length >= MIN_GRAPHICS ? parsed.graphics.map((n) => images[n - 1]) : [];
   if (graphics.length && !flattenSynthesis(parsed.style)) throw new NoAnswer("the graphics' style was not described");
+  const photoStyle: PersonPhotoStyle | null = parsed.photos.length >= MIN_PHOTOS && parsed.photoStyle
+    ? { ...(parsed.photoStyle as unknown as PersonPhotoStyle), aspect: commonAspect(parsed.photos.map((n) => imageSize(images[n - 1].bytes))) }
+    : null;
 
   const stamp = now.getTime().toString(36);
   const kept: string[] = [];
@@ -306,8 +322,13 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     kept.push(to);
   }
   await removeFiles(deps.storage, candidates, "candidates");
-  const look: PersonLook | null = kept.length
-    ? { synthesis: { ...parsed.style, synthesized_at: now.toISOString(), source_count: kept.length }, reference_paths: kept }
+  const look: PersonLook | null = kept.length || photoStyle
+    ? {
+      synthesis: kept.length ? { ...parsed.style, synthesized_at: now.toISOString(), source_count: kept.length } : null,
+      reference_paths: kept,
+      ...(photoStyle ? { photo_style: photoStyle } : {}),
+      mix: { graphics: parsed.graphics.length, photos: parsed.photos.length, templates: parsed.templates.length },
+    }
     : null;
   return next(person, base, { ...state, stage: "finish", look }, now);
 }

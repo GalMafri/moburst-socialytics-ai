@@ -5,7 +5,11 @@ import { REFERENCE_PIPELINE_V1 } from "../_shared/design-prompts/personLook.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { IMAGE_BUCKET } from "./common.ts";
 import { stillRunnable } from "./jobs.ts";
-import { carried, must } from "./util.ts";
+import { carried, jsonObject, must } from "./util.ts";
+import { costCtx } from "../_shared/paid/index.ts";
+import { answerText, roomFor } from "../_shared/anthropicReply.ts";
+import { COPY_MODEL } from "../_shared/voice/load.ts";
+import type { Ask } from "./learn/learnJob.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -13,13 +17,17 @@ type Db = any;
 export const IMAGE_TIMEOUT_MS = 120_000;
 export const DEFER_MINUTES = 2;
 export const RETRY_MINUTES = 5;
-const CARRIED = ["piece_id", "person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
+const CARRIED = ["piece_id", "person_id", "requested_by", "requested_by_staff", "scheduled", "style"] as const;
+/** The cost label of the call that writes an image's words. */
+export const LINE_FEATURE = "tl.image.line";
 
 export interface TlImageDeps {
   call: typeof callFunction;
   env: CallEnv;
   now?: () => Date;
   timeoutMs?: number;
+  /** The model, for an image's words when the hook is too long to be them. Without it, such an image has no words. */
+  ask?: Ask;
 }
 
 interface PieceRow {
@@ -117,19 +125,52 @@ const within = (s: string, min: number, max: number) => {
   return n >= min && n <= max && s.length <= 48 && SAFE_HEADLINE.test(s);
 };
 
+/** The most words an image carries: few enough for the image model to spell (QA 2 Dec 2026: a 12-word hook came back misspelled). */
+export const HEADLINE_WORDS = 7;
+
+const sameWords = (a: string, b: string | null) => !!b && a.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "") === b.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
 /**
- * The words the image carries, if any: short enough for the image model to spell
- * (QA 2 Dec 2026, TL images: the whole hook, up to 12 words, was painted by the
- * model and came back misspelled). A post's hook when its first sentence is at most
- * six words, an article's title likewise, else the piece's topic (up to five
- * words), else none and the image is a picture only.
+ * The words the image carries when the piece already has them: a post's hook, or an article's title, when its first
+ * sentence is at most HEADLINE_WORDS words. Else null, and imageLine asks for a short statement. Never the topic's name
+ * (6 Dec 2026, owner: images "fully off-brand"; most carried a topic label such as "Agency model").
  */
 export function imageHeadline(piece: Pick<PieceRow, "kind" | "title" | "hook" | "topic">): string | null {
   const first = (v: unknown) => cleanWords(String(v ?? "").split(/(?<=[.!?])\s+|\n+/)[0]);
   const lead = first(piece.kind === "article" ? piece.title : piece.hook);
-  if (lead && within(lead, 2, 6)) return lead;
-  const topic = cleanWords(piece.topic);
-  return topic && within(topic, 1, 5) ? topic : null;
+  return lead && within(lead, 2, HEADLINE_WORDS) && !sameWords(lead, piece.topic) ? lead : null;
+}
+
+export function imageLinePrompt(name: string | null, piece: Pick<PieceRow, "kind" | "title" | "hook" | "angle" | "topic">): string {
+  const who = name?.trim() || "this person";
+  return [
+    `Write the only words for the image of this LinkedIn ${piece.kind === "article" ? "article's cover" : "post"} by ${who}: one short statement of its point, ` +
+      `2 to ${HEADLINE_WORDS} words, the way ${who} would say it. A statement, never a label or the topic's name. No hashtags, emojis, quotation marks or numbers.`,
+    [piece.title && `Title: ${piece.title}`, piece.hook && `Opening: ${piece.hook}`, piece.angle && `Its point: ${piece.angle}`, piece.topic && `Topic (never the words): ${piece.topic}`]
+      .filter(Boolean).join("\n"),
+    'Reply with JSON only: {"line":"..."}',
+  ].join("\n\n");
+}
+
+/** The statement the model wrote, kept only when short, spellable and more than the topic's name. */
+export function parseImageLine(text: string, topic: string | null): string | null {
+  const line = cleanWords(jsonObject(text)?.line);
+  return line && within(line, 2, HEADLINE_WORDS) && !sameWords(line, topic) ? line : null;
+}
+
+/** The image's words: the piece's own when short, else one short statement from the model, else none (a picture only). */
+async function wordsFor(job: ScheduledJob, piece: PieceRow, name: string | null, deps: TlImageDeps): Promise<string | null> {
+  const own = imageHeadline(piece);
+  if (own || !deps.ask || !(piece.hook || piece.title || piece.angle)) return own;
+  try {
+    const reply = await deps.ask(costCtx({ clientId: job.client_id, feature: LINE_FEATURE, actor: "schedule", executionId: job.id }), {
+      model: COPY_MODEL, max_tokens: roomFor(120), messages: [{ role: "user", content: imageLinePrompt(name, piece) }],
+    });
+    return parseImageLine(answerText(reply), piece.topic);
+  } catch (e) {
+    console.warn(`[thought-leadership] words for the image of ${piece.id} failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
+    return null;
+  }
 }
 
 function decodeDataUrl(url: unknown): { bytes: Uint8Array; mime: string } | null {
@@ -186,8 +227,8 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   }
   if (piece.image_source !== "pending") return end("skipped", "not_pending");
 
-  const person = must(await db.from("tl_people").select("id, user_id, created_by").eq("id", piece.person_id).maybeSingle(), "read the person") as
-    { id: string; user_id: string | null; created_by: string | null } | null;
+  const person = must(await db.from("tl_people").select("id, user_id, created_by, full_name").eq("id", piece.person_id).maybeSingle(), "read the person") as
+    { id: string; user_id: string | null; created_by: string | null; full_name: string | null } | null;
   if (!person) return end("skipped", "archived");
   const requestedBy = payload.scheduled === true ? null : str(payload.requested_by);
   const user = await actingUser(db, job.client_id, [requestedBy, person.created_by]);
@@ -199,9 +240,12 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
 
   const { prompt, copy } = briefOf(piece);
   const place = await placeOf(db, piece);
+  // An AI photo in the person's photo style carries no words; a designed card carries a short statement or none.
+  const style = payload.style === "photo" ? "photo" : "card";
+  const headline = style === "photo" ? null : await wordsFor(job, piece, person.full_name, deps);
   const res = await deps.call("generate-post-image", {
     client_id: job.client_id, platform: "linkedin", format: piece.kind === "article" ? "article" : "single_image", prompt, post: { copy }, person_id: piece.person_id,
-    variant_angle: layoutFor(place.position, place.made), variant_index: place.position + place.made, headline: imageHeadline(piece),
+    variant_angle: layoutFor(place.position, place.made), variant_index: place.position + place.made, headline, image_style: style,
   },{ ...deps.env, actAs: user, fetchImpl: timedFetch(deps.env.fetchImpl, deps.timeoutMs ?? IMAGE_TIMEOUT_MS) });
 
   const data = (res.data && typeof res.data === "object" ? res.data : {}) as { image_url?: unknown; error?: unknown; code?: unknown };

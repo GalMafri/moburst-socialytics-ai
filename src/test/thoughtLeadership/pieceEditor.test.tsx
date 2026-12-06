@@ -362,6 +362,31 @@ describe("the piece editor", () => {
     await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.new_image", piece_id: "pc1" } }));
   });
 
+  // 6 Dec 2026, owner: "ask if they want an ai photo in xyz style". A person whose learning found a photo style is asked.
+  it("asks a person with a photo style: an AI photo in their style, a designed card, or their own photo", async () => {
+    const photo = { ...person, look: { synthesis: null, reference_paths: [], photo_style: { summary: "Warm natural-light shots of building sites" } } };
+    show({ piece: { ...piece, status: "draft", image_path: null, image_source: null }, person: photo });
+    const design = await screen.findByRole("group", { name: "Image" });
+    const make = await within(design).findByRole("button", { name: "Make the design" });
+    expect(within(design).queryByRole("button", { name: "Upload image" })).toBeNull();
+    fireEvent.keyDown(make, { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("Warm natural-light shots of building sites")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /Designed card/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: /Use my own photo/ })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /AI photo in Dana's style/ }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.new_image", piece_id: "pc1", style: "photo" } }));
+  });
+
+  it("makes a designed card from the same menu", async () => {
+    const photo = { ...person, look: { photo_style: { summary: "Candid event shots" } } };
+    show({ piece: { ...piece, status: "draft" }, person: photo });
+    const design = await screen.findByRole("group", { name: "Image" });
+    fireEvent.keyDown(await within(design).findByRole("button", { name: "New image" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Designed card/ }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.new_image", piece_id: "pc1", style: "card" } }));
+  });
+
   it("lets an idea take an uploaded image, and never offers it a generated one (the draft comes first)", async () => {
     show({ piece: { ...piece, status: "idea", hook: null, body: null, image_path: null, image_source: null } });
     await screen.findByRole("button", { name: "Write the draft" });

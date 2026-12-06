@@ -39,7 +39,7 @@ export const JOBS: TlJobTable = {
   tl_pref: (db, job, now) => runTlPref(db, job, { now: () => now, ask }),
   tl_plan: (db, job, now) => runTlPlan(db, job, { now: () => now, ask }),
   tl_draft: (db, job, now) => runTlDraft(db, job, { now: () => now, ask }),
-  tl_image: (db, job, now) => runTlImage(db, job, { now: () => now, call: callFunction, env: callEnvFromDeno() }),
+  tl_image: (db, job, now) => runTlImage(db, job, { now: () => now, call: callFunction, env: callEnvFromDeno(), ask }),
   tl_proof: (db, job, now) => runTlProof(db, job, { now: () => now, ask, scrape: scrapeMarkdown, discover: discoverPages, hasKey: () => hasKey("firecrawl") }),
 };
 

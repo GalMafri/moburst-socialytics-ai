@@ -482,6 +482,16 @@ describe("versions and approval", () => {
     expect(pieceOf(m, PC_DANA)).toMatchObject({ status: "approved", approved_version_id: V_DANA, approved_by: DANA, approved_at: NOW.toISOString() });
   });
 
+  // 6 Dec 2026, owner: "ask if they want an ai photo in xyz style". The choice rides on the job; a card is the default.
+  it("New image takes the style asked for: an AI photo or a designed card, and refuses any other", async () => {
+    const m = world();
+    expect(await act(m, "piece.new_image", STAFF_C, { action: "piece.new_image", piece_id: PC_DANA, style: "photo" })).toMatchObject({ status: 202, body: { queued: true } });
+    expect(jobs(m, "tl_image")[0].payload).toEqual({ piece_id: PC_DANA, person_id: P_DANA, requested_by: STAFF, requested_by_staff: true, style: "photo" });
+    const bad = world();
+    expect((await act(bad, "piece.new_image", STAFF_C, { action: "piece.new_image", piece_id: PC_DANA, style: "video" })).status).toBe(400);
+    expect(jobs(bad, "tl_image")).toHaveLength(0);
+  });
+
   it("New image after approval: the job is queued before the piece waits for it, and the new image sends it back to waiting", async () => {
     const m = world();
     Object.assign(pieceOf(m, PC_DANA), { status: "approved", approved_version_id: V_DANA, approved_by: DANA });

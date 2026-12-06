@@ -20,7 +20,7 @@ import { Section } from "@/components/ui/section";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { Switch } from "@/components/ui/switch";
 import { useTlAction } from "@/hooks/useThoughtLeadership";
-import { firstName, MAX_TOPICS, type TlPerson } from "@/lib/thoughtLeadership";
+import { firstName, graphicStyleOf, MAX_TOPICS, photoStyleOf, type TlPerson } from "@/lib/thoughtLeadership";
 import { HeldButton } from "./Held";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +42,7 @@ const TOPIC_TONE: Record<string, string> = {
   learned: "border-white/10 bg-[rgba(255,255,255,0.04)]",
 };
 const LOOK: Array<[string, string]> = [["imagery_style", "Imagery"], ["color_usage", "Color"], ["composition_patterns", "Composition"], ["mood_and_voice_visual", "Mood"]];
+const PHOTO: Array<[string, string]> = [["summary", "In short"], ["setting", "Setting"], ["light_and_colour", "Light and color"], ["framing", "Framing"], ["finish", "Finish"]];
 const TRAIT_ICON: Record<string, LucideIcon> = { Opening: Quote, Length: Ruler, Structure: ListTree, Imagery: ImageIcon, Color: Palette, Composition: LayoutGrid, Mood: Smile };
 
 /**
@@ -111,13 +112,16 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
   const statements = (((person.performance ?? {}) as { statements?: Statement[] }).statements ?? []).filter((s) => typeof s?.text === "string");
   const topics = (Array.isArray(person.topics) ? person.topics : []) as Topic[];
   const cadence = (person.cadence ?? {}) as { posts_per_week?: number; articles_per_month?: number };
-  const look = (((person.look ?? {}) as { synthesis?: Record<string, unknown> }).synthesis ?? {}) as Record<string, unknown>;
+  // A style learned from one graphic (a meme) is no style: the images ignore it, so it is not shown (6 Dec 2026).
+  const look = graphicStyleOf(person) ?? {};
+  const photo = photoStyleOf(person) ?? {};
   const update = (fields: Record<string, unknown>) => run("person.update", { person_id: person.id, ...fields });
   const topic = (name: string, state: string) => update({ topic: { name, state } });
   const setCadence = (patch: Partial<{ posts_per_week: number; articles_per_month: number }>) =>
     update({ cadence: { posts_per_week: cadence.posts_per_week ?? 2, articles_per_month: cadence.articles_per_month ?? 1, ...patch } });
   const traits: Array<[string, string]> = voice ? ([["Opening", voice.opening], ["Length", voice.length], ["Structure", voice.structure]] as Array<[string, string | undefined]>).filter((t): t is [string, string] => !!t[1]) : [];
   const lookShown = LOOK.filter(([k]) => typeof look[k] === "string");
+  const photoShown = PHOTO.filter(([k]) => typeof photo[k] === "string");
   const typed = newTopic.replace(/\s+/g, " ").trim().toLowerCase();
   const topicsFull = !!typed && topics.length >= MAX_TOPICS && !topics.some((t) => t.name.toLowerCase() === typed);
 
@@ -203,6 +207,12 @@ export function VoiceAndTopics({ person }: { person: TlPerson }) {
       {lookShown.length > 0 && (
         <Section layout="card" title="Graphic style">
           <Traits rows={lookShown.map(([k, label]) => [label, String(look[k])])} label="Graphic style" />
+        </Section>
+      )}
+
+      {photoShown.length > 0 && (
+        <Section layout="card" title="Photo style">
+          <Traits rows={photoShown.map(([k, label]) => [label, photo[k]])} label="Photo style" />
         </Section>
       )}
 

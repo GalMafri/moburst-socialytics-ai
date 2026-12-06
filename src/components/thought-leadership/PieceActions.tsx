@@ -21,17 +21,17 @@
  */
 
 import { useRef, useState, type ReactNode } from "react";
-import { CheckCircle2, ImagePlus, Link2, Loader2, PenLine, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import { Camera, CheckCircle2, ChevronDown, ImagePlus, LayoutTemplate, Link2, Loader2, PenLine, Send, Sparkles, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/hooks/use-toast";
 import { useAsked, useClientSweep, useTlAction, useTlLinkedIn } from "@/hooks/useThoughtLeadership";
-import { canApprove, canMarkPosted, firstName, isLinkedInUrl, WORKING, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
+import { canApprove, canMarkPosted, firstName, isLinkedInUrl, photoStyleSummary, WORKING, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
 import { HeldButton } from "./Held";
 import { offersLinkedInPost, PostToLinkedIn } from "./LinkedInPosting";
 
@@ -59,8 +59,12 @@ function useUpload(piece: TlPiece) {
  * The image's own actions, in sight beside it: New image (paid, while spend is
  * on, once the piece has copy) and Upload image. Nothing shows for a piece
  * that is being written, posted or put aside.
+ *
+ * A person whose own posts are photos is asked what to make (6 Dec 2026,
+ * owner: "ask if they want an ai photo in xyz style"): an AI photo in their
+ * photo style, a designed card, or their own photo.
  */
-export function PieceImageActions({ piece, onQueued }: { piece: TlPiece; onQueued?: () => void }) {
+export function PieceImageActions({ piece, person, onQueued }: { piece: TlPiece; person?: Pick<TlPerson, "full_name" | "look"> | null; onQueued?: () => void }) {
   const { run, busy: making } = useTlAction();
   const { upload, busy: uploading } = useUpload(piece);
   const { spend } = useClientSweep(piece.client_id);
@@ -70,17 +74,53 @@ export function PieceImageActions({ piece, onQueued }: { piece: TlPiece; onQueue
   const busy = !!making || !!uploading;
   const pending = piece.image_source === "pending";
   const hasDesign = !!piece.image_path;
+  const first = firstName(person?.full_name ?? null);
+  const photo = photoStyleSummary(person);
+  const canMake = spend && !idea;
+  const ask = canMake && !!photo;
+  const label = hasDesign ? "New image" : "Make the design";
+  const make = async (style?: "photo" | "card") => {
+    const done = style === "photo" ? `Making an AI photo in ${first}'s style. It usually takes about a minute.`
+      : hasDesign ? "Making a new image. It usually takes about a minute." : "Making the design. It usually takes about a minute.";
+    if ((await run("piece.new_image", { piece_id: piece.id, ...(style ? { style } : {}) }, { done }))?.queued) onQueued?.();
+  };
   return (
     <div role="group" aria-label="Image" className="flex flex-wrap items-center gap-2">
       {/* A design is made only by this button (owner, 3 Dec 2026): drafts and edits never make one, so no credits go without the click. */}
-      {spend && !idea && (
-        <Button size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending} onClick={async () => { if ((await run("piece.new_image", { piece_id: piece.id }, { done: hasDesign ? "Making a new image. It usually takes about a minute." : "Making the design. It usually takes about a minute." }))?.queued) onQueued?.(); }}>
-          <ImagePlus aria-hidden />{hasDesign ? "New image" : "Make the design"}
+      {ask ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending}>
+              <ImagePlus aria-hidden />{label}<ChevronDown aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-[18rem]">
+            <DropdownMenuItem onSelect={() => void make("photo")} className="items-start gap-3 py-2">
+              <Camera className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span className="min-w-0">
+                <span className="block font-medium">AI photo in {first}'s style</span>
+                <span className="t-label block text-muted-foreground">{photo}</span>
+              </span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void make("card")} className="gap-3 py-2">
+              <LayoutTemplate className="h-4 w-4 shrink-0" aria-hidden />Designed card
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => file.current?.click()} className="gap-3 py-2">
+              <Upload className="h-4 w-4 shrink-0" aria-hidden />Use my own photo
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : canMake && (
+        <Button size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending} onClick={() => make()}>
+          <ImagePlus aria-hidden />{label}
         </Button>
       )}
-      <Button size="sm" variant="outline" disabled={busy || pending} onClick={() => file.current?.click()}>
-        <Upload aria-hidden />Upload image
-      </Button>
+      {!ask && (
+        <Button size="sm" variant="outline" disabled={busy || pending} onClick={() => file.current?.click()}>
+          <Upload aria-hidden />Upload image
+        </Button>
+      )}
       <input ref={file} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Image to upload" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
       {busy && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-hidden />}
     </div>

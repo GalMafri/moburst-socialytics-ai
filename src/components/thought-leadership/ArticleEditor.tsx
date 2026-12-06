@@ -149,7 +149,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
                 <FileText className="h-10 w-10 text-muted-foreground" aria-hidden />
               </div>
             )}
-            <div className="px-4 pt-3 sm:px-8"><PieceImageActions piece={piece} onQueued={onQueued} /></div>
+            <div className="px-4 pt-3 sm:px-8"><PieceImageActions piece={piece} person={person} onQueued={onQueued} /></div>
             <div className="space-y-5 px-4 py-6 sm:px-8">
               {editing ? (
                 <div className="space-y-3">

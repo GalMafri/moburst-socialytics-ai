@@ -130,14 +130,37 @@ describe("loadPersonLook", () => {
 
   it("reads the person by id and gives their look, with only string reference paths", async () => {
     const { db, asked } = peopleDb([{ id: "p1", client_id: "c1", look: LOOK }]);
-    expect(await loadPersonLook(db, "p1", "c1")).toEqual({ look: { synthesis: LOOK_SYNTHESIS, referencePaths: ["c1/people/p1/look-1-a.png", "c1/people/p1/look-1-b.png"] } });
+    expect(await loadPersonLook(db, "p1", "c1")).toEqual({ look: { synthesis: LOOK_SYNTHESIS, referencePaths: ["c1/people/p1/look-1-a.png", "c1/people/p1/look-1-b.png"] }, photo: null });
     expect(asked).toEqual([{ table: "tl_people", column: "id", value: "p1" }]);
   });
 
   it("gives no look for a person without one (a neutral style is used, never the company's)", async () => {
     const { db } = peopleDb([{ id: "p1", client_id: "c1", look: null }, { id: "p2", client_id: "c1", look: { synthesis: null, reference_paths: [] } }]);
-    expect(await loadPersonLook(db, "p1", "c1")).toEqual({ look: null });
-    expect(await loadPersonLook(db, "p2", "c1")).toEqual({ look: null });
+    expect(await loadPersonLook(db, "p1", "c1")).toEqual({ look: null, photo: null });
+    expect(await loadPersonLook(db, "p2", "c1")).toEqual({ look: null, photo: null });
+  });
+
+  // 6 Dec 2026, owner: images "fully off-brand for that person". Neria Baruch's look was learned from one image, a meme.
+  it("gives no look for a style learned from fewer than two of the person's graphics, stored before the rule too", async () => {
+    const { db } = peopleDb([
+      { id: "p1", client_id: "c1", look: { synthesis: { ...LOOK_SYNTHESIS, source_count: 1 }, reference_paths: ["c1/people/p1/meme.png"] } },
+      { id: "p2", client_id: "c1", look: { synthesis: { color_usage: "Black" }, reference_paths: ["c1/people/p2/one.png"] } },
+    ]);
+    expect(await loadPersonLook(db, "p1", "c1")).toEqual({ look: null, photo: null });
+    expect(await loadPersonLook(db, "p2", "c1")).toEqual({ look: null, photo: null });
+  });
+
+  it("gives the person's photo style alongside their look, or alone", async () => {
+    const photo_style = { summary: "Warm natural-light shots of sites", setting: "Sites", aspect: "4:5", junk: 3 };
+    const { db } = peopleDb([
+      { id: "p1", client_id: "c1", look: { ...LOOK, photo_style } },
+      { id: "p2", client_id: "c1", look: { synthesis: null, reference_paths: [], photo_style } },
+      { id: "p3", client_id: "c1", look: { synthesis: null, reference_paths: [], photo_style: { summary: "  " } } },
+    ]);
+    const want = { summary: "Warm natural-light shots of sites", setting: "Sites", aspect: "4:5" };
+    expect(await loadPersonLook(db, "p1", "c1")).toMatchObject({ look: { synthesis: LOOK_SYNTHESIS }, photo: want });
+    expect(await loadPersonLook(db, "p2", "c1")).toEqual({ look: null, photo: want });
+    expect(await loadPersonLook(db, "p3", "c1")).toEqual({ look: null, photo: null });
   });
 
   it("refuses a person of another client, an unknown person and a call with no client", async () => {
@@ -178,8 +201,18 @@ describe("generate-post-image takes person_id as an opt-in", () => {
     expect(src).toMatch(/const learnings = personId \? null : await loadDesignLearnings\(/);
     expect(src).toMatch(/personId \? PERSON_REFERENCES_NOTE :/);
     // A person's own prompt (personImagePrompt.ts) carries the neutral style when there is no look.
-    expect(src).toMatch(/personId \? buildPersonImagePrompt\(/);
+    expect(src).toMatch(/personSpec \? buildPersonImagePrompt\(/);
     expect(readFileSync("supabase/functions/generate-post-image/design-prompts/personImagePrompt.ts", "utf8")).toContain("NEUTRAL_PERSON_STYLE");
+  });
+
+  // 6 Dec 2026, owner: "ask if they want an ai photo in xyz style"; Gilad Bechar's cards are square, every image was 16:9.
+  it("makes a photo in the person's photo style with no references, and gives each image the person's own shape", () => {
+    expect(src).toMatch(/const asPhoto = !!personId && image_style === "photo"/);
+    expect(src).toMatch(/let resolvedRefs: string\[\] = asPhoto \? \[\] :/);
+    expect(src).toMatch(/personSpec && asPhoto \? buildPersonPhotoPrompt\(/);
+    expect(src).toMatch(/personAspect\(\{ kind: personKind, style: asPhoto \? "photo" : "card", refSizes: refImages\.map/);
+    expect(src).toMatch(/if \(personSpec\) aspectRatio = personSpec\.aspect/);
+    expect(src).toMatch(/imageConfig: \{ aspectRatio: aspectRatio/);
   });
 
   it("refuses a first-pipeline client with the same status and message, plus a stable code", () => {

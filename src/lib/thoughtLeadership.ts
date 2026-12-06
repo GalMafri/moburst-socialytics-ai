@@ -11,6 +11,35 @@ export type TlPerson = Database["public"]["Tables"]["tl_people"]["Row"];
 export type TlPiece = Database["public"]["Tables"]["tl_pieces"]["Row"];
 export type TlProof = Database["public"]["Tables"]["tl_proof"]["Row"];
 export type TlPersonPost = Database["public"]["Tables"]["tl_person_posts"]["Row"];
+
+/** The fewest of a person's own graphics that make a graphic style (the same rule as personLook.ts MIN_GRAPHICS). */
+export const MIN_GRAPHICS = 2;
+
+/** The person's graphic style, when it was learned from at least MIN_GRAPHICS of their own graphics (one meme is no style). */
+export function graphicStyleOf(person: Pick<TlPerson, "look"> | null | undefined): Record<string, unknown> | null {
+  const look = person?.look as { synthesis?: unknown; reference_paths?: unknown } | null | undefined;
+  const synthesis = look?.synthesis && typeof look.synthesis === "object" ? (look.synthesis as Record<string, unknown>) : null;
+  if (!synthesis) return null;
+  const refs = Array.isArray(look?.reference_paths) ? look!.reference_paths.length : 0;
+  const count = Number.isFinite(Number(synthesis.source_count)) ? Number(synthesis.source_count) : refs;
+  return count >= MIN_GRAPHICS ? synthesis : null;
+}
+
+/** How the person's own photos look, field by field, when their learning found a photo style. */
+export function photoStyleOf(person: Pick<TlPerson, "look"> | null | undefined): Record<string, string> | null {
+  const style = (person?.look as { photo_style?: Record<string, unknown> } | null | undefined)?.photo_style;
+  if (!style || typeof style !== "object" || !photoStyleSummary(person)) return null;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(style)) if (typeof v === "string" && v.trim()) out[k] = v.trim();
+  return out;
+}
+
+/** A few words on how the person's own photos look, when their learning found a photo style (an AI photo in it is offered). */
+export function photoStyleSummary(person: Pick<TlPerson, "look"> | null | undefined): string | null {
+  const style = (person?.look as { photo_style?: { summary?: unknown } } | null | undefined)?.photo_style;
+  const summary = typeof style?.summary === "string" ? style.summary.replace(/\s+/g, " ").trim() : "";
+  return summary || null;
+}
 /** The person's own post a piece builds on, as the screen shows it. */
 export type TlOwnPost = Pick<TlPersonPost, "text" | "url" | "published_at">;
 export interface TlViewer { id: string | null; staff: boolean }
