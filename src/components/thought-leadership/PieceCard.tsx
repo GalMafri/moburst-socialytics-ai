@@ -10,37 +10,60 @@ import { CalendarDays, FileText, Lightbulb, Loader2, MessageSquareText } from "l
 import { StatusBadge } from "@/components/ui/status-badge";
 import { PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { RedatePiece } from "@/components/thought-leadership/RedatePiece";
-import { pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, type TlPiece } from "@/lib/thoughtLeadership";
+import { ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, sameText, type TlPiece } from "@/lib/thoughtLeadership";
 import { when } from "./pieceBoard";
 import { cn } from "@/lib/utils";
 
 /** A heading's size follows its length, so a long one fits the cover whole. */
 function coverSize(title: string): string {
-  return title.length > 110 ? "text-[15px] leading-5" : title.length > 60 ? "text-[17px] leading-6" : "text-[20px] leading-7";
+  return title.length > 110 ? "text-[16px] leading-[22px]" : title.length > 60 ? "text-[19px] leading-6" : "text-[22px] leading-7";
 }
 
-/** The typographic cover: the piece's heading, large, on a glass panel with a soft accent. Ideas get a dashed edge. */
+/** The first line of a draft's copy, for the cover's muted line; an idea shows its angle. Nothing when it only repeats the heading. */
+function coverLine(piece: TlPiece, title: string, idea: boolean): string | null {
+  const line = idea ? ideaAngle(piece) : (piece.body ?? "").split("\n").map((l) => l.trim()).find(Boolean) ?? null;
+  return line && !sameText(line, title) ? line : null;
+}
+
+/**
+ * The typographic cover: the piece's heading, large, in the upper middle of a glass panel, a big faint graphic behind
+ * it (a quote mark for a post, the kind's icon for an article or an idea), and a draft's first line of copy in muted
+ * text beneath. Ideas keep a dashed edge and the info colour so they never pass for drafts.
+ */
 function Cover({ piece, title, idea, working }: { piece: TlPiece; title: string; idea: boolean; working?: string }) {
   const Icon = idea ? Lightbulb : piece.kind === "article" ? FileText : MessageSquareText;
+  const line = working ? null : coverLine(piece, title, idea);
+  const quote = !idea && piece.kind !== "article";
   return (
     <span
       className={cn(
-        "relative flex aspect-video min-h-0 w-full flex-1 flex-col justify-between gap-2 overflow-hidden rounded-[12px] border p-4",
-        "bg-[linear-gradient(135deg,rgba(185,224,69,0.10)_0%,rgba(255,255,255,0.03)_55%,rgba(56,189,248,0.08)_100%)]",
+        "relative flex aspect-video w-full flex-1 flex-col gap-2 rounded-[12px] border p-4",
+        "bg-[linear-gradient(135deg,rgba(185,224,69,0.12)_0%,rgba(255,255,255,0.03)_55%,rgba(56,189,248,0.08)_100%)]",
         idea ? "border-dashed border-info/40" : "border-[rgba(255,255,255,0.08)]",
       )}
       data-testid="piece-cover"
     >
-      <span className={cn("t-subhead inline-flex items-center gap-1.5", idea && "text-info")}>
+      {/* The graphic is clipped on its own layer, so the cover itself can grow with its text instead of cutting it. */}
+      <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[11px]" aria-hidden>
+        {quote ? (
+        <span className="pointer-events-none absolute -right-1 -top-5 select-none font-serif text-[150px] leading-none text-primary/15" data-testid="cover-graphic">&ldquo;</span>
+      ) : (
+        <Icon className={cn("pointer-events-none absolute -bottom-4 -right-3 h-28 w-28", idea ? "text-info/15" : "text-primary/15")} data-testid="cover-graphic" />
+      )}
+      </span>
+      <span className={cn("t-subhead relative inline-flex items-center gap-1.5", idea && "text-info")}>
         <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
         {piece.kind === "article" ? "Article" : "LinkedIn post"}
       </span>
-      {working ? (
-        <span className="inline-flex items-center gap-2" data-testid="piece-writing">
-          <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden /><span className="t-label">{working}</span>
-        </span>
-      ) : null}
-      <span className={cn("line-clamp-5 break-words font-semibold tracking-[-0.5px] text-white", coverSize(title))} title={title}>{title}</span>
+      <span className="relative flex flex-1 flex-col justify-center gap-1.5 pb-3">
+        {working ? (
+          <span className="inline-flex items-center gap-2" data-testid="piece-writing">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden /><span className="t-label">{working}</span>
+          </span>
+        ) : null}
+        <span className={cn("line-clamp-4 break-words font-semibold tracking-[-0.5px] text-white", coverSize(title))} title={title}>{title}</span>
+        {line && <span className="line-clamp-2 break-words text-[13px] leading-[18px] text-[#9ca3af]" data-testid="cover-line">{line}</span>}
+      </span>
     </span>
   );
 }

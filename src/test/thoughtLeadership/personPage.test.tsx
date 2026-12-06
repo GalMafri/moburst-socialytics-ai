@@ -166,7 +166,7 @@ describe("a person's page", () => {
     expect(plan.getAllByRole("list")[0].className).not.toMatch(/auto-fill/);
     // A long headline sits on the cover, small enough to fit; the whole of it is its tooltip and the workspace's.
     const title = plan.getByText(/The case against vanity retention metrics, and what boards/);
-    expect(title.className).toMatch(/line-clamp-5/);
+    expect(title.className).toMatch(/line-clamp-4/);
     expect(title).toHaveAttribute("title", who.db.tables.tl_pieces[2].title);
     const ideaCard = title.closest("button")!;
     expect(within(ideaCard).queryByTestId("piece-thumb-empty")).toBeNull();
@@ -180,25 +180,36 @@ describe("a person's page", () => {
   // full-width row whose cards share it in equal columns; a lone piece keeps a comfortable width. Checked from the grid
   // classes (jsdom has no layout): 1 piece max-w-xl; 2 pieces two halves from sm up; 3 or more two columns from sm and
   // three from xl (1280, 1440, 1920), wrapping; below sm (390) every list is one column.
-  // Design pass 6 Dec 2026: every group, Date passed and each week, is a row of the one board grid, so cards share a width.
-  it("lays every group out on the one board grid, whatever its size", async () => {
+  // Design pass 6 Dec 2026: Date passed and a week of three or more are rows on the one board grid; weeks of one or
+  // two pieces share a row, each under its own label, so no row is left two thirds empty.
+  it("lays the board out on one grid: long groups in their own rows, short weeks sharing a row", async () => {
     who.auth = staff;
     const monday = (iso: string) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
     const base = monday(inDays(7));
     const day = (offset: number) => { const t = new Date(`${base}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + offset); return t.toISOString().slice(0, 10); };
     const mk = (id: string, planned_for: string) => ({ id, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for, date_passed: false, title: `Idea ${id}`, hashtags: [] });
+    // Week A: two pieces. Week B: one. Week C: three.
     who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17)), mk("late", inDays(-3))];
     open();
     await screen.findByRole("region", { name: "Figures" });
-    const groups = [screen.getByRole("region", { name: "Date passed" }), ...screen.getAllByRole("region", { name: /^Week of/ })];
-    expect(groups.length).toBe(4);
-    const lists = groups.map((w) => within(w).getByRole("list").className);
-    for (const c of lists) expect(c).toBe(lists[0]);
-    expect(lists[0]).toMatch(/sm:grid-cols-2 lg:grid-cols-3/);
-    expect(lists[0]).not.toMatch(/max-w/);
-    // Groups stack as full-width rows: none is narrowed to a column span.
-    for (const w of groups) expect(w.className).not.toMatch(/col-span/);
-    expect(groups[1].parentElement!.className).not.toMatch(/grid-cols/);
+    const late = screen.getByRole("region", { name: "Date passed" });
+    const weeks = screen.getAllByRole("region", { name: /^Week of/ });
+    expect(weeks.length).toBe(3);
+    const [a, b, c] = weeks;
+    // A and B share one row; each keeps its own label and its own cards.
+    expect(a.parentElement).toBe(b.parentElement);
+    expect(a.parentElement).toBe(screen.getByTestId("short-weeks"));
+    expect(a.parentElement!.className).toMatch(/sm:grid-cols-2 lg:grid-cols-3/);
+    expect(within(a).getAllByRole("listitem").length).toBe(2);
+    expect(within(b).getAllByRole("listitem").length).toBe(1);
+    // A week of three has a row of its own, on the board grid, as does Date passed.
+    expect(c.parentElement).not.toBe(a.parentElement);
+    expect(within(c).getByRole("list").className).toMatch(/sm:grid-cols-2 lg:grid-cols-3/);
+    expect(within(late).getByRole("list").className).toBe(within(c).getByRole("list").className);
+    // Cards keep the one column width: a week of two spans two columns, a week of one spans one.
+    expect(a.className).toMatch(/sm:col-span-2/);
+    expect(b.className).not.toMatch(/col-span/);
+    for (const w of [late, ...weeks]) expect(w.className).not.toMatch(/max-w/);
   });
 
   // Design pass 6 Dec 2026: every card has a 16:9 media area; a piece with no design gets a cover that carries its heading.
@@ -217,7 +228,9 @@ describe("a person's page", () => {
     }
     const cover = plan.getByText("What 40k support tickets taught us").closest("[data-testid='piece-cover']")!;
     expect(cover.textContent).toMatch(/LinkedIn post/);
-    expect(cover.textContent).not.toMatch(/Body/);
+    // Visual weight: a faint graphic, and a draft's first line of copy in muted text under the heading.
+    expect(within(cover as HTMLElement).getByTestId("cover-graphic")).toBeTruthy();
+    expect(within(cover as HTMLElement).getByTestId("cover-line").textContent).toBe("Body");
   });
 
   it("closes the piece's panel with Escape, even after the pointer or focus rested on its details", async () => {
