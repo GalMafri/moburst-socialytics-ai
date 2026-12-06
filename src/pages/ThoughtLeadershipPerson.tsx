@@ -9,8 +9,8 @@
  * topics are their own tabs.
  *
  * A piece whose day has gone by (the plan job set it aside, or its date is before today) leaves "Planned" and the
- * Next step, shows under "Date passed" with that status, and staff give it a new date (RedatePiece). The weeks sit
- * side by side on a wide screen, each as wide as its pieces (WEEKS).
+ * Next step, shows under "Date passed" with that status, and staff give it a new date (RedatePiece). Each week is a
+ * full-width row of equal columns (weekCols).
  *
  * A piece opens in a large workspace over the page (PieceEditor, ArticleEditor)
  * and its address carries ?piece=, so a link opens it and Back closes it.
@@ -112,15 +112,19 @@ function PieceCard({ piece, first, late, canRedate, onOpen }: { piece: TlPiece; 
   const idea = piece.status === "idea";
   const hasPicture = !!piece.image_path || piece.image_source === "pending";
   return (
-    <li className="flex min-w-0 flex-col gap-2" data-kind={idea ? "idea" : "written"}>
+    <li className="flex min-w-0 flex-col" data-kind={idea ? "idea" : "written"}>
+      {/* The card is a frame; opening is the button inside it, so the footer can hold its own buttons (QA 6 Dec 2026, New date inside the card). */}
+      <div
+        className={cn(
+          "hover-lift flex w-full flex-1 flex-col gap-3 rounded-[12px] p-3 focus-within:ring-2 focus-within:ring-primary",
+          idea ? "border border-dashed border-info/40 bg-info/5 hover:bg-info/10" : "glass-inner",
+        )}
+      >
       <button
         type="button"
         onClick={onOpen}
         aria-label={`Open ${title}`}
-        className={cn(
-          "hover-lift flex w-full flex-1 flex-col gap-3 rounded-[12px] p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-          idea ? "border border-dashed border-info/40 bg-info/5 hover:bg-info/10" : "glass-inner",
-        )}
+        className="flex w-full flex-1 flex-col gap-3 text-left focus-visible:outline-none"
       >
         {idea ? (
           <>
@@ -142,18 +146,19 @@ function PieceCard({ piece, first, late, canRedate, onOpen }: { piece: TlPiece; 
         ) : null}
         <span className="t-h4 line-clamp-3 break-words" title={title}>{title}</span>
         {idea && ideaAngle(piece) && <span className="t-label line-clamp-3 break-words" data-testid="card-angle">{ideaAngle(piece)}</span>}
-        <span className="mt-auto flex w-full flex-wrap items-center justify-between gap-2">
-          <span className="t-label inline-flex min-w-0 items-center gap-1.5">
-            {piece.kind === "article" && <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-            {when(piece)}
-          </span>
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            {late && <StatusBadge tone="warning">Date passed</StatusBadge>}
-            {!idea && <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>}
-          </span>
-        </span>
       </button>
-      {late && canRedate && <RedatePiece piece={piece} />}
+      <div className="mt-auto flex w-full flex-wrap items-center justify-between gap-2">
+        <span className="t-label inline-flex min-w-0 items-center gap-1.5">
+          {piece.kind === "article" && <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+          {when(piece)}
+        </span>
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          {late && <StatusBadge tone="warning">Date passed</StatusBadge>}
+          {!idea && <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>}
+          {late && canRedate && <RedatePiece piece={piece} />}
+        </span>
+      </div>
+      </div>
     </li>
   );
 }
@@ -171,14 +176,11 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
 const GRID = "grid gap-inner sm:grid-cols-2 xl:grid-cols-3";
 
 /**
- * The board's weeks sit side by side on a wide screen (QA 6 Dec 2026, TL-L3): a week takes as many of three columns
- * as it has pieces, so a week of two pieces no longer leaves the right third empty. Each card keeps one column's
- * width, and the weeks stay in order. Full class names, so Tailwind finds them.
+ * Every week is a full-width row (QA 6 Dec 2026, TL-L3): a week's cards share the row in equal columns, so a week of
+ * two pieces is two halves and a week of three or more is three columns, wrapping. A lone piece keeps a comfortable
+ * width, left aligned. Each card keeps its 16:9 image. Full class names, so Tailwind finds them.
  */
-const WEEKS = "grid gap-x-inner gap-y-section xl:grid-cols-3";
-const WEEK_SPAN = ["", "xl:col-span-1", "xl:col-span-2", "xl:col-span-3"];
-const WEEK_COLS = ["", "xl:grid-cols-1", "xl:grid-cols-2", "xl:grid-cols-3"];
-const weekWidth = (n: number) => Math.min(Math.max(n, 1), 3);
+const weekCols = (n: number) => (n <= 1 ? "max-w-xl" : n === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3");
 
 /** Who is looking and what they can press, so the Next step only names something that can be done. */
 interface Viewing { isPerson: boolean; staff: boolean; linked: boolean; spend: boolean }
@@ -424,10 +426,10 @@ export default function ThoughtLeadershipPerson() {
                     ))}
                   </div>
                   {shown.length === 0 ? <EmptyState compact title="Nothing here this time" /> : (
-                    <div className={WEEKS}>
+                    <div className="space-y-section">
                       {/* Pieces whose day went by wait in one place for a new date, not in the weeks they were set for. */}
                       {shownLate.length > 0 && (
-                        <section className="space-y-3 xl:col-span-3" aria-label="Date passed">
+                        <section className="space-y-3" aria-label="Date passed">
                           <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
                             <span className="t-h4">Date passed</span>
                             <span className="t-label">{shownLate.length === 1 ? "1 piece" : `${shownLate.length} pieces`}</span>
@@ -436,12 +438,12 @@ export default function ThoughtLeadershipPerson() {
                         </section>
                       )}
                       {byWeek(shownAhead).map(([monday, list]) => (
-                        <section key={monday || "undated"} className={cn("min-w-0 space-y-3", WEEK_SPAN[weekWidth(list.length)])} aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
+                        <section key={monday || "undated"} className="min-w-0 space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
                           <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
                             <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
                             <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
                           </h3>
-                          <ul className={cn("grid gap-inner sm:grid-cols-2", WEEK_COLS[weekWidth(list.length)])}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
+                          <ul className={cn("grid gap-inner", weekCols(list.length))}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
                         </section>
                       ))}
                     </div>

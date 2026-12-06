@@ -131,7 +131,7 @@ describe("a person's page", () => {
     open();
     await screen.findByRole("region", { name: "Figures" });
     const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
-    const card = plan.getByText("Why we stopped A/B testing onboarding").closest("button")!;
+    const card = plan.getByText("Why we stopped A/B testing onboarding").closest("li")!;
     const img = within(card).getByTestId("piece-thumb");
     expect(img).toHaveAttribute("src", "https://media.example/c1/tl/pc1-1.png");
     // The images carry their own headline: shown whole, never cropped.
@@ -147,7 +147,7 @@ describe("a person's page", () => {
     // An idea is a dashed card with a bulb, never one that passes for a draft.
     const idea = plan.getByText("The case against vanity retention metrics").closest("li")!;
     expect(idea).toHaveAttribute("data-kind", "idea");
-    expect(idea.querySelector("button")!.className).toMatch(/border-dashed/);
+    expect(idea.querySelector("button")!.parentElement!.className).toMatch(/border-dashed/);
     expect(within(idea).getByText("Article idea").className).toMatch(/text-info/);
   });
 
@@ -174,28 +174,31 @@ describe("a person's page", () => {
     expect(making.querySelector(".animate-spin")).not.toBeNull();
   });
 
-  // QA 6 Dec 2026, TL-L3: at 1568px a week of two pieces filled two of three columns and left the right third empty.
-  // The weeks sit side by side on a wide screen, each taking as many of three columns as it has pieces; a card keeps one column's width.
-  it("lays the weeks out side by side on a wide screen, each as wide as its pieces, one column on a phone and two on a tablet", async () => {
+  // QA 6 Dec 2026, TL-L3 (again after #146): a week of two pieces left the right third of the row empty. Every week is a
+  // full-width row whose cards share it in equal columns; a lone piece keeps a comfortable width. Checked from the grid
+  // classes (jsdom has no layout): 1 piece max-w-xl; 2 pieces two halves from sm up; 3 or more two columns from sm and
+  // three from xl (1280, 1440, 1920), wrapping; below sm (390) every list is one column.
+  it("makes each week a full-width row of equal columns: one card, two halves, or three columns", async () => {
     who.auth = staff;
     const monday = (iso: string) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
-    const nextMonday = (() => { const t = new Date(`${monday(inDays(7))}T00:00:00Z`); return t.toISOString().slice(0, 10); })();
-    const day = (offset: number) => { const t = new Date(`${nextMonday}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + offset); return t.toISOString().slice(0, 10); };
+    const base = monday(inDays(7));
+    const day = (offset: number) => { const t = new Date(`${base}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + offset); return t.toISOString().slice(0, 10); };
     const mk = (id: string, planned_for: string) => ({ id, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for, date_passed: false, title: `Idea ${id}`, hashtags: [] });
-    // Week A: two pieces. Week B (the next): one piece. Week C: three.
-    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17))];
+    // Week A: two pieces. Week B: one. Week C: three. Week D: four.
+    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17)), mk("d1", day(22)), mk("d2", day(23)), mk("d3", day(24)), mk("d4", day(25))];
     open();
     await screen.findByRole("region", { name: "Figures" });
     const weeks = screen.getAllByRole("region", { name: /^Week of/ });
-    expect(weeks.length).toBe(3);
-    const grid = weeks[0].parentElement!;
-    expect(grid.className).toMatch(/xl:grid-cols-3/);
-    expect(weeks.map((w) => w.className.match(/xl:col-span-(\d)/)![1])).toEqual(["2", "1", "3"]);
-    expect(weeks.map((w) => within(w).getByRole("list").className.match(/xl:grid-cols-(\d)/)![1])).toEqual(["2", "1", "3"]);
-    for (const w of weeks) expect(within(w).getByRole("list").className).toMatch(/sm:grid-cols-2/);
-    // The gap between columns is the same inside a week and between weeks, so a card is one column wide either way.
-    expect(grid.className).toMatch(/gap-x-inner/);
-    expect(within(weeks[0]).getByRole("list").className).toMatch(/gap-inner/);
+    expect(weeks.length).toBe(4);
+    const lists = weeks.map((w) => within(w).getByRole("list").className);
+    expect(lists[0]).toMatch(/sm:grid-cols-2/);
+    expect(lists[0]).not.toMatch(/xl:grid-cols/);
+    expect(lists[1]).toMatch(/max-w-xl/);
+    expect(lists[1]).not.toMatch(/grid-cols-[23]/);
+    for (const c of [lists[2], lists[3]]) expect(c).toMatch(/sm:grid-cols-2 xl:grid-cols-3/);
+    // Weeks stack as full-width rows: no week is narrowed to a column span.
+    for (const w of weeks) expect(w.className).not.toMatch(/col-span/);
+    expect(weeks[0].parentElement!.className).not.toMatch(/grid-cols/);
   });
 
   it("closes the piece's panel with Escape, even after the pointer or focus rested on its details", async () => {
@@ -468,7 +471,7 @@ describe("a person's page", () => {
       who.db.tables.tl_pieces = [{ id: "n1", person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for: inDays(2), title: "A fresh idea", hook: null, hashtags: [], image_source: null, created_at: fresh }];
       open();
       await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-      const card = () => within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("A fresh idea").closest("button")!;
+      const card = () => within(screen.getByRole("tabpanel", { name: "Plan" })).getByText("A fresh idea").closest("li")!;
       expect(within(card()).queryByText("Writing")).toBeNull();
       await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
       who.db.tables.tl_pieces = [{ ...who.db.tables.tl_pieces[0], status: "drafting" }];
