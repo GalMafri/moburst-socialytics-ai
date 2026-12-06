@@ -8,12 +8,19 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { personStatusLabel, personStatusTone, type TlPerson } from "@/lib/thoughtLeadership";
 
+/**
+ * Columns follow the count so the grid fills the width and the last row is never a lone card where it can be
+ * avoided: two people are two halves, four are two by two (four across on a wide screen), one keeps a sensible
+ * width, the rest run three across. Full class names, so Tailwind finds them. Design pass 6 Dec 2026.
+ */
+const peopleCols = (n: number) => (n <= 1 ? "max-w-xl" : n === 2 ? "sm:grid-cols-2" : n % 4 === 0 ? "sm:grid-cols-2 2xl:grid-cols-4" : "sm:grid-cols-2 lg:grid-cols-3");
+
 export function PeopleList({ clientId, people, monthCounts }: { clientId: string; people: TlPerson[]; monthCounts: Map<string, number> | undefined }) {
   if (!people.length) {
     return <EmptyState icon={Users} compact title="No people yet" description="Add a person by their LinkedIn profile address." />;
   }
   return (
-    <ul className="grid gap-inner grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] stagger-children" aria-label="People">
+    <ul className={`grid gap-inner stagger-children ${peopleCols(people.length)}`} aria-label="People">
       {people.map((p) => {
         const n = monthCounts?.get(p.id) ?? 0;
         const name = p.full_name || p.linkedin_slug;

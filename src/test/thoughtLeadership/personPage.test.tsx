@@ -147,8 +147,10 @@ describe("a person's page", () => {
     // An idea is a dashed card with a bulb, never one that passes for a draft.
     const idea = plan.getByText("The case against vanity retention metrics").closest("li")!;
     expect(idea).toHaveAttribute("data-kind", "idea");
-    expect(idea.querySelector("button")!.parentElement!.className).toMatch(/border-dashed/);
-    expect(within(idea).getByText("Article idea").className).toMatch(/text-info/);
+    expect(within(idea).getByTestId("piece-cover").className).toMatch(/border-dashed/);
+    expect(within(idea).getByText("Idea").className).toMatch(/text-info/);
+    // One status pill and the date make the card's one meta row.
+    expect(within(idea).getByText("Idea").closest("div")!.parentElement!.textContent).toMatch(/\w{3} \w{3} \d+Idea$/);
   });
 
   it("lines a week's cards up in columns of one width, shows whole titles, and shows no empty box for a piece without an image", async () => {
@@ -162,9 +164,9 @@ describe("a person's page", () => {
     // cards and an empty two thirds of the row (2 Dec 2026).
     expect(plan.getAllByRole("list")[0].className).toMatch(/sm:grid-cols-2/);
     expect(plan.getAllByRole("list")[0].className).not.toMatch(/auto-fill/);
-    // A long headline is cut to three lines on the card; the whole of it is its tooltip and the workspace's.
+    // A long headline sits on the cover, small enough to fit; the whole of it is its tooltip and the workspace's.
     const title = plan.getByText(/The case against vanity retention metrics, and what boards/);
-    expect(title.className).toMatch(/line-clamp-3/);
+    expect(title.className).toMatch(/line-clamp-5/);
     expect(title).toHaveAttribute("title", who.db.tables.tl_pieces[2].title);
     const ideaCard = title.closest("button")!;
     expect(within(ideaCard).queryByTestId("piece-thumb-empty")).toBeNull();
@@ -178,27 +180,44 @@ describe("a person's page", () => {
   // full-width row whose cards share it in equal columns; a lone piece keeps a comfortable width. Checked from the grid
   // classes (jsdom has no layout): 1 piece max-w-xl; 2 pieces two halves from sm up; 3 or more two columns from sm and
   // three from xl (1280, 1440, 1920), wrapping; below sm (390) every list is one column.
-  it("makes each week a full-width row of equal columns: one card, two halves, or three columns", async () => {
+  // Design pass 6 Dec 2026: every group, Date passed and each week, is a row of the one board grid, so cards share a width.
+  it("lays every group out on the one board grid, whatever its size", async () => {
     who.auth = staff;
     const monday = (iso: string) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
     const base = monday(inDays(7));
     const day = (offset: number) => { const t = new Date(`${base}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + offset); return t.toISOString().slice(0, 10); };
     const mk = (id: string, planned_for: string) => ({ id, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for, date_passed: false, title: `Idea ${id}`, hashtags: [] });
-    // Week A: two pieces. Week B: one. Week C: three. Week D: four.
-    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17)), mk("d1", day(22)), mk("d2", day(23)), mk("d3", day(24)), mk("d4", day(25))];
+    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17)), mk("late", inDays(-3))];
     open();
     await screen.findByRole("region", { name: "Figures" });
-    const weeks = screen.getAllByRole("region", { name: /^Week of/ });
-    expect(weeks.length).toBe(4);
-    const lists = weeks.map((w) => within(w).getByRole("list").className);
-    expect(lists[0]).toMatch(/sm:grid-cols-2/);
-    expect(lists[0]).not.toMatch(/xl:grid-cols/);
-    expect(lists[1]).toMatch(/max-w-xl/);
-    expect(lists[1]).not.toMatch(/grid-cols-[23]/);
-    for (const c of [lists[2], lists[3]]) expect(c).toMatch(/sm:grid-cols-2 xl:grid-cols-3/);
-    // Weeks stack as full-width rows: no week is narrowed to a column span.
-    for (const w of weeks) expect(w.className).not.toMatch(/col-span/);
-    expect(weeks[0].parentElement!.className).not.toMatch(/grid-cols/);
+    const groups = [screen.getByRole("region", { name: "Date passed" }), ...screen.getAllByRole("region", { name: /^Week of/ })];
+    expect(groups.length).toBe(4);
+    const lists = groups.map((w) => within(w).getByRole("list").className);
+    for (const c of lists) expect(c).toBe(lists[0]);
+    expect(lists[0]).toMatch(/sm:grid-cols-2 lg:grid-cols-3/);
+    expect(lists[0]).not.toMatch(/max-w/);
+    // Groups stack as full-width rows: none is narrowed to a column span.
+    for (const w of groups) expect(w.className).not.toMatch(/col-span/);
+    expect(groups[1].parentElement!.className).not.toMatch(/grid-cols/);
+  });
+
+  // Design pass 6 Dec 2026: every card has a 16:9 media area; a piece with no design gets a cover that carries its heading.
+  it("gives every card a 16:9 media area: its design, or a cover with the heading and no grey box", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces[0].image_path = "c1/tl/pc1-1.png";
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
+    for (const card of plan.getAllByRole("listitem")) {
+      const media = card.querySelector("[data-testid='piece-thumb'], [data-testid='piece-cover'], [data-testid='piece-thumb-making']");
+      expect(media).not.toBeNull();
+      expect(card.querySelector("[data-testid='piece-text-tile']")).toBeNull();
+      const frame = media!.getAttribute("data-testid") === "piece-thumb" ? media!.parentElement! : (media as HTMLElement);
+      expect(frame.className).toMatch(/aspect-video/);
+    }
+    const cover = plan.getByText("What 40k support tickets taught us").closest("[data-testid='piece-cover']")!;
+    expect(cover.textContent).toMatch(/LinkedIn post/);
+    expect(cover.textContent).not.toMatch(/Body/);
   });
 
   it("closes the piece's panel with Escape, even after the pointer or focus rested on its details", async () => {

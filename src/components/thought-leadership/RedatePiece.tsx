@@ -8,13 +8,14 @@ import { CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { useTlAction } from "@/hooks/useThoughtLeadership";
 import { pieceHeadline, todayIso, type TlPiece } from "@/lib/thoughtLeadership";
 
 /** The day after `today`, the earliest date a piece can be given. */
 const tomorrowIso = (now = new Date()) => todayIso(new Date(now.getTime() + 86_400_000));
 
-export function RedatePiece({ piece }: { piece: TlPiece }) {
+export function RedatePiece({ piece, className }: { piece: TlPiece; className?: string }) {
   const { run, busy } = useTlAction();
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState("");
@@ -22,7 +23,7 @@ export function RedatePiece({ piece }: { piece: TlPiece }) {
   const title = pieceHeadline(piece);
   return (
     <>
-      <Button type="button" size="sm" variant="ghost" className="self-start" aria-label={`Give a new date to ${title}`} onClick={() => setOpen(true)}>
+      <Button type="button" size="sm" variant="ghost" className={cn("self-start", className)} aria-label={`Give a new date to ${title}`} onClick={() => setOpen(true)}>
         <CalendarClock aria-hidden />New date
       </Button>
       <Dialog open={open} onOpenChange={(o) => { if (!o && !busy) setOpen(false); }}>
