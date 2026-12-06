@@ -78,9 +78,9 @@ describe("runTlImage", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0].name).toBe("generate-post-image");
-    expect(Object.keys(calls[0].body).sort()).toEqual(["client_id", "format", "headline", "person_id", "platform", "post", "prompt", "variant_angle", "variant_index"]);
+    expect(Object.keys(calls[0].body).sort()).toEqual(["client_id", "format", "headline", "image_style", "person_id", "platform", "post", "prompt", "variant_angle", "variant_index"]);
     // QA 2 Dec 2026, TL images: a five-word hook is the headline; the place in the plan moves the references.
-    expect(calls[0].body).toMatchObject({ headline: "I stopped trusting alert counts", variant_index: 0 });
+    expect(calls[0].body).toMatchObject({ headline: "I stopped trusting alert counts", variant_index: 0, image_style: "card" });
     expect(calls[0].body).toMatchObject({ client_id: "c1", platform: "linkedin", format: "single_image", person_id: "p1", post: { copy: expect.stringContaining("I stopped trusting alert counts.") } });
     expect(String(calls[0].body.prompt)).toMatch(/Incident response/);
     // It acts for the user who asked, with a request bounded in time.
@@ -244,7 +244,7 @@ describe("runTlImage", () => {
     }
 
     it("uses the person's learned look, never the client's, with the piece's topic and point in the brief", async () => {
-      const look = { synthesis: { color_usage: "Near-black with electric blue" }, reference_paths: ["c1/people/p1/look-1-a.png"] };
+      const look = { synthesis: { color_usage: "Near-black with electric blue", source_count: 2 }, reference_paths: ["c1/people/p1/look-1-a.png", "c1/people/p1/look-1-b.png"] };
       const d = await designFrom(seed({ person: { look } }));
       expect(d.synthesis).toEqual(look.synthesis);
       expect(d.references).toEqual(look.reference_paths);
@@ -257,6 +257,62 @@ describe("runTlImage", () => {
       expect(d.synthesis).toEqual({ color_usage: "Acme navy with one orange accent" });
       expect(d.references).toEqual(["c1/acme-ref.png"]);
       expect(d.prompt).toContain("Topic: Incident response.");
+    });
+  });
+
+  // 6 Dec 2026, owner: images "fully off-brand for that person"; the words were the topic's name, and people who post
+  // photos were never offered a photo ("ask if they want an ai photo in xyz style").
+  describe("the words and the style of the image", () => {
+    const LONG = { hook: "After eleven years of pitching for free I finally changed how my agency wins new work.", topic: "Agency model" };
+    function fakeAsk(answer: string | Error) {
+      const asked: Array<{ cost: Record<string, unknown>; body: Record<string, unknown> }> = [];
+      const ask = (async (cost: Record<string, unknown>, body: Record<string, unknown>) => {
+        asked.push({ cost, body });
+        if (answer instanceof Error) throw answer;
+        return { text: answer, stopReason: "end_turn", raw: null };
+      }) as never;
+      return { ask, asked };
+    }
+
+    it("asks for one short statement of the post's point when the hook is long, tracked to the client, and uses it", async () => {
+      const m = seed({ piece: LONG });
+      const { call, calls } = fakeCall();
+      const { ask, asked } = fakeAsk(JSON.stringify({ line: "Stop pitching for free" }));
+      expect(await runTlImage(m.db, job(), deps(call, { ask }))).toMatchObject({ status: "done" });
+      expect(asked).toHaveLength(1);
+      expect(asked[0].cost).toMatchObject({ clientId: "c1", feature: "tl.image.line", executionId: "job-img" });
+      const prompt = JSON.stringify(asked[0].body);
+      expect(prompt).toContain("Dana Levi");
+      expect(prompt).toContain("After eleven years of pitching");
+      expect(calls[0].body).toMatchObject({ headline: "Stop pitching for free", image_style: "card" });
+    });
+
+    it("makes a picture with no words when the answer is long, is the topic, or the call fails", async () => {
+      for (const answer of [JSON.stringify({ line: "Why every agency should stop pitching for free work today" }), JSON.stringify({ line: "Agency model" }), "not json", new Error("Anthropic API error 529")]) {
+        const m = seed({ piece: LONG });
+        const { call, calls } = fakeCall();
+        const { ask } = fakeAsk(answer);
+        expect(await runTlImage(m.db, job(), deps(call, { ask }))).toMatchObject({ status: "done" });
+        expect(calls[0].body.headline).toBeNull();
+      }
+    });
+
+    it("asks nothing when the hook is short already", async () => {
+      const m = seed();
+      const { call } = fakeCall();
+      const { ask, asked } = fakeAsk(JSON.stringify({ line: "Unused" }));
+      await runTlImage(m.db, job(), deps(call, { ask }));
+      expect(asked).toHaveLength(0);
+    });
+
+    it("makes an AI photo, with no words and no call, when the job asks for one, and carries the style on a retry", async () => {
+      const m = seed({ piece: LONG });
+      const { call, calls } = fakeCall(() => fail(502, { error: "upstream" }));
+      const { ask, asked } = fakeAsk(JSON.stringify({ line: "Unused" }));
+      const out = await runTlImage(m.db, job({ style: "photo" }), deps(call, { ask }));
+      expect(calls[0].body).toMatchObject({ image_style: "photo", headline: null });
+      expect(asked).toHaveLength(0);
+      expect(out.payload).toMatchObject({ style: "photo" });
     });
   });
 

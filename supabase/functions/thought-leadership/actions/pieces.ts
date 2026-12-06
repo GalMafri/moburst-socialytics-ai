@@ -164,11 +164,14 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
       return queued(await paidJob(db, caller, "tl_draft", p.client_id, { piece_id: p.id, person_id: p.person_id }, TAG.newCopy));
     },
 
-    "piece.new_image": async (db, caller, t) => {
+    "piece.new_image": async (db, caller, t, body) => {
       const now = deps.now();
+      // An AI photo in the person's photo style, or (the default) a designed card (6 Dec 2026, owner: "ask if they want an ai photo in xyz style").
+      const style = body.style ?? "card";
+      if (style !== "card" && style !== "photo") throw new HttpError(400, "The style must be photo or card.");
       const p = await withCopy(db, t.pieceId!);
       await limitJobs(db, "tl_image", p.client_id, p.id, TAG.newImage, DAY, LIMITS.newImagePerDay, now, `A new image can be asked for ${LIMITS.newImagePerDay} times a day for each piece. Try again tomorrow.`);
-      const q = await paidJob(db, caller, "tl_image", p.client_id, { piece_id: p.id, person_id: p.person_id }, TAG.newImage);
+      const q = await paidJob(db, caller, "tl_image", p.client_id, { piece_id: p.id, person_id: p.person_id, ...(style === "photo" ? { style } : {}) }, TAG.newImage);
       if (q) must(await db.from("tl_pieces").update({ image_source: "pending", updated_at: now.toISOString() }).eq("id", p.id), "mark the image pending");
       return queued(q);
     },

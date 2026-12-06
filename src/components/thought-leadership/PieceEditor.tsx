@@ -262,7 +262,7 @@ export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQu
 
             {hasImage && <PieceImage piece={piece} alt={`Image for ${name}'s post`} className={piece.image_source === "pending" ? "mx-4 mb-3 w-auto" : undefined} />}
             <div className="space-y-3 px-4 py-3">
-              <PieceImageActions piece={piece} onQueued={onQueued} />
+              <PieceImageActions piece={piece} person={person} onQueued={onQueued} />
               {!idea && <LinkedInBar />}
             </div>
           </article>

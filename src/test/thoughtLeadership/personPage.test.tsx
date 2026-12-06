@@ -53,7 +53,7 @@ beforeEach(() => {
       cadence: { posts_per_week: 2, articles_per_month: 1 }, topics: [{ name: "Product-led growth", state: "learned" }, { name: "Pricing", state: "pinned" }],
       voice: { platforms: { linkedin: { summary: "Direct and warm.", opening: "Opens with a number.", length: "Short posts.", structure: "One idea, three short paragraphs." } }, corrections: ["No emojis."] },
       performance: { statements: [{ text: "Text-only posts get about twice the usual engagement", posts: 20 }] },
-      look: { synthesis: { imagery_style: "Clean product shots" }, reference_paths: [] },
+      look: { synthesis: { imagery_style: "Clean product shots", source_count: 2 }, reference_paths: [], photo_style: { summary: "Warm shots of the team's offices", framing: "Wide" } },
     }],
     tl_pieces: [
       { id: "pc1", person_id: "p1", client_id: "c1", kind: "post", status: "waiting_approval", planned_for: inDays(2), hook: "Why we stopped A/B testing onboarding", body: "Body", hashtags: [], current_version_id: "v1", approved_version_id: null, image_source: "none", proof_id: "pr1", proof_snapshot: { kind: "proof", id: "pr1", title: "Study", url: "https://news.example.com/x", facts: [] } },
@@ -257,12 +257,23 @@ describe("a person's page", () => {
     open();
     fireEvent.mouseDown(await screen.findByRole("tab", { name: "Voice and topics" }), { button: 0 });
     await screen.findByText("Opens with a number.");
-    for (const [title, inside] of [["How Dana writes", "Opens with a number."], ["Topics", "Pin Product-led growth"], ["Cadence", "Auto-draft"], ["Graphic style", "Clean product shots"]] as const) {
+    for (const [title, inside] of [["How Dana writes", "Opens with a number."], ["Topics", "Pin Product-led growth"], ["Cadence", "Auto-draft"], ["Graphic style", "Clean product shots"], ["Photo style", "Warm shots of the team's offices"]] as const) {
       const section = screen.getByRole("heading", { name: title }).closest("section")!;
       expect(section.className).toMatch(/\bglass\b/);
       expect(within(section).queryByText(inside) ?? within(section).queryByRole("button", { name: inside })).not.toBeNull();
       expect(section.querySelector(".glass")).toBeNull();
     }
+  });
+
+  // 6 Dec 2026: a style learned from one graphic (Neria Baruch's was a meme) is ignored by the images, so it is not shown either.
+  it("shows no graphic style learned from a single graphic", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].look = { synthesis: { imagery_style: "Meme white", source_count: 1 }, reference_paths: ["x.png"] };
+    open();
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Voice and topics" }), { button: 0 });
+    await screen.findByText("Opens with a number.");
+    expect(screen.queryByRole("heading", { name: "Graphic style" })).toBeNull();
+    expect(screen.queryByText("Meme white")).toBeNull();
   });
 
   it("opens a piece in its editor from its card", async () => {

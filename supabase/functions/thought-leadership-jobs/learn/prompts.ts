@@ -207,14 +207,21 @@ export function topicChoices(current: unknown): { kept: string[]; dropped: strin
 
 const STYLE_FIELDS = ["composition_patterns", "typography_treatment", "imagery_style", "color_usage", "surface_and_texture", "mood_and_voice_visual", "anti_patterns"] as const;
 
+const PHOTO_FIELDS = ["summary", "setting", "light_and_colour", "framing", "finish"] as const;
+export type LookKind = "graphic" | "photo" | "template";
+
+// 6 Dec 2026, owner: images "fully off-brand for that person". Photos were left out entirely (people who post photos got no
+// look), and one reshared meme became Neria Baruch's whole look. Each image is now one of three kinds, templates count for
+// nothing, and the person's photos get a style of their own for an AI photo.
 export function lookPrompt(name: string | null, count: number): string {
   const who = nameOf(name);
   return [
     `Below are ${count} images from ${who}'s LinkedIn posts, numbered 1 to ${count}.`,
-    "Mark each image as a graphic or a photo:",
-    "- graphic: a designed image, such as text on a background, a chart, a diagram, an illustration or a quote card;",
-    "- photo: a photograph of people, a place, an event or a product, even with a caption on it.",
-    "Then describe the graphics' style only, so a designer can make new graphics that look like them. Leave the photos out of the description. Never describe people, faces or events, and never describe a logo.",
+    "Mark each image as one of three kinds:",
+    `- graphic: a designed image ${who} made, such as text on a background, a chart, a diagram, an illustration or a quote card;`,
+    `- photo: a photograph ${who} took or had taken, of people, a place, an event or a product, even with a caption on it;`,
+    `- template: something ${who} did not design or shoot: a meme or a meme format, a stock image, a screenshot of someone else's post, article or tweet, or another company's ad or banner.`,
+    "Then describe the graphics' style only, so a designer can make new graphics that look like them. Leave the photos and templates out of it. Never describe people, faces or events, and never describe a logo.",
     "- composition_patterns: layout and composition; name each different layout they use, not only the most common one",
     "- typography_treatment: type, sizes, weights and how text sits",
     "- imagery_style: the medium and finish (for example flat illustration, 3D render, photographic still-life), lighting, shapes and icon style. Say how the images are made, never which objects, scenes or props appear in them, so a designer can make new subjects in the same way",
@@ -222,26 +229,48 @@ export function lookPrompt(name: string | null, count: number): string {
     "- surface_and_texture: backgrounds, gradients, texture",
     "- mood_and_voice_visual: the overall feel",
     "- anti_patterns: what these graphics never do",
-    'Reply with JSON only: {"images":[{"n":1,"kind":"graphic"}],"style":{"composition_patterns":"...","typography_treatment":"...","imagery_style":"...","color_usage":"...","surface_and_texture":"...","mood_and_voice_visual":"...","anti_patterns":"..."}}',
-    "With no graphics, give an empty style: {}.",
+    `Then describe the photos' style as photo_style, so a photographer could take a new photo that sits among them. Say how they are taken, never who is in them: never describe people, faces, clothing or events.`,
+    "- summary: 4 to 10 plain words a colleague would recognise, such as \"warm natural-light shots of building sites\"",
+    "- setting: the kinds of places and surroundings",
+    "- light_and_colour: the light and the colour grade",
+    "- framing: distance, angle and depth of field",
+    "- finish: grain, sharpness, editing",
+    'Reply with JSON only: {"images":[{"n":1,"kind":"graphic"}],"style":{"composition_patterns":"...","typography_treatment":"...","imagery_style":"...","color_usage":"...","surface_and_texture":"...","mood_and_voice_visual":"...","anti_patterns":"..."},"photo_style":{"summary":"...","setting":"...","light_and_colour":"...","framing":"...","finish":"..."}}',
+    "With no graphics, give an empty style: {}. With no photos, give an empty photo_style: {}.",
   ].join("\n\n");
 }
 
-export function parseLook(text: string, count: number): { graphics: number[]; style: DesignStyleSynthesis } | null {
+export interface ParsedLook {
+  graphics: number[];
+  photos: number[];
+  templates: number[];
+  style: DesignStyleSynthesis;
+  photoStyle: Record<string, string> | null;
+}
+
+export function parseLook(text: string, count: number): ParsedLook | null {
   const data = jsonObject(text);
   if (!data || !Array.isArray(data.images)) return null;
-  const graphics = new Set<number>();
+  const kinds = new Map<number, LookKind>();
   for (const r of data.images as Array<Record<string, unknown>>) {
     const n = Number(r?.n);
-    if (Number.isInteger(n) && n >= 1 && n <= count && String(r?.kind).toLowerCase() === "graphic") graphics.add(n);
+    const kind = String(r?.kind).toLowerCase();
+    if (Number.isInteger(n) && n >= 1 && n <= count && !kinds.has(n) && (kind === "graphic" || kind === "photo" || kind === "template")) kinds.set(n, kind);
   }
+  const of = (k: LookKind) => [...kinds].filter(([, v]) => v === k).map(([n]) => n).sort((a, b) => a - b);
   const raw = (data.style && typeof data.style === "object" ? data.style : {}) as Record<string, unknown>;
   const style: DesignStyleSynthesis = {};
   for (const k of STYLE_FIELDS) {
     const v = str(raw[k], 1200);
     if (v) style[k] = v;
   }
-  return { graphics: [...graphics].sort((a, b) => a - b), style };
+  const rawPhoto = (data.photo_style && typeof data.photo_style === "object" ? data.photo_style : {}) as Record<string, unknown>;
+  const photo: Record<string, string> = {};
+  for (const k of PHOTO_FIELDS) {
+    const v = str(rawPhoto[k], k === "summary" ? 120 : 600);
+    if (v) photo[k] = v;
+  }
+  return { graphics: of("graphic"), photos: of("photo"), templates: of("template"), style, photoStyle: photo.summary ? photo : null };
 }
 
 export interface Signal { id: string; kind: string; payload: Record<string, unknown> | null; at: string }

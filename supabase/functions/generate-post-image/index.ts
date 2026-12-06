@@ -9,8 +9,10 @@ import { imageAspectRatio, platformDesignSpec} from '../_shared/design-prompts/a
 import { brandFootingAdvice, footingOf, resolveBrandContext } from "./design-prompts/resolveBrand.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { type MediaBackend, mediaBackendFor } from "../_shared/higgsfield/backend.ts";
-import { buildPersonImagePrompt } from "./design-prompts/personImagePrompt.ts";
-import { loadPersonLook, PERSON_REFERENCES_NOTE, type PersonLookInput, REFERENCE_PIPELINE_V1, rotateReferences, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
+import { buildPersonImagePrompt, buildPersonPhotoPrompt } from "./design-prompts/personImagePrompt.ts";
+import { loadPersonLook, PERSON_REFERENCES_NOTE, type PersonLookInput, type PersonPhotoStyle, REFERENCE_PIPELINE_V1, rotateReferences, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
+import { personAspect } from "../_shared/design-prompts/personShape.ts";
+import { imageSize } from "../_shared/design/logoPick.ts";
 import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
@@ -170,6 +172,7 @@ Deno.serve(async (req) => {
       person_id,                      // opt-in: a thought leadership person's look (personLook.ts)
       headline,                       // person images only: the exact words in the image, or none (null) for a picture only
       variant_index,                  // person images only: the piece's place in the plan, which moves the references shown
+      image_style,                    // person images only: "photo" for an AI photo in the person's photo style, else a designed card
     } = await req.json();
 
     if (!prompt && !post?.copy) {
@@ -198,13 +201,17 @@ Deno.serve(async (req) => {
     // and say nothing about it.
     const brandDb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     // A person's image: the person is loaded here, by id, and must belong to the client checked above.
-    // A person with no look of their own leaves personLook null and gets the company's look.
+    // A person with no look of their own leaves personLook null and gets a neutral style with no references (resolveBrand forPerson).
     let personLook: PersonLookInput | null = null;
+    let personPhoto: PersonPhotoStyle | null = null;
     if (personId) {
       const found = await loadPersonLook(brandDb, personId, resolvedClientId ?? null);
       if ("error" in found) return jsonResp({ error: found.error }, 400);
       personLook = found.look;
+      personPhoto = found.photo;
     }
+    // An AI photo in the person's photo style takes none of the person's graphics as references and carries no words.
+    const asPhoto = !!personId && image_style === "photo";
     const brand = await resolveBrandContext({
       supabase: brandDb,
       clientId: resolvedClientId,
@@ -222,7 +229,7 @@ Deno.serve(async (req) => {
 
     const resolvedBrand = brand.brandIdentity;
     // A person's image sees a few of the person's references, a different few for each piece (rotateReferences).
-    let resolvedRefs: string[] = personId ? rotateReferences(brand.designReferences, Number.isFinite(Number(variant_index)) ? Number(variant_index) : 0) : brand.designReferences;
+    let resolvedRefs: string[] = asPhoto ? [] : personId ? rotateReferences(brand.designReferences, Number.isFinite(Number(variant_index)) ? Number(variant_index) : 0) : brand.designReferences;
     const resolvedBrandBookPath: string | null = brand.brandBookPath;
     const resolvedSynthesis = brand.synthesis;
     const resolvedPillars = brand.pillars;
@@ -292,19 +299,55 @@ Deno.serve(async (req) => {
       );
     }
 
+    // ── The reference images, read before the prompt: a person's image takes the shape of the person's own graphics ──
+    const refImages: Array<{ mimeType: string; data: string; size: [number, number] | null }> = [];
+    if (resolvedRefs.length > 0) {
+      const storageClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      for (const ref of resolvedRefs.slice(0, 4)) {
+        try {
+          const { data: fileData } = await storageClient.storage.from("design-references").download(ref);
+          if (fileData) {
+            const uint8Array = new Uint8Array(await fileData.arrayBuffer());
+            let binary = "";
+            for (let i = 0; i < uint8Array.length; i++) {
+              binary += String.fromCharCode(uint8Array[i]);
+            }
+            const ext = ref.split(".").pop()?.toLowerCase();
+            refImages.push({ mimeType: ext === "png" ? "image/png" : "image/jpeg", data: btoa(binary), size: imageSize(uint8Array) });
+          }
+        } catch (e) {
+          console.error("Failed to fetch design reference:", ref, e);
+        }
+      }
+    }
+
     // ── Build the design prompt ──
     let aspectRatio = imageAspectRatio(platform, format);
+    const personKind: "post" | "article" = /article/i.test(String(format || "")) ? "article" : "post";
+    // 6 Dec 2026, owner: images "fully off-brand for that person". A card is the shape of the person's own graphics (Gilad's are square), a photo the shape of their photos.
+    const personSpec = personId
+      ? (() => {
+        const base = platformDesignSpec(platform, format);
+        return { ...base, aspect: personAspect({ kind: personKind, style: asPhoto ? "photo" : "card", refSizes: refImages.map((r) => r.size), photoAspect: personPhoto?.aspect ?? null, fallback: base.aspect }) };
+      })()
+      : null;
+    if (personSpec) aspectRatio = personSpec.aspect;
     // Rules learned from this client's rejected designs, if any.
     // A person's image follows the person alone: the client's review rules are about the client's brand.
     const learnings = personId ? null : await loadDesignLearnings(brandDb, client_id || client_context?.client_id);
     // QA 2 Dec 2026, TL images: a person's image has its own prompt (personImagePrompt.ts), not the calendar's brand prompt.
-    let designPrompt = creative ? creativeImagePrompt(creative.plan, creative_frame_index, typeof creative_correction === "string" ? creative_correction : "", platformDesignSpec(platform, format)) : personId ? buildPersonImagePrompt({
+    let designPrompt = creative ? creativeImagePrompt(creative.plan, creative_frame_index, typeof creative_correction === "string" ? creative_correction : "", platformDesignSpec(platform, format)) : personSpec && asPhoto ? buildPersonPhotoPrompt({
       concept: String(prompt || post?.copy || ""),
-      kind: /article/i.test(String(format || "")) ? "article" : "post",
+      kind: personKind,
+      photo: personPhoto,
+      spec: personSpec,
+    }) : personSpec ? buildPersonImagePrompt({
+      concept: String(prompt || post?.copy || ""),
+      kind: personKind,
       headline: typeof headline === "string" && headline.trim() ? headline.trim() : null,
       synthesis: resolvedSynthesis,
       layout: variant_angle || null,
-      spec: platformDesignSpec(platform, format),
+      spec: personSpec,
     }) : buildImagePrompt({
       basePrompt: prompt,
       noText: render_text === false,
@@ -332,9 +375,7 @@ Deno.serve(async (req) => {
     // What the request carries so far, as sent: the brand book is added only when it fits beside it.
     let encodedBytes = 0;
 
-    if (resolvedRefs && Array.isArray(resolvedRefs) && resolvedRefs.length > 0) {
-      const storageClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-
+    if (refImages.length > 0) {
       contentParts.push({
         text: creative ? "These are the selected REAL CLIENT REFERENCES. Preserve their brand identity and design language while creating the new subject and composition specified below. Their campaign imagery and words must not be reused." :
           personId ? PERSON_REFERENCES_NOTE :
@@ -344,25 +385,9 @@ Deno.serve(async (req) => {
           "do reproduce their system. Ignore any logo, monogram, watermark or lockup you see in them: this image has none.",
       });
 
-      for (const ref of resolvedRefs.slice(0, 4)) {
-        try {
-          const { data: fileData } = await storageClient.storage.from("design-references").download(ref);
-          if (fileData) {
-            const arrayBuffer = await fileData.arrayBuffer();
-            const uint8Array = new Uint8Array(arrayBuffer);
-            let binary = "";
-            for (let i = 0; i < uint8Array.length; i++) {
-              binary += String.fromCharCode(uint8Array[i]);
-            }
-            const base64 = btoa(binary);
-            encodedBytes += base64.length;
-            const ext = ref.split(".").pop()?.toLowerCase();
-            const mimeType = ext === "png" ? "image/png" : "image/jpeg";
-            contentParts.push({ inlineData: { mimeType, data: base64 } });
-          }
-        } catch (e) {
-          console.error("Failed to fetch design reference:", ref, e);
-        }
+      for (const img of refImages) {
+        encodedBytes += img.data.length;
+        contentParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
       }
 
       contentParts.push({ text: "Now create a new design based on this brief:" });

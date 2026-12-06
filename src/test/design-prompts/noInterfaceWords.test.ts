@@ -5,7 +5,7 @@
 // paint the nouns they are given, negated or not. No image prompt names a platform's
 // interface or any of its parts; each says what the picture is instead.
 import { describe, expect, it } from "vitest";
-import { buildPersonImagePrompt, STANDING_NEVER } from "../../../supabase/functions/generate-post-image/design-prompts/personImagePrompt";
+import { buildPersonImagePrompt, buildPersonPhotoPrompt, PHOTO_NEVER, STANDING_NEVER } from "../../../supabase/functions/generate-post-image/design-prompts/personImagePrompt";
 import { buildImagePrompt } from "../../../supabase/functions/generate-post-image/design-prompts/buildImagePrompt";
 import { platformDesignSpec } from "../../../supabase/functions/_shared/design-prompts/aspect";
 import { correctionFor } from "../../../supabase/functions/_shared/design-prompts/correction";
@@ -48,6 +48,17 @@ describe("no image prompt names an interface or its parts", () => {
     }
     for (const rule of [...STANDING_NEVER, NEUTRAL_PERSON_STYLE, NO_PEOPLE_RULE]) expect(rule).not.toMatch(UI_WORDS);
     for (const rule of STANDING_NEVER) expect(rule).not.toMatch(BAND_WORDS);
+  });
+
+  it("an AI photo in the person's photo style, and with none", () => {
+    for (const photo of [null, { summary: "Warm natural-light shots of sites", setting: "Building sites and offices", light_and_colour: "Golden hour", framing: "Wide, low angle", finish: "Soft grain" }]) {
+      const out = buildPersonPhotoPrompt({ concept: "Topic: housing. Its point: delay is a cost.", kind: "post", photo, spec: platformDesignSpec("linkedin", "single_image") });
+      expect(out).not.toMatch(UI_WORDS);
+      expect(out).not.toMatch(BAND_WORDS);
+      expect(out).not.toMatch(PLATFORMS);
+      expect(out).toMatch(/realistic photograph/);
+    }
+    for (const rule of PHOTO_NEVER) expect(rule).not.toMatch(BAND_WORDS);
   });
 
   it("a company post image with a strong brand", () => {

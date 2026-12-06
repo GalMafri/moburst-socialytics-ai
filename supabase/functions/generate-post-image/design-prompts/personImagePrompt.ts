@@ -12,7 +12,7 @@
 // the person's own "never" list, always, last.
 
 import { type DesignStyleSynthesis, withoutMarkSentences } from "../../_shared/design-prompts/flattenSynthesis.ts";
-import { NEUTRAL_PERSON_STYLE } from "../../_shared/design-prompts/personLook.ts";
+import { NEUTRAL_PERSON_STYLE, type PersonPhotoStyle } from "../../_shared/design-prompts/personLook.ts";
 import { FULL_BLEED, placement, type PlatformDesignSpec } from "../../_shared/design-prompts/aspect.ts";
 
 export interface PersonImagePromptInput {
@@ -124,5 +124,53 @@ export function buildPersonImagePrompt(i: PersonImagePromptInput): string {
   );
 
   sections.push("Before finishing, check: one subject, nothing from the Never list, and only the words given above.");
+  return sections.join("\n\n");
+}
+
+export interface PersonPhotoPromptInput {
+  concept: string;
+  kind: "post" | "article";
+  /** The person's own photo style; null makes a plain editorial photograph. */
+  photo: PersonPhotoStyle | null;
+  spec: PlatformDesignSpec;
+}
+
+/** What an AI photo never contains, whatever the person's photos show. */
+export const PHOTO_NEVER = [
+  "No words, letters, numbers, captions, signage or lettering anywhere in the picture.",
+  "No logos, wordmarks, initials, monograms or watermarks.",
+  "No charts, screens with data, dashboards or invented numbers.",
+  "One photograph: no collage, grid, split screen or second scene.",
+  "No stock business cliches: handshakes, laptops with coffee, glowing light bulbs, rising arrows, gears, puzzle pieces.",
+] as const;
+
+/**
+ * An AI photograph in the person's own photo style (6 Dec 2026, owner: "ask if they want an ai photo in xyz style"). It
+ * keeps how the person's photos are taken (setting, light, framing, finish) and shows this post's idea as a real place or
+ * object, with no people (withNoPeopleRule is added after) and no words.
+ */
+export function buildPersonPhotoPrompt(i: PersonPhotoPromptInput): string {
+  const what = i.kind === "article" ? "the cover of an article" : "a professional's post";
+  const p = i.photo;
+  const sections: string[] = [
+    `## The image\nMake ONE realistic photograph for ${what}, in a ${i.spec.aspect} frame. ${placement(i.spec.safe)} ${FULL_BLEED}`,
+    `## The idea: one subject\n${i.concept.replace(HEX_RE, "the person's colour").trim()}\n\n` +
+      "Show this idea as ONE real scene or object a photographer could find or set up: a place, a material, a tool or a detail that stands for it. One subject, one point of focus.",
+  ];
+  const field = (label: string, v: unknown, max: number) => {
+    const t = clean(v, max);
+    return t ? `### ${label}\n${t}` : "";
+  };
+  const style = p
+    ? [field("In short", p.summary, 200), field("Setting", p.setting, 350), field("Light and colour", p.light_and_colour, 350), field("Framing", p.framing, 300), field("Finish", p.finish, 300)].filter(Boolean)
+    : [];
+  sections.push(
+    style.length
+      ? "## The person's photo style\nThis is how this person's own photographs look. Take this photograph the same way, so it sits naturally among theirs. " +
+          "It says how the photo is taken, never what is in it: the subject comes from the idea above.\n\n" + style.join("\n\n")
+      : "## Photo style\nA natural editorial photograph: real light, true colour, a shallow depth of field and an uncluttered background.",
+  );
+  sections.push(["## Never (these beat everything above)", ...PHOTO_NEVER].join("\n"));
+  sections.push("Before finishing, check: one real photograph, one subject, no words, nothing from the Never list.");
   return sections.join("\n\n");
 }

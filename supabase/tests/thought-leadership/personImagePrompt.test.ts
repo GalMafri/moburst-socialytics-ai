@@ -110,11 +110,13 @@ describe("the words in the image", () => {
     expect(out).not.toMatch(/Spell it exactly/);
   });
 
-  it("imageHeadline keeps a short hook or title, else a short topic, else none", () => {
+  // 6 Dec 2026, owner: images "fully off-brand for that person"; most carried the topic's name ("Agency model") as their words.
+  it("imageHeadline keeps a short hook or title (up to seven words), and never the topic", () => {
     const p = (o: Record<string, unknown>) => ({ kind: "post" as const, title: null, hook: null, topic: null, ...o });
     expect(imageHeadline(p({ hook: "I stopped trusting alert counts. Here is why it matters to me and to you.", topic: "Incident response" }))).toBe("I stopped trusting alert counts");
-    expect(imageHeadline(p({ hook: "After eleven years of pitching for free I finally changed how my agency wins new work.", topic: "Agency model" }))).toBe("Agency model");
-    expect(imageHeadline(p({ hook: "A very long hook that goes on and on and on.", topic: "Why agencies lose pitches to in-house teams every year" }))).toBeNull();
+    expect(imageHeadline(p({ hook: "Most agencies pitch for free too often.", topic: "Agency model" }))).toBe("Most agencies pitch for free too often");
+    expect(imageHeadline(p({ hook: "After eleven years of pitching for free I finally changed how my agency wins new work.", topic: "Agency model" }))).toBeNull();
+    expect(imageHeadline(p({ hook: null, topic: "Agency model" }))).toBeNull();
     expect(imageHeadline(p({ kind: "article", title: "The case for fewer pitches", hook: "Long hook that is not used for articles at all today." }))).toBe("The case for fewer pitches");
     expect(imageHeadline(p({ hook: "#launch 🚀🚀", topic: null }))).toBeNull();
   });
