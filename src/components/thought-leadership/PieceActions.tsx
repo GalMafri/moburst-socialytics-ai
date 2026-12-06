@@ -99,7 +99,7 @@ export function PieceImageActions({ piece, person, onQueued }: { piece: TlPiece;
               <Camera className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
               <span className="min-w-0">
                 <span className="block font-medium">AI photo in {first}'s style</span>
-                <span className="t-secondary block text-[12px] leading-4">{photo}</span>
+                <span className="t-label block text-muted-foreground">{photo}</span>
               </span>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void make("card")} className="gap-3 py-2">
