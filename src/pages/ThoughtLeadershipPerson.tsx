@@ -10,7 +10,7 @@
  *
  * A piece whose day has gone by (the plan job set it aside, or its date is before today) leaves "Planned" and the
  * Next step, shows under "Date passed" with that status, and staff give it a new date (RedatePiece). Each week is a
- * full-width row of equal columns (weekCols).
+ * full-width row on the one board grid (BOARD_GRID, PieceCard.tsx).
  *
  * A piece opens in a large workspace over the page (PieceEditor, ArticleEditor)
  * and its address carries ?piece=, so a link opens it and Back closes it.
@@ -36,7 +36,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Archive, ArrowLeft, ArrowRight, CalendarPlus, Camera, ExternalLink, FileText, Lightbulb, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarPlus, Camera, ExternalLink, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { STUCK_MS, tlImageUrl, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlOwnPost, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
@@ -59,6 +59,8 @@ import { HeldButton } from "@/components/thought-leadership/Held";
 import { JobProgress } from "@/components/thought-leadership/JobProgress";
 import { DisconnectLinkedIn, LinkedInMenuItems, useLinkedInReturn } from "@/components/thought-leadership/LinkedInPosting";
 import { LinkPersonDialog } from "@/components/thought-leadership/LinkPersonDialog";
+import { PieceCard } from "@/components/thought-leadership/PieceCard";
+import { BOARD_GRID, packWeeks, when } from "@/components/thought-leadership/pieceBoard";
 import { MAX_IMAGE, readAsDataUrl } from "@/components/thought-leadership/PieceActions";
 import { PieceEditor, PieceThumb } from "@/components/thought-leadership/PieceEditor";
 import { RedatePiece } from "@/components/thought-leadership/RedatePiece";
@@ -66,16 +68,12 @@ import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
 import {
-  datePassed, firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusShort, pieceStatusTone, THIN_PIECES, todayIso, type TlPiece,
+  datePassed, firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, pieceHeadline, THIN_PIECES, todayIso, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 
 /** How long the page looks again for work it asked for: as long as a press is held as under way. */
 const WATCH_MS = STUCK_MS;
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const dayOf = (iso: string) => DAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
-const when = (p: TlPiece) => (p.planned_for ? `${dayOf(p.planned_for)} ${shortDate(p.planned_for)}` : "Not dated");
 
 /** True when an ISO time falls in the current calendar month. */
 function inThisMonth(iso: string | null | undefined, now = new Date()): boolean {
@@ -92,77 +90,6 @@ const matches = (f: Filter, p: TlPiece) => f === "all"
   || (f === "waiting" && p.status === "waiting_approval")
   || (f === "approved" && p.status === "approved");
 
-/**
- * A piece on the board. A written piece shows its image, or the start of its
- * text as a text post when it has none; an idea is a dashed card with a bulb
- * and its headline, so the two never look alike. The headline is cut to a few
- * lines; the whole of it is in the workspace.
- */
-/** A calm stand-in for an article's cover until it has one (owner, 2 Dec 2026: article cards need a visual). */
-function ArticleCover() {
-  return (
-    <span className="flex aspect-[3/1] w-full items-center justify-center rounded-[8px] border border-[rgba(255,255,255,0.06)] bg-gradient-to-br from-primary/10 via-transparent to-info/10" data-testid="article-cover-placeholder" aria-hidden>
-      <FileText className="h-6 w-6 text-muted-foreground" />
-    </span>
-  );
-}
-
-function PieceCard({ piece, first, late, canRedate, onOpen }: { piece: TlPiece; first: string; late: boolean; canRedate: boolean; onOpen: () => void }) {
-  const title = pieceHeadline(piece);
-  const idea = piece.status === "idea";
-  const hasPicture = !!piece.image_path || piece.image_source === "pending";
-  return (
-    <li className="flex min-w-0 flex-col" data-kind={idea ? "idea" : "written"}>
-      {/* The card is a frame; opening is the button inside it, so the footer can hold its own buttons (QA 6 Dec 2026, New date inside the card). */}
-      <div
-        className={cn(
-          "hover-lift flex w-full flex-1 flex-col gap-3 rounded-[12px] p-3 focus-within:ring-2 focus-within:ring-primary",
-          idea ? "border border-dashed border-info/40 bg-info/5 hover:bg-info/10" : "glass-inner",
-        )}
-      >
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Open ${title}`}
-        className="flex w-full flex-1 flex-col gap-3 text-left focus-visible:outline-none"
-      >
-        {idea ? (
-          <>
-            <span className="t-subhead inline-flex items-center gap-1.5 text-info"><Lightbulb className="h-3.5 w-3.5" aria-hidden />{piece.kind === "article" ? "Article idea" : "Idea"}</span>
-            {piece.kind === "article" && <ArticleCover />}
-          </>
-        ) : hasPicture ? (
-          <PieceThumb piece={piece} />
-        ) : piece.status === "drafting" ? (
-          <span className="flex aspect-video w-full items-center justify-center gap-2 rounded-[8px] border border-primary/15 bg-primary/5" data-testid="piece-writing">
-            <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden /><span className="t-label">Writing the draft</span>
-          </span>
-        ) : piece.kind === "article" ? (
-          <ArticleCover />
-        ) : piece.body ? (
-          <span className="glass-inner w-full p-3" data-testid="piece-text-tile">
-            <span className="t-label line-clamp-4 whitespace-pre-wrap break-words !text-white/80">{piece.body}</span>
-          </span>
-        ) : null}
-        <span className="t-h4 line-clamp-3 break-words" title={title}>{title}</span>
-        {idea && ideaAngle(piece) && <span className="t-label line-clamp-3 break-words" data-testid="card-angle">{ideaAngle(piece)}</span>}
-      </button>
-      <div className="mt-auto flex w-full flex-wrap items-center justify-between gap-2">
-        <span className="t-label inline-flex min-w-0 items-center gap-1.5">
-          {piece.kind === "article" && <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-          {when(piece)}
-        </span>
-        <span className="inline-flex flex-wrap items-center gap-1.5">
-          {late && <StatusBadge tone="warning">Date passed</StatusBadge>}
-          {!idea && <StatusBadge tone={pieceStatusTone(piece.status)} title={pieceStatusLabel(piece.status, first)}>{pieceStatusShort(piece.status)}</StatusBadge>}
-          {late && canRedate && <RedatePiece piece={piece} />}
-        </span>
-      </div>
-      </div>
-    </li>
-  );
-}
-
 function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
   const weeks = new Map<string, TlPiece[]>();
   for (const p of pieces) {
@@ -171,16 +98,6 @@ function byWeek(pieces: TlPiece[]): Array<[string, TlPiece[]]> {
   }
   return [...weeks].sort(([a], [b]) => (a || "9999").localeCompare(b || "9999"));
 }
-
-/** Up to three cards a row on a wide screen, two from small screens, one on a phone. */
-const GRID = "grid gap-inner sm:grid-cols-2 xl:grid-cols-3";
-
-/**
- * Every week is a full-width row (QA 6 Dec 2026, TL-L3): a week's cards share the row in equal columns, so a week of
- * two pieces is two halves and a week of three or more is three columns, wrapping. A lone piece keeps a comfortable
- * width, left aligned. Each card keeps its 16:9 image. Full class names, so Tailwind finds them.
- */
-const weekCols = (n: number) => (n <= 1 ? "max-w-xl" : n === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3");
 
 /** Who is looking and what they can press, so the Next step only names something that can be done. */
 interface Viewing { isPerson: boolean; staff: boolean; linked: boolean; spend: boolean }
@@ -434,18 +351,24 @@ export default function ThoughtLeadershipPerson() {
                             <span className="t-h4">Date passed</span>
                             <span className="t-label">{shownLate.length === 1 ? "1 piece" : `${shownLate.length} pieces`}</span>
                           </h3>
-                          <ul className={GRID}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
+                          <ul className={BOARD_GRID}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
                         </section>
                       )}
-                      {byWeek(shownAhead).map(([monday, list]) => (
-                        <section key={monday || "undated"} className="min-w-0 space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
-                          <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
-                            <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
-                            <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
-                          </h3>
-                          <ul className={cn("grid gap-inner", weekCols(list.length))}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
-                        </section>
-                      ))}
+                      {packWeeks(byWeek(shownAhead)).map((run) => {
+                        const week = ([monday, list]: [string, TlPiece[]], single: boolean) => (
+                          <section key={monday || "undated"} className={cn("min-w-0 space-y-3", !single && list.length === 2 && "sm:col-span-2")} aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
+                            <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                              <span className="t-h4">{monday ? `Week of ${shortDate(monday)}` : "Not dated"}</span>
+                              <span className="t-label">{list.length === 1 ? "1 piece" : `${list.length} pieces`}</span>
+                            </h3>
+                            <ul className={single ? BOARD_GRID : list.length === 2 ? "grid gap-inner sm:grid-cols-2" : "grid gap-inner"}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
+                          </section>
+                        );
+                        // A week of three or more is a row of its own; short weeks share one, each under its own label.
+                        return run.length === 1 && run[0][1].length > 2
+                          ? week(run[0], true)
+                          : <div key={run[0][0] || "undated"} className={cn(BOARD_GRID, "gap-y-section")} data-testid="short-weeks">{run.map((w) => week(w, false))}</div>;
+                      })}
                     </div>
                   )}
                 </>
@@ -453,7 +376,7 @@ export default function ThoughtLeadershipPerson() {
             </TabsContent>
             <TabsContent value="published" className="mt-section">
               {published.length ? (
-                <ul className={GRID} aria-label="Published pieces">
+                <ul className={BOARD_GRID} aria-label="Published pieces">
                   {published.map((x) => (
                     <li key={x.id} className="glass-inner flex min-w-0 flex-col gap-3 p-3">
                       <PieceThumb piece={x} />

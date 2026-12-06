@@ -137,6 +137,38 @@ describe("a client's Thought leadership page", () => {
     expect(screen.getByText(/How Acme cut onboarding churn/).className).not.toMatch(/line-clamp|truncate/);
   });
 
+  // QA 6 Dec 2026: the title and the site ran together ("...Your Ad Accountmoburst.com").
+  it("puts a proof page's title and its site on separate lines", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    const list = await screen.findByRole("list", { name: "Proof pages" });
+    const card = within(list).getAllByRole("listitem")[0];
+    const title = within(card).getByRole("link", { name: "Acme case" });
+    const site = within(card).getByTestId("proof-site");
+    expect(title.className).toMatch(/\bblock\b/);
+    expect(site.tagName).toBe("DIV");
+    expect(title.parentElement).toBe(site.parentElement);
+    expect(title.contains(site)).toBe(false);
+    expect(site.textContent).toBe("acme.example.com");
+  });
+
+  // Design pass 6 Dec 2026: the people grid follows the count, so it fills the width.
+  it("lays the people out by count: two halves, four two by two, the rest three across", async () => {
+    who.auth = staff;
+    const person = (i: number) => ({ id: `q${i}`, client_id: "c1", full_name: `Person ${i}`, role: null, status: "ready", archived_at: null, user_id: null });
+    at("/clients/c1/thought-leadership");
+    expect((await screen.findByRole("list", { name: "People" })).className).toMatch(/sm:grid-cols-2/);
+    expect(screen.getByRole("list", { name: "People" }).className).not.toMatch(/lg:grid-cols-3/);
+    cleanup();
+    who.db.tables.tl_people = [1, 2, 3, 4].map(person);
+    at("/clients/c1/thought-leadership");
+    expect((await screen.findByRole("list", { name: "People" })).className).toMatch(/2xl:grid-cols-4/);
+    cleanup();
+    who.db.tables.tl_people = [1, 2, 3, 5, 6].map(person);
+    at("/clients/c1/thought-leadership");
+    expect((await screen.findByRole("list", { name: "People" })).className).toMatch(/lg:grid-cols-3/);
+  });
+
   it("shows proof pages as cards with the site's icon and a coloured state", async () => {
     who.auth = staff;
     who.db.tables.tl_proof[1].status = "failed";
@@ -234,7 +266,34 @@ describe("the section's first page", () => {
     who.auth = staff;
     at("/thought-leadership");
     expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Bader Law/ })).toBeInTheDocument();
+    // A client with nobody is a row of the compact list, with the one way to add a person.
+    expect(await screen.findByRole("link", { name: /Add a person for Bader Law/ })).toBeInTheDocument();
+  });
+
+  // Design pass 6 Dec 2026: clients with people first as tiles, the rest as one compact list, demos left out.
+  it("shows clients with people as tiles, clients with nobody as a compact list, and leaves demo clients out", async () => {
+    who.auth = staff;
+    who.db.tables.clients.push({ id: "c3", name: "Prospect Demo", thought_leadership_enabled: true, archived_at: null, hub_company_name: null, demo_job_id: "job-1" });
+    who.db.tables.tl_people.push({ id: "p9", client_id: "c3", full_name: "Demo Person", role: "CEO", status: "ready", archived_at: null, user_id: null });
+    at("/thought-leadership");
+    const tiles = await screen.findByRole("list", { name: "Clients with people" });
+    expect(within(tiles).getByRole("button", { name: /Acme/ })).toBeInTheDocument();
+    expect(within(tiles).queryByText(/Bader Law/)).toBeNull();
+    const rest = await screen.findByRole("list", { name: "Clients with no people yet" });
+    const row = within(rest).getByRole("link", { name: /Bader Law/ });
+    expect(row).toHaveAttribute("href", "/clients/c2/thought-leadership");
+    expect(within(row).getByText("Add a person")).toBeInTheDocument();
+    expect(within(rest).queryByText(/Acme/)).toBeNull();
+    expect(screen.queryByText(/Prospect Demo/)).toBeNull();
+  });
+
+  it("offers a client user's compact rows as Open, with no add affordance", async () => {
+    who.auth = { ...client, isGosSession: true };
+    who.db.tables.clients[1].thought_leadership_enabled = true;
+    at("/thought-leadership");
+    const rest = await screen.findByRole("list", { name: "Clients with no people yet" });
+    expect(within(rest).queryByText("Add a person")).toBeNull();
+    expect(within(rest).getByRole("link", { name: /Open thought leadership for Bader Law/ })).toBeInTheDocument();
   });
 
   it("shows each client's logo and its people, pieces this month and waiting pieces", async () => {
@@ -251,7 +310,6 @@ describe("the section's first page", () => {
     expect(acme.querySelector("img")).toHaveAttribute("src", "https://acme.example.com/logo.png");
     const chips = await within(acme).findByTestId("tl-overview-c1");
     expect(chips.textContent).toBe("2people2this month1waiting");
-    expect(within(screen.getByRole("button", { name: /Bader Law/ })).getByTestId("tl-overview-c2").textContent).toBe("0people0this month0waiting");
   });
 
   it("takes a client user with one client that has it on straight there", async () => {

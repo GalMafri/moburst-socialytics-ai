@@ -71,12 +71,13 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
             return (
               <li key={p.id} className="glass-inner flex min-w-0 flex-col gap-3 p-inner">
                 <div className="flex min-w-0 items-start gap-3">
-                  <Favicon url={p.url} />
-                  <div className="min-w-0 flex-1">
-                    <a href={p.url} target="_blank" rel="noopener noreferrer" className="t-h4 break-words hover:text-primary">
+                  <Favicon url={p.url} className="mt-0.5" />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {/* The title and the site are two lines of their own: side by side they ran together ("...Ad Accountmoburst.com"). QA 6 Dec 2026. */}
+                    <a href={p.url} target="_blank" rel="noopener noreferrer" className="t-h4 block break-words hover:text-primary" title={p.title || p.url}>
                       {p.title || p.url}
                     </a>
-                    <span className="t-label inline-flex max-w-full items-center gap-1"><SiteHost url={p.url} /><ExternalLink className="h-3 w-3 shrink-0" aria-hidden /></span>
+                    <div className="t-label flex max-w-full items-center gap-1" data-testid="proof-site"><SiteHost url={p.url} /><ExternalLink className="h-3 w-3 shrink-0" aria-hidden /></div>
                   </div>
                   <Button variant="ghost" size="icon-sm" className="-mr-1 -mt-1" aria-label={`Remove ${p.title || p.url}`} onClick={() => void run("proof.remove", { proof_id: p.id })} disabled={!!busy}>
                     <X aria-hidden />
