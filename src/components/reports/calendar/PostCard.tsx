@@ -96,7 +96,7 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
   // The status chip is a button of its own beside it, lifted above the cover, so
   // no button sits inside another.
   return (
-    <div className="glass-inner hover-lift w-full text-left p-inner group relative">
+    <div className="glass-inner hover-lift w-full h-full text-left p-inner group relative">
       <button
         type="button"
         onClick={onOpen}
@@ -104,60 +104,71 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
         className="absolute inset-0 z-0 rounded-[inherit] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       />
       {/* What the card shows lies over the button and lets clicks through; only a chip that is a button takes them
-          (PostStatusChip). A reason pill takes the hover (and focus) for its tooltip, the only place its words are, and a click on it opens the post. */}
-      <div className="relative pointer-events-none flex flex-col space-y-3">
-      {/* The design, in the shape the post is seen in on its platform. QA 2 Dec 2026 (live, Bader Law): a post with
-          no design shows nothing in its place, as the thought leadership cards (#98); while one is being made, only a
-          small spinner. A regeneration keeps the design on view with a corner pill. */}
-      {thumb ? (
-        <div data-testid="post-card-media" className={`relative w-full rounded-[12px] overflow-hidden ${aspect}`}>
-          <div className="w-full h-full bg-[rgba(255,255,255,0.04)]">
-            {isVideo ? (
-              <video src={thumb} className="w-full h-full object-cover" muted preload="metadata" />
-            ) : (
-              <img src={thumb} alt="" className="w-full h-full object-cover" />
-            )}
-          </div>
-          {designing && designRequest && (
-            <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/75 text-white t-badge">
-              <Loader2 className="h-3 w-3 animate-spin text-[#b9e045]" aria-hidden />
-              New version
-            </span>
+          (PostStatusChip). A reason pill takes the hover (and focus) for its tooltip, the only place its words are, and a click on it opens the post.
+          Dec 2026 design pass: every card is the same system. One chip row (network, format, time), a small design beside
+          the copy's first three lines (the full copy is in the post's panel), the status at the foot. The cards of a day's row
+          stretch to the tallest, so a row reads even. */}
+      <div className="relative pointer-events-none flex h-full flex-col gap-3">
+      {/* One tidy chip row. The time stays with the chips: it takes its own place at the end of the first line and is never
+          pushed alone onto a line of its own (the chips wrap among themselves). */}
+      <div className="flex items-start gap-2 min-w-0">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {post.platform && <PlatformBadge platform={post.platform} size="sm" />}
+          {post.format && (
+            <Badge
+              variant="outline"
+              className="t-badge tracking-[-0.2px] py-0.5 px-2 border-white/15 rounded-full"
+            >
+              {formatLabel(post.format, post.platform)}
+            </Badge>
+          )}
+          {/* The post has a Story; the card opens the post, whose header opens the Story. */}
+          {post._storyKey && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-white/15 t-badge text-white">Story</span>
           )}
         </div>
-      ) : designing && designRequest ? (
-        <div data-testid="post-card-making" className="flex h-12 w-full items-center justify-center rounded-[12px] border border-primary/15 bg-primary/5">
-          <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
-        </div>
-      ) : null}
-
-      {/* Badges row */}
-      <div className="flex items-center gap-2 flex-wrap">
-        {post.platform && <PlatformBadge platform={post.platform} size="sm" />}
-        {post.format && (
-          <Badge
-            variant="outline"
-            className="t-badge tracking-[-0.2px] py-0.5 px-2 border-white/15 rounded-full"
-          >
-            {formatLabel(post.format, post.platform)}
-          </Badge>
-        )}
-        {/* The post has a Story; the card opens the post, whose header opens the Story. */}
-        {post._storyKey && (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-white/15 t-badge text-white">Story</span>
-        )}
-        {post.language && (
-          <Badge
-            variant="secondary"
-            className="t-badge tracking-[-0.2px] py-0.5 px-2 uppercase rounded-full"
-          >
-            {post.language}
-          </Badge>
-        )}
-        {post.posting_time && (
-          <span className="t-secondary tracking-[-0.5px] flex items-center gap-1 ml-auto">
-            <Clock className="h-3.5 w-3.5" /> {post.posting_time}
+        {(post.language || post.posting_time) && (
+          <span className="t-label shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 h-6">
+            {post.language && <span className="uppercase font-semibold">{post.language}</span>}
+            {post.posting_time && <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" aria-hidden /> {post.posting_time}</span>}
           </span>
+        )}
+      </div>
+
+      {/* The design, in the shape the post is seen in on its platform, small beside the copy. QA 2 Dec 2026 (live, Bader Law):
+          a post with no design shows nothing in its place, as the thought leadership cards (#98); while one is being made, only
+          a small spinner. A regeneration keeps the design on view with a corner pill. */}
+      <div className="flex items-start gap-3 min-w-0 flex-1">
+        {thumb ? (
+          <div data-testid="post-card-media" className={`relative w-24 shrink-0 rounded-[12px] overflow-hidden ${aspect}`}>
+            <div className="w-full h-full bg-[rgba(255,255,255,0.04)]">
+              {isVideo ? (
+                <video src={thumb} className="w-full h-full object-cover" muted preload="metadata" />
+              ) : (
+                <img src={thumb} alt="" className="w-full h-full object-cover" />
+              )}
+            </div>
+            {designing && designRequest && (
+              <span className="absolute bottom-1 inset-x-1 inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-full bg-black/75 text-white t-badge">
+                <Loader2 className="h-3 w-3 animate-spin text-[#b9e045]" aria-hidden />
+                New version
+              </span>
+            )}
+          </div>
+        ) : designing && designRequest ? (
+          <div data-testid="post-card-making" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] border border-primary/15 bg-primary/5">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" aria-hidden />
+          </div>
+        ) : null}
+
+        {!copy && <p className="t-secondary flex-1 min-w-0">No copy yet.</p>}
+
+        {/* The copy's opening in whole sentences (copyOpening), clamped to three lines; the full copy is in the post's panel. Print shows all of it. */}
+        {copy && (
+          <p data-testid="post-card-copy" className="t-body min-w-0 flex-1 whitespace-pre-line text-foreground line-clamp-3 print:line-clamp-none">
+            {opening}
+            {opening !== copy.trim() && <span className="hidden print:inline">{copy.trim().slice(opening.length)}</span>}
+          </p>
         )}
       </div>
 
@@ -190,18 +201,8 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
         </div>
       )}
 
-      {!copy && <p className="t-secondary flex-1">No copy yet.</p>}
-
-      {/* The copy's opening in whole sentences (copyOpening), never cut mid-word; the full copy is in the post's panel. Print shows all of it. */}
-      {copy && (
-        <p className="t-body leading-relaxed tracking-[-0.5px] whitespace-pre-line text-foreground flex-1">
-          {opening}
-          {opening !== copy.trim() && <span className="hidden print:inline">{copy.trim().slice(opening.length)}</span>}
-        </p>
-      )}
-
       {/* Status (or in-flight pill) */}
-      <div className="pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <div className="mt-auto pt-3 border-t border-white/[0.06] flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <div className="inline-flex">
         {designing && designRequest ? (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[rgba(185,224,69,0.10)] text-[#b9e045] t-badge tracking-[-0.2px]">

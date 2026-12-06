@@ -78,7 +78,9 @@ describe("runTlImage", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0].name).toBe("generate-post-image");
-    expect(Object.keys(calls[0].body).sort()).toEqual(["client_id", "format", "person_id", "platform", "post", "prompt", "variant_angle"]);
+    expect(Object.keys(calls[0].body).sort()).toEqual(["client_id", "format", "headline", "person_id", "platform", "post", "prompt", "variant_angle", "variant_index"]);
+    // QA 2 Dec 2026, TL images: a five-word hook is the headline; the place in the plan moves the references.
+    expect(calls[0].body).toMatchObject({ headline: "I stopped trusting alert counts", variant_index: 0 });
     expect(calls[0].body).toMatchObject({ client_id: "c1", platform: "linkedin", format: "single_image", person_id: "p1", post: { copy: expect.stringContaining("I stopped trusting alert counts.") } });
     expect(String(calls[0].body.prompt)).toMatch(/Incident response/);
     // It acts for the user who asked, with a request bounded in time.

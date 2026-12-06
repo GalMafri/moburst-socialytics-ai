@@ -62,11 +62,13 @@ describe("TLS-02", () => {
     const late = screen.getByRole("region", { name: "Date passed" });
     expect(within(late).getByRole("button", { name: /Open Stale set-aside idea/ })).toBeTruthy();
     expect(within(late).getByRole("button", { name: /Open Late article/ })).toBeTruthy();
-    expect(within(late).getAllByText("Date passed").length).toBe(3); // the heading and one status on each card
-    // New date sits in each card's footer row, beside the tags, not outside the card.
+    expect(within(late).getAllByText("Date passed").length).toBe(3); // the heading and one status pill on each card
+    // New date sits at the row's end beside its one pill, outside the open button (6 Dec 2026: rows, no cards).
     const card = within(late).getByRole("button", { name: /Open Late article/ }).closest("li")!;
     const newDate = within(card).getByRole("button", { name: /Give a new date to Late article/ });
-    expect(newDate.parentElement).toBe(within(card).getByText("Date passed").parentElement);
+    expect(card.contains(newDate)).toBe(true);
+    expect(newDate.closest("button[aria-label^='Open']")).toBeNull();
+    expect(within(card).getAllByText("Date passed").length).toBe(1);
     expect(card.querySelector("button[aria-label^='Open'] button")).toBeNull();
     expect(within(screen.getByRole("region", { name: /^Week of/ })).queryByText(/Stale set-aside idea|Late article/)).toBeNull();
   });

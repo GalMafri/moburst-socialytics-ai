@@ -121,42 +121,47 @@ export function CalendarKanban({
   onCardClick,
   onToggleApproved,
 }: Props) {
-  // The week as a board: one column per day, as many columns as the width
-  // allows, each as tall as its own posts. Each day used to be a full-width
-  // band over a three-column grid, so a day with one post showed one card at
-  // a third of the width and two thirds of empty page beside it, seven times.
+  // The week as a board (Dec 2026 design pass): one row per day, in order. A day with posts is a glass row, its
+  // name, date and count in a rail on the left and its cards in an even grid beside it; a day with none is a slim
+  // "No posts" row, not a card. The cards of a row stretch to the tallest. On a phone the rail sits over the cards.
   // A post the filters leave out is not drawn at all.
   // A card whose send is out is drawn again when that send can no longer be running, at the clock the
   // Schedule tab reads it at.
   const now = useSendClock(scheduledPosts);
   const { days } = visibleBoard(contentCalendar, postIterations, scheduledPosts, filters, now);
   return (
-    <div className="grid gap-inner items-start [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))]">
-      {days.map(({ day: dayName, date_label, posts }) => (
-        <section key={dayName} className="glass p-inner space-y-3 min-w-0 animate-slide-up" aria-label={dayName}>
-          <div className="flex items-baseline gap-2 flex-wrap px-1">
+    <div className="flex flex-col gap-3">
+      {days.map(({ day: dayName, date_label, posts }) => posts.length === 0 ? (
+        <section key={dayName} className="glass-inner flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-inner py-2.5 min-w-0" aria-label={dayName}>
+          <h2 className="t-body font-semibold text-white">{dayName}</h2>
+          {date_label && <span className="t-label">{date_label}</span>}
+          <span className="t-label ml-auto" aria-live="polite">
+            {dayCountLabel([])}
+          </span>
+        </section>
+      ) : (
+        <section key={dayName} className="glass p-inner grid gap-x-inner gap-y-3 items-start min-w-0 animate-slide-up md:grid-cols-[132px_minmax(0,1fr)]" aria-label={dayName}>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 md:flex-col md:gap-y-1 px-1">
             <h2 className="t-h3">{dayName}</h2>
             {date_label && <span className="t-label">{date_label}</span>}
-            <span className="t-subhead ml-auto" aria-live="polite">
+            <span className="t-subhead ml-auto md:ml-0 md:mt-1" aria-live="polite">
               {dayCountLabel(posts.map((c) => c.post))}
             </span>
           </div>
 
-          {posts.length > 0 && (
-            <div className="space-y-3">
-              {posts.map(({ post, iteration, status, sendState }, postIdx) => (
-                <PostCard
-                  key={post._calendarPostKey ?? postIdx}
-                  post={post}
-                  iteration={iteration}
-                  status={status}
-                  sendState={sendState}
-                  onOpen={() => onCardClick(post)}
-                  onToggleApproved={iteration?.id ? () => onToggleApproved(iteration.id, status !== "approved") : undefined}
-                />
-              ))}
-            </div>
-          )}
+          <div className="grid gap-3 items-stretch [grid-template-columns:repeat(auto-fill,minmax(min(100%,max(300px,calc((100%_-_1.5rem)/3))),1fr))]">
+            {posts.map(({ post, iteration, status, sendState }, postIdx) => (
+              <PostCard
+                key={post._calendarPostKey ?? postIdx}
+                post={post}
+                iteration={iteration}
+                status={status}
+                sendState={sendState}
+                onOpen={() => onCardClick(post)}
+                onToggleApproved={iteration?.id ? () => onToggleApproved(iteration.id, status !== "approved") : undefined}
+              />
+            ))}
+          </div>
         </section>
       ))}
     </div>

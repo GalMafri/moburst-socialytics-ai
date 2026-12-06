@@ -27,28 +27,32 @@ function surfaceOf(client: ClientLogoClient): { src: string | null; background: 
 }
 
 /**
- * The one place a client's logo is drawn: a fixed height with its own width, so
- * a wide wordmark shows whole instead of being cropped to a square. A client
- * that has chosen a surface for its logo (the design settings' background) gets
- * the logo on that surface, so a dark logo is never lost on a dark card. Without
- * a logo, the client's initials stand in.
+ * The one place a client's logo is drawn: a fixed rounded-rectangle tile (64x40, 48x32 compact: wide enough for a wordmark, a square mark centres in it), the same size,
+ * padding, radius and edge in every list and picker (Dec 2026 design pass), the
+ * logo contained whole inside it so a wide wordmark is never cropped. The tile's
+ * background is the surface the client chose for its logo (the design settings'
+ * background), so a dark logo is never lost on a dark card; with no surface it is
+ * a neutral glass tile. Without a logo, the client's initials stand in, in the
+ * same tile.
  */
 export function ClientLogo({ client, size = "default", className }: { client: ClientLogoClient; size?: "default" | "compact"; className?: string }) {
   const { src, background } = surfaceOf(client);
-  const height = size === "compact" ? "h-8" : "h-10";
-  if (src && background) {
+  const compact = size === "compact";
+  const tile = cn(
+    "inline-flex shrink-0 items-center justify-center overflow-hidden border border-white/10",
+    compact ? "h-8 w-12 rounded-[8px] p-1" : "h-10 w-16 rounded-[12px] p-1.5",
+    className,
+  );
+  if (src) {
     return (
-      <span className={cn("inline-flex shrink-0 items-center justify-center max-w-[8rem] rounded-[8px] p-1", height, className)} style={{ backgroundColor: background }}>
-        <img src={src} alt="" className="h-full w-auto max-w-full object-contain" />
+      <span data-logo-tile className={cn(tile, !background && "bg-white/[0.06]")} style={background ? { backgroundColor: background } : undefined}>
+        <img src={src} alt="" className="h-full w-full object-contain" />
       </span>
     );
   }
-  if (src) {
-    return <img src={src} alt="" className={cn(height, "w-auto max-w-[8rem] shrink-0 rounded-[8px] object-contain", className)} />;
-  }
   return (
-    <div className={cn(height, size === "compact" ? "w-8" : "w-10", "shrink-0 rounded-[8px] bg-white/10 flex items-center justify-center t-badge text-white", className)} aria-hidden="true">
+    <span data-logo-tile aria-hidden="true" className={cn(tile, "bg-white/10 t-badge text-white p-0")}>
       {client.name.slice(0, 2).toUpperCase()}
-    </div>
+    </span>
   );
 }

@@ -147,58 +147,74 @@ describe("a person's page", () => {
     // An idea is a dashed card with a bulb, never one that passes for a draft.
     const idea = plan.getByText("The case against vanity retention metrics").closest("li")!;
     expect(idea).toHaveAttribute("data-kind", "idea");
-    expect(idea.querySelector("button")!.parentElement!.className).toMatch(/border-dashed/);
-    expect(within(idea).getByText("Article idea").className).toMatch(/text-info/);
+    expect(within(idea).getByTestId("piece-cover").className).toMatch(/border-dashed/);
+    expect(within(idea).getAllByText("Idea").some((el) => /text-info/.test(el.closest("div")!.className))).toBe(true);
+    // The row opens with its date as a calendar tile: weekday and day of the month.
+    expect(within(idea).getByTestId("piece-date").textContent).toMatch(/^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\d{1,2}/);
   });
 
-  it("lines a week's cards up in columns of one width, shows whole titles, and shows no empty box for a piece without an image", async () => {
+  // 6 Dec 2026, owner: "this page is just a wall of text". Each piece is one agenda row: the title on at most two
+  // lines with the whole of it as its tooltip (and in the piece's panel), no copy under it, and a spinner tile while
+  // its image is made.
+  it("shows each piece as one full-width row with a short title, and no copy under it", async () => {
     who.auth = staff;
     who.db.tables.tl_pieces[1].image_source = "pending";
     who.db.tables.tl_pieces[2].title = "The case against vanity retention metrics, and what boards should ask for instead when commissions and churn move together";
     open();
     await screen.findByRole("region", { name: "Figures" });
     const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
-    // Two cards to a row from small screens up, filling the width: a week of two pieces is no longer two narrow
-    // cards and an empty two thirds of the row (2 Dec 2026).
-    expect(plan.getAllByRole("list")[0].className).toMatch(/sm:grid-cols-2/);
-    expect(plan.getAllByRole("list")[0].className).not.toMatch(/auto-fill/);
-    // A long headline is cut to three lines on the card; the whole of it is its tooltip and the workspace's.
+    expect(plan.getAllByRole("list")[0].className).toBe("grid gap-2");
     const title = plan.getByText(/The case against vanity retention metrics, and what boards/);
-    expect(title.className).toMatch(/line-clamp-3/);
+    expect(title.className).toMatch(/line-clamp-2/);
     expect(title).toHaveAttribute("title", who.db.tables.tl_pieces[2].title);
-    const ideaCard = title.closest("button")!;
-    expect(within(ideaCard).queryByTestId("piece-thumb-empty")).toBeNull();
-    expect(ideaCard.querySelector(".animate-spin")).toBeNull();
-    for (const el of ideaCard.querySelectorAll("span")) expect(el.className).not.toMatch(/\btruncate\b/);
+    const ideaRow = title.closest("button")!;
+    expect(within(ideaRow).queryByTestId("piece-thumb-empty")).toBeNull();
+    expect(ideaRow.querySelector(".animate-spin")).toBeNull();
+    expect(ideaRow.querySelector("[data-testid='cover-line']")).toBeNull();
     const making = within(plan.getByText("What 40k support tickets taught us").closest("button")!).getByTestId("piece-thumb-making");
     expect(making.querySelector(".animate-spin")).not.toBeNull();
   });
 
-  // QA 6 Dec 2026, TL-L3 (again after #146): a week of two pieces left the right third of the row empty. Every week is a
-  // full-width row whose cards share it in equal columns; a lone piece keeps a comfortable width. Checked from the grid
-  // classes (jsdom has no layout): 1 piece max-w-xl; 2 pieces two halves from sm up; 3 or more two columns from sm and
-  // three from xl (1280, 1440, 1920), wrapping; below sm (390) every list is one column.
-  it("makes each week a full-width row of equal columns: one card, two halves, or three columns", async () => {
+  // Every group (Date passed, each week) is the same full-width list of rows, one under the other, so rows line up
+  // and no row is left half empty (6 Dec 2026: the card grid left the right half of most weeks blank).
+  it("lays every group out as the same full-width list of rows", async () => {
     who.auth = staff;
     const monday = (iso: string) => { const t = new Date(`${iso}T00:00:00Z`); t.setUTCDate(t.getUTCDate() - ((t.getUTCDay() + 6) % 7)); return t.toISOString().slice(0, 10); };
     const base = monday(inDays(7));
     const day = (offset: number) => { const t = new Date(`${base}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + offset); return t.toISOString().slice(0, 10); };
     const mk = (id: string, planned_for: string) => ({ id, person_id: "p1", client_id: "c1", kind: "post", status: "idea", planned_for, date_passed: false, title: `Idea ${id}`, hashtags: [] });
-    // Week A: two pieces. Week B: one. Week C: three. Week D: four.
-    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17)), mk("d1", day(22)), mk("d2", day(23)), mk("d3", day(24)), mk("d4", day(25))];
+    who.db.tables.tl_pieces = [mk("a1", day(1)), mk("a2", day(3)), mk("b1", day(8)), mk("c1", day(15)), mk("c2", day(16)), mk("c3", day(17)), mk("late", inDays(-3))];
     open();
     await screen.findByRole("region", { name: "Figures" });
+    const late = screen.getByRole("region", { name: "Date passed" });
     const weeks = screen.getAllByRole("region", { name: /^Week of/ });
-    expect(weeks.length).toBe(4);
-    const lists = weeks.map((w) => within(w).getByRole("list").className);
-    expect(lists[0]).toMatch(/sm:grid-cols-2/);
-    expect(lists[0]).not.toMatch(/xl:grid-cols/);
-    expect(lists[1]).toMatch(/max-w-xl/);
-    expect(lists[1]).not.toMatch(/grid-cols-[23]/);
-    for (const c of [lists[2], lists[3]]) expect(c).toMatch(/sm:grid-cols-2 xl:grid-cols-3/);
-    // Weeks stack as full-width rows: no week is narrowed to a column span.
-    for (const w of weeks) expect(w.className).not.toMatch(/col-span/);
-    expect(weeks[0].parentElement!.className).not.toMatch(/grid-cols/);
+    expect(weeks.map((w) => within(w).getAllByRole("listitem").length)).toEqual([2, 1, 3]);
+    expect(screen.queryByTestId("short-weeks")).toBeNull();
+    for (const w of [late, ...weeks]) {
+      expect(within(w).getByRole("list").className).toBe("grid gap-2");
+      expect(w.className).not.toMatch(/col-span|max-w/);
+    }
+    expect(new Set(weeks.map((w) => w.parentElement)).size).toBe(1);
+  });
+
+  // Every row has a small 16:9 media tile: the design, the image being made, or the kind's icon. A row never
+  // repeats "LinkedIn post" or carries the draft's copy (6 Dec 2026).
+  it("gives every row a small 16:9 media tile and leaves the copy for the piece's panel", async () => {
+    who.auth = staff;
+    who.db.tables.tl_pieces[0].image_path = "c1/tl/pc1-1.png";
+    open();
+    await screen.findByRole("region", { name: "Figures" });
+    const plan = within(screen.getByRole("tabpanel", { name: "Plan" }));
+    for (const row of plan.getAllByRole("listitem")) {
+      const media = row.querySelector("[data-testid='piece-thumb'], [data-testid='piece-cover'], [data-testid='piece-thumb-making']");
+      expect(media).not.toBeNull();
+      const frame = media!.getAttribute("data-testid") === "piece-thumb" ? media!.parentElement! : (media as HTMLElement);
+      expect(frame.className).toMatch(/aspect-video/);
+      expect(frame.className).toMatch(/w-\[112px\]/);
+      expect(row.textContent).not.toMatch(/LinkedIn post/);
+    }
+    const row = plan.getByText("What 40k support tickets taught us").closest("li")!;
+    expect(within(row).queryByText("Body")).toBeNull();
   });
 
   it("closes the piece's panel with Escape, even after the pointer or focus rested on its details", async () => {
@@ -215,19 +231,25 @@ describe("a person's page", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("shows the writing traits and the graphic style in full, as label and value rows", async () => {
+  // 6 Dec 2026, owner: "a wall of text". Each trait is a tile: its name, quoted examples as chips, a range as a
+  // figure, the rest as one point per sentence, every word kept.
+  it("shows the writing traits and the graphic style as tiles, every word kept", async () => {
     who.auth = staff;
-    const long = "A provocative one-line thesis, frequently a contrarian claim about the industry, followed by a blank line";
-    who.db.tables.tl_people[0].voice.platforms.linkedin.opening = long;
+    const opening = "A provocative one-line thesis, frequently a contrarian claim ('Most retention advice is wrong', 'Stop A/B testing'). Followed by a blank line.";
+    who.db.tables.tl_people[0].voice.platforms.linkedin.opening = opening;
+    who.db.tables.tl_people[0].voice.platforms.linkedin.length = "About 3 to 8 sentences (roughly 60 to 150 words).";
     who.db.tables.tl_people[0].look.synthesis.composition_patterns = "Square 1:1 format. A two- or three-line headline set in bold type across the top third";
     open();
     fireEvent.mouseDown(await screen.findByRole("tab", { name: "Voice and topics" }), { button: 0 });
-    const opening = await screen.findByText(long);
-    expect(opening.tagName).toBe("DD");
-    expect(opening.className).not.toMatch(/truncate|max-w-\[16rem\]/);
-    const composition = screen.getByText(/Square 1:1 format\. A two- or three-line headline/);
-    expect(composition.tagName).toBe("DD");
-    expect(composition.className).not.toMatch(/truncate/);
+    const tile = await screen.findByRole("article", { name: "Opening" });
+    expect(within(tile).getByRole("list", { name: "Opening examples" }).textContent).toBe("Most retention advice is wrongStop A/B testing");
+    expect(within(tile).getByText("A provocative one-line thesis, frequently a contrarian claim.")).toBeInTheDocument();
+    expect(within(tile).getByText("Followed by a blank line.")).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Length" })).getByTestId("trait-figure")).toHaveTextContent("60–150 words");
+    const composition = within(screen.getByRole("article", { name: "Composition" }));
+    expect(composition.getByText("Square 1:1 format.")).toBeInTheDocument();
+    expect(composition.getByText("A two- or three-line headline set in bold type across the top third")).toBeInTheDocument();
+    for (const el of screen.getAllByRole("article")) for (const t of el.querySelectorAll("li, p")) expect(t.className).not.toMatch(/truncate|line-clamp/);
   });
 
   it("draws each Voice and topics section as one card with its title inside", async () => {
