@@ -12,6 +12,7 @@ type Db = any;
 interface Piece {
   id: string; client_id: string; person_id: string; kind: string; status: string; title: string | null; hook: string | null; body: string | null; sections: unknown;
   hashtags: string[] | null; image_path: string | null; image_source: string | null; current_version_id: string | null; approved_version_id: string | null;
+  planned_for: string | null; date_passed: boolean | null;
 }
 type Content = Pick<Piece, "title" | "hook" | "body" | "sections" | "hashtags">;
 
@@ -22,7 +23,7 @@ const BAD_IMAGE = "Upload a PNG or JPEG image of at most 8 MB.";
 export const ARTICLE_OPENING_MAX = 3000;
 
 async function pieceOf(db: Db, id: string): Promise<Piece> {
-  const p = must(await db.from("tl_pieces").select("id, client_id, person_id, kind, status, title, hook, body, sections, hashtags, image_path, image_source, current_version_id, approved_version_id").eq("id", id).maybeSingle(), "read the piece") as Piece | null;
+  const p = must(await db.from("tl_pieces").select("id, client_id, person_id, kind, status, title, hook, body, sections, hashtags, image_path, image_source, current_version_id, approved_version_id, planned_for, date_passed").eq("id", id).maybeSingle(), "read the piece") as Piece | null;
   if (!p) throw new HttpError(404, NOT_FOUND);
   if (p.status === "drafting") throw new HttpError(409, REWRITING);
   if (p.status === "published") throw new HttpError(409, "This piece is already posted.");
@@ -203,6 +204,8 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
 
     "piece.send": async (db, caller, t) => {
       const p = await pieceOf(db, t.pieceId!);
+      // QA 6 Dec 2026, TLS-01: nobody can approve for a person with no account, so a piece sent to them would wait for ever.
+      if (t.linkedUserId === null) throw new HttpError(409, "This person has no account to send it to. Link them to an account first, or post it for them and mark it as posted.");
       if (!p.current_version_id) throw new HttpError(409, "There is nothing to send yet. Draft the piece first.");
       const at = deps.now().toISOString();
       if (linked(caller, t)) {
@@ -232,6 +235,19 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
       const at = deps.now().toISOString();
       await swap(db, p, { status: "published", published_url: url, published_at: at, posted_without_approval: !isLinked, updated_at: at });
       return { status: "published", published_url: url, posted_without_approval: !isLinked };
+    },
+
+    // A piece whose date passed gets a new one (QA 6 Dec 2026, TLS-02). Staff only, a date after today; the same date again changes nothing.
+    "piece.redate": async (db, _c, t, body) => {
+      const date = typeof body.planned_for === "string" ? body.planned_for.trim() : "";
+      const day = new Date(`${date}T00:00:00Z`);
+      const real = /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date;
+      if (!real) throw new HttpError(400, "Choose a date.");
+      if (date <= deps.now().toISOString().slice(0, 10)) throw new HttpError(400, "Choose a date after today.");
+      const p = await pieceOf(db, t.pieceId!);
+      if (p.planned_for?.slice(0, 10) === date && !p.date_passed) return { changed: false, planned_for: date };
+      await swap(db, p, { planned_for: date, date_passed: false, updated_at: deps.now().toISOString() });
+      return { changed: true, planned_for: date };
     },
 
     "piece.discard": async (db, _c, t) => {

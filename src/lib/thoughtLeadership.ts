@@ -140,11 +140,26 @@ export function canApprove(piece: TlPiece, person: TlPerson, viewer: TlViewer): 
   return !(piece.status === "approved" && piece.approved_version_id === piece.current_version_id);
 }
 
-/** Staff for an unlinked person; the linked person for their own piece approved at its current version. */
+/**
+ * Staff for any person (QA 6 Dec 2026, TLS-05: staff post by hand and must be able to close the piece); the linked
+ * person for their own. A linked person's piece must be approved at its current version first.
+ */
 export function canMarkPosted(piece: TlPiece, person: TlPerson, viewer: TlViewer): boolean {
   if (!WORKING.includes(piece.status)) return false;
   if (!person.user_id) return viewer.staff;
-  return person.user_id === viewer.id && piece.status === "approved" && !!piece.current_version_id && piece.approved_version_id === piece.current_version_id;
+  const approvedNow = piece.status === "approved" && !!piece.current_version_id && piece.approved_version_id === piece.current_version_id;
+  return approvedNow && (viewer.staff || person.user_id === viewer.id);
+}
+
+/** Today as a date (UTC, as planned_for is). */
+export const todayIso = (now = new Date()) => now.toISOString().slice(0, 10);
+
+/**
+ * A piece whose day has gone by: the plan job set it aside (date_passed), or its day is before today. It no longer
+ * counts as planned or leads the Next step; it is given a new date. QA 6 Dec 2026, TLS-02.
+ */
+export function datePassed(piece: Pick<TlPiece, "planned_for" | "date_passed">, today = todayIso()): boolean {
+  return piece.date_passed === true || (!!piece.planned_for && piece.planned_for.slice(0, 10) < today);
 }
 
 export function sectionsOf(piece: Pick<TlPiece, "sections">): Section[] {

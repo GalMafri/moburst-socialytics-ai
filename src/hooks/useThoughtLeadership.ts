@@ -22,7 +22,7 @@ import { postsWithText, type TlOwnPost, type TlPerson, type TlPiece, type TlProo
 export type TlActionName =
   | "person.add" | "person.archive" | "person.update" | "person.link" | "person.linkable_users" | "person.read" | "person.delete"
   | "proof.add" | "proof.remove" | "proof.refresh" | "plan.extend"
-  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard"
+  | "piece.draft" | "piece.edit" | "piece.new_copy" | "piece.new_image" | "piece.upload_image" | "piece.send" | "piece.approve" | "piece.mark_posted" | "piece.discard" | "piece.redate"
   | "client.switch" | "client.sweep"
   | "linkedin.status" | "linkedin.connect" | "linkedin.disconnect" | "piece.post_linkedin"
   | "company.find" | "company.add";
@@ -318,6 +318,11 @@ export function useAsked(state: string, ms = STUCK_MS): { waiting: boolean; ask:
     const t = setTimeout(() => setMark(null), Math.max(0, mark.until - Date.now()));
     return () => clearTimeout(t);
   }, [mark]);
+  // QA 6 Dec 2026, TLS-06: once the state has moved the press is answered. A status that comes back to the one stored
+  // (ready, reading, ready) must not hold a finished read as under way again.
+  useEffect(() => {
+    if (mark && mark.state !== state) setMark(null);
+  }, [mark, state]);
   const waiting = !!mark && mark.state === state && Date.now() < mark.until;
   return { waiting, since: waiting ? mark!.at : null, ask: () => setMark({ state, until: Date.now() + ms, at: Date.now() }) };
 }

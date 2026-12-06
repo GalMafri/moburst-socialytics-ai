@@ -465,6 +465,15 @@ describe("versions and approval", () => {
     expect(pieceOf(m, PC_DANA)).toMatchObject({ status: "approved", approved_version_id: V_DANA, approved_by: DANA });
   });
 
+  // QA 6 Dec 2026, TLS-01: nobody can approve for a person with no account, so nothing is sent to them.
+  it("send: refuses a person with no account, and leaves the piece a draft", async () => {
+    const m = world();
+    const r = await act(m, "piece.send", STAFF_C, { action: "piece.send", piece_id: PC_OMER });
+    expect(r.status).toBe(409);
+    expect(String((r.body as { error?: string }).error)).toMatch(/no account/i);
+    expect(pieceOf(m, PC_OMER).status).toBe("draft");
+  });
+
   it("approve ties the approval to the current version", async () => {
     const m = world();
     Object.assign(pieceOf(m, PC_DANA), { status: "waiting_approval" });
@@ -598,6 +607,17 @@ describe("piece.mark_posted", () => {
     expect(pieceOf(m, PC_DANA)).toMatchObject({ status: "published", published_url: "https://www.linkedin.com/posts/dana_1", published_at: NOW.toISOString(), posted_without_approval: false });
   });
 
+  // QA 6 Dec 2026, TLS-05: staff post by hand for a linked person too, once the person has approved the current version.
+  it("lets staff mark a linked person's approved piece as posted, with approval recorded; an unapproved one still waits", async () => {
+    const m = world();
+    const url = "https://www.linkedin.com/posts/dana_2";
+    expect((await act(m, "piece.mark_posted", STAFF_C, { action: "piece.mark_posted", piece_id: PC_DANA, url })).status).toBe(409);
+    Object.assign(pieceOf(m, PC_DANA), { status: "approved", approved_version_id: V_DANA });
+    const ok = await act(m, "piece.mark_posted", STAFF_C, { action: "piece.mark_posted", piece_id: PC_DANA, url });
+    expect(ok.status).toBe(200);
+    expect(pieceOf(m, PC_DANA)).toMatchObject({ status: "published", published_url: url, posted_without_approval: false });
+  });
+
   it("takes the link's host, never its text", async () => {
     const m = world();
     for (const url of ["https://evil.com/linkedin.com/x", "https://linkedin.com.evil.com/x", "https://evillinkedin.com/x", "javascript:alert(1)//linkedin.com", "not a url"]) {
@@ -611,6 +631,38 @@ describe("piece.mark_posted", () => {
     const r = await act(m, "piece.mark_posted", STAFF_C, { action: "piece.mark_posted", piece_id: PC_OMER, url: "https://linkedin.com/feed/update/urn:li:activity:1" });
     expect(r.status).toBe(200);
     expect(pieceOf(m, PC_OMER)).toMatchObject({ status: "published", posted_without_approval: true });
+  });
+});
+
+// QA 6 Dec 2026, TLS-02: a piece whose date passed is given a new one by staff: a date after today, safe to repeat.
+describe("piece.redate", () => {
+  const redate = (m: ReturnType<typeof world>, caller: TlCaller, planned_for: unknown, piece_id = PC_OMER) => act(m, "piece.redate", caller, { action: "piece.redate", piece_id, planned_for });
+  const FUTURE = new Date(NOW.getTime() + 5 * DAY).toISOString().slice(0, 10);
+
+  it("gives the piece the new date and takes it out of the set-aside pieces", async () => {
+    const m = world();
+    Object.assign(pieceOf(m, PC_OMER), { planned_for: "2020-01-01", date_passed: true });
+    const r = await redate(m, STAFF_C, FUTURE);
+    expect(r).toMatchObject({ status: 200, body: { changed: true, planned_for: FUTURE } });
+    expect(pieceOf(m, PC_OMER)).toMatchObject({ planned_for: FUTURE, date_passed: false });
+  });
+
+  it("changes nothing when the same date is sent again", async () => {
+    const m = world();
+    await redate(m, STAFF_C, FUTURE);
+    const again = await redate(m, STAFF_C, FUTURE);
+    expect(again).toMatchObject({ status: 200, body: { changed: false } });
+  });
+
+  it("refuses today, the past and anything that is not a date", async () => {
+    const m = world();
+    for (const bad of [NOW.toISOString().slice(0, 10), "2020-01-01", "2026-13-45", "tomorrow", "", null, 5]) expect((await redate(m, STAFF_C, bad)).status).toBe(400);
+  });
+
+  it("leaves a posted piece alone", async () => {
+    const m = world();
+    Object.assign(pieceOf(m, PC_OMER), { status: "published" });
+    expect((await redate(m, STAFF_C, FUTURE)).status).toBe(409);
   });
 });
 
