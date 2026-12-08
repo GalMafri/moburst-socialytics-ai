@@ -152,8 +152,14 @@ function proofLines(p: ProofSnapshot, who: string): string[] {
 // to both, word for word, so the writer is judged by exactly what it was told.
 
 /** What may be stated as fact. 5 of the last 9 failed checks were claims about the person or company the proof does not make. */
+/**
+ * Where the two rules meet: a project or result the material names. 8 Dec 2026: one Wendover draft said more about
+ * Warley Park than its post did, and its rewrite kept the post's own words; 3 of the 4 flagged drafts then tripped here.
+ */
+export const COMPANY_FACT_RULE =
+  "Where you name something the company did or built, say it in new words and claim no more than the material does, or leave it out: the piece is about the view.";
 export const supportRule = (who: string) =>
-  `State as fact only what the material states about ${who} or their company: what they did, built, offer or achieved. Anything more is ${who}'s view: say it as what they believe or have seen, never as something the company does or delivers.`;
+  `State as fact only what the material states about ${who} or their company: what they did, built, offer or achieved. Anything more is ${who}'s view: say it as what they believe or have seen, never as something the company does or delivers. ${COMPANY_FACT_RULE}`;
 
 /** A piece resting on one of the person's posts builds on its point. The writer was told it might retell that post; the check said no. */
 export const ownPostRule = (who: string) =>

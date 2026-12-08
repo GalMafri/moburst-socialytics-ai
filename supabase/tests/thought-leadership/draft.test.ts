@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, COMPANY_FACT_RULE, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -796,6 +796,8 @@ describe("the writer and the check share one wording", () => {
     await drive(m, job(), deps(ask), calls);
     expect(calls[0].prompt).toContain(supportRule("Dana Levi"));
     expect(calls[1].prompt).toContain(supportRule("the person"));
+    expect(calls[0].prompt).toContain(COMPANY_FACT_RULE);
+    expect(calls[1].prompt).toContain(COMPANY_FACT_RULE);
   });
 
   it("tells the writer of a piece resting on the person's post to build on its point, never retell it or reuse its lines", async () => {
