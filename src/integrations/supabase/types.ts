@@ -5096,6 +5096,7 @@ export type Database = {
           full_name: string | null
           headline: string | null
           id: string
+          kind: string
           last_good_read_at: string | null
           last_read_at: string | null
           linkedin_slug: string
@@ -5124,6 +5125,7 @@ export type Database = {
           full_name?: string | null
           headline?: string | null
           id?: string
+          kind?: string
           last_good_read_at?: string | null
           last_read_at?: string | null
           linkedin_slug: string
@@ -5151,6 +5153,7 @@ export type Database = {
           full_name?: string | null
           headline?: string | null
           id?: string
+          kind?: string
           last_good_read_at?: string | null
           last_read_at?: string | null
           linkedin_slug?: string
