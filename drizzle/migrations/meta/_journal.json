@@ -281,6 +281,13 @@
       "when": 1796555274399,
       "tag": "0039_tl_plan_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796720611998,
+      "tag": "0040_tl_look_upgrade",
+      "breakpoints": true
     }
   ]
 }

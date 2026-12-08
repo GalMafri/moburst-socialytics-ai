@@ -6406,6 +6406,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      enqueue_tl_look_upgrades: { Args: { p_version: number }; Returns: number }
       enqueue_tl_plan_jobs: {
         Args: Record<PropertyKey, never>
         Returns: number
