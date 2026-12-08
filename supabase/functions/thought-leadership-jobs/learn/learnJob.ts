@@ -15,6 +15,7 @@ import { queueJob, releaseReading, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { PersonPost } from "../reader.ts";
 import { SOURCES } from "../readJob.ts";
+import { queueRemakes } from "./remake.ts";
 import { engagement, performanceOf } from "./performance.ts";
 import {
   anglesPrompt, type LearnPost, lookPrompt, mergeTopics, parseAngles, parseLook, parseTopics, parseVoice, PLATFORM, prefPrompt, provisionalVoicePrompt, readableOps, type Signal,
@@ -384,6 +385,7 @@ async function finishLook(db: Db, deps: TlLearnDeps, person: PersonRow, base: Re
     must(await db.from("tl_people").update({ look }).eq("id", person.id), "store the look");
     const old = (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p));
     await removeFiles(deps.storage, old, "the earlier look");
+    if (base.upgrade === true) remade = await queueRemakes(db, person, look, now);
   }
   // A manual read that ended meanwhile could not queue its learning (one open learning per person): go on as that learning.
   if (person.status === "reading") {

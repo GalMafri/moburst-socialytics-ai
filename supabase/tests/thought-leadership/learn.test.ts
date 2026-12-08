@@ -557,6 +557,29 @@ describe("runTlLearn", () => {
     expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true } });
   });
 
+  it("an upgrade's look-only learning remakes the person's open app-made images in the new look", async () => {
+    const pieces = [
+      { id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: "2026-12-15" },
+      { id: "a1", person_id: "p1", client_id: "c1", status: "approved", image_source: "generated", image_path: "c1/a1.png", date_passed: false, planned_for: "2026-12-15" },
+    ];
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "ready" }, pieces });
+    const { ask } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look", upgrade: true, scheduled: true }), deps(ask, m.db.storage));
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true, remade: 1 } });
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_image").map((j) => (j.payload as { piece_id: string }).piece_id)).toEqual(["d1"]);
+  });
+
+  it("a look-only learning without upgrade remakes nothing, and a failed upgrade learning remakes nothing", async () => {
+    const pieces = [{ id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: null }];
+    const a = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "ready" }, pieces });
+    const good = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy" } }) });
+    await runAll(a.db, job({ only: "look" }), deps(good.ask, a.db.storage));
+    expect(a.rows("scheduled_jobs").filter((j) => j.kind === "tl_image")).toEqual([]);
+    const b = seed({ files: [`${SOURCES_DIR}/1.jpg`], person: { status: "ready" }, pieces });
+    await runAll(b.db, job({ only: "look", upgrade: true }), deps(fakeAsk({ "tl.look": "not json" }).ask, b.db.storage));
+    expect(b.rows("scheduled_jobs").filter((j) => j.kind === "tl_image")).toEqual([]);
+  });
+
   it("a look-only learning whose look stage fails keeps the old look", async () => {
     const stored = { synthesis: { color_usage: "Navy", source_count: 2 }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
     const m = seed({ files: [`${SOURCES_DIR}/1.jpg`, "c1/people/p1/look-a-2.jpg"], person: { status: "ready", look: stored } });
