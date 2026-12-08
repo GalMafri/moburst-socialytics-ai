@@ -309,6 +309,20 @@
       "when": 1796752558436,
       "tag": "0043_drop_missing_public_profiles",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796757324771,
+      "tag": "0044_live_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796757351877,
+      "tag": "0045_tl_people_slug_per_kind",
+      "breakpoints": true
     }
   ]
 }

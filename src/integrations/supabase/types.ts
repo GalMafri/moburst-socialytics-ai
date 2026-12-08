@@ -2958,6 +2958,37 @@ export type Database = {
         }
         Relationships: []
       }
+      live_check_findings: {
+        Row: {
+          check_name: string
+          checked_on: string
+          client_id: string | null
+          created_at: string
+          detail: string
+          id: number
+          subject: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          check_name: string
+          checked_on: string
+          client_id?: string | null
+          created_at?: string
+          detail?: string
+          id?: never
+          subject?: string | null
+        }
+        Update: {
+          check_name?: string
+          checked_on?: string
+          client_id?: string | null
+          created_at?: string
+          detail?: string
+          id?: never
+          subject?: string | null
+        }
+        Relationships: []
+      }
       mcp_rate_buckets: {
         Row: {
           count: number
@@ -6725,6 +6756,7 @@ export type Database = {
         Args: { p_client: string; p_user: string }
         Returns: boolean
       }
+      run_live_checks: { Args: { p_now?: string }; Returns: number }
       scheduled_jobs_close_exhausted: {
         Args: Record<PropertyKey, never>
         Returns: number
