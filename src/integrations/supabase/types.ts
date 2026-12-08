@@ -5095,7 +5095,6 @@ export type Database = {
           expertise: string | null
           full_name: string | null
           headline: string | null
-          kind: string
           id: string
           last_good_read_at: string | null
           last_read_at: string | null
@@ -5124,7 +5123,6 @@ export type Database = {
           expertise?: string | null
           full_name?: string | null
           headline?: string | null
-          kind?: string
           id?: string
           last_good_read_at?: string | null
           last_read_at?: string | null
@@ -5152,7 +5150,6 @@ export type Database = {
           expertise?: string | null
           full_name?: string | null
           headline?: string | null
-          kind?: string
           id?: string
           last_good_read_at?: string | null
           last_read_at?: string | null
