@@ -19,7 +19,7 @@ import {
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const BUCKET = "design-references";
-const FOLDER = "c1/people/p1/candidates";
+const FOLDER = "c1/people/p1/sources";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 
@@ -246,7 +246,7 @@ describe("runTlRead: start then look", () => {
 describe("runTlRead: a read that succeeds", () => {
   const LICDN = (n: number, ext = "jpg") => `https://media.licdn.com/dms/image/${n}.${ext}`;
 
-  it("stores the posts, copies only LinkedIn-hosted images as candidates, queues tl_learn and leaves the person reading", async () => {
+  it("stores the posts, copies only LinkedIn-hosted images to the sources, queues tl_learn and leaves the person reading", async () => {
     const m = setup({ files: [`${FOLDER}/old.jpg`, "c1/people/p1/kept.png"] });
     const { client: apify } = fakeApify([{
       status: "SUCCEEDED", usd: 0.18, items: [
@@ -268,10 +268,11 @@ describe("runTlRead: a read that succeeds", () => {
       person_id: "p1", client_id: "c1", published_at: "2026-11-20T10:00:00.000Z", text: "Post 7001", format: "image", reactions: 10, comments: 2, reposts: 1,
     });
     expect(fetched).toEqual([LICDN(1), LICDN(2, "png")]);
-    expect(m.files(BUCKET)).toEqual(["c1/people/p1/candidates/1.jpg", "c1/people/p1/candidates/2.png", "c1/people/p1/kept.png"]);
+    // The post images are kept in the person's sources folder for later learning, replacing the last read's (8 Dec 2026).
+    expect(m.files(BUCKET)).toEqual(["c1/people/p1/kept.png", "c1/people/p1/sources/1.jpg", "c1/people/p1/sources/2.png"]);
 
     const learn = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn");
-    expect(learn).toEqual([expect.objectContaining({ client_id: "c1", status: "queued", payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true } })]);
+    expect(learn).toEqual([expect.objectContaining({ client_id: "c1", status: "queued", payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true, images_found: 2 } })]);
     expect(m.rows("tl_people")[0]).toMatchObject({ status: "reading", headline: "Founder at Acme", last_read_at: end, last_good_read_at: end });
     expect(m.rows("tl_reads")).toEqual([expect.objectContaining({ job_id: "j1", status: "done", usd: 0.18, finished_at: end, reason: null })]);
     expect(outcomes.at(-1)).toMatchObject({ result: { posts: 5, images: 2, learn_queued: true, usd: 0.18 }, payload: { person_id: "p1", state: null } });
@@ -406,6 +407,50 @@ describe("runTlRead: a read that succeeds", () => {
     expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toHaveLength(1);
     expect(m.rows("tl_reads")[0]).toMatchObject({ status: "done" });
     expect(m.rows("tl_people")[0]).toMatchObject({ status: "reading", last_good_read_at: at(2).toISOString() });
+  });
+
+  it("a look-only read passes only and upgrade to the learning it queues", async () => {
+    const m = setup({ person: { status: "ready" } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage, { person_id: "p1", only: "look", upgrade: true, scheduled: true });
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).toEqual({ person_id: "p1", scheduled: true, only: "look", upgrade: true, images_found: 0 });
+  });
+
+  // Review 8 Dec 2026: a failed copy must not destroy the images the last read kept.
+  it("keeps the last read's images when none of this read's could be copied, and tells the learning how many it found", async () => {
+    const m = setup({ files: [`${FOLDER}/1.jpg`] });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1), LICDN(2)))] }]);
+    const { fetchImage } = images([LICDN(1), LICDN(2)]);
+    await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(m.files(BUCKET)).toEqual([`${FOLDER}/1.jpg`]);
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).toMatchObject({ images_found: 2 });
+  });
+
+  it("drops a last read's image this read did not replace", async () => {
+    const m = setup({ files: [`${FOLDER}/1.jpg`, `${FOLDER}/2.jpg`, `${FOLDER}/3.png`] });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1, "png")))] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(m.files(BUCKET)).toEqual([`${FOLDER}/1.png`]);
+  });
+
+  // Review 8 Dec 2026: the upgrade's read is the system's, so it leaves the person's dates and details as they were.
+  it("a look-only read leaves the person's read dates, headline and photo as they were", async () => {
+    const m = setup({ person: { status: "ready", last_good_read_at: "2026-11-01T00:00:00.000Z", last_read_at: "2026-11-01T00:00:00.000Z", headline: null } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage, { person_id: "p1", only: "look", upgrade: true, scheduled: true });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", last_good_read_at: "2026-11-01T00:00:00.000Z", last_read_at: "2026-11-01T00:00:00.000Z", headline: null });
+  });
+
+  it("a look-only read the team asked for meanwhile (person reading) becomes a full read and learning", async () => {
+    const m = setup({ person: { status: "reading", headline: null } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage, { person_id: "p1", only: "look", upgrade: true, scheduled: true });
+    expect(m.rows("tl_people")[0].last_good_read_at).not.toBeNull();
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).not.toHaveProperty("only");
   });
 
   it("copies the scheduled flag to tl_learn", async () => {

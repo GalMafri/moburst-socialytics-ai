@@ -19,6 +19,11 @@ export const LOOK_AGAIN_MINUTES = 3;
 export const GIVE_UP_MINUTES = 60;
 export const RUN_RETRIES = 2;
 export const MAX_LOOK_IMAGES = 8;
+/**
+ * Where a read keeps a person's post images (bucket design-references), replaced by each read. The learning reads them and
+ * leaves them, so a later look-only learning (the upgrade sweep) needs no paid read (8 Dec 2026).
+ */
+export const SOURCES = (clientId: string, personId: string) => `${clientId}/people/${personId}/sources`;
 
 const BUCKET = "design-references";
 /** Where the screens show images from (useThoughtLeadership.ts tlImageUrl). */
@@ -27,7 +32,8 @@ const DAY = 86_400_000;
 const TEXT_CHARS = 5000;
 const MAX_ITEMS = 2000;
 const CHUNK = 200;
-const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
+// only: "look" and upgrade: true come from the look upgrade sweep and pass on to the learning (8 Dec 2026).
+const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade"] as const;
 
 export interface RunRecord {
   actor: string;
@@ -62,7 +68,7 @@ export interface TlReadDeps {
   storage: Storage;
 }
 
-interface PersonRow { id: string; client_id: string; linkedin_slug: string; headline: string | null; about: string | null; role: string | null; photo_path?: string | null; last_good_read_at: string | null }
+interface PersonRow { id: string; client_id: string; linkedin_slug: string; headline: string | null; about: string | null; role: string | null; photo_path?: string | null; last_good_read_at: string | null; status?: string }
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -80,7 +86,7 @@ export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Pr
     if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
-  const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, headline, about, role, photo_path, last_good_read_at").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
+  const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, headline, about, role, photo_path, last_good_read_at, status").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: { ...base, state: null } };
 
   if (state?.stage === "images") return await images(db, job, person, deps, base, state, now);
@@ -206,7 +212,8 @@ async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record
 
 async function failRead(db: Db, person: PersonRow, base: Record<string, unknown>, state: TlReadState, reason: string, now: Date): Promise<JobOutcome> {
   await finishRead(db, state.read_id, { status: "failed", reason, runs: state.runs }, now);
-  must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
+  // The upgrade sweep's failed read leaves the person as it was (its try is marked on the look by the sweep).
+  if (!(base.only === "look" && person.status !== "reading")) must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] ${person.linkedin_slug} read failed: ${reason}`);
   return { status: "done", reason: `Read failed: ${reason}.`, result: { read_id: state.read_id, failed: reason }, payload: { ...base, state: null } };
@@ -226,21 +233,26 @@ export function candidates(posts: PersonPost[]): string[] {
 }
 
 async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlReadDeps, base: Record<string, unknown>, state: TlReadState, now: Date): Promise<JobOutcome> {
-  const folder = `${job.client_id}/people/${person.id}/candidates`;
-  await clearFolder(deps.storage, folder);
+  const folder = SOURCES(job.client_id, person.id);
   const urls = (state.images ?? []).filter(isLinkedInMediaUrl).slice(0, MAX_LOOK_IMAGES);
   const copied = await Promise.all(urls.map((url, i) => copyImage(deps, url, `${folder}/${i + 1}`)));
   const imagesCopied = copied.filter(Boolean).length;
+  // This read's images replace the last read's; when none could be copied, the last read's stay (review, 8 Dec 2026).
+  if (imagesCopied || !urls.length) await clearFolder(deps.storage, folder, new Set(copied.filter((p): p is string => !!p)));
+  // The upgrade sweep's read is the system's: it changes no date or detail on the person, unless the team asked for a
+  // read meanwhile (the person is reading), when it is that read and its learning is the full one.
+  const lookOnly = base.only === "look" && person.status !== "reading";
   // A read that finds no photo, or cannot fetch it, leaves the one the person has; a photo the team uploaded stays.
-  const photo = state.photo && isLinkedInMediaUrl(state.photo) && !isUploadedPhoto(person.photo_path) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
+  const photo = !lookOnly && state.photo && isLinkedInMediaUrl(state.photo) && !isUploadedPhoto(person.photo_path) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
 
   const learnPayload: Record<string, unknown> = { person_id: person.id };
-  for (const k of ["requested_by", "requested_by_staff", "scheduled"] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
+  for (const k of ["requested_by", "requested_by_staff", "scheduled", ...(lookOnly ? ["only", "upgrade"] as const : [])] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
+  learnPayload.images_found = urls.length;
   const learn = await queueJob(db, "tl_learn", job.client_id, learnPayload, now);
 
   await finishRead(db, state.read_id, { status: "done", runs: state.runs }, now);
   const at = now.toISOString();
-  must(await db.from("tl_people").update({
+  if (!lookOnly) must(await db.from("tl_people").update({
     last_read_at: at, last_good_read_at: at, ...(!person.headline?.trim() && state.headline ? { headline: state.headline } : {}), ...(photo ? { photo_path: photo } : {}),
     // About and title fill what is empty: what the team wrote stays.
     ...(!person.about?.trim() && state.about ? { about: state.about } : {}), ...(!person.role?.trim() && state.title ? { role: state.title } : {}),
@@ -275,16 +287,17 @@ async function copyImage(deps: TlReadDeps, url: string, path: string, bucket = B
   }
 }
 
-async function clearFolder(storage: Storage, folder: string): Promise<void> {
+/** Removes the folder's files, except those in keep. */
+async function clearFolder(storage: Storage, folder: string, keep: Set<string> = new Set()): Promise<void> {
   try {
     const { data, error } = await storage.from(BUCKET).list(folder, { limit: 100 });
     if (error) throw new Error(error.message);
-    const paths = ((data ?? []) as Array<{ name: string; id: string | null }>).filter((f) => f.id !== null && f.name).map((f) => `${folder}/${f.name}`);
+    const paths = ((data ?? []) as Array<{ name: string; id: string | null }>).filter((f) => f.id !== null && f.name).map((f) => `${folder}/${f.name}`).filter((p) => !keep.has(p));
     if (!paths.length) return;
     const removed = await storage.from(BUCKET).remove(paths);
     if (removed.error) throw new Error(removed.error.message);
   } catch (e) {
-    console.warn(`[thought-leadership] candidates in ${folder} not cleared:`, e instanceof Error ? e.message : String(e));
+    console.warn(`[thought-leadership] images in ${folder} not cleared:`, e instanceof Error ? e.message : String(e));
   }
 }
 

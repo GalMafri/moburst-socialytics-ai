@@ -943,3 +943,17 @@ describe("estimate", () => {
     expect(JSON.stringify(b)).not.toMatch(/[—–]/);
   });
 });
+
+// Review 8 Dec 2026: "Read posts again" pressed while the look upgrade's read runs is taken up by that read.
+describe("person.read while the look upgrade reads the person", () => {
+  it("marks the person reading and answers queued, so the upgrade's read becomes the full read", async () => {
+    const m = world({ jobs: [{ id: u(90), kind: "tl_read", client_id: A, status: "running", dedupe_key: "x", payload: { person_id: P_OMER, only: "look", upgrade: true, scheduled: true } }] });
+    expect(await act(m, "person.read", STAFF_C, { action: "person.read", person_id: P_OMER })).toMatchObject({ status: 202, body: { queued: true } });
+    expect(personOf(m, P_OMER)!.status).toBe("reading");
+  });
+
+  it("still answers not queued beside a read the team started", async () => {
+    const m = world({ jobs: [{ id: u(90), kind: "tl_read", client_id: A, status: "running", dedupe_key: "x", payload: { person_id: P_OMER } }] });
+    expect((await act(m, "person.read", STAFF_C, { action: "person.read", person_id: P_OMER })).body).toMatchObject({ queued: false });
+  });
+});

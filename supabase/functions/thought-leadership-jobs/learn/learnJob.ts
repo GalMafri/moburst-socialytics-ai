@@ -7,13 +7,15 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import { parseMergeOps, type PlatformVoice, type Preference, type VoiceExample } from "../../_shared/voice/voice.ts";
 import { type DesignStyleSynthesis, flattenSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
-import { MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle } from "../../_shared/design-prompts/personLook.ts";
+import { LOOK_VERSION, lookVersion, MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle, photoStyleOf } from "../../_shared/design-prompts/personLook.ts";
 import { commonAspect } from "../../_shared/design-prompts/personShape.ts";
 import { imageSize } from "../../_shared/design/logoPick.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
 import { queueJob, releaseReading, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { PersonPost } from "../reader.ts";
+import { SOURCES } from "../readJob.ts";
+import { queueRemakes } from "./remake.ts";
 import { engagement, performanceOf } from "./performance.ts";
 import {
   anglesPrompt, type LearnPost, lookPrompt, mergeTopics, parseAngles, parseLook, parseTopics, parseVoice, PLATFORM, prefPrompt, provisionalVoicePrompt, readableOps, type Signal,
@@ -36,7 +38,9 @@ const FIELD_DAYS = 60;
 const FIELD_POSTS = 12;
 const ANGLES_IN_TOPICS = 60;
 const MAX_SIGNALS = 30;
-const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
+// only: "look" learns the look alone; upgrade: true (the look upgrade sweep) also remakes the person's images (8 Dec 2026).
+// images_found: how many post images the read found, so a look is never judged empty when they could not be kept.
+const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade", "images_found"] as const;
 
 export type Ask = (cost: CostContext, body: Record<string, unknown>) => Promise<AnthropicResult>;
 
@@ -62,10 +66,14 @@ export interface PersonVoice {
  * MIN_PHOTOS of their own photos; mix counts what the last learning saw (templates, such as memes, count for nothing).
  */
 export interface PersonLook {
+  /** The learning version that made it (LOOK_VERSION); missing on looks from before versions. */
+  version?: number;
   synthesis: DesignStyleSynthesis | null;
   reference_paths: string[];
   photo_style?: PersonPhotoStyle;
   mix?: { graphics: number; photos: number; templates: number };
+  /** Set by the upgrade sweep (enqueue_tl_look_upgrades): the version tried, how often and when. */
+  upgrade_tried?: { version: number; count: number; at: string };
 }
 
 type Stage = "voice" | "angles" | "topics" | "provisional" | "look" | "finish";
@@ -105,7 +113,7 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
   const base = carried(payload, CARRIED);
   const now = deps.now();
   if (typeof payload.person_id !== "string" || !payload.person_id) return { status: "failed", reason: "The job names no person." };
-  const state: TlLearnState = (payload.state as TlLearnState | null) ?? { stage: "voice" };
+  const state: TlLearnState = (payload.state as TlLearnState | null) ?? { stage: payload.only === "look" ? "look" : "voice" };
 
   const stop = await stillRunnable(db, job, {});
   if (stop) {
@@ -278,8 +286,7 @@ async function removeFiles(storage: Storage, paths: string[], what: string): Pro
 }
 
 async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
-  const folder = `${person.client_id}/people/${person.id}/candidates`;
-  const candidates = await listFiles(deps.storage, folder);
+  const candidates = await listFiles(deps.storage, SOURCES(person.client_id, person.id));
   const images: Array<{ path: string; bytes: Uint8Array }> = [];
   let total = 0;
   for (const path of candidates) {
@@ -295,7 +302,11 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     }
   }
   if (!images.length) {
-    await removeFiles(deps.storage, candidates, "candidates");
+    // The person truly has no images (none kept, and the read found none): a look from an older learning is replaced by
+    // an empty one of this version, so the upgrade sweep does not read them again. Images that were found or kept but
+    // could not be read are a failure: the look stays as it is, unjudged (review, 8 Dec 2026).
+    const none = !candidates.length && !(Number(base.images_found) > 0);
+    if (none && lookVersion(person.look) < LOOK_VERSION) return next(person, base, { ...state, stage: "finish", look: { version: LOOK_VERSION, synthesis: null, reference_paths: [] } }, now);
     const { look: _unjudged, ...rest } = state;
     return next(person, base, { ...rest, stage: "finish" }, now);
   }
@@ -321,19 +332,19 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     if (error) throw new Error(`Could not keep the graphic ${g.path}: ${error.message}`);
     kept.push(to);
   }
-  await removeFiles(deps.storage, candidates, "candidates");
-  const look: PersonLook | null = kept.length || photoStyle
-    ? {
-      synthesis: kept.length ? { ...parsed.style, synthesized_at: now.toISOString(), source_count: kept.length } : null,
-      reference_paths: kept,
-      ...(photoStyle ? { photo_style: photoStyle } : {}),
-      mix: { graphics: parsed.graphics.length, photos: parsed.photos.length, templates: parsed.templates.length },
-    }
-    : null;
+  // Always a look of this version, empty when nothing made a style, so the upgrade sweep knows this person was learned.
+  const look: PersonLook = {
+    version: LOOK_VERSION,
+    synthesis: kept.length ? { ...parsed.style, synthesized_at: now.toISOString(), source_count: kept.length } : null,
+    reference_paths: kept,
+    ...(photoStyle ? { photo_style: photoStyle } : {}),
+    mix: { graphics: parsed.graphics.length, photos: parsed.photos.length, templates: parsed.templates.length },
+  };
   return next(person, base, { ...state, stage: "finish", look }, now);
 }
 
 async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
+  if (base.only === "look") return await finishLook(db, deps, person, base, state, now);
   const rows = await personPosts(db, person.id);
   const perf = performanceOf(performancePosts(rows), now);
   const at = now.toISOString();
@@ -363,6 +374,48 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
     status: "done",
     reason: `Learned from ${rows.length} posts.`,
     result: { posts: rows.length, voice: !!state.voice, provisional_voice: state.voice?.provisional === true, topics: topics.filter((t) => t.state !== "dropped").length, graphics: look?.reference_paths.length ?? 0, statements: perf.statements.length, plan_queued: planQueued },
+    payload: { ...base, state: null },
+  };
+}
+
+/** Whether a look has a style an image follows: a photo style, or a card style from MIN_GRAPHICS of the person's graphics. */
+function hasStyle(look: PersonLook | null | undefined): boolean {
+  if (!look) return false;
+  if (photoStyleOf(look.photo_style)) return true;
+  const synthesis = look.synthesis as (DesignStyleSynthesis & { source_count?: unknown }) | null;
+  if (!synthesis || typeof synthesis !== "object") return false;
+  const count = Number.isFinite(Number(synthesis.source_count)) ? Number(synthesis.source_count) : (look.reference_paths ?? []).length;
+  return count >= MIN_GRAPHICS;
+}
+
+/**
+ * The finish of a look-only learning: writes the look when it was judged and removes the earlier look's files. Voice,
+ * topics, performance, dates and status stay as they are, and no plan is queued.
+ */
+async function finishLook(db: Db, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
+  const judged = "look" in state;
+  const look = judged ? state.look ?? null : person.look;
+  let remade = 0;
+  if (judged) {
+    must(await db.from("tl_people").update({ look }).eq("id", person.id), "store the look");
+    const old = (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p));
+    await removeFiles(deps.storage, old, "the earlier look");
+    // Remade only when there is a style to remake in, or one to remake away from: an empty look after an empty look
+    // would buy the same unstyled image again (review, 8 Dec 2026).
+    if (base.upgrade === true && (hasStyle(look) || hasStyle(person.look))) remade = await queueRemakes(db, person, look, now);
+  }
+  // A manual read that ended meanwhile could not queue its learning (one open learning per person): go on as that learning.
+  if (person.status === "reading") {
+    const reads = must(await db.from("scheduled_jobs").select("id").eq("kind", "tl_read").in("status", ["queued", "running"]).eq("payload->>person_id", person.id).limit(1), "read the person's open read") as unknown[] | null;
+    if (!reads?.length) {
+      const { only: _only, upgrade: _upgrade, ...full } = base;
+      return next(person, full, { stage: "voice" }, now);
+    }
+  }
+  return {
+    status: "done",
+    reason: judged ? "Learned the look again." : "Kept the look: it could not be learned again.",
+    result: { look_only: true, graphics: look?.reference_paths.length ?? 0, remade },
     payload: { ...base, state: null },
   };
 }

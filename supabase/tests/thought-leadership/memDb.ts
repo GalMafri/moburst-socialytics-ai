@@ -25,7 +25,8 @@ type DbError = { message: string; code?: string };
 let seq = 0;
 const newId = () => `id-${++seq}`;
 
-const field = (r: Row, key: string): unknown => key.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Row)[k] : undefined), r);
+// "payload->>person_id" (PostgREST JSON paths) reads like "payload.person_id".
+const field = (r: Row, key: string): unknown => key.replace(/->>?/g, ".").split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Row)[k] : undefined), r);
 
 const OPEN = ["queued", "running"];
 /** What each kind's one-open-job index is on (migration 20261130090000). */

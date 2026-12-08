@@ -17,7 +17,8 @@ type Db = any;
 export const IMAGE_TIMEOUT_MS = 120_000;
 export const DEFER_MINUTES = 2;
 export const RETRY_MINUTES = 5;
-const CARRIED = ["piece_id", "person_id", "requested_by", "requested_by_staff", "scheduled", "style"] as const;
+// upgrade: true marks a remake after the person's look was learned again (learn/remake.ts, 8 Dec 2026).
+const CARRIED = ["piece_id", "person_id", "requested_by", "requested_by_staff", "scheduled", "style", "upgrade"] as const;
 /** The cost label of the call that writes an image's words. */
 export const LINE_FEATURE = "tl.image.line";
 
@@ -46,8 +47,9 @@ async function readPiece(db: Db, id: string): Promise<PieceRow | null> {
   return must(await db.from("tl_pieces").select(PIECE_COLUMNS).eq("id", id).maybeSingle(), "read the piece") as PieceRow | null;
 }
 
-async function noImage(db: Db, pieceId: string, now: Date): Promise<void> {
-  must(await db.from("tl_pieces").update({ image_source: "none", updated_at: now.toISOString() }).eq("id", pieceId).eq("image_source", "pending"), "mark the piece as having no image");
+/** Ends an image that was not made: the piece offers Upload image, or, for a remake (keep), keeps the image it had. */
+async function noImage(db: Db, pieceId: string, now: Date, keep: boolean): Promise<void> {
+  must(await db.from("tl_pieces").update({ image_source: keep ? "generated" : "none", updated_at: now.toISOString() }).eq("id", pieceId).eq("image_source", "pending"), keep ? "keep the piece's image" : "mark the piece as having no image");
 }
 
 function timedFetch(base: CallEnv["fetchImpl"], ms: number): (url: string, init: RequestInit) => Promise<Response> {
@@ -219,13 +221,23 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   const end = (status: JobOutcome["status"], reason: string, extra: Partial<JobOutcome> = {}): JobOutcome => ({ status, reason, ...extra, payload: base });
 
   const stop = await stillRunnable(db, job, {});
-  if (stop) return end("skipped", stop);
+  if (stop) {
+    // A stopped remake gives the piece back the image it had; any other stopped image is released by the stuck sweep.
+    if (payload.upgrade === true && stop !== "archived" && stop !== "client_mismatch") await noImage(db, pieceId, now, true);
+    return end("skipped", stop);
+  }
   const piece = await readPiece(db, pieceId);
   if (!piece) return end("skipped", "archived");
   if (piece.status === "drafting") {
     return { status: "queued", reason: "The piece is being drafted; its image waits.", available_at: later(now, DEFER_MINUTES), deferred: true, payload: base };
   }
   if (piece.image_source !== "pending") return end("skipped", "not_pending");
+  // A remake is only for an open piece: one approved (or moved on) meanwhile keeps its image and its approval.
+  const remakeOpen = (status: string) => status === "draft" || status === "waiting_approval";
+  if (payload.upgrade === true && !remakeOpen(piece.status)) {
+    await noImage(db, pieceId, now, true);
+    return end("skipped", "changed");
+  }
 
   const person = must(await db.from("tl_people").select("id, user_id, created_by, full_name").eq("id", piece.person_id).maybeSingle(), "read the person") as
     { id: string; user_id: string | null; created_by: string | null; full_name: string | null } | null;
@@ -233,7 +245,7 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   const requestedBy = payload.scheduled === true ? null : str(payload.requested_by);
   const user = await actingUser(db, job.client_id, [requestedBy, person.created_by]);
   if (!user) {
-    await noImage(db, pieceId, now);
+    await noImage(db, pieceId, now, payload.upgrade === true);
     console.warn(`[thought-leadership] image of ${pieceId}: nobody to act for reaches the client`);
     return end("skipped", "no_acting_user");
   }
@@ -250,7 +262,7 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
 
   const data = (res.data && typeof res.data === "object" ? res.data : {}) as { image_url?: unknown; error?: unknown; code?: unknown };
   if (data.code === REFERENCE_PIPELINE_V1) {
-    await noImage(db, pieceId, now);
+    await noImage(db, pieceId, now, payload.upgrade === true);
     console.log(`[thought-leadership] image of ${pieceId}: the client's references are from the first pipeline; Upload image is offered`);
     return end("done", `No image: ${REFERENCE_PIPELINE_V1}.`);
   }
@@ -259,13 +271,17 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
     const why = str(data.error) ?? (res.text ? res.text.slice(0, 300) : `status ${res.status}`);
     const reason = `generate-post-image gave no image: ${why}`;
     if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: base };
-    await noImage(db, pieceId, now);
+    await noImage(db, pieceId, now, payload.upgrade === true);
     console.warn(`[thought-leadership] image of ${pieceId} failed: ${reason}`);
     return end("failed", reason);
   }
 
   const fresh = await readPiece(db, pieceId);
   if (!fresh || fresh.status === "drafting" || fresh.image_source !== "pending") return end("skipped", "changed");
+  if (payload.upgrade === true && !remakeOpen(fresh.status)) {
+    await noImage(db, pieceId, now, true);
+    return end("skipped", "changed");
+  }
 
   const path = await storeImage(db, job.client_id, pieceId, image);
   const current = fresh.current_version_id

@@ -34,6 +34,18 @@ export interface PersonPhotoStyle {
   aspect?: string | null;
 }
 
+/**
+ * The version of the look learning. A person whose stored look is older is brought onto the current learning by the
+ * daily upgrade sweep (enqueue_tl_look_upgrades, called with this number), and their images are remade (8 Dec 2026).
+ */
+export const LOOK_VERSION = 2;
+
+/** The learning version a stored look came from: 1 for a look from before versions. */
+export function lookVersion(look: unknown): number {
+  const v = look && typeof look === "object" ? (look as Record<string, unknown>).version : undefined;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : 1;
+}
+
 /** The fewest of a person's own graphics that make a card style: one image is a one-off (Neria Baruch's look was one meme). */
 export const MIN_GRAPHICS = 2;
 /** The fewest of a person's own photos that make a photo style. */

@@ -37,6 +37,8 @@ export interface WriteInput {
   proof: ProofSnapshot | null;
   /** What performs in the person's posts, only when there were enough to tell (learn/performance.ts performanceStatements). */
   performance?: string[];
+  /** How the person's other drafts and posted pieces open (otherOpenings), so this one opens differently. */
+  openings?: string[];
 }
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/[ \t]+/g, " ").trim().slice(0, n) : "");
@@ -137,6 +139,34 @@ function proofLines(p: ProofSnapshot, who: string): string[] {
   return [`Proof page: ${line(p.title, 300)}${p.url ? ` (${p.url})` : ""}`, ...p.facts.map((f) => `- ${line(f.claim, 400)} Quote: "${line(f.quote, 600)}"`)];
 }
 
+/** The most other openings a writer or check is shown. */
+export const OPENINGS_CAP = 8;
+const OPENING_STATUSES = new Set(["draft", "waiting_approval", "approved", "published"]);
+
+/**
+ * How the person's other pieces open: the first line of each draft, waiting, approved or published piece of theirs
+ * other than this one, newest first, without repeats. TL02, 8 Dec 2026: each draft was written alone, and 3 of Neria
+ * Baruch's 5 drafts opened "<emoji> Hot take:", a formula none of her posts uses.
+ */
+export function otherOpenings(
+  pieces: Array<{ id: string; person_id: string; status: string; hook?: string | null; created_at?: string | null }>,
+  selfId: string,
+  personId: string,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const mine = pieces.filter((p) => p.id !== selfId && p.person_id === personId && OPENING_STATUSES.has(p.status) && p.hook?.trim())
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  for (const p of mine) {
+    const first = line(p.hook!.split("\n").find((l) => l.trim()) ?? "", 200);
+    if (!first || seen.has(first.toLowerCase())) continue;
+    seen.add(first.toLowerCase());
+    out.push(first);
+    if (out.length >= OPENINGS_CAP) break;
+  }
+  return out;
+}
+
 function context(i: WriteInput): string {
   const who = line(i.name, 120) || "this person";
   const profile = [
@@ -164,6 +194,9 @@ function context(i: WriteInput): string {
     "Never invent a figure, a result, a client or a quote. Never claim anything the material above does not support.",
     // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.
     `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts unless the piece rests on that post, and never reuse their sentences, sign-offs or closing lines.`,
+    i.openings?.length
+      ? `How ${who}'s other drafts open. Open this one differently: never with the same first words, label or formula as any of them (such as "Hot take:"):\n${source("other_openings", i.openings.map((o) => `- ${line(o, 200)}`))}`
+      : "",
   ].filter(Boolean).join("\n\n");
 }
 
@@ -250,11 +283,18 @@ function draftLines(d: Draft): string[] {
   return [`Title: ${d.title}`, "", d.hook, ...d.sections.flatMap((s) => ["", `## ${s.heading}`, s.body])];
 }
 
-export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = [], ownPosts: string[] = []): string {
+export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = [], ownPosts: string[] = [], openings: string[] = []): string {
   const kind = draft.kind === "article" ? "article" : "post";
   const performs = performanceBlock("the person", draft.kind, performance);
   // 3 Dec 2026: a draft retold the moment of one of the person's posts and reworded its line; the check now sees them.
   const posts = ownPosts.map((p) => str(p, 1200)).filter(Boolean).slice(0, CHECK_POSTS);
+  const opens = openings.map((o) => line(o, 200)).filter(Boolean).slice(0, OPENINGS_CAP);
+  const asksFresh = posts.length > 0 || opens.length > 0;
+  const freshQuestion = [
+    posts.length ? "does it avoid retelling a moment, event, story or example from the person's own posts, and avoid reusing their lines with a few words changed?" : "",
+    posts.length && proof?.kind === "own_post" ? "The draft rests on one of their posts, so building on that post's point is fine; retelling it is not." : "",
+    opens.length ? "Does it open differently from the person's other drafts, never with the same first words, label or formula?" : "",
+  ].filter(Boolean).join(" ");
   return [
     `You review a LinkedIn ${kind} drafted for a person to publish as themselves. Judge it only against the material below.`,
     SOURCE_RULE,
@@ -267,14 +307,15 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
       : "No angles have been used yet.",
     performs ? `${performs}\nWhen an answer is no, a note may also point the writer toward what does better for the person.` : "",
     posts.length ? `The person's own published posts:\n${source("own_posts", posts.map((t, n) => `Post ${n + 1}: "${t}"`))}` : "",
+    opens.length ? `How the person's other drafts open:\n${source("other_openings", opens.map((o) => `- ${o}`))}` : "",
     [
-      posts.length ? "Answer three questions:" : "Answer two questions:",
+      asksFresh ? "Answer three questions:" : "Answer two questions:",
       "- new_view: does the draft argue a view or lesson that is not one of the used angles or a close rephrasing of one?",
       "- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy, claiming only what its proof supports?",
-      ...(posts.length ? [`- fresh: does it avoid retelling a moment, event, story or example from the person's own posts, and avoid reusing their lines with a few words changed? ${proof?.kind === "own_post" ? "The draft rests on one of their posts, so building on that post's point is fine; retelling it is not." : ""}`.trim()] : []),
-      `- notes: for each no, one short sentence a writer can act on. Empty when ${posts.length ? "all are" : "both are"} yes.`,
+      ...(asksFresh ? [`- fresh: ${freshQuestion}`] : []),
+      `- notes: for each no, one short sentence a writer can act on. Empty when ${asksFresh ? "all are" : "both are"} yes.`,
     ].join("\n"),
-    posts.length ? 'Reply with JSON only: {"new_view":true,"sounds_like":true,"fresh":true,"notes":[]}' : 'Reply with JSON only: {"new_view":true,"sounds_like":true,"notes":[]}',
+    asksFresh ? 'Reply with JSON only: {"new_view":true,"sounds_like":true,"fresh":true,"notes":[]}' : 'Reply with JSON only: {"new_view":true,"sounds_like":true,"notes":[]}',
   ].filter(Boolean).join("\n\n");
 }
 

@@ -11,6 +11,7 @@ import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
 import { engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
 import { DECIDE, decideAt, lookPrompt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
+import { LOOK_VERSION, lookVersion } from "../../functions/_shared/design-prompts/personLook.ts";
 import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -25,7 +26,7 @@ function pngOf(w: number, h: number): Uint8Array {
   v.setUint32(20, h);
   return b;
 }
-const CANDIDATES = "c1/people/p1/candidates";
+const SOURCES_DIR = "c1/people/p1/sources";
 
 // ── Performance ─────────────────────────────────────────────────────────────
 
@@ -415,8 +416,8 @@ describe("runTlLearn", () => {
     expect(prompt).not.toContain("A dropped LinkedIn post");
   });
 
-  it("keeps two graphics as the person's style, drops three photos, and empties the candidates", async () => {
-    const files = [1, 2, 3, 4, 5].map((n) => `${CANDIDATES}/${n}.jpg`);
+  it("keeps two graphics as the person's style and drops three photos, leaving the sources in place", async () => {
+    const files = [1, 2, 3, 4, 5].map((n) => `${SOURCES_DIR}/${n}.jpg`);
     const m = seed({ files: [...files, "c1/people/p1/old-look.jpg"], person: { look: { synthesis: { color_usage: "Old" }, reference_paths: ["c1/people/p1/old-look.jpg"] } } });
     const { ask, calls } = fakeAsk({
       "tl.look": JSON.stringify({
@@ -429,14 +430,14 @@ describe("runTlLearn", () => {
     const content = (calls[0].body.messages as Array<{ content: Array<{ type: string }> }>)[0].content;
     expect(content.filter((b) => b.type === "image")).toHaveLength(5);
     expect(look.payload!.state).toMatchObject({ stage: "finish" });
-    expect(m.files(BUCKET).filter((f) => f.startsWith(CANDIDATES))).toEqual([]);
+    expect(m.files(BUCKET).filter((f) => f.startsWith(SOURCES_DIR))).toEqual(files);
     const done = await runTlLearn(m.db, job({ state: look.payload!.state }), deps(ask, m.db.storage));
     expect(done.status).toBe("done");
     const stored = m.rows("tl_people")[0].look as { synthesis: Record<string, unknown>; reference_paths: string[] };
     expect(stored.reference_paths).toHaveLength(2);
     for (const p of stored.reference_paths) {
       expect(p.startsWith("c1/people/p1/")).toBe(true);
-      expect(p.includes("/candidates/")).toBe(false);
+      expect(p.includes("/sources/")).toBe(false);
       expect(m.files(BUCKET)).toContain(p);
     }
     expect(stored.reference_paths.some((p) => /2\.jpg$/.test(p))).toBe(true);
@@ -447,13 +448,13 @@ describe("runTlLearn", () => {
     expect(stored).not.toHaveProperty("photo_style");
     // The earlier look's file goes once the new look replaces it.
     expect(m.files(BUCKET)).not.toContain("c1/people/p1/old-look.jpg");
-    expect(m.files(BUCKET).filter((f) => f.startsWith("c1/people/p1/"))).toHaveLength(2);
+    expect(m.files(BUCKET).filter((f) => f.startsWith("c1/people/p1/") && !f.startsWith(SOURCES_DIR))).toHaveLength(2);
   });
 
   // 6 Dec 2026, owner: people who post photos got no look; "ask if they want an ai photo in xyz style".
   it("gives a feed of only photos a photo style in the photos' own shape, and no card style", async () => {
     const m = seed();
-    for (const n of [1, 2, 3]) await m.db.storage.from(BUCKET).upload(`${CANDIDATES}/${n}.png`, pngOf(1080, 1350));
+    for (const n of [1, 2, 3]) await m.db.storage.from(BUCKET).upload(`${SOURCES_DIR}/${n}.png`, pngOf(1080, 1350));
     const photo_style = { summary: "Warm natural-light shots of building sites", setting: "Sites and offices", light_and_colour: "Golden hour", framing: "Wide", finish: "Soft grain" };
     const { ask } = fakeAsk({
       "tl.look": JSON.stringify({ images: [{ n: 1, kind: "photo" }, { n: 2, kind: "photo" }, { n: 3, kind: "photo" }], style: { color_usage: "Warm stage lighting" }, photo_style }),
@@ -464,12 +465,12 @@ describe("runTlLearn", () => {
     expect(look.reference_paths).toEqual([]);
     expect(look.photo_style).toEqual({ ...photo_style, aspect: "4:5" });
     expect(look.mix).toEqual({ graphics: 0, photos: 3, templates: 0 });
-    expect(m.files(BUCKET)).toEqual([]);
+    expect(m.files(BUCKET).every((f) => f.startsWith(SOURCES_DIR))).toBe(true);
   });
 
   // Neria Baruch's look was learned from one image, the "two buttons" meme.
   it("makes no card style from one graphic, or from templates such as a meme, and no photo style from one photo", async () => {
-    const files = [1, 2, 3, 4].map((n) => `${CANDIDATES}/${n}.jpg`);
+    const files = [1, 2, 3, 4].map((n) => `${SOURCES_DIR}/${n}.jpg`);
     const m = seed({ files });
     const { ask } = fakeAsk({
       "tl.look": JSON.stringify({
@@ -478,8 +479,9 @@ describe("runTlLearn", () => {
       }),
     });
     await runAll(m.db, job(), deps(ask, m.db.storage));
-    expect(m.rows("tl_people")[0].look).toBeNull();
-    expect(m.files(BUCKET)).toEqual([]);
+    // Learned under the current version and nothing usable found: an empty look that says so (8 Dec 2026, look upgrade).
+    expect(m.rows("tl_people")[0].look).toEqual({ version: LOOK_VERSION, synthesis: null, reference_paths: [], mix: { graphics: 1, photos: 1, templates: 2 } });
+    expect(m.files(BUCKET)).toEqual(files);
   });
 
   it("asks the model to tell the person's own graphics and photos from templates, and for a photo style without people", () => {
@@ -489,8 +491,8 @@ describe("runTlLearn", () => {
     expect(prompt).toMatch(/never (describe )?people/i);
   });
 
-  it("keeps the stored look and its files when a re-read leaves no candidates to judge", async () => {
-    const stored = { synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
+  it("keeps a current look and its files when a re-read leaves no candidates to judge", async () => {
+    const stored = { version: LOOK_VERSION, synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
     const m = seed({ files: ["c1/people/p1/look-a-2.jpg"], person: { look: stored, topics: [{ name: "Zero trust", state: "learned" }] } });
     const { ask, calls } = fakeAsk();
     await runAll(m.db, job(), deps(ask, m.db.storage));
@@ -499,8 +501,8 @@ describe("runTlLearn", () => {
     expect(m.files(BUCKET)).toContain("c1/people/p1/look-a-2.jpg");
   });
 
-  it("keeps a look kept moments ago when the look stage runs again after a crash and finds no candidates", async () => {
-    const files = [1, 2, 3].map((n) => `${CANDIDATES}/${n}.jpg`);
+  it("learns the same look again when the look stage runs again after a crash, from the sources it left in place", async () => {
+    const files = [1, 2, 3].map((n) => `${SOURCES_DIR}/${n}.jpg`);
     const m = seed({ files });
     const { ask } = fakeAsk({
       "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "photo" }, { n: 3, kind: "graphic" }], style: { color_usage: "Navy and white" } }),
@@ -509,19 +511,167 @@ describe("runTlLearn", () => {
     const kept = (first.payload!.state as { look: { reference_paths: string[] } }).look;
     // The worker never saw that outcome: the job runs the look stage again from the payload it had.
     const again = await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: ["Zero trust"] } }), deps(ask, m.db.storage));
-    expect(again.payload!.state).not.toHaveProperty("look");
-    // Finish then keeps the person's look as it is (here the graphics were uploaded but no look stored yet: nothing is wiped).
+    expect((again.payload!.state as { look: { reference_paths: string[] } }).look.reference_paths).toEqual(kept.reference_paths);
     await runTlLearn(m.db, job({ state: again.payload!.state }), deps(ask, m.db.storage));
-    expect(m.files(BUCKET)).toEqual(expect.arrayContaining(kept.reference_paths));
-    expect(m.rows("tl_people")[0].look).toBeNull();
+    expect(m.files(BUCKET)).toEqual(expect.arrayContaining([...kept.reference_paths, ...files]));
+    expect((m.rows("tl_people")[0].look as { reference_paths: string[] }).reference_paths).toEqual(kept.reference_paths);
   });
 
-  it("makes no look call when there are no candidates", async () => {
+  // 8 Dec 2026 (look upgrade): the daily sweep brings an older look onto the current learning without touching the rest.
+  it("a look-only learning changes the look and nothing else", async () => {
+    const files = [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`);
+    const kept = {
+      status: "ready", voice: { built_at: "2026-12-01T00:00:00.000Z", post_count: 9, platforms: {}, examples: {} }, topics: [{ name: "Housing", state: "learned" }],
+      performance: { statements: [], enough: false, posts: 9, built_at: "2026-12-01T00:00:00.000Z" }, angles_built_at: "2026-12-01T00:00:00.000Z", last_good_read_at: "2026-12-01T00:00:00.000Z",
+    };
+    const m = seed({ files: [...files, "c1/people/p1/look-old-1.jpg"], person: { ...kept, look: { synthesis: { color_usage: "Old", source_count: 1 }, reference_paths: ["c1/people/p1/look-old-1.jpg"] } } });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look", scheduled: true }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toEqual(["tl.look"]);
+    const person = m.rows("tl_people")[0];
+    expect(person).toMatchObject(kept);
+    expect((person.look as { version: number; reference_paths: string[] }).version).toBe(LOOK_VERSION);
+    expect((person.look as { reference_paths: string[] }).reference_paths).toHaveLength(2);
+    expect(m.files(BUCKET)).not.toContain("c1/people/p1/look-old-1.jpg");
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_plan")).toEqual([]);
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true, graphics: 2, remade: 0 } });
+  });
+
+  // A manual read that ended while the look-only learning ran could not queue its own learning (one open learning per
+  // person): this one goes on as the full learning, so the person is never left reading.
+  it("a look-only learning goes on as the full learning when a manual read ended meanwhile", async () => {
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "reading" } });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look", upgrade: true, scheduled: true }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toContain("tl.voice");
+    expect(m.rows("tl_people")[0].status).toBe("ready");
+    expect(out.at(-1)!.payload).not.toHaveProperty("only");
+  });
+
+  it("a look-only learning ends as itself while a manual read is still running, which queues its own learning", async () => {
+    const read = { id: "r1", kind: "tl_read", client_id: "c1", status: "running", payload: { person_id: "p1" } };
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "reading" }, extra: { scheduled_jobs: [read] } });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look" }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toEqual(["tl.look"]);
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true } });
+  });
+
+  it("an upgrade's look-only learning remakes the person's open app-made images in the new look", async () => {
+    const pieces = [
+      { id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: "2026-12-15" },
+      { id: "a1", person_id: "p1", client_id: "c1", status: "approved", image_source: "generated", image_path: "c1/a1.png", date_passed: false, planned_for: "2026-12-15" },
+    ];
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "ready" }, pieces });
+    const { ask } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look", upgrade: true, scheduled: true }), deps(ask, m.db.storage));
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true, remade: 1 } });
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_image").map((j) => (j.payload as { piece_id: string }).piece_id)).toEqual(["d1"]);
+  });
+
+  it("a look-only learning without upgrade remakes nothing, and a failed upgrade learning remakes nothing", async () => {
+    const pieces = [{ id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: null }];
+    const a = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "ready" }, pieces });
+    const good = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy" } }) });
+    await runAll(a.db, job({ only: "look" }), deps(good.ask, a.db.storage));
+    expect(a.rows("scheduled_jobs").filter((j) => j.kind === "tl_image")).toEqual([]);
+    const b = seed({ files: [`${SOURCES_DIR}/1.jpg`], person: { status: "ready" }, pieces });
+    await runAll(b.db, job({ only: "look", upgrade: true }), deps(fakeAsk({ "tl.look": "not json" }).ask, b.db.storage));
+    expect(b.rows("scheduled_jobs").filter((j) => j.kind === "tl_image")).toEqual([]);
+  });
+
+  // Review 8 Dec 2026: a host timeout must never wipe a learned style, nor stamp the person as upgraded.
+  it("keeps an older look, unjudged, when the kept images could not be read", async () => {
+    const stored = { synthesis: { color_usage: "Navy", source_count: 2 }, reference_paths: ["c1/people/p1/look-a-1.jpg", "c1/people/p1/look-a-2.jpg"] };
+    const pieces = [{ id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: null }];
+    const m = seed({ files: [...stored.reference_paths], person: { status: "ready", look: stored }, pieces });
+    // Sources listed but empty: every download gives nothing.
+    await m.db.storage.from(BUCKET).upload(`${SOURCES_DIR}/1.jpg`, new Uint8Array(0));
+    const { ask, calls } = fakeAsk();
+    const out = await runAll(m.db, job({ only: "look", upgrade: true }), deps(ask, m.db.storage));
+    expect(calls).toEqual([]);
+    expect(m.rows("tl_people")[0].look).toEqual(stored);
+    expect(m.files(BUCKET)).toEqual(expect.arrayContaining(stored.reference_paths));
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_image")).toEqual([]);
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true, remade: 0 } });
+  });
+
+  it("keeps an older look when the read found images but none were kept", async () => {
+    const stored = { synthesis: { color_usage: "Navy", source_count: 2 }, reference_paths: ["c1/people/p1/look-a-1.jpg"] };
+    const m = seed({ files: [...stored.reference_paths], person: { look: stored } });
+    const { ask } = fakeAsk();
+    await runAll(m.db, job({ images_found: 4 }), deps(ask, m.db.storage));
+    expect(m.rows("tl_people")[0].look).toEqual(stored);
+  });
+
+  it("remakes nothing when neither the old look nor the new one has a style", async () => {
+    const pieces = [{ id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: null }];
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "ready", look: { synthesis: { color_usage: "Meme", source_count: 1 }, reference_paths: [] } }, pieces });
+    const { ask } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "template" }, { n: 2, kind: "template" }], style: {} }) });
+    const out = await runAll(m.db, job({ only: "look", upgrade: true }), deps(ask, m.db.storage));
+    expect((m.rows("tl_people")[0].look as { version: number }).version).toBe(LOOK_VERSION);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_image")).toEqual([]);
+    expect(out.at(-1)).toMatchObject({ result: { remade: 0 } });
+  });
+
+  it("remakes when the old look had a style the new one lacks", async () => {
+    const pieces = [{ id: "d1", person_id: "p1", client_id: "c1", status: "draft", image_source: "generated", image_path: "c1/d1.png", date_passed: false, planned_for: null }];
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "ready", look: { synthesis: { color_usage: "Navy", source_count: 3 }, reference_paths: [] } }, pieces });
+    const { ask } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "template" }, { n: 2, kind: "template" }], style: {} }) });
+    const out = await runAll(m.db, job({ only: "look", upgrade: true }), deps(ask, m.db.storage));
+    expect(out.at(-1)).toMatchObject({ result: { remade: 1 } });
+  });
+
+  it("a look-only learning whose look stage fails keeps the old look", async () => {
+    const stored = { synthesis: { color_usage: "Navy", source_count: 2 }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
+    const m = seed({ files: [`${SOURCES_DIR}/1.jpg`, "c1/people/p1/look-a-2.jpg"], person: { status: "ready", look: stored } });
+    const { ask } = fakeAsk({ "tl.look": "not json" });
+    const out = await runAll(m.db, job({ only: "look" }), deps(ask, m.db.storage));
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true } });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", look: stored });
+    expect(m.files(BUCKET)).toContain("c1/people/p1/look-a-2.jpg");
+  });
+
+  it("learns from the kept sources and leaves them in place", async () => {
+    const files = [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`);
+    const m = seed({ files });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    const content = (calls.find((c) => c.feature === "tl.look")!.body.messages as Array<{ content: Array<{ type: string }> }>)[0].content;
+    expect(content.filter((b) => b.type === "image")).toHaveLength(2);
+    expect(m.files(BUCKET)).toEqual(expect.arrayContaining(files));
+    expect((m.rows("tl_people")[0].look as { reference_paths: string[] }).reference_paths).toHaveLength(2);
+  });
+
+  it("makes no look call when there are no candidates, and stores an empty look of the current version", async () => {
     const m = seed();
     const { ask, calls } = fakeAsk();
     await runAll(m.db, job(), deps(ask, m.db.storage));
     expect(calls.map((c) => c.feature)).not.toContain("tl.look");
-    expect(m.rows("tl_people")[0].look).toBeNull();
+    expect(m.rows("tl_people")[0].look).toEqual({ version: LOOK_VERSION, synthesis: null, reference_paths: [] });
+  });
+
+  it("stamps the learning's version on the look", async () => {
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`) });
+    const { ask } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect((m.rows("tl_people")[0].look as { version: number }).version).toBe(LOOK_VERSION);
+  });
+
+  it("replaces an older look with an empty one of the current version when no images are left to read", async () => {
+    const m = seed({ files: ["c1/people/p1/look-old-1.jpg"], person: { look: { synthesis: { color_usage: "Meme white", source_count: 1 }, reference_paths: ["c1/people/p1/look-old-1.jpg"] } } });
+    const { ask } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(m.rows("tl_people")[0].look).toEqual({ version: LOOK_VERSION, synthesis: null, reference_paths: [] });
+    expect(m.files(BUCKET)).not.toContain("c1/people/p1/look-old-1.jpg");
+  });
+
+  it("reads a look's version, 1 for a look from before versions", () => {
+    expect(lookVersion(null)).toBe(1);
+    expect(lookVersion({})).toBe(1);
+    expect(lookVersion({ version: 2 })).toBe(2);
+    expect(lookVersion({ version: "2" })).toBe(1);
+    expect(lookVersion({ version: 0 })).toBe(1);
   });
 
   it("tries a failed call again while attempts remain, keeping the stage", async () => {
@@ -567,7 +717,7 @@ describe("runTlLearn", () => {
 
   it("finishes the learning without a new look when the look call fails on its last attempt, keeping the stored look", async () => {
     const stored = { synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
-    const m = seed({ files: [`${CANDIDATES}/1.jpg`, "c1/people/p1/look-a-2.jpg"], person: { look: stored } });
+    const m = seed({ files: [`${SOURCES_DIR}/1.jpg`, "c1/people/p1/look-a-2.jpg"], person: { look: stored } });
     const { ask } = fakeAsk({ "tl.look": "not json" });
     const state = { stage: "look", voice: null, topics: ["Zero trust"] };
     const retry = await runTlLearn(m.db, job({ state }, { attempts: 1, max_attempts: 3 }), deps(ask, m.db.storage));
@@ -582,7 +732,7 @@ describe("runTlLearn", () => {
   });
 
   it("also finishes when the look stage throws on its last attempt", async () => {
-    const m = seed({ files: [`${CANDIDATES}/1.jpg`] });
+    const m = seed({ files: [`${SOURCES_DIR}/1.jpg`] });
     const ask = async (cost: { feature: string }) => {
       if (cost.feature === "tl.look") throw new Error("Anthropic API error 400: image too large");
       return { text: "", stopReason: "end_turn", raw: null };
@@ -593,8 +743,8 @@ describe("runTlLearn", () => {
 
   it("leaves an image over 3.5 MB out of the look call, so its base64 stays under the model's 5 MB", async () => {
     const m = seed();
-    await m.db.storage.from(BUCKET).upload(`${CANDIDATES}/1.jpg`, new Uint8Array(3.4 * 1024 * 1024).fill(0xff));
-    await m.db.storage.from(BUCKET).upload(`${CANDIDATES}/2.jpg`, new Uint8Array(3.6 * 1024 * 1024).fill(0xff));
+    await m.db.storage.from(BUCKET).upload(`${SOURCES_DIR}/1.jpg`, new Uint8Array(3.4 * 1024 * 1024).fill(0xff));
+    await m.db.storage.from(BUCKET).upload(`${SOURCES_DIR}/2.jpg`, new Uint8Array(3.6 * 1024 * 1024).fill(0xff));
     const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "photo" }], style: {} }) });
     await runTlLearn(m.db, job({ state: { stage: "look", voice: null, topics: [] } }), deps(ask, m.db.storage));
     const content = (calls[0].body.messages as Array<{ content: Array<{ type: string }> }>)[0].content;

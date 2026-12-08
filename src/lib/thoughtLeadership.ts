@@ -202,6 +202,42 @@ export function snapshotOf(piece: Pick<TlPiece, "proof_snapshot">): ProofSnapsho
   return s && typeof s === "object" && Array.isArray(s.facts) ? s : null;
 }
 
+// Words too common to tell one fact from another.
+const COMMON = new Set("that this from have with were they them their there what which when where while about after before also just been being every each other some such only very like make made more most than then into over under your will would could should".split(" "));
+// A figure: 15, 40%, 1.2x, $3m, 2,000. A lone digit (a list's "1." or "3 things") is not one.
+const FIGURE = /\d+(?:[.,]\d+)*(?:%|x\b|k\b|m\b|bn\b)?/gi;
+
+function factTokens(text: string): Set<string> {
+  const lower = text.toLowerCase();
+  const figures = (lower.match(FIGURE) ?? []).filter((f) => f.replace(/\D/g, "").length >= 2 || /[%xkmb.,]/.test(f));
+  const words = (lower.replace(FIGURE, " ").match(/\p{L}+/gu) ?? []).filter((w) => w.length >= 4 && !COMMON.has(w));
+  return new Set([...figures, ...words]);
+}
+
+/**
+ * The fact of a proof page the piece states: the one whose claim has the largest share of its words and figures in the
+ * piece (at least two, and at least 30%), its quote breaking a tie; null when the piece states none. A page's only
+ * fact is the one used. A snapshot holds every fact of the page, and the first is often about something else (TL01,
+ * 8 Dec 2026: Neria's post on Monopoly GO showed the page's first fact, about Sephora).
+ */
+export function proofFactUsed<F extends { claim?: string | null; quote?: string | null }>(facts: F[], texts: Array<string | null | undefined>): F | null {
+  if (facts.length === 1) return facts[0];
+  const piece = factTokens(texts.filter(Boolean).join(" "));
+  const hits = (t: Set<string>) => [...t].filter((w) => piece.has(w)).length;
+  let best: F | null = null;
+  let bestShare = 0;
+  let bestQuote = -1;
+  for (const f of facts) {
+    const claim = factTokens(f.claim ?? f.quote ?? "");
+    const found = hits(claim);
+    const share = claim.size ? found / claim.size : 0;
+    if (found < 2 || share < 0.3) continue;
+    const quote = hits(factTokens(f.quote ?? ""));
+    if (share > bestShare || (share === bestShare && quote > bestQuote)) { best = f; bestShare = share; bestQuote = quote; }
+  }
+  return best;
+}
+
 // ── Article text ───────────────────────────────────────────────────────────
 
 export type Inline = { text: string; href?: string };

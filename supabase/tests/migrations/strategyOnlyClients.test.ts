@@ -213,7 +213,7 @@ const as = (role: string, sees: string) => db.exec(`set test.role = '${role}'; s
 beforeEach(async () => {
   await db.exec("truncate public.clients, public.sprout_profiles, public.report_schedules, public.competitor_sets, public.rivaliq_snapshots, public.scheduled_jobs, public.calendar_plans, public.calendar_posts, public.trend_profiles, public.trend_weeks, public.report_pipeline_runs");
   await as("service_role", "");
-  await db.query("insert into public.clients (id, name, demo_job_id, social_voice) values ($1, 'Harbor Lane', null, '{\"built_at\":\"2026-11-20T08:00:00Z\"}'), ($2, 'Pine Street Labs', null, null), ($3, 'Quiet Mill', null, null), ($4, 'Demo of Harbor Lane', $5, null)", [IN, ONLY, OFF, DEMO, id(90)]);
+  await db.query("insert into public.clients (id, name, demo_job_id, social_voice) values ($1, 'Harbor Lane', null, jsonb_build_object('built_at', now())), ($2, 'Pine Street Labs', null, null), ($3, 'Quiet Mill', null, null), ($4, 'Demo of Harbor Lane', $5, null)", [IN, ONLY, OFF, DEMO, id(90)]);
   await account(IN, 101);
   await account(OFF, 301, false);
 });

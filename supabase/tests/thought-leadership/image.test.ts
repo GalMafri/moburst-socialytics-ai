@@ -336,3 +336,51 @@ describe("runTlImage", () => {
     expect(m.files(IMAGE_BUCKET)).toEqual([]);
   });
 });
+
+// 8 Dec 2026 (look upgrade): a remake after a person's look is learned again never leaves a piece without its image.
+describe("runTlImage: a remake after a look upgrade", () => {
+  const REMAKE = { scheduled: true, upgrade: true, requested_by: undefined, requested_by_staff: undefined };
+
+  it("a remake that fails keeps the image the piece had", async () => {
+    const m = seed({ piece: { image_path: "c1/old.png" } });
+    const { call } = fakeCall(() => fail(500, { error: "render failed" }));
+    const out = await runTlImage(m.db, job(REMAKE, { attempts: 3, max_attempts: 3 }), deps(call));
+    expect(out.status).toBe("failed");
+    expect(piece(m)).toMatchObject({ image_source: "generated", image_path: "c1/old.png" });
+  });
+
+  it("a remake with nobody to act for keeps the image the piece had", async () => {
+    const m = seed({ piece: { image_path: "c1/old.png" }, access: [] });
+    const { call } = fakeCall();
+    expect(await runTlImage(m.db, job(REMAKE), deps(call))).toMatchObject({ status: "skipped", reason: "no_acting_user" });
+    expect(piece(m)).toMatchObject({ image_source: "generated", image_path: "c1/old.png" });
+  });
+
+  it("a remake that is stopped (spend switched off) gives the piece its image back", async () => {
+    const m = seed({ piece: { image_path: "c1/old.png" }, spend: false });
+    const { call, calls } = fakeCall();
+    expect((await runTlImage(m.db, job(REMAKE), deps(call))).status).toBe("skipped");
+    expect(calls).toHaveLength(0);
+    expect(piece(m)).toMatchObject({ image_source: "generated", image_path: "c1/old.png" });
+  });
+
+  // Review 8 Dec 2026: an approval made while a remake ran must stand.
+  it("a remake that finds the piece approved meanwhile keeps the approval and the old image", async () => {
+    const m = seed({ piece: { status: "approved", approved_version_id: "v1", image_path: "c1/old.png" } });
+    const { call } = fakeCall();
+    const out = await runTlImage(m.db, job(REMAKE), deps(call));
+    expect(out.status).toBe("skipped");
+    expect(piece(m)).toMatchObject({ status: "approved", approved_version_id: "v1", image_source: "generated", image_path: "c1/old.png" });
+    expect(versions(m)).toHaveLength(1);
+    expect(m.files(IMAGE_BUCKET)).toEqual([]);
+  });
+
+  it("a remake of a waiting piece stays waiting", async () => {
+    const m = seed({ piece: { status: "waiting_approval", image_path: "c1/old.png" } });
+    const { call } = fakeCall();
+    const out = await runTlImage(m.db, job(REMAKE), deps(call));
+    expect(out.status).toBe("done");
+    expect(piece(m)).toMatchObject({ status: "waiting_approval", image_source: "generated" });
+    expect(piece(m).image_path).not.toBe("c1/old.png");
+  });
+});
