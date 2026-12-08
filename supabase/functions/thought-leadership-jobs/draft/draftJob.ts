@@ -290,19 +290,19 @@ class Context {
     const at = this.now.toISOString();
     const kept = p.proof_snapshot && p.proof_snapshot.kind === (p.proof_kind === "own_post" ? "own_post" : "proof") ? p.proof_snapshot : null;
     if (p.proof_kind === "proof" && p.proof_id) {
-      const row = must(await this.db.from("tl_proof").select("id, title, url, status, removed_at, facts").eq("id", p.proof_id).eq("client_id", p.client_id).maybeSingle(), "read the proof") as
-        { id: string; title: string | null; url: string | null; status: string; removed_at: string | null; facts: unknown } | null;
+      const row = must(await this.db.from("tl_proof").select("id, title, url, status, removed_at, facts, published_on").eq("id", p.proof_id).eq("client_id", p.client_id).maybeSingle(), "read the proof") as
+        { id: string; title: string | null; url: string | null; status: string; removed_at: string | null; facts: unknown; published_on?: string | null } | null;
       const facts = factsOf(row?.facts);
-      if (row && row.status === "read" && !row.removed_at && facts.length) return { kind: "proof", id: row.id, title: row.title?.trim() || row.url || "Untitled page", url: row.url, facts, taken_at: at };
+      if (row && row.status === "read" && !row.removed_at && facts.length) return { kind: "proof", id: row.id, title: row.title?.trim() || row.url || "Untitled page", url: row.url, facts, taken_at: at, published: row.published_on ?? null };
       return kept;
     }
     if (p.proof_kind === "own_post" && p.own_post_id) {
-      const row = must(await this.db.from("tl_person_posts").select("id, text, url, angle").eq("id", p.own_post_id).eq("client_id", p.client_id).maybeSingle(), "read the post") as
-        { id: string; text: string | null; url: string | null; angle: string | null } | null;
+      const row = must(await this.db.from("tl_person_posts").select("id, text, url, angle, published_at").eq("id", p.own_post_id).eq("client_id", p.client_id).maybeSingle(), "read the post") as
+        { id: string; text: string | null; url: string | null; angle: string | null; published_at?: string | null } | null;
       const text = row?.text?.trim() ?? "";
       if (row && text) {
         const title = row.angle?.trim() || text.replace(/\s+/g, " ").slice(0, 120);
-        return { kind: "own_post", id: row.id, title, url: row.url, facts: [{ claim: row.angle?.trim() ?? "", quote: text.slice(0, 3000) }], taken_at: at };
+        return { kind: "own_post", id: row.id, title, url: row.url, facts: [{ claim: row.angle?.trim() ?? "", quote: text.slice(0, 3000) }], taken_at: at, published: row.published_at ?? null };
       }
       return kept;
     }
