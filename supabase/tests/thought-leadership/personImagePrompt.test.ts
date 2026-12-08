@@ -125,7 +125,7 @@ describe("the words in the image", () => {
 describe("the frame fits the kind", () => {
   it("a post is a 16:9 feed image", () => {
     const out = buildPersonImagePrompt({ ...base, synthesis: GILAD });
-    expect(out).toContain("16:9 frame");
+    expect(out).toContain("16:9 picture");
     expect(out).toMatch(/LinkedIn post/);
     expect(out).not.toMatch(/thumbnail/);
   });
