@@ -14,6 +14,7 @@ import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/type
 import { queueJob, releaseReading, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { PersonPost } from "../reader.ts";
+import { SOURCES } from "../readJob.ts";
 import { engagement, performanceOf } from "./performance.ts";
 import {
   anglesPrompt, type LearnPost, lookPrompt, mergeTopics, parseAngles, parseLook, parseTopics, parseVoice, PLATFORM, prefPrompt, provisionalVoicePrompt, readableOps, type Signal,
@@ -280,8 +281,7 @@ async function removeFiles(storage: Storage, paths: string[], what: string): Pro
 }
 
 async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
-  const folder = `${person.client_id}/people/${person.id}/candidates`;
-  const candidates = await listFiles(deps.storage, folder);
+  const candidates = await listFiles(deps.storage, SOURCES(person.client_id, person.id));
   const images: Array<{ path: string; bytes: Uint8Array }> = [];
   let total = 0;
   for (const path of candidates) {
@@ -297,7 +297,6 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     }
   }
   if (!images.length) {
-    await removeFiles(deps.storage, candidates, "candidates");
     // A look from an older learning is replaced by an empty one of this version, so the upgrade sweep does not read the
     // person again every day; a current look is kept as it is.
     if (lookVersion(person.look) < LOOK_VERSION) return next(person, base, { ...state, stage: "finish", look: { version: LOOK_VERSION, synthesis: null, reference_paths: [] } }, now);
@@ -326,7 +325,6 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     if (error) throw new Error(`Could not keep the graphic ${g.path}: ${error.message}`);
     kept.push(to);
   }
-  await removeFiles(deps.storage, candidates, "candidates");
   // Always a look of this version, empty when nothing made a style, so the upgrade sweep knows this person was learned.
   const look: PersonLook = {
     version: LOOK_VERSION,

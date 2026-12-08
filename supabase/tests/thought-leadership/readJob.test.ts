@@ -19,7 +19,7 @@ import {
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
 const BUCKET = "design-references";
-const FOLDER = "c1/people/p1/candidates";
+const FOLDER = "c1/people/p1/sources";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]);
 
@@ -246,7 +246,7 @@ describe("runTlRead: start then look", () => {
 describe("runTlRead: a read that succeeds", () => {
   const LICDN = (n: number, ext = "jpg") => `https://media.licdn.com/dms/image/${n}.${ext}`;
 
-  it("stores the posts, copies only LinkedIn-hosted images as candidates, queues tl_learn and leaves the person reading", async () => {
+  it("stores the posts, copies only LinkedIn-hosted images to the sources, queues tl_learn and leaves the person reading", async () => {
     const m = setup({ files: [`${FOLDER}/old.jpg`, "c1/people/p1/kept.png"] });
     const { client: apify } = fakeApify([{
       status: "SUCCEEDED", usd: 0.18, items: [
@@ -268,7 +268,8 @@ describe("runTlRead: a read that succeeds", () => {
       person_id: "p1", client_id: "c1", published_at: "2026-11-20T10:00:00.000Z", text: "Post 7001", format: "image", reactions: 10, comments: 2, reposts: 1,
     });
     expect(fetched).toEqual([LICDN(1), LICDN(2, "png")]);
-    expect(m.files(BUCKET)).toEqual(["c1/people/p1/candidates/1.jpg", "c1/people/p1/candidates/2.png", "c1/people/p1/kept.png"]);
+    // The post images are kept in the person's sources folder for later learning, replacing the last read's (8 Dec 2026).
+    expect(m.files(BUCKET)).toEqual(["c1/people/p1/kept.png", "c1/people/p1/sources/1.jpg", "c1/people/p1/sources/2.png"]);
 
     const learn = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn");
     expect(learn).toEqual([expect.objectContaining({ client_id: "c1", status: "queued", payload: { person_id: "p1", requested_by: "u1", requested_by_staff: true } })]);

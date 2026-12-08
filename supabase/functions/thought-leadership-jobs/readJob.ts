@@ -19,6 +19,11 @@ export const LOOK_AGAIN_MINUTES = 3;
 export const GIVE_UP_MINUTES = 60;
 export const RUN_RETRIES = 2;
 export const MAX_LOOK_IMAGES = 8;
+/**
+ * Where a read keeps a person's post images (bucket design-references), replaced by each read. The learning reads them and
+ * leaves them, so a later look-only learning (the upgrade sweep) needs no paid read (8 Dec 2026).
+ */
+export const SOURCES = (clientId: string, personId: string) => `${clientId}/people/${personId}/sources`;
 
 const BUCKET = "design-references";
 /** Where the screens show images from (useThoughtLeadership.ts tlImageUrl). */
@@ -226,7 +231,7 @@ export function candidates(posts: PersonPost[]): string[] {
 }
 
 async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlReadDeps, base: Record<string, unknown>, state: TlReadState, now: Date): Promise<JobOutcome> {
-  const folder = `${job.client_id}/people/${person.id}/candidates`;
+  const folder = SOURCES(job.client_id, person.id);
   await clearFolder(deps.storage, folder);
   const urls = (state.images ?? []).filter(isLinkedInMediaUrl).slice(0, MAX_LOOK_IMAGES);
   const copied = await Promise.all(urls.map((url, i) => copyImage(deps, url, `${folder}/${i + 1}`)));
@@ -284,7 +289,7 @@ async function clearFolder(storage: Storage, folder: string): Promise<void> {
     const removed = await storage.from(BUCKET).remove(paths);
     if (removed.error) throw new Error(removed.error.message);
   } catch (e) {
-    console.warn(`[thought-leadership] candidates in ${folder} not cleared:`, e instanceof Error ? e.message : String(e));
+    console.warn(`[thought-leadership] images in ${folder} not cleared:`, e instanceof Error ? e.message : String(e));
   }
 }
 
