@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, otherOpenings, parseCheck } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, FORMULA_RULE, ownPostRule, otherOpenings, parseCheck, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -779,6 +779,52 @@ describe("runTlDraft", () => {
     const next = await runTlDraft(m.db, j, deps(ask));
     expect(next).toMatchObject({ status: "skipped", reason: "claimed", payload: { piece_id: "piece-1", person_id: "p1" } });
     expect(calls).toHaveLength(0);
+  });
+});
+
+// ── The writer and the check judge by one wording (8 Dec 2026, root cause) ──
+// 15 of Jonathan Wolf's last 22 own-post drafts failed the first check and needed a paid rewrite; the 17 and 24 Dec drafts
+// failed it twice. The writer and the check were given different rules: the writer might retell the post a piece rests on,
+// the check said no; the writer was told only not to open with another draft's formula, the check flagged it anywhere;
+// the writer had "never claim anything the material does not support", the check judged claims about the company strictly.
+// And the check's rewrite was never told the word-for-word copy the code had already found.
+
+describe("the writer and the check share one wording", () => {
+  it("gives both the same rule for what may be stated as fact", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toContain(supportRule("Dana Levi"));
+    expect(calls[1].prompt).toContain(supportRule("the person"));
+  });
+
+  it("tells the writer of a piece resting on the person's post to build on its point, never retell it or reuse its lines", async () => {
+    const m = seed({ piece: { proof_kind: "own_post", proof_id: null, own_post_id: "post-1" } });
+    const { ask, calls } = fakeAsk([post("From 5 to 50.", "When we grew to 50 people, my job changed."), PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toContain(ownPostRule("Dana Levi"));
+    expect(calls[0].prompt).not.toMatch(/unless the piece rests on that post/);
+    expect(calls[1].prompt).toContain(ownPostRule("the person"));
+  });
+
+  it("tells both never to reuse another draft's formula anywhere in the piece", async () => {
+    const m = seed({ pieces: [{ id: "piece-3", person_id: "p1", client_id: "c1", kind: "post", status: "draft", angle: "y", hook: "A rendering can't tell you what a resident needs.", body: "x", hashtags: [], created_at: daysAgo(2) }] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    for (const c of calls) expect(c.prompt).toContain(FORMULA_RULE);
+  });
+
+  it("hands the check's rewrite the word-for-word copy the code found, with the check's notes", async () => {
+    const signature = "the interns who come to Wendover and ask how they can contribute often grow into our best people";
+    const m = seed({ posts: [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: "https://linkedin.test/1", text: `Great talk. ${signature}.`, angle: "a", topic: "t" }] });
+    const lifted = post("Start with residents.", `Time on site teaches what a pro forma cannot. ${signature}.`);
+    const { ask, calls } = fakeAsk([lifted, lifted, fail("Copies their post"), GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.post, DRAFT_FEATURES.check, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    expect(calls[3].prompt).toContain("Copies their post");
+    const asked = calls[3].prompt.slice(calls[3].prompt.indexOf("Rewrite it to fix these problems"));
+    expect(asked).toMatch(/reuses wording word for word: "[^"]*often grow into our best people/);
+    expect(piece(m).body).toBe(JSON.parse(GOOD_POST).body);
   });
 });
 

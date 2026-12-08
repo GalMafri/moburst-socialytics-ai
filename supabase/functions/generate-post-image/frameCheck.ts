@@ -80,3 +80,90 @@ export async function refillFramed(a: {
   }
   return { image: a.image, framed: true, retried: false, reason: verdict.reason };
 }
+
+// ── A flat surround, found in the pixels (8 Dec 2026, root cause) ──
+//
+// Two of the three framed photos (31 Dec and 5 Jan) were a full-bleed photo with a flat white surround on all four
+// sides. That kind needs no paid look and no second image: it is found here and cut off, and the photo is cropped back to
+// its own shape. The paid look stays for what pixels cannot find (a drawn panel set inside the scene).
+
+export interface Pixels {
+  width: number;
+  height: number;
+  /** RGBA, 4 bytes a pixel, rows top to bottom. */
+  data: Uint8Array | Uint8ClampedArray;
+}
+
+export interface Surround {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/** How far a pixel may be from the surround's colour (summed over R, G and B). JPEG-like noise stays well under it. */
+const SURROUND_TOLERANCE = 36;
+/** The share of a line's pixels that must be the surround's colour. */
+const SURROUND_SHARE = 0.98;
+/** A surround is at most this share of a side; more than that is the picture. */
+const SURROUND_MAX = 0.2;
+
+function colourAt(p: Pixels, x: number, y: number): [number, number, number] {
+  const i = (y * p.width + x) * 4;
+  return [p.data[i], p.data[i + 1], p.data[i + 2]];
+}
+
+const near = (a: [number, number, number], b: [number, number, number]) =>
+  Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) <= SURROUND_TOLERANCE;
+
+/** How many lines in from one side are the colour `c`, up to `max`. */
+function bandDepth(p: Pixels, c: [number, number, number], side: keyof Surround, max: number): number {
+  const across = side === "top" || side === "bottom" ? p.width : p.height;
+  const step = Math.max(1, Math.floor(across / 400));
+  for (let d = 0; d < max; d++) {
+    let hit = 0;
+    let seen = 0;
+    for (let k = 0; k < across; k += step) {
+      const [x, y] = side === "top" ? [k, d] : side === "bottom" ? [k, p.height - 1 - d] : side === "left" ? [d, k] : [p.width - 1 - d, k];
+      seen++;
+      if (near(colourAt(p, x, y), c)) hit++;
+    }
+    if (hit / seen < SURROUND_SHARE) return d;
+  }
+  return max;
+}
+
+/** The flat surround on all four sides of a picture, or null when any side reaches the edge. */
+export function surroundOf(p: Pixels): Surround | null {
+  if (p.width < 16 || p.height < 16) return null;
+  const c = colourAt(p, 0, 0);
+  const corners = [colourAt(p, p.width - 1, 0), colourAt(p, 0, p.height - 1), colourAt(p, p.width - 1, p.height - 1)];
+  if (!corners.every((k) => near(k, c))) return null;
+  const maxV = Math.floor(p.height * SURROUND_MAX);
+  const maxH = Math.floor(p.width * SURROUND_MAX);
+  const s: Surround = {
+    top: bandDepth(p, c, "top", maxV + 1),
+    right: bandDepth(p, c, "right", maxH + 1),
+    bottom: bandDepth(p, c, "bottom", maxV + 1),
+    left: bandDepth(p, c, "left", maxH + 1),
+  };
+  const minV = Math.max(2, Math.round(p.height * 0.005));
+  const minH = Math.max(2, Math.round(p.width * 0.005));
+  if (s.top < minV || s.bottom < minV || s.left < minH || s.right < minH) return null;
+  if (s.top > maxV || s.bottom > maxV || s.left > maxH || s.right > maxH) return null;
+  return s;
+}
+
+/** The largest centred part inside the surround with the picture's own shape: what is kept and scaled back to full size. */
+export function fillCrop(width: number, height: number, s: Surround): { x: number; y: number; width: number; height: number } {
+  const innerW = width - s.left - s.right;
+  const innerH = height - s.top - s.bottom;
+  const ratio = width / height;
+  let w = innerW;
+  let h = Math.floor(w / ratio);
+  if (h > innerH) {
+    h = innerH;
+    w = Math.floor(h * ratio);
+  }
+  return { x: s.left + Math.floor((innerW - w) / 2), y: s.top + Math.floor((innerH - h) / 2), width: w, height: h };
+}
