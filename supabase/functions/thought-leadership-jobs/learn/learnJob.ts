@@ -37,7 +37,8 @@ const FIELD_DAYS = 60;
 const FIELD_POSTS = 12;
 const ANGLES_IN_TOPICS = 60;
 const MAX_SIGNALS = 30;
-const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
+// only: "look" learns the look alone; upgrade: true (the look upgrade sweep) also remakes the person's images (8 Dec 2026).
+const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade"] as const;
 
 export type Ask = (cost: CostContext, body: Record<string, unknown>) => Promise<AnthropicResult>;
 
@@ -108,7 +109,7 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
   const base = carried(payload, CARRIED);
   const now = deps.now();
   if (typeof payload.person_id !== "string" || !payload.person_id) return { status: "failed", reason: "The job names no person." };
-  const state: TlLearnState = (payload.state as TlLearnState | null) ?? { stage: "voice" };
+  const state: TlLearnState = (payload.state as TlLearnState | null) ?? { stage: payload.only === "look" ? "look" : "voice" };
 
   const stop = await stillRunnable(db, job, {});
   if (stop) {
@@ -337,6 +338,7 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
 }
 
 async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
+  if (base.only === "look") return await finishLook(db, deps, person, base, state, now);
   const rows = await personPosts(db, person.id);
   const perf = performanceOf(performancePosts(rows), now);
   const at = now.toISOString();
@@ -366,6 +368,35 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
     status: "done",
     reason: `Learned from ${rows.length} posts.`,
     result: { posts: rows.length, voice: !!state.voice, provisional_voice: state.voice?.provisional === true, topics: topics.filter((t) => t.state !== "dropped").length, graphics: look?.reference_paths.length ?? 0, statements: perf.statements.length, plan_queued: planQueued },
+    payload: { ...base, state: null },
+  };
+}
+
+/**
+ * The finish of a look-only learning: writes the look when it was judged and removes the earlier look's files. Voice,
+ * topics, performance, dates and status stay as they are, and no plan is queued.
+ */
+async function finishLook(db: Db, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, state: TlLearnState, now: Date): Promise<JobOutcome> {
+  const judged = "look" in state;
+  const look = judged ? state.look ?? null : person.look;
+  let remade = 0;
+  if (judged) {
+    must(await db.from("tl_people").update({ look }).eq("id", person.id), "store the look");
+    const old = (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p));
+    await removeFiles(deps.storage, old, "the earlier look");
+  }
+  // A manual read that ended meanwhile could not queue its learning (one open learning per person): go on as that learning.
+  if (person.status === "reading") {
+    const reads = must(await db.from("scheduled_jobs").select("id").eq("kind", "tl_read").in("status", ["queued", "running"]).eq("payload->>person_id", person.id).limit(1), "read the person's open read") as unknown[] | null;
+    if (!reads?.length) {
+      const { only: _only, upgrade: _upgrade, ...full } = base;
+      return next(person, full, { stage: "voice" }, now);
+    }
+  }
+  return {
+    status: "done",
+    reason: judged ? "Learned the look again." : "Kept the look: it could not be learned again.",
+    result: { look_only: true, graphics: look?.reference_paths.length ?? 0, remade },
     payload: { ...base, state: null },
   };
 }

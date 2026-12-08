@@ -32,7 +32,8 @@ const DAY = 86_400_000;
 const TEXT_CHARS = 5000;
 const MAX_ITEMS = 2000;
 const CHUNK = 200;
-const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
+// only: "look" and upgrade: true come from the look upgrade sweep and pass on to the learning (8 Dec 2026).
+const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade"] as const;
 
 export interface RunRecord {
   actor: string;
@@ -240,7 +241,7 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
   const photo = state.photo && isLinkedInMediaUrl(state.photo) && !isUploadedPhoto(person.photo_path) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
 
   const learnPayload: Record<string, unknown> = { person_id: person.id };
-  for (const k of ["requested_by", "requested_by_staff", "scheduled"] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
+  for (const k of ["requested_by", "requested_by_staff", "scheduled", "only", "upgrade"] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
   const learn = await queueJob(db, "tl_learn", job.client_id, learnPayload, now);
 
   await finishRead(db, state.read_id, { status: "done", runs: state.runs }, now);

@@ -409,6 +409,14 @@ describe("runTlRead: a read that succeeds", () => {
     expect(m.rows("tl_people")[0]).toMatchObject({ status: "reading", last_good_read_at: at(2).toISOString() });
   });
 
+  it("a look-only read passes only and upgrade to the learning it queues", async () => {
+    const m = setup();
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage, { person_id: "p1", only: "look", upgrade: true, scheduled: true });
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).toEqual({ person_id: "p1", scheduled: true, only: "look", upgrade: true });
+  });
+
   it("copies the scheduled flag to tl_learn", async () => {
     const m = setup();
     const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [] }]);

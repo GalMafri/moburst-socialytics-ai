@@ -517,6 +517,56 @@ describe("runTlLearn", () => {
     expect((m.rows("tl_people")[0].look as { reference_paths: string[] }).reference_paths).toEqual(kept.reference_paths);
   });
 
+  // 8 Dec 2026 (look upgrade): the daily sweep brings an older look onto the current learning without touching the rest.
+  it("a look-only learning changes the look and nothing else", async () => {
+    const files = [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`);
+    const kept = {
+      status: "ready", voice: { built_at: "2026-12-01T00:00:00.000Z", post_count: 9, platforms: {}, examples: {} }, topics: [{ name: "Housing", state: "learned" }],
+      performance: { statements: [], enough: false, posts: 9, built_at: "2026-12-01T00:00:00.000Z" }, angles_built_at: "2026-12-01T00:00:00.000Z", last_good_read_at: "2026-12-01T00:00:00.000Z",
+    };
+    const m = seed({ files: [...files, "c1/people/p1/look-old-1.jpg"], person: { ...kept, look: { synthesis: { color_usage: "Old", source_count: 1 }, reference_paths: ["c1/people/p1/look-old-1.jpg"] } } });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look", scheduled: true }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toEqual(["tl.look"]);
+    const person = m.rows("tl_people")[0];
+    expect(person).toMatchObject(kept);
+    expect((person.look as { version: number; reference_paths: string[] }).version).toBe(LOOK_VERSION);
+    expect((person.look as { reference_paths: string[] }).reference_paths).toHaveLength(2);
+    expect(m.files(BUCKET)).not.toContain("c1/people/p1/look-old-1.jpg");
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_plan")).toEqual([]);
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true, graphics: 2, remade: 0 } });
+  });
+
+  // A manual read that ended while the look-only learning ran could not queue its own learning (one open learning per
+  // person): this one goes on as the full learning, so the person is never left reading.
+  it("a look-only learning goes on as the full learning when a manual read ended meanwhile", async () => {
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "reading" } });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look", upgrade: true, scheduled: true }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toContain("tl.voice");
+    expect(m.rows("tl_people")[0].status).toBe("ready");
+    expect(out.at(-1)!.payload).not.toHaveProperty("only");
+  });
+
+  it("a look-only learning ends as itself while a manual read is still running, which queues its own learning", async () => {
+    const read = { id: "r1", kind: "tl_read", client_id: "c1", status: "running", payload: { person_id: "p1" } };
+    const m = seed({ files: [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`), person: { status: "reading" }, extra: { scheduled_jobs: [read] } });
+    const { ask, calls } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    const out = await runAll(m.db, job({ only: "look" }), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toEqual(["tl.look"]);
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true } });
+  });
+
+  it("a look-only learning whose look stage fails keeps the old look", async () => {
+    const stored = { synthesis: { color_usage: "Navy", source_count: 2 }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
+    const m = seed({ files: [`${SOURCES_DIR}/1.jpg`, "c1/people/p1/look-a-2.jpg"], person: { status: "ready", look: stored } });
+    const { ask } = fakeAsk({ "tl.look": "not json" });
+    const out = await runAll(m.db, job({ only: "look" }), deps(ask, m.db.storage));
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { look_only: true } });
+    expect(m.rows("tl_people")[0]).toMatchObject({ status: "ready", look: stored });
+    expect(m.files(BUCKET)).toContain("c1/people/p1/look-a-2.jpg");
+  });
+
   it("learns from the kept sources and leaves them in place", async () => {
     const files = [1, 2].map((n) => `${SOURCES_DIR}/${n}.jpg`);
     const m = seed({ files });
