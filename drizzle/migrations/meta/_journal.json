@@ -302,6 +302,13 @@
       "when": 1796751284364,
       "tag": "0042_tl_company_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796752558436,
+      "tag": "0043_drop_missing_public_profiles",
+      "breakpoints": true
     }
   ]
 }
