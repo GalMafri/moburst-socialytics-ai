@@ -493,6 +493,25 @@ async function planStopped(admin: Db, planId: string): Promise<boolean> {
 
 const STOPPED: WeekJobOutcome = { status: "skipped", reason: "A person stopped this week's plan." };
 
+/** What a week could be planned from; none of it means the planner has nothing to write about. */
+export interface PlanMaterial { brand: unknown; pillars: number; strategy: unknown; competitiveBrief: unknown; evidence: number; own: number; recent: number }
+
+const filled = (v: unknown): boolean => {
+  if (v == null) return false;
+  if (typeof v === "string") return v.trim().length > 0;
+  if (Array.isArray(v)) return v.some(filled);
+  if (typeof v === "object") return Object.values(v as Record<string, unknown>).some(filled);
+  return true;
+};
+
+/** True when the client gives the planner nothing at all: no brand, pillars, strategy, competitive brief, evidence, own posts or calendar posts. */
+export function nothingToPlanFrom(m: PlanMaterial): boolean {
+  return !filled(m.brand) && !m.pillars && !filled(m.strategy) && !filled(m.competitiveBrief) && !m.evidence && !m.own && !m.recent;
+}
+
+/** What the plan says when there is nothing to plan from. */
+export const nothingToPlanReason = (name: string) => `${name.trim() || "This client"} has nothing to plan from yet. Add its website or content pillars in Setup, then plan the week again.`;
+
 /** The client's voice profile is being learned: plans and revisions wait for it. */
 async function voicePending(admin: Db, clientId: string): Promise<boolean> {
   const { count, error } = await admin.from("scheduled_jobs").select("id", { count: "exact", head: true })
@@ -745,6 +764,14 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
       hashtags: gathered.hashtags,
       strategy: await clientStrategy(admin, client.id),
     };
+    // A client with nothing to plan from (no brand, pillars, strategy, posts or evidence: Faranak, 8 Dec 2026, set up
+    // with a name only) gets no model call: the planner's reply has no posts in it, and the week was asked again four
+    // times a day. The plan says what is missing; Plan the week starts it again once Setup has it.
+    if (nothingToPlanFrom({ brand: client.brand_identity, pillars: ctx.pillars.length, strategy: ctx.strategy, competitiveBrief: ctx.competitiveBrief, evidence: items.length, own: gathered.own.length, recent: recent.length + existing.length })) {
+      const reason = nothingToPlanReason(String(client.name));
+      await must(admin.from("calendar_plans").update({ status: "failed", error: reason, claimed_at: null, updated_at: now.toISOString() }).eq("id", plan.id).neq("status", "canceled"), "Could not close the week");
+      return { status: "skipped", reason };
+    }
     // Display names the client's Sprout account lists with decorations are written plainly in what is saved.
     const { names } = await accountsFacts(admin, client.id);
     // Every post is checked before it is saved: against the outside posts of the week, and against what is the client's own.
