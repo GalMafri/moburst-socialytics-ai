@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, FORMULA_RULE, ownPostRule, otherOpenings, parseCheck, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -860,3 +860,23 @@ describe("the draft is measured against the person's own posts", () => {
   });
 });
 
+
+// 8 Dec 2026: two of Jonathan Wolf's drafts carried an em dash; every other writer in the app forbids them.
+describe("a draft never carries an em or en dash", () => {
+  const D = "\u2014", N = "\u2013";
+  it("the writer is told so", () => {
+    const p = postPrompt({ name: "Jo", headline: null, role: null, company: null, voiceBlock: "", kind: "post", topic: "t", angle: "a", whyNow: null, proof: null });
+    expect(p).toContain(NO_DASH_RULE);
+  });
+  it("a post comes back without them, its line breaks kept", () => {
+    const d = parsePost(JSON.stringify({ hook: `Renters ${D} and that tells us where to build.`, body: `Line one ${D} and more.\n\nRents rose 3${N}5 percent.\n${D} Jo`, hashtags: [] }))!;
+    expect(d.hook).toBe("Renters, and that tells us where to build.");
+    expect(d.body).toBe("Line one, and more.\n\nRents rose 3 to 5 percent.\nJo");
+  });
+  it("an article and its plan come back without them", () => {
+    const a = parseArticle(JSON.stringify({ title: `Time ${D} the real rent`, intro: `We measure rent ${D} wrongly.`, sections: [{ heading: `Why ${N} now?`, body: `Because ${D} time.` }] }))!;
+    expect(JSON.stringify(a)).not.toMatch(/[\u2013\u2014]/);
+    const o = parseOutline(JSON.stringify({ title: `A ${D} b`, claim: `C ${D} d.`, headings: [`E ${D} f?`] }))!;
+    expect(JSON.stringify(o)).not.toMatch(/[\u2013\u2014]/);
+  });
+});

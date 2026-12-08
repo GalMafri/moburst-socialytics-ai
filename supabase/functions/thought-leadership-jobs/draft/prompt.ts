@@ -1,6 +1,7 @@
 // The post, article and check prompts and their parsers.
 
 import { jsonObject } from "../util.ts";
+import { withoutDashes } from "../../_shared/trends/text.ts";
 import { type LengthBand, lengthBandOf, readStatement, type StatementRead } from "../learn/performance.ts";
 
 export const SEO_TITLE_MAX = 60;
@@ -43,6 +44,13 @@ export interface WriteInput {
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/[ \t]+/g, " ").trim().slice(0, n) : "");
 const line = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, n) : "");
+
+/** Every writer in the app keeps to this (the social and competitive prompts, the trend themes). */
+export const NO_DASH_RULE = "Never use an em dash or an en dash.";
+/** What the writer sent, with no em or en dash, cleaned line by line so the line breaks stay. */
+const plain = (s: string) => s.split("\n").map((l) => (l.trim() ? withoutDashes(l) : "")).join("\n");
+const strOut = (x: unknown, n: number) => plain(str(x, n));
+const lineOut = (x: unknown, n: number) => withoutDashes(line(x, n));
 
 const SOURCE = "source_material";
 const inert = (s: string) => s.replace(/<\/?\s*source_material[^>]*>/gi, " ");
@@ -208,6 +216,7 @@ function context(i: WriteInput): string {
     i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "Nothing makes this piece timely: never open on or mention the time of year, a holiday or the season.",
     proof,
     `Never invent a figure, a result, a client or a quote. ${supportRule(who)}`,
+    NO_DASH_RULE,
     // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.
     `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts, and never reuse their sentences, sign-offs or closing lines.`,
     i.openings?.length
@@ -358,34 +367,34 @@ function hashtagsOf(v: unknown): string[] {
 
 export function parsePost(text: string): PostDraft | null {
   const data = jsonObject(text);
-  const body = str(data?.body, 6000);
+  const body = strOut(data?.body, 6000);
   if (!body) return null;
-  return { kind: "post", hook: line(data?.hook, 400), body, hashtags: hashtagsOf(data?.hashtags) };
+  return { kind: "post", hook: lineOut(data?.hook, 400), body, hashtags: hashtagsOf(data?.hashtags) };
 }
 
 export function parseOutline(text: string): ArticleOutline | null {
   const data = jsonObject(text);
-  const title = line(data?.title, 200);
-  const headings = (Array.isArray(data?.headings) ? data!.headings : []).map((h) => line(h, 200)).filter(Boolean).slice(0, MAX_HEADINGS);
+  const title = lineOut(data?.title, 200);
+  const headings = (Array.isArray(data?.headings) ? data!.headings : []).map((h) => lineOut(h, 200)).filter(Boolean).slice(0, MAX_HEADINGS);
   if (!title || !headings.length) return null;
-  return { title, seo_title: line(data?.seo_title, 300) || title, seo_description: line(data?.seo_description, 600), claim: line(data?.claim, 600), headings };
+  return { title, seo_title: lineOut(data?.seo_title, 300) || title, seo_description: lineOut(data?.seo_description, 600), claim: lineOut(data?.claim, 600), headings };
 }
 
 function sectionsOf(v: unknown, closing: unknown): Section[] | null {
   const sections = (Array.isArray(v) ? v : []).flatMap((s) => {
-    const heading = line((s as Section | null)?.heading, 200);
-    const body = str((s as Section | null)?.body, 8000);
+    const heading = lineOut((s as Section | null)?.heading, 200);
+    const body = strOut((s as Section | null)?.body, 8000);
     return heading && body ? [{ heading, body }] : [];
   });
   if (!sections.length) return null;
-  const end = str(closing, 600);
+  const end = strOut(closing, 600);
   if (end) sections[sections.length - 1] = { ...sections[sections.length - 1], body: `${sections[sections.length - 1].body}\n\n${end}` };
   return sections;
 }
 
 export function parseSections(text: string, o: ArticleOutline): ArticleDraft | null {
   const data = jsonObject(text);
-  const hook = str(data?.intro ?? data?.hook, 3000);
+  const hook = strOut(data?.intro ?? data?.hook, 3000);
   const sections = sectionsOf(data?.sections, data?.closing);
   if (!hook || !sections) return null;
   return { kind: "article", title: o.title, seo_title: o.seo_title, seo_description: o.seo_description, hook, sections };
@@ -393,9 +402,9 @@ export function parseSections(text: string, o: ArticleOutline): ArticleDraft | n
 
 export function parseArticle(text: string): ArticleDraft | null {
   const data = jsonObject(text);
-  const title = line(data?.title, 200);
-  const hook = str(data?.intro ?? data?.hook, 3000);
+  const title = lineOut(data?.title, 200);
+  const hook = strOut(data?.intro ?? data?.hook, 3000);
   const sections = sectionsOf(data?.sections, data?.closing);
   if (!title || !hook || !sections) return null;
-  return { kind: "article", title, seo_title: line(data?.seo_title, 300) || title, seo_description: line(data?.seo_description, 600), hook, sections };
+  return { kind: "article", title, seo_title: lineOut(data?.seo_title, 300) || title, seo_description: lineOut(data?.seo_description, 600), hook, sections };
 }
