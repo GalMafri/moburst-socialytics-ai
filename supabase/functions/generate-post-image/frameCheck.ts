@@ -30,6 +30,43 @@ export const REFILL =
  */
 export const FRAME_RETRY_BEFORE_MS = 60_000;
 
+/**
+ * The request answers by this time from its start. The tl_image job gives up at 120 s and asks again 5 minutes later, so
+ * a render still going then is paid for twice. An image already paid for is returned rather than lost.
+ */
+export const ANSWER_BY_MS = 100_000;
+
+/** The result of `work`, or null when it has not finished within `ms` (what it makes after that is left to finish unused). */
+export async function withinTime<T>(work: () => Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), Math.max(0, ms)); });
+  try {
+    return await Promise.race([work().catch((e) => { throw e; }), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Anthropic refuses an image over 5 MB; the base64 body counts. Kept under it with room for the request. */
+export const FRAME_CHECK_MAX_B64 = 4_800_000;
+
+/**
+ * The copy of the image the check looks at. A full-size photo (about 260 of 600 recent ones are over the limit once
+ * encoded) is sent as a smaller copy made by `shrink` (the storage service's resizer, no decode in the function).
+ * If that fails, the image goes as it is, as before, and the reason is logged.
+ */
+export async function copyForCheck(image: Rendered, shrink: (image: Rendered) => Promise<Rendered>): Promise<Rendered> {
+  if (image.b64.length <= FRAME_CHECK_MAX_B64) return image;
+  try {
+    const small = await shrink(image);
+    if (small?.b64 && small.b64.length <= FRAME_CHECK_MAX_B64) return small;
+    console.warn("[generate-post-image] frame check: the smaller copy is still over the limit");
+  } catch (e) {
+    console.warn("[generate-post-image] frame check: no smaller copy:", e instanceof Error ? e.message : String(e));
+  }
+  return image;
+}
+
 export interface FrameVerdict {
   framed: boolean;
   reason: string;
@@ -61,7 +98,8 @@ export interface RefillResult {
 /** Checks the image and, when it is framed and there is time, makes it once more. Never throws. */
 export async function refillFramed(a: {
   image: Rendered;
-  elapsedMs: number;
+  /** Time spent on the request so far. A function is read after the check, which takes seconds of its own. */
+  elapsedMs: number | (() => number);
   check: (image: Rendered) => Promise<FrameVerdict>;
   rerender: () => Promise<Rendered | null>;
 }): Promise<RefillResult> {
@@ -71,7 +109,7 @@ export async function refillFramed(a: {
   } catch (e) {
     return { image: a.image, framed: false, retried: false, reason: `check failed: ${e instanceof Error ? e.message : String(e)}` };
   }
-  if (!verdict.framed || a.elapsedMs > FRAME_RETRY_BEFORE_MS) return { image: a.image, framed: verdict.framed, retried: false, reason: verdict.reason };
+  if (!verdict.framed || (typeof a.elapsedMs === "function" ? a.elapsedMs() : a.elapsedMs) > FRAME_RETRY_BEFORE_MS) return { image: a.image, framed: verdict.framed, retried: false, reason: verdict.reason };
   try {
     const again = await a.rerender();
     if (again?.b64 && again.mime) return { image: again, framed: true, retried: true, reason: verdict.reason };

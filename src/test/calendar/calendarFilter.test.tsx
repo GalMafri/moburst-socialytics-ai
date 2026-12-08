@@ -20,7 +20,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   auth: { getSession: async () => ({ data: { session: null } }), getUser: async () => ({ data: { user: null } }) },
   functions: { invoke: async () => ({ data: {}, error: null }) },
   from: () => {
-    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, gte: () => q,
+    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, limit: () => q, gte: () => q,
       maybeSingle: async () => ({ data: null, error: null }), then: (ok: any) => Promise.resolve({ data: [], error: null }).then(ok) };
     return q;
   },

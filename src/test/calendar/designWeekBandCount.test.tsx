@@ -17,7 +17,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   functions: { invoke: async () => ({ data: null, error: null }) },
   from: (table: string) => {
     const rows = () => (table === "design_week_runs" ? f.runs : table === "design_requests" ? f.requests : table === "post_iterations" ? f.iterations : []);
-    const q: any = { select: () => q, eq: () => q, in: () => q, not: () => q, is: () => q, order: () => q, limit: () => q, then: (ok: any) => Promise.resolve({ data: rows(), error: null }).then(ok) };
+    const q: any = { select: () => q, eq: () => q, in: () => q, not: () => q, is: () => q, order: () => q, range: () => q, limit: () => q, then: (ok: any) => Promise.resolve({ data: rows(), error: null }).then(ok) };
     return q;
   },
 } }));

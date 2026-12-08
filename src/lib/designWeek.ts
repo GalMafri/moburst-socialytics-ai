@@ -10,6 +10,7 @@
 // through is sent again quietly, and the band shows what the server has.
 
 import { supabase } from "@/integrations/supabase/client";
+import { readAll } from "@/lib/readAll";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { typicalMinutes, type DesignRequest } from "@/lib/designRequests";
 import { designWaitingLine, type DesignWaitingFor } from "../../supabase/functions/_shared/design/setup.ts";
@@ -234,17 +235,22 @@ export function weekDesignedCount(
 /** The week's posts that have a chosen design (a design with media, marked as the one in use). */
 export async function fetchChosenDesigns(clientId: string, postKeys: string[]): Promise<string[]> {
   if (!postKeys.length) return [];
-  const { data, error } = await supabase.from("post_iterations")
+  // Matched by key in code: a legacy report post's key is JSON text, which an in() filter on the key does not survive.
+  // Page by page: one request answers at most 1,000 rows.
+  const data = await readAll<{ calendar_post_key: string | null; media_urls: string[] | null }>((from, to) => supabase.from("post_iterations")
     .select("calendar_post_key, media_urls")
     .eq("client_id", clientId)
-    .in("calendar_post_key", postKeys)
     .eq("is_selected", true)
+    .not("calendar_post_key", "is", null)
     .not("media_urls", "is", null)
     .is("rejected_at", null)
-    .is("archived_at", null);
-  if (error) throw error;
+    .is("archived_at", null)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .range(from, to));
+  const wanted = new Set(postKeys);
   // A row with an empty media list is a copy revision, not a design.
-  const designs = (data ?? []).filter((r) => (r.media_urls ?? []).length > 0);
+  const designs = data.filter((r) => (r.media_urls ?? []).length > 0 && !!r.calendar_post_key && wanted.has(r.calendar_post_key));
   return [...new Set(designs.map((r) => r.calendar_post_key).filter((k): k is string => !!k))];
 }
 

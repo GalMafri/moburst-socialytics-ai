@@ -148,7 +148,9 @@ const PROCESS_NOTE: readonly RegExp[] = [
   /\bsuggested plays?\b/i,
   /\b(?:endorsed|suppressed)_gaps\b/i,
   /\b(?:un)?(?:endorsed|suppressed)\s+(?:competitive\s+)?(?:gaps?|plays?|suggestions?|opportunit(?:y|ies)|ideas?)\b/i,
-  /\b(?:gaps?|plays?|suggestions?|opportunit(?:y|ies))\b[^.!?]{0,40}?\b(?:were|was|been|is|are|got)\s+(?:not\s+)?(?:endorsed|suppressed)\b/i,
+  // "endorsed" is the team's word; "suppressed" is also an ordinary one (an algorithm suppressing an opportunity), so it needs the team around it (QA 8 Dec 2026, G8-05).
+  /\b(?:gaps?|plays?|suggestions?|opportunit(?:y|ies))\b[^.!?]{0,40}?\b(?:were|was|been|is|are|got)\s+(?:not\s+)?endorsed\b/i,
+  /\b(?:gaps?|plays?|suggestions?|opportunit(?:y|ies))\b[^.!?]{0,40}?\b(?:were|was|been|is|are|got)\s+(?:not\s+)?suppressed\b\s*(?:by\s+(?:the|your|our)\s+team\b|(?:this|last)\s+(?:period|month|review)\b)/i,
   /\b(?:endorsed|suppressed|endorsement|suppression)\b[^.!?]{0,40}?\bby\s+(?:the|your|our)\s+team\b/i,
   /\bthe team(?:'s)?\s+(?:has\s+|had\s+)?(?:endorsed|suppressed|endorsements?|suppressions?|review(?:ed)?)\b/i,
 ];
@@ -168,18 +170,37 @@ export function withoutProcessNotes(text: string): string {
   return out.trim();
 }
 
-/** A monthly report's text as any reader sees it: no data vendor named, no sentence about the team's review. */
-export function clientText(text: string): string {
-  return withoutProcessNotes(withoutDataVendors(text));
+/**
+ * The names of the companies a monthly report is about, for shownSocial's `companyNames`: each source is a name, or
+ * an object holding a client_name, a list of companies or competitors (or aggregates.companies) with their names.
+ * A company called like a data source ("Sprout Social") keeps its name in the report's prose (QA 8 Dec 2026, G8-04).
+ */
+export function reportCompanyNames(...sources: unknown[]): string[] {
+  const out = new Set<string>();
+  const add = (v: unknown) => { if (typeof v === "string" && v.trim()) out.add(v.trim()); };
+  const list = (v: unknown) => { if (Array.isArray(v)) for (const c of v) add(typeof c === "string" ? c : (c as { name?: unknown } | null)?.name); };
+  for (const src of sources) {
+    if (typeof src === "string") add(src);
+    else if (src && typeof src === "object") {
+      const o = src as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      add(o.client_name); list(o.companies); list(o.competitors); list(o.aggregates?.companies); list(o.competitive_context?.companies); list(o.competitive_context?.competitors);
+    }
+  }
+  return [...out];
+}
+
+/** A monthly report's text as any reader sees it: no data vendor named (a company in `keep`, the report's own companies, is a name and stays), no sentence about the team's review. */
+export function clientText(text: string, keep: readonly string[] = []): string {
+  return withoutProcessNotes(withoutDataVendors(text, keep));
 }
 
 /** Every narrative string through clientText; a string left empty leaves its list. */
-function clientTextIn<T>(value: T, key = ""): T {
-  if (typeof value === "string") return (NOT_NARRATIVE.has(key) ? value : clientText(value)) as T;
+function clientTextIn<T>(value: T, key = "", keep: readonly string[] = []): T {
+  if (typeof value === "string") return (NOT_NARRATIVE.has(key) ? value : clientText(value, keep)) as T;
   if (Array.isArray(value)) {
-    return value.map((v) => clientTextIn(v, key)).filter((v, i) => !(typeof v === "string" && !v && value[i])) as T;
+    return value.map((v) => clientTextIn(v, key, keep)).filter((v, i) => !(typeof v === "string" && !v && value[i])) as T;
   }
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clientTextIn(v, k)])) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, clientTextIn(v, k, keep)])) as T;
   return value;
 }
 
@@ -195,10 +216,10 @@ const SOCIAL_PROSE = ["sprout_performance_analysis", "competitive_takeaways", "i
  * vendor named and no sentence about the team's review of gaps (QA 2 Dec 2026,
  * R1-06 and L3). Used by the report page for the parts it reads directly.
  */
-export function clientSafeAnalysis<T>(aiAnalysis: T): T {
+export function clientSafeAnalysis<T>(aiAnalysis: T, keep: readonly string[] = []): T {
   if (!aiAnalysis || typeof aiAnalysis !== "object" || Array.isArray(aiAnalysis)) return aiAnalysis;
   const ai = aiAnalysis as Record<string, unknown>;
-  return { ...ai, ...Object.fromEntries(SOCIAL_PROSE.filter((k) => k in ai).map((k) => [k, clientTextIn(ai[k], k)])) } as T;
+  return { ...ai, ...Object.fromEntries(SOCIAL_PROSE.filter((k) => k in ai).map((k) => [k, clientTextIn(ai[k], k, keep)])) } as T;
 }
 
 /**
@@ -231,15 +252,17 @@ export interface ShownSocial {
 }
 
 /** A monthly report's summary, insights and recommendations as shown, from its analysis and its insights row. */
-export function shownSocial(aiAnalysis: unknown, row: ShownInsightsRow | null | undefined, opts: { staff?: boolean } = {}): ShownSocial {
+export function shownSocial(aiAnalysis: unknown, row: ShownInsightsRow | null | undefined, opts: { staff?: boolean; companyNames?: readonly string[] } = {}): ShownSocial {
   // QA 2 Dec 2026, R1-06 and L3: every reader gets the report's prose with no
   // data vendor named and no sentence about the team's review of gaps, as
   // shownCompetitive does for the competitive report: staff export the PDF
   // the client receives.
-  const ai: Any = aiAnalysis && typeof aiAnalysis === "object" ? clientSafeAnalysis(aiAnalysis) : null;
+  // A company of the report (the client, a competitor) called like a data source stays called that, as shownCompetitive keeps its companies' names (QA 8 Dec 2026, G8-04).
+  const keep = opts.companyNames ?? [];
+  const ai: Any = aiAnalysis && typeof aiAnalysis === "object" ? clientSafeAnalysis(aiAnalysis, keep) : null;
   const perf: Any = ai?.sprout_performance_analysis ?? {};
   const fields = row?.fields?.kind === "social" ? row.fields : null;
-  const word = (c: Cited): ShownText => ({ text: clientText(c.text), basedOn: basedOn(row?.facts, c.facts, opts.staff) });
+  const word = (c: Cited): ShownText => ({ text: clientText(c.text, keep), basedOn: basedOn(row?.facts, c.facts, opts.staff) });
   const said = (t: ShownText) => !!t.text;
   const ownSummary = typeof perf.month_over_month_summary === "string" && perf.month_over_month_summary.trim() ? perf.month_over_month_summary : null;
   const fieldSummary = fields?.summary?.text ? word(fields.summary) : null;

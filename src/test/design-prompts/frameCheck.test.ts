@@ -2,7 +2,7 @@
 // lighter panel set into the picture. The prompt already said the scene fills the picture; the model drew a frame anyway.
 // An AI photo of a person is now looked at once after it is made, and a framed one is made once more with the fill restated.
 import { describe, expect, it, vi } from "vitest";
-import { FRAME_QUESTION, FRAME_RETRY_BEFORE_MS, REFILL, parseFrameVerdict, refillFramed } from "../../../supabase/functions/generate-post-image/frameCheck";
+import { withinTime, copyForCheck, FRAME_CHECK_MAX_B64, FRAME_QUESTION, FRAME_RETRY_BEFORE_MS, REFILL, parseFrameVerdict, refillFramed } from "../../../supabase/functions/generate-post-image/frameCheck";
 
 const BAND_WORDS = /\bmargins?\b|\bborders?\b|\bposter\b|\bpage\b|passe-?partout|\bmat(te)?\b|\bwhite edge/i;
 const FRAME_WORDS = /\bframe[sd]?\b/i;
@@ -60,6 +60,20 @@ describe("refillFramed", () => {
     const rerender = vi.fn();
     const out = await refillFramed({ image: first, elapsedMs: FRAME_RETRY_BEFORE_MS + 1, check: async () => ({ framed: true, reason: "x" }), rerender });
     expect(out.image).toBe(first);
+    expect(rerender).not.toHaveBeenCalled();
+  });
+
+  it("counts the time the check itself took before deciding there is room for a second image (D8-04)", async () => {
+    let clock = 55_000;
+    const rerender = vi.fn(async () => second);
+    const out = await refillFramed({
+      image: first,
+      elapsedMs: () => clock,
+      check: async () => { clock += 10_000; return { framed: true, reason: "x" }; },
+      rerender,
+    });
+    expect(out.image).toBe(first);
+    expect(out.retried).toBe(false);
     expect(rerender).not.toHaveBeenCalled();
   });
 
@@ -141,5 +155,40 @@ describe("generate-post-image stays inside its limits", () => {
   it("never decodes the full image in the function", () => {
     const src = readFileSync("supabase/functions/generate-post-image/index.ts", "utf8");
     expect(src).not.toMatch(/imagescript|Image\.decode/);
+  });
+});
+
+describe("copyForCheck (D8-03)", () => {
+  const big = { b64: "A".repeat(FRAME_CHECK_MAX_B64 + 1), mime: "image/png" };
+  it("sends a copy under the limit for an image over it", async () => {
+    const out = await copyForCheck(big, async () => ({ b64: "small", mime: "image/jpeg" }));
+    expect(out).toEqual({ b64: "small", mime: "image/jpeg" });
+  });
+  it("leaves a small image alone and asks for no copy", async () => {
+    const shrink = vi.fn();
+    const small = { b64: "x", mime: "image/png" };
+    expect(await copyForCheck(small, shrink)).toBe(small);
+    expect(shrink).not.toHaveBeenCalled();
+  });
+  it("sends the image as it is when no smaller copy can be made", async () => {
+    expect(await copyForCheck(big, async () => { throw new Error("render 404"); })).toBe(big);
+  });
+});
+
+describe("answering before the caller gives up (S-06)", () => {
+  it("keeps the first image when the second render is still going at the cap", async () => {
+    const first = { b64: "FIRST", mime: "image/png" };
+    const started = Date.now();
+    const out = await refillFramed({
+      image: first,
+      elapsedMs: 0,
+      check: async () => ({ framed: true, reason: "x" }),
+      rerender: async () => withinTime(() => new Promise<{ b64: string; mime: string }>((r) => setTimeout(() => r({ b64: "LATE", mime: "image/png" }), 2_000)), 50),
+    });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(out.image).toBe(first);
+  });
+  it("returns the work when it finishes in time", async () => {
+    expect(await withinTime(async () => 7, 50)).toBe(7);
   });
 });

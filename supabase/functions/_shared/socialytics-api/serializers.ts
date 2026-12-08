@@ -5,7 +5,7 @@
  * request ids) never appear in any output.
  */
 import { shownWarnings } from "../reports/shownWarnings.ts";
-import { shownCompetitive, shownSocial, type ShownInsightsRow } from "../reports/shownFields.ts";
+import { reportCompanyNames, shownCompetitive, shownSocial, type ShownInsightsRow } from "../reports/shownFields.ts";
 import { FINISHED_TREND_WEEKS } from "../trends/reportWeeks.ts";
 import { designWaitingFor, designWaitingLine, type DesignStepRow, type DesignWaitingFor } from "../design/setup.ts";
 declare const Deno: { env: { get(k: string): string | undefined } } | undefined;
@@ -268,7 +268,7 @@ export function reportOut(row: ReportRow, opts: { detail?: boolean; trendRows?: 
   };
   if (opts.detail) {
     // Read as every reader reads it: the report's insights where it has them, its own fields otherwise (shownFields.ts).
-    const analysis = shownSocial(rd.ai_analysis, row.insights).analysis;
+    const analysis = shownSocial(rd.ai_analysis, row.insights, { companyNames: reportCompanyNames(rd) }).analysis;
     out.analysis = analysis && typeof analysis === "object" ? omitDeep(analysis as Record<string, unknown>, INTERNAL_KEYS) : null;
     out.calendar = Array.isArray(rd.content_calendar) ? (rd.content_calendar as ReportOut["calendar"]) : null;
     out.performance = rd.sprout_performance && typeof rd.sprout_performance === "object" ? omitDeep(rd.sprout_performance as Record<string, unknown>, INTERNAL_KEYS) : null;

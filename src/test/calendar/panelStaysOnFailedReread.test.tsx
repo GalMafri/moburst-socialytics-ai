@@ -19,7 +19,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   auth: { getSession: async () => ({ data: { session: { user: { id: "me" } } } }), getUser: async () => ({ data: { user: { id: "me" } } }) },
   functions: { invoke: async () => ({ data: {}, error: null }) },
   from: (table: string) => {
-    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, gte: () => q,
+    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, limit: () => q, gte: () => q,
       maybeSingle: async () => ({ data: null, error: null }),
       then: (ok: any, bad: any) => Promise.resolve(table === "post_iterations" && f.fail ? { data: null, error: { message: "Failed to fetch" } } : { data: [], error: null }).then(ok, bad) };
     return q;

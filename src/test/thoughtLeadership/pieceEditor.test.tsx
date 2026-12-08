@@ -59,7 +59,20 @@ describe("the piece editor", () => {
   it("approves the piece through the function", async () => {
     show({ viewer: { id: "u-dana", staff: false } });
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.approve", piece_id: "pc1" } }));
+    await waitFor(() => expect(who.db.invoked).toContainEqual({ name: "thought-leadership", body: { action: "piece.approve", piece_id: "pc1", version_id: "v2" } }));
+  });
+
+  it("saves against the version the editor opened on, even after the piece moved on", async () => {
+    const view = show({ viewer: { id: "u-staff", staff: true } });
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    const qc = new QueryClient();
+    view.rerender(
+      <QueryClientProvider client={qc}><MemoryRouter>
+        <PieceEditor piece={{ ...piece, current_version_id: "v3", body: "Someone else's newer words." }} person={person} proof={proof} ownPost={null} viewer={{ id: "u-staff", staff: true }} />
+      </MemoryRouter></QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({ piece_id: "pc1", version_id: "v2" }));
   });
 
   it("labels proof from outside the company's own site", () => {

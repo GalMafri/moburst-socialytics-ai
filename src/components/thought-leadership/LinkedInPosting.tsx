@@ -25,7 +25,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { toast } from "@/hooks/use-toast";
 import { tlImageUrl, useTlAction, type TlLinkedIn } from "@/hooks/useThoughtLeadership";
-import { firstName, postPlain, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
+import { firstName, isCompanyPage, postPlain, type TlPerson, type TlPiece, type TlViewer } from "@/lib/thoughtLeadership";
 import { HeldButton } from "./Held";
 
 /** Whether this viewer may connect, disconnect and post for the person: staff, or the person themselves. */
@@ -100,7 +100,8 @@ export function LinkedInMenuItems({ person, viewer, li, onDisconnect }: { person
   };
   return (
     <>
-      {!li.connected && (
+      {/* A company page is written as the company: no member's sign-in is connected to it (QA 8 Dec 2026, B8-05). */}
+      {!li.connected && !isCompanyPage(person) && (
         <DropdownMenuItem disabled={!!busy} onSelect={() => void connect()}><PlatformIcon platform="linkedin" className="h-4 w-4 mr-2" />Connect LinkedIn</DropdownMenuItem>
       )}
       {(li.connected || li.expired) && (

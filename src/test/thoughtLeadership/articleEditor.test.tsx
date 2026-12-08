@@ -159,7 +159,7 @@ describe("the article editor", () => {
     fireEvent.change(opening, { target: { value: "Most retention dashboards flatter you." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({
-      piece_id: "a1", hook: "Most retention dashboards flatter you.", title: "The case against vanity retention metrics",
+      piece_id: "a1", version_id: "v1", hook: "Most retention dashboards flatter you.", title: "The case against vanity retention metrics",
     }));
   });
 

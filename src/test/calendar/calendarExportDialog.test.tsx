@@ -27,7 +27,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
     const rows = () => (table === 'post_iterations' ? f.iterations : table === 'content_strategy_edits' ? f.edits : []);
     const write = () => { f.writes.push(table); return q; };
     const q: any = {
-      select: () => q, eq: () => q, is: () => q, in: () => q, order: () => q,
+      select: () => q, eq: () => q, is: () => q, in: () => q, order: () => q, range: () => q,
       insert: write, update: write, upsert: write, delete: write,
       maybeSingle: async () => ({ data: table === 'clients' ? f.client : table === 'content_strategies' ? f.strategy : null, error: null }),
       then: (ok: any, fail: any) => Promise.resolve({ data: rows(), error: null }).then(ok, fail),

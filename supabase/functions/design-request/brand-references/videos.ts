@@ -6,6 +6,7 @@
 // photo references (discover.ts): the most-seen recent video posts of the
 // client's assigned profiles, downloaded once into the references bucket.
 
+import { readLeavingOutRefused, refusedProfiles } from "../../_shared/sprout/refused.ts";
 import { allowedMediaUrl } from "../../_shared/brand-references/mediaFetch.ts";
 import { defaultSproutCustomerId } from "../../_shared/sprout/customer.ts";
 
@@ -110,20 +111,29 @@ export async function discoverVideoReferences(db: any, client: { id: string; spr
   if (!token?.access_token) throw new Error("The social account connection did not answer.");
   const start = new Date(Date.now() - 180 * DAY).toISOString().slice(0, 10);
   const end = new Date().toISOString().slice(0, 10);
-  const posts: any[] = [];
-  for (let page = 1; page <= 4; page++) {
-    const resp = await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(customer)}/analytics/posts`, {
-      method: "POST", headers: { Authorization: `Bearer ${token.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ filters: [`customer_profile_id.eq(${ids.join(",")})`, `created_time.in(${start}T00:00:00...${end}T23:59:59)`],
-        fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "content_category", "visual_media"],
-        metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"], timezone: "UTC", page, limit: 50 }),
-      signal: AbortSignal.timeout(20000),
-    });
-    const result = await resp.json().catch(() => ({}));
-    if (!resp.ok || !Array.isArray(result.data)) throw new Error(`Published-post lookup failed (${resp.status}).`);
-    posts.push(...result.data);
-    if (page >= Number(result.paging?.total_pages || 1)) break;
-  }
+  // A page that left the agency's Sprout account is left out and the rest read (sprout/refused.ts).
+  const read = await readLeavingOutRefused(ids, async (live) => {
+    const rows: any[] = [];
+    for (let page = 1; page <= 4; page++) {
+      const resp = await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(customer)}/analytics/posts`, {
+        method: "POST", headers: { Authorization: `Bearer ${token.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ filters: [`customer_profile_id.eq(${live.join(",")})`, `created_time.in(${start}T00:00:00...${end}T23:59:59)`],
+          fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "content_category", "visual_media"],
+          metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"], timezone: "UTC", page, limit: 50 }),
+        signal: AbortSignal.timeout(20000),
+      });
+      const text = await resp.text().catch(() => "");
+      const refused = refusedProfiles(resp.status, text, "Sprout refused pages");
+      if (refused) throw refused;
+      let result: any = {};
+      try { result = JSON.parse(text); } catch { /* not JSON */ }
+      if (!resp.ok || !Array.isArray(result.data)) throw new Error(`Published-post lookup failed (${resp.status}).`);
+      rows.push(...result.data);
+      if (page >= Number(result.paging?.total_pages || 1)) break;
+    }
+    return rows;
+  });
+  const posts: any[] = read.result ?? [];
   const candidates = sproutVideoCandidates(posts, ids);
   console.info("[video-references] shape", JSON.stringify({ posts: posts.length, candidates: candidates.length,
     categories: [...new Set(posts.map((p) => p.content_category))],

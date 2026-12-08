@@ -240,10 +240,10 @@ function context(i: WriteInput): string {
   const proof = i.proof
     ? [
       i.proof.kind === "proof"
-        ? `The piece is ${who}'s view, from their own experience. This company page is supporting evidence only: cite a fact from it with its link where it backs the view, and never write about the page or the company's services. State only figures and results its quotes state:`
+        ? `The piece is ${who}'s view, from ${i.page ? "its own work" : "their own experience"}. This ${i.page ? "page of the company's site" : "company page"} is supporting evidence only: cite a fact from it with its link where it backs the view, and never write about the page or the company's services. State only figures and results its quotes state:`
         : i.proof.by
         ? `${featureRule(line(i.proof.by, 200))} State only figures the post states:`
-        : `The piece rests on ${who}'s own stated experience in this post. ${ownPostRule(who)} State only figures it states:`,
+        : `The piece rests on ${who}'s own stated ${i.page ? "work" : "experience"} in this post. ${ownPostRule(who)} State only figures it states:`,
       source("proof", proofLines(i.proof, who)),
     ].join("\n")
     : `This is an opinion piece: it rests on ${who}'s view alone. State no percentages, amounts, results or numbers of 10 or more; years and counts under 10 are fine.`;
@@ -365,7 +365,7 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
   const asksFresh = posts.length > 0 || opens.length > 0;
   const freshQuestion = [
     posts.length ? `does it avoid retelling a moment, event, story or example from ${author}'s own posts, and avoid reusing their lines with a few words changed?` : "",
-    posts.length && proof?.kind === "own_post" && !proof.by ? ownPostRule("the person") : "",
+    posts.length && proof?.kind === "own_post" && !proof.by ? ownPostRule(author) : "",
     opens.length ? `Does it open differently from ${author}'s other drafts, never with the same first words, label or formula? ${FORMULA_RULE}` : "",
   ].filter(Boolean).join(" ");
   return [

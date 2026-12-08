@@ -22,6 +22,7 @@
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
+import { readLeavingOutRefused, refusedProfiles } from "../_shared/sprout/refused.ts";
 import { readTopPosts } from "./sprout/topPosts.ts";
 
 const corsHeaders = {
@@ -54,18 +55,6 @@ async function sproutToken(): Promise<string> {
   return (await r.json()).access_token;
 }
 
-/** Sprout refused the request because it names pages the account no longer has; ids are those pages. */
-class RefusedProfiles extends Error {
-  constructor(readonly ids: number[], message: string) { super(message); }
-}
-
-/** The page ids in Sprout's "Unauthorized customer profile IDs in request: [1, 2]" answer. */
-export function refusedProfileIds(status: number, text: string): number[] {
-  if (status !== 403) return [];
-  const m = /Unauthorized customer profile IDs[^[]*\[([^\]]*)\]/i.exec(text);
-  return m ? m[1].split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0) : [];
-}
-
 async function sproutPost(token: string, customerId: string, path: string, body: unknown) {
   const r = await fetch(`${SPROUT_API_BASE}/${customerId}/${path}`, {
     method: "POST",
@@ -75,9 +64,7 @@ async function sproutPost(token: string, customerId: string, path: string, body:
   if (!r.ok) {
     const text = (await r.text()).slice(0, 300);
     const message = `Sprout ${path} failed [${r.status}]: ${text}`;
-    const refused = refusedProfileIds(r.status, text);
-    if (refused.length) throw new RefusedProfiles(refused, message);
-    throw new Error(message);
+    throw refusedProfiles(r.status, text, message) ?? new Error(message);
   }
   return await r.json();
 }
@@ -182,19 +169,9 @@ Deno.serve(async (req) => {
     const token = await sproutToken();
     const compare = body.compare !== false;
     // The window's own read first: a page Sprout refuses is left out and the rest read again.
-    const refused = new Set<number>();
-    let current: Awaited<ReturnType<typeof profileAnalytics>> | null = null;
-    while (!current) {
-      const ids = allIds.filter((n: number) => !refused.has(n));
-      if (ids.length === 0) break;
-      try {
-        current = await profileAnalytics(token, customerId, ids, start, end);
-      } catch (err) {
-        const fresh = err instanceof RefusedProfiles ? err.ids.filter((n) => ids.includes(n) && !refused.has(n)) : [];
-        if (!fresh.length) throw err;
-        for (const n of fresh) refused.add(n);
-      }
-    }
+    const read = await readLeavingOutRefused(allIds, (ids) => profileAnalytics(token, customerId, ids.map(Number), start, end));
+    const refused = new Set(read.refused.map(Number));
+    const current = read.result;
     const disconnected = (profiles || []).filter((p: any) => refused.has(Number(p.sprout_profile_id)))
       .map((p: any) => ({ id: String(p.sprout_profile_id), name: p.native_name || p.profile_name, network: p.network_type }));
     if (refused.size) console.warn(`[sprout-analytics] ${clientId}: Sprout no longer has page(s) ${[...refused].join(", ")}; left out`);

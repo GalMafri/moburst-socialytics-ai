@@ -75,6 +75,7 @@ export function dayLabel(date: string): string {
 /** "Dec 7 to 13, 2026" for a week; "Dec 1 to 20, 2026", "Nov 20 to Dec 4, 2026" or "Dec 28, 2026 to Jan 10, 2027" for other dates. */
 export function rangeLabel(from: string, to: string): string {
   if (mondayOf(from) === from && addDays(from, 6) === to) return weekLabel(from);
+  if (from === to) return `${shortDate(from)}, ${from.slice(0, 4)}`;
   const [fy, fm] = from.split("-");
   const [ty, tm] = to.split("-");
   if (fy !== ty) return `${shortDate(from)}, ${fy} to ${shortDate(to)}, ${ty}`;

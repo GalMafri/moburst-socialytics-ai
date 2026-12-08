@@ -50,7 +50,7 @@ import { notesSectionLines } from "../notes/notes.ts";
 import { activeTerms } from "../trends/profile.ts";
 import { HASHTAG_PLATFORMS, type HashtagPlatform } from "../trends/types.ts";
 import { strategyPlatforms, strategyPromptBlock } from "../strategy/prompt.ts";
-import { readShownInsights, shownSocial } from "../reports/shownFields.ts";
+import { readShownInsights, reportCompanyNames, shownSocial } from "../reports/shownFields.ts";
 import { plainNames, storedNames, type ListedName } from "../text/displayName.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -372,7 +372,7 @@ export async function gatherEvidence(admin: Db, client: Record<string, any>, now
   const rd = Array.isArray(report?.report_data) ? report.report_data[0] : report?.report_data;
   // Read as every reader reads it (shownFields.ts): the report's insights where it has them, its own
   // fields otherwise, field by field, so the competitive takeaways the insights don't carry stay.
-  const shown = shownSocial(rd?.ai_analysis, await readShownInsights(admin, "reports", report?.id));
+  const shown = shownSocial(rd?.ai_analysis, await readShownInsights(admin, "reports", report?.id), { companyNames: reportCompanyNames(client.name, rd) });
   const findings = [...shown.insights.map((i) => i.text), ...shown.recommendations.map((r) => r.text), ...shown.takeaways];
 
   // Industry trends come from the newest finished weekly Trends run (its themes staff did not dismiss), not from the report.
@@ -768,6 +768,10 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     // with a name only) gets no model call: the planner's reply has no posts in it, and the week was asked again four
     // times a day. The plan says what is missing; Plan the week starts it again once Setup has it.
     if (nothingToPlanFrom({ brand: client.brand_identity, pillars: ctx.pillars.length, strategy: ctx.strategy, competitiveBrief: ctx.competitiveBrief, evidence: items.length, own: gathered.own.length, recent: recent.length + existing.length })) {
+      // The strategy and the competitive brief are left out of the prompt when their read fails (above). That must never
+      // close the week as having nothing: read both again, and if either cannot be read or turns up, the plan tries again.
+      const [strategyNow, briefNow] = await Promise.all([strategyPromptBlock(admin, client.id), competitiveBrief(admin, client.id)]);
+      if (filled(strategyNow) || filled(briefNow)) throw new Error("The strategy could not be read a moment ago. Trying the week again.");
       const reason = nothingToPlanReason(String(client.name));
       await must(admin.from("calendar_plans").update({ status: "failed", error: reason, claimed_at: null, updated_at: now.toISOString() }).eq("id", plan.id).neq("status", "canceled"), "Could not close the week");
       return { status: "skipped", reason };

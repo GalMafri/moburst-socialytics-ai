@@ -42,6 +42,18 @@ describe("the spot a note clearly names", () => {
     for (const [note, spot] of cases) expect(spotFromNote(note), note).toBe(spot);
   });
 
+  it("reads only the words about the logo, never another element's place", () => {
+    for (const note of [
+      "Make the logo smaller and move the headline to the top",
+      "Put the headline at the top and the logo on the right",
+      "Make the logo bigger and put the headline at the top",
+      "Keep the logo as it is, the caption goes at the bottom",
+    ]) expect(spotFromNote(note), note).toBeNull();
+    expect(spotFromNote("Put the headline at the top and move the logo to the bottom left")).toBe("bottom-left");
+    expect(spotFromNote("Move the logo to the top, right")).toBe("top-right");
+    expect(spotFromNote("Logo at the bottom and make it bigger")).toBe("bottom-center");
+  });
+
   it("names nothing when the note does not clearly say", () => {
     for (const note of [
       "", "Use a darker background", "Put the headline at the top", "Make the logo bigger",

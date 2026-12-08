@@ -204,7 +204,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   return (
     <div className="flex flex-wrap items-center gap-2">
       {approve ? (
-        <Button size="sm" onClick={() => void run("piece.approve", ids, { done: "Approved" })} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 aria-hidden />Approve</Button>
+        <Button size="sm" onClick={() => void run("piece.approve", { ...ids, version_id: piece.current_version_id }, { done: "Approved" })} disabled={!!busy || piece.image_source === "pending"}><CheckCircle2 aria-hidden />Approve</Button>
       ) : send ? (
         <Button size="sm" onClick={() => void run("piece.send", ids, { done: `Sent to ${first} for approval` })} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
       ) : toLinkedIn ? (

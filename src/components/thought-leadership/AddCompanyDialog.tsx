@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ClientLogo } from "@/components/clients/ClientLogo";
+import { useAuth } from "@/hooks/useAuth";
 import { callTl, useTlAction } from "@/hooks/useThoughtLeadership";
 
 interface Match {
@@ -36,6 +37,8 @@ interface Match {
 }
 
 const LOOKUP_MS = 300;
+/** Turning the tab on for an active client is an admin's call (the server says the same); an archived one is brought back by any staff. */
+const adminOnly = (m: Match, isAdmin: boolean) => !isAdmin && !m.archived && !m.tl_on;
 const hostOf = (url: string | null) => (url ?? "").replace(/^[a-z]+:\/\//i, "").replace(/^www\./i, "").replace(/\/.*$/, "");
 
 export function AddCompanyDialog() {
@@ -48,6 +51,7 @@ export function AddCompanyDialog() {
   const [matches, setMatches] = useState<Match[] | null>(null);
   const [again, setAgain] = useState(0);
   const { run, busy } = useTlAction();
+  const { isAdmin } = useAuth();
 
   useEffect(() => {
     if (!open) return;
@@ -130,7 +134,15 @@ export function AddCompanyDialog() {
                           {m.tl_on && !m.archived && <StatusBadge tone="success">Has thought leadership</StatusBadge>}
                         </span>
                       </span>
-                      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void add({ client_id: m.client_id })}>Use this one</Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!!busy || adminOnly(m, isAdmin)}
+                        why={adminOnly(m, isAdmin) ? "An admin turns thought leadership on for an existing client." : null}
+                        onClick={() => void add({ client_id: m.client_id })}
+                      >
+                        Use this one
+                      </Button>
                     </li>
                   ))}
                 </ul>

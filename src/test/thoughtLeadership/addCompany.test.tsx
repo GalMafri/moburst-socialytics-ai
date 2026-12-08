@@ -111,6 +111,26 @@ describe("Add a company", () => {
     expect(calls("company.add")).toEqual([{ action: "company.add", client_id: "c-wen" }]);
   });
 
+  it("holds Use this one for staff who are not admins when it would turn the tab on for an active client, and offers it to an admin", async () => {
+    const active = { ...WENDOVER, archived: false, tl_on: false, by: ["website"] };
+    who.db.answer = (body) => body.action === "company.find"
+      ? { data: { matches: [active] }, error: null }
+      : { data: { client_id: "c-wen", created: false, restored: false }, error: null };
+    who.auth = staff;
+    const view = at();
+    fireEvent.click(await screen.findByRole("button", { name: /Add a company/ }));
+    type(/Company name/, "Wendover Housing Partners");
+    const use = await within(dialog()).findByRole("button", { name: /Use this one/ });
+    expect(use).toBeDisabled();
+    expect(within(dialog()).getByText("An admin turns thought leadership on for an existing client.")).toBeInTheDocument();
+    view.unmount();
+    who.auth = { ...staff, isAdmin: true };
+    at();
+    fireEvent.click(await screen.findByRole("button", { name: /Add a company/ }));
+    type(/Company name/, "Wendover Housing Partners");
+    expect(await within(dialog()).findByRole("button", { name: /Use this one/ })).toBeEnabled();
+  });
+
   it("adds a new company when nothing matches, and opens it", async () => {
     who.auth = staff;
     who.db.answer = (body) => body.action === "company.find"

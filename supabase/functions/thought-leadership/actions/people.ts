@@ -135,7 +135,7 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       }
       const now = deps.now();
       const fields = profile(body);
-      const old = must(await db.from("tl_people").select("id, status, archived_at").eq("client_id", clientId).eq("linkedin_slug", slug).maybeSingle(), "read the person") as
+      const old = must(await db.from("tl_people").select("id, status, archived_at").eq("client_id", clientId).eq("linkedin_slug", slug).eq("kind", page ? "page" : "person").maybeSingle(), "read the person") as
         { id: string; status: string; archived_at: string | null } | null;
       const dup = new HttpError(409, page ? "This company page is already in the list." : "This person is already in the list.");
       if (old && !old.archived_at) throw dup;

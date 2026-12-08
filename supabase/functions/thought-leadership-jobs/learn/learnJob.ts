@@ -83,6 +83,8 @@ export interface TlLearnState {
   voice?: PersonVoice | null;
   topics?: Array<{ name: string; why?: string }> | string[];
   look?: PersonLook | null;
+  /** The provisional voice could not be made: the voice the person already has stays (set by learningFailed). */
+  keep_voice?: boolean;
 }
 
 interface PersonRow {
@@ -154,7 +156,7 @@ async function learningFailed(db: Db, job: ScheduledJob, person: PersonRow, base
   }
   if (state.stage === "provisional") {
     console.warn(`[thought-leadership] learning ${person.id} has no provisional voice: ${reason}`);
-    return next(person, base, { ...state, stage: "look", voice: null }, now);
+    return next(person, base, { ...state, stage: "look", voice: null, keep_voice: true }, now);
   }
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] learning ${person.id} failed: ${reason}`);
@@ -239,7 +241,7 @@ async function provisionalStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, pe
   const rows = (await personPosts(db, person.id)).filter((r) => r.published_at);
   const sample = voicePosts(rows.map(learnPost));
   const topics = mergeTopics(person.topics, (state.topics ?? []).map((t) => (typeof t === "string" ? { name: t } : t))).filter((t) => t.state !== "dropped").map((t) => t.name);
-  const prompt = provisionalVoicePrompt({ name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, topics, posts: sample });
+  const prompt = provisionalVoicePrompt({ name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, topics, posts: sample }, person.kind === "page");
   if (!prompt) return next(person, base, { ...state, stage: "look", voice: null }, now);
   const parsed = parseVoice(await call(deps, job, person.client_id, FEATURES.voice, { max_tokens: roomFor(3000), ...userMessage(prompt) }));
   const pv = parsed?.linkedin ?? parsed?.overall;
@@ -350,8 +352,10 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   const at = now.toISOString();
   const corrections = person.voice?.corrections;
   const hasCorrections = corrections != null && !(Array.isArray(corrections) && !corrections.length);
+  // A provisional voice that could not be made leaves the one the person has (like the look); no voice by design leaves none.
   const voice: PersonVoice | null = state.voice
     ? { ...state.voice, ...(hasCorrections ? { corrections } : {}) }
+    : state.keep_voice && person.voice ? person.voice
     : hasCorrections ? { built_at: at, post_count: 0, platforms: {}, examples: {}, corrections } : null;
   const learned = (state.topics ?? []).map((t) => (typeof t === "string" ? { name: t } : t));
   const topics = mergeTopics(person.topics, learned);

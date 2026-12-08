@@ -14,6 +14,7 @@
 // Everything that leaves the project goes through CheckIO, so the lifecycle's
 // tests stand in for Sprout, the images and the model.
 
+import { readLeavingOutRefused, refusedProfiles } from "../sprout/refused.ts";
 import { fetchSocialImage } from "./mediaFetch.ts";
 import { sproutAccessToken } from "../sprout/profiles.ts";
 import { type Candidate, kindClassification, REVIEW_SYSTEM, reviewQuestion, usableClassification } from "./candidates.ts";
@@ -107,26 +108,35 @@ async function readPosts(args: { profileIds: string[]; customer: string; since: 
     console.error("[brand-discovery] Sprout connection:", e instanceof Error ? e.message : e);
     throw new StyleError("provider", "Social account connection did not answer. It will be tried again.");
   }
-  // deno-lint-ignore no-explicit-any
-  const posts: any[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    if (page > 1) await new Promise((r) => setTimeout(r, PAGE_GAP_MS));
-    // A read that has run out of its time is given up whole: part of a read is never taken for all of it.
-    if (page > 1 && args.stopAt && Date.now() > args.stopAt) throw new StyleError("provider", "Published-post lookup took too long. It will be tried again.");
-    const result = await responseJson(await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(args.customer)}/analytics/posts`, {
-      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filters: [`customer_profile_id.eq(${args.profileIds.join(",")})`, `created_time.in(${day(args.since)}T00:00:00...${day(args.until)}T23:59:59)`],
-        fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "content_category", "visual_media", "is_boosted", "text"],
-        sort: ["created_time:desc"], timezone: "UTC", page, limit: PAGE_SIZE,
-      }),
-      signal: AbortSignal.timeout(20000),
-    }), "Published-post lookup");
-    if (!Array.isArray(result.data)) throw new StyleError("provider", "Published-post lookup did not answer. It will be tried again.");
-    posts.push(...result.data);
-    if (page >= Number(result.paging?.total_pages || 1)) return posts;
-  }
-  return posts;
+  // A page that left the agency's Sprout account is left out and the rest read (sprout/refused.ts).
+  const read = await readLeavingOutRefused(args.profileIds, async (live) => {
+    // deno-lint-ignore no-explicit-any
+    const posts: any[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      if (page > 1) await new Promise((r) => setTimeout(r, PAGE_GAP_MS));
+      // A read that has run out of its time is given up whole: part of a read is never taken for all of it.
+      if (page > 1 && args.stopAt && Date.now() > args.stopAt) throw new StyleError("provider", "Published-post lookup took too long. It will be tried again.");
+      const response = await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(args.customer)}/analytics/posts`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filters: [`customer_profile_id.eq(${live.join(",")})`, `created_time.in(${day(args.since)}T00:00:00...${day(args.until)}T23:59:59)`],
+          fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "content_category", "visual_media", "is_boosted", "text"],
+          sort: ["created_time:desc"], timezone: "UTC", page, limit: PAGE_SIZE,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (response.status === 403) {
+        const refused = refusedProfiles(403, await response.clone().text().catch(() => ""), "Sprout refused pages");
+        if (refused) throw refused;
+      }
+      const result = await responseJson(response, "Published-post lookup");
+      if (!Array.isArray(result.data)) throw new StyleError("provider", "Published-post lookup did not answer. It will be tried again.");
+      posts.push(...result.data);
+      if (page >= Number(result.paging?.total_pages || 1)) return posts;
+    }
+    return posts;
+  });
+  return read.result ?? [];
 }
 
 type ReviewImage = { type: "url"; url: string } | { type: "base64"; media_type: string; data: string };

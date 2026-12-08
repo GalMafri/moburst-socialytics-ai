@@ -18,7 +18,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   functions: { invoke: async (name: string) => name === "regenerate-post-copy"
     ? { data: { post: { caption_angle: "A brand new caption.", CTA: "Shop now", hashtags: "#fall #sale" } }, error: null }
     : { data: {}, error: null } },
-  from: () => { const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, gte: () => q,
+  from: () => { const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, limit: () => q, gte: () => q,
     maybeSingle: async () => ({ data: null, error: null }), then: (ok: any) => Promise.resolve({ data: [], error: null }).then(ok) }; return q; },
 } }));
 afterEach(cleanup);

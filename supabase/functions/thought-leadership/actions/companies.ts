@@ -100,7 +100,14 @@ function queryOf(body: Record<string, unknown>): Query {
   return { name: name.length >= MIN_NAME ? name : "", site, slug };
 }
 
-async function findCompanies(db: Db, q: Query): Promise<CompanyMatch[]> {
+/** Whether the signed-in person reaches the client, by the same rule the rest of the screens use (user_can_access_client). */
+async function reaches(db: Db, caller: TlCaller, clientId: string): Promise<boolean> {
+  const { data, error } = await db.rpc("user_can_access_client", { _user: caller.userId, _client: clientId });
+  if (error) throw new Error(`Could not check the company: ${error.message}`);
+  return data === true;
+}
+
+async function findCompanies(db: Db, caller: TlCaller, q: Query): Promise<CompanyMatch[]> {
   const clients = (must(await db.from("clients").select(CLIENT_COLUMNS).is("demo_job_id", null), "read the clients") ?? []) as ClientRow[];
   const pages = q.slug
     ? (must(await db.from("client_public_profiles").select("client_id, handle, url, source").eq("platform", "linkedin"), "read the LinkedIn pages") ?? []) as
@@ -122,13 +129,22 @@ async function findCompanies(db: Db, q: Query): Promise<CompanyMatch[]> {
     });
   }
   const strong = (m: CompanyMatch) => (m.by.includes("website") || m.by.includes("linkedin") ? 0 : 1);
-  return matches.sort((a, b) => strong(a) - strong(b) || Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name)).slice(0, MAX_MATCHES);
+  const sorted = matches.sort((a, b) => strong(a) - strong(b) || Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name));
+  // QA 8 Dec 2026, B8-01: only the companies the caller reaches are listed (and counted against the five).
+  const mine: CompanyMatch[] = [];
+  for (const m of sorted) {
+    if (mine.length >= MAX_MATCHES) break;
+    if (await reaches(db, caller, m.client_id)) mine.push(m);
+  }
+  return mine;
 }
 
 async function usePicked(db: Db, caller: TlCaller, clientId: string) {
   if (!UUID.test(clientId)) throw new HttpError(404, NOT_FOUND);
   const c = must(await db.from("clients").select(CLIENT_COLUMNS).eq("id", clientId).maybeSingle(), "read the client") as ClientRow | null;
   if (!c || c.demo_job_id) throw new HttpError(404, NOT_FOUND);
+  // A company the caller cannot reach is not found: never listed, never brought back, never switched on.
+  if (!(await reaches(db, caller, clientId))) throw new HttpError(404, NOT_FOUND);
   if (c.archived_at !== null) {
     // Brought back for thought leadership only: no social work starts for it, and nothing it spends until an admin says so.
     // Its report schedules stay paused (clients_archive_schedules, 20261203130000).
@@ -148,14 +164,14 @@ async function usePicked(db: Db, caller: TlCaller, clientId: string) {
 
 export function companyActions(_deps: ActionDeps): TlActionTable {
   return {
-    "company.find": async (db, _caller, _t, body) => {
+    "company.find": async (db, caller, _t, body) => {
       const q = queryOf(body);
       if (!q.name && !q.site && !q.slug) {
         // A name still being typed is too short to mean anything yet.
         if (nameKey(textField(body, "name", 200))) return { matches: [] };
         throw new HttpError(400, "Type the company's name, website or LinkedIn page.");
       }
-      return { matches: await findCompanies(db, q) };
+      return { matches: await findCompanies(db, caller, q) };
     },
 
     "company.add": async (db, caller, _t, body) => {
@@ -163,7 +179,7 @@ export function companyActions(_deps: ActionDeps): TlActionTable {
       const name = textField(body, "name", 200);
       if (!name) throw new HttpError(400, "Type the company's name.");
       const q = queryOf(body);
-      const matches = await findCompanies(db, q);
+      const matches = await findCompanies(db, caller, q);
       const strong = matches.some((m) => m.by.includes("website") || m.by.includes("linkedin"));
       if (matches.length && (strong || body.new_anyway !== true)) {
         return new Reply({ error: `${matches[0].name} may already be this company. Use it, or check the details.`, matches }, 409);

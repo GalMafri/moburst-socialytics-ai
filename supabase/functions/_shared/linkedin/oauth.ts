@@ -127,7 +127,8 @@ export function nameMatches(person: { full_name?: string | null; linkedin_slug?:
   const given = words(member.givenName);
   const family = words(member.familyName);
   const all = given.length || family.length ? [...given, ...family] : words(member.name);
-  if (!all.length) return false;
+  // QA 8 Dec 2026, B8-06: a one-word name (no family name) would pass for anyone who has that word; it proves nothing.
+  if (all.length < 2) return false;
   const first = all[0], last = all[all.length - 1];
   const known = new Set([...words(person.full_name), ...words(person.linkedin_slug)]);
   if (known.has(first) && known.has(last)) return true;

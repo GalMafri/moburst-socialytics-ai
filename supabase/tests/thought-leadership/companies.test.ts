@@ -44,7 +44,7 @@ function world(extra: Row[] = []) {
     ],
     tl_people: [],
     scheduled_jobs: [],
-  }, { now: () => NOW });
+  }, { now: () => NOW, rpc: { user_can_access_client: () => true } });
 }
 
 const actions = tlActions({ now: () => NOW });

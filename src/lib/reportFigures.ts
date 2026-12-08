@@ -6,7 +6,7 @@
 // The client's own Sprout figures, one definition shared with the server and
 // the report-text check (supabase/functions/_shared/reports/socialFigures.ts).
 export { sproutEngagementRate, sproutEngagements, sproutImpressions } from "../../supabase/functions/_shared/reports/socialFigures";
-import { shownSocial, type ShownInsightsRow } from "../../supabase/functions/_shared/reports/shownFields";
+import { reportCompanyNames, shownSocial, type ShownInsightsRow } from "../../supabase/functions/_shared/reports/shownFields";
 
 const num = (v: unknown): number | null => {
   if (v == null || v === "") return null;
@@ -167,7 +167,7 @@ export function reportCounts(rd: ReportData, insights: ShownInsightsRow | null =
   const breakdown: any[] = Array.isArray(sp.platform_breakdown) && sp.platform_breakdown.length ? sp.platform_breakdown : Object.values(sp.platform_metrics || {});
   const counts = breakdown.map((p) => num(p?.post_count)).filter((n): n is number => n != null);
   const ai = data?.ai_analysis || {};
-  const shown = shownSocial(ai, insights);
+  const shown = shownSocial(ai, insights, { companyNames: reportCompanyNames(data) });
   const trend = trends ?? reportTrends(ai, null);
   const calendar: any[] = Array.isArray(data?.content_calendar) ? data!.content_calendar : Array.isArray(ai.content_calendar) ? ai.content_calendar : [];
   return {
