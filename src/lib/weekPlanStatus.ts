@@ -67,6 +67,9 @@ export function keptLine(refused: Array<{ id?: string; kind?: string }> | null |
   return `${kept.length} post${kept.length === 1 ? "" : "s"} kept as ${kept.length === 1 ? "it was" : "they were"}: ${why}.`;
 }
 
+/** The server's words for a client with nothing to plan from (supabase/functions/_shared/calendar/runWeek.ts nothingToPlanReason). */
+export const NOTHING_TO_PLAN = / has nothing to plan from yet\. /;
+
 /**
  * The line a week shows for its plan, or null when it shows none: no plan,
  * a week that ended before it was planned, or a planned week that is over.
@@ -94,6 +97,8 @@ export function weekPlanView(plan: CalendarPlanRow | null | undefined, today: st
     if (keptAsWas) return { kind: "revised", line: `Revised: ${n ? `${n} post${n === 1 ? "" : "s"}` : "no post"} rewritten. ${keptAsWas}` };
     return { kind: "revised", line: n ? `Revised: ${n} post${n === 1 ? "" : "s"} rewritten` : "Revised: nothing was left to rewrite" };
   }
+  // A client with nothing to plan from (runWeek.ts nothingToPlanReason): the week says what Setup needs.
+  if (plan.status === "failed" && plan.error && NOTHING_TO_PLAN.test(plan.error)) return { kind: "stopped", line: plan.error };
   if (plan.status === "canceled") {
     // A plan removed once it was done had been ready; one stopped on its way never was.
     return plan.ready_at ? { kind: "removed", line: "This week's plan was removed." } : { kind: "stopped", line: "Planning was stopped for this week." };

@@ -349,3 +349,11 @@ describe('the calendar page', () => {
     expect(container.textContent).not.toMatch(/did not load|Try again/);
   });
 });
+
+describe('a week for a client with nothing to plan from', () => {
+  it("shows the server's words on what Setup needs, and nothing for any other failure", () => {
+    const why = 'Faranak has nothing to plan from yet. Add its website or content pillars in Setup, then plan the week again.';
+    expect(weekPlanView(plan({ status: 'failed', error: why }), TODAY)).toEqual({ kind: 'stopped', line: why });
+    expect(weekPlanView(plan({ status: 'failed', error: 'Anthropic 529 overloaded' }), TODAY)).toBeNull();
+  });
+});

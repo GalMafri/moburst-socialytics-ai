@@ -146,6 +146,12 @@ describe("searchMissingOwnProfile", () => {
     expect(m.rows("client_public_profiles").find((r) => r.platform === "tiktok")).toMatchObject({ handle: "acme", source: "search" });
   });
 
+  it("takes the missing handle off the client's list when the search finds no other (Olo, 8 Dec 2026)", async () => {
+    const m = db();
+    expect(await searchMissingOwnProfile(m.db, missing, found(["facebook", "acmefb"]), NOW)).toEqual({ status: "searched", found: null });
+    expect(m.rows("client_public_profiles")).toEqual([]);
+  });
+
   it("never replaces a person's entry or a removed profile, never searches for a Sprout account or a competitor's", async () => {
     for (const source of ["person", "removed"]) {
       const m = db({ client_public_profiles: [{ client_id: "c1", platform: "instagram", handle: "acme_old", url: null, source }] });

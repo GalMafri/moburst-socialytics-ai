@@ -337,6 +337,16 @@ describe("runWeekPlan", () => {
     for (const st of rows.filter((r) => r.format === "Story")) expect(rows.find((r) => r.post_key === st.story_of)?.post_date).toBe(st.post_date);
   });
 
+  it("asks the planner nothing for a client with nothing to plan from, and says what Setup needs (Faranak, 8 Dec 2026)", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    const bare = { ...CLIENT, name: "Faranak", content_pillars: [], brand_identity: null };
+    const db = fakeDb({ calendar_plans: [plan], clients: [bare] });
+    const out = await runWeekPlan(db, job(), NOW);
+    expect(m.anthropic).not.toHaveBeenCalled();
+    expect(out).toEqual({ status: "skipped", reason: "Faranak has nothing to plan from yet. Add its website or content pillars in Setup, then plan the week again." });
+    expect(db.writes).toContainEqual(expect.objectContaining({ table: "calendar_plans", value: expect.objectContaining({ status: "failed", error: out.reason }) }));
+  });
+
   it("closes a week that is over quietly, never as a failure", async () => {
     m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
     const db = fakeDb({ calendar_plans: [{ ...plan, week_start: "2026-10-05" }], clients: [CLIENT] });
@@ -744,7 +754,7 @@ describe("the report findings a week is planned from (report insights, 3 Nov 202
 
 // Copy sources, 17 Nov 2026. Every brand and person below is invented.
 describe("display names the client's Sprout account lists with decorations", () => {
-  const NORTHWIND = { id: "nw", name: "Northwind Law", timezone: "UTC", primary_platforms: ["LinkedIn", "Facebook"], posting_rhythm: null, content_pillars: [], geo: "US", language: "en" };
+  const NORTHWIND = { id: "nw", name: "Northwind Law", timezone: "UTC", primary_platforms: ["LinkedIn", "Facebook"], posting_rhythm: null, content_pillars: [{ name: "Firm news" }], geo: "US", language: "en" };
   const NAMES = [{ name: "Dana Reed ★★★★★", plain: "Dana Reed" }, { name: "Harbor Wax - Smooth Skin Studio", plain: "Harbor Wax" }];
   // What the accounts step stores: each decorated name with its plain form. Anything else in the list is not a name.
   const STEP = { client_id: "nw", step: "accounts", result: { display_names: [...NAMES, "Dana Reed ★★★★★", 7, { name: "no plain form" }] } };

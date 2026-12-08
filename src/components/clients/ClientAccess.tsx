@@ -11,13 +11,18 @@
  * client's pages: the dashboard's archive view opens its setup, reports and
  * analytics, and its calendar is read-only.
  *
+ * A company that buys only thought leadership (clients.tl_only) has no
+ * calendar, setup, reports, analytics or competitive pages: the database
+ * already refuses their work. Any of those addresses, typed or bookmarked,
+ * opens its Thought leadership page instead (8 Dec 2026).
+ *
  * A read that fails (no answer) closes nothing: the page is shown and keeps
  * its own way to try again. The page is mounted from the start, so its own
  * reads are not delayed, and is shown once the answer is known.
  */
 
 import type { ReactNode } from "react";
-import { Link, Outlet, useParams } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Compass } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -36,7 +41,16 @@ const NEW_CLIENT = "new";
 /** Postgres's answer to an id that is not a uuid: a definite "no such client", not a failed read. */
 const NOT_AN_ID = "22P02";
 
-type Access = "open" | "closed";
+type Access = "open" | "closed" | "tl_only";
+
+/** The one part of a client's pages a TL-only company has. */
+const TL_PAGES = "thought-leadership";
+
+/** True when the address is one of the client's thought leadership pages. */
+export const isTlPage = (pathname: string, id: string): boolean => {
+  const rest = pathname.slice(`/clients/${id}`.length).replace(/^\/+/, "");
+  return rest === TL_PAGES || rest.startsWith(`${TL_PAGES}/`);
+};
 
 export function ClientNotAvailable() {
   return (
@@ -54,6 +68,7 @@ export function ClientNotAvailable() {
 /** The gate itself, for any children; the routes use it as a layout around `<Outlet />`. */
 export function ClientAccessGate({ children }: { children?: ReactNode }) {
   const { id } = useParams();
+  const { pathname } = useLocation();
   const { user, userRole, isMoburstStaff, isLoading: signingIn, isAuthenticated } = useAuth();
   const content = children ?? <Outlet />;
   // Before sign-in has finished, a read answers for nobody: the page's own layout signs in first.
@@ -66,18 +81,20 @@ export function ClientAccessGate({ children }: { children?: ReactNode }) {
     enabled,
     retry: false,
     queryFn: async (): Promise<Access> => {
-      const { data, error } = await supabase.from("clients").select("id, archived_at").eq("id", id!).maybeSingle();
+      const { data, error } = await supabase.from("clients").select("id, archived_at, tl_only").eq("id", id!).maybeSingle();
       if (error) {
         if ((error as { code?: string }).code === NOT_AN_ID) return "closed";
         throw error;
       }
       if (!data) return "closed";
       if ((data as { archived_at?: string | null }).archived_at && !isMoburstStaff) return "closed";
+      if ((data as { tl_only?: boolean | null }).tl_only === true) return "tl_only";
       return "open";
     },
   });
 
   if (enabled && access.data === "closed") return <ClientNotAvailable />;
+  if (enabled && access.data === "tl_only" && !isTlPage(pathname, id!)) return <Navigate to={`/clients/${id}/${TL_PAGES}`} replace />;
   // One shape whatever the state, so the page is never built a second time when sign-in finishes or ends.
   const waiting = enabled && access.isPending && !access.isError;
   return (

@@ -14,7 +14,7 @@ import { StrategyOnlyGate } from "@/components/clients/StrategyOnly";
 // back to their dashboard, in place of a page that loads forever. A read that
 // fails keeps the page and its own way to try again.
 
-type Row = { id: string; archived_at: string | null };
+type Row = { id: string; archived_at: string | null; tl_only?: boolean };
 const w = vi.hoisted(() => ({
   auth: {} as any,
   /** The clients row access lets this viewer read, by id. */
@@ -70,6 +70,8 @@ function mount(path: string) {
           <Route path="calendar" element={<StrategyOnlyGate title="Calendar"><Calendar /></StrategyOnlyGate>} />
           <Route path="reports" element={<StrategyOnlyGate title="Reports"><Reports /></StrategyOnlyGate>} />
           <Route path="setup" element={<section aria-label="Setup page">Client setup form</section>} />
+          <Route path="thought-leadership" element={<section aria-label="Thought leadership page">People</section>} />
+          <Route path="thought-leadership/:personId" element={<section aria-label="Person page">Pieces</section>} />
         </Route>
       </Routes>
     </MemoryRouter></QueryClientProvider>
@@ -228,5 +230,29 @@ describe("App.tsx", () => {
     }
     // No client page is left outside it.
     expect(app).not.toMatch(/path="\/clients\/:id\//);
+  });
+});
+
+describe("a company that buys only thought leadership", () => {
+  const TL = "55555555-5555-4555-8555-555555555555";
+  beforeEach(() => { asStaff(); w.rows = { [TL]: { id: TL, archived_at: null, tl_only: true } }; });
+
+  for (const tab of ["calendar", "setup", "analytics", "reports"]) {
+    it(`opens its Thought leadership page from a typed ${tab} address, and never the ${tab} page`, async () => {
+      mount(`/clients/${TL}/${tab}`);
+      expect(await screen.findByLabelText("Thought leadership page")).toBeInTheDocument();
+      expect(screen.queryByText(/Loading figures|Client setup form/)).not.toBeInTheDocument();
+    });
+  }
+
+  it("keeps its Thought leadership pages", async () => {
+    mount(`/clients/${TL}/thought-leadership/abc`);
+    await waitFor(() => expect(screen.getByLabelText("Person page")).toBeVisible());
+  });
+
+  it("leaves a client with a calendar on its calendar", async () => {
+    w.rows[OWN] = { id: OWN, archived_at: null, tl_only: false };
+    mount(`/clients/${OWN}/calendar`);
+    await waitFor(() => expect(screen.getByLabelText("Calendar page")).toBeVisible());
   });
 });

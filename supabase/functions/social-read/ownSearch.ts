@@ -11,6 +11,9 @@
 // a new profile, which is confirmed like any searched one before its posts
 // are read (it must link the client's site).
 //
+//   * When the search finds nothing, the missing handle the app wrote is taken
+//     off the list, so the profile list never names a handle that does not
+//     exist (Olo, 8 Dec 2026).
 //   * A person's entry and a profile a person removed are never replaced.
 //   * The client's Sprout account (source sprout) is its connected account:
 //     it is not searched for.
@@ -68,7 +71,13 @@ export async function searchMissingOwnProfile(db: Db, profile: OwnSearchProfile,
   const missing = new Set([...(await missingOwnHandles(db, profile.client_id)), `${profile.platform}:${clean(profile.handle).toLowerCase()}`]);
   const found = await find({ name: String(client.name), website: client.website_url ? String(client.website_url) : null }, { skip: [...missing] });
   const pick = found.handles.find((h) => h.platform === profile.platform && clean(h.handle) && !missing.has(`${profile.platform}:${clean(h.handle).toLowerCase()}`));
-  if (!pick) return { status: "searched", found: null };
+  if (!pick) {
+    if (row && clean(row.handle).toLowerCase() === clean(profile.handle).toLowerCase()) {
+      const { error } = await db.from("client_public_profiles").delete().eq("client_id", profile.client_id).eq("platform", profile.platform).eq("handle", row.handle).not("source", "in", "(person,removed,sprout)");
+      if (error) throw new Error(`Could not take the missing profile off the client's list: ${error.message}`);
+    }
+    return { status: "searched", found: null };
+  }
 
   const handle = clean(pick.handle);
   const write = { handle, url: pick.profile_url || canonicalProfileUrl(profile.platform, handle), source: "search", updated_by: null, updated_at: now.toISOString() };

@@ -19,7 +19,7 @@ export function memDb(seed: Record<string, Row[]> = {}) {
   const table = (t: string) => (tables[t] ??= []);
 
   function from(name: string) {
-    let op: "select" | "insert" | "update" | "upsert" = "select";
+    let op: "select" | "insert" | "update" | "upsert" | "delete" = "select";
     let payload: Row[] = [];
     let patch: Row = {};
     let conflict: string[] = [];
@@ -52,6 +52,9 @@ export function memDb(seed: Record<string, Row[]> = {}) {
       } else if (op === "update") {
         out = rows.filter((r) => filters.every((f) => f(r)));
         for (const r of out) Object.assign(r, patch);
+      } else if (op === "delete") {
+        out = rows.filter((r) => filters.every((f) => f(r)));
+        tables[name] = rows.filter((r) => !out.includes(r));
       } else {
         const joined = /clients!inner\(/.test(columns)
           ? rows.map((r) => ({ ...r, clients: table("clients").find((c) => c.id === r.client_id) })).filter((r) => r.clients)
@@ -84,6 +87,10 @@ export function memDb(seed: Record<string, Row[]> = {}) {
         payload = Array.isArray(rows) ? rows : [rows];
         conflict = (o.onConflict ?? "id").split(",").map((s) => s.trim());
         ignoreDuplicates = !!o.ignoreDuplicates;
+        return b;
+      },
+      delete() {
+        op = "delete";
         return b;
       },
       update(p: Row) {

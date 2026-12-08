@@ -473,7 +473,7 @@ export async function advancePublicRead(
   now: Date, io: { apify: ApifyFactory; feedSnapshots(db: Db, clientId: string): Promise<Array<{ payload: Any }>> },
 ): Promise<PublicReadState> {
   const pi = await profileInputs(db, client, results);
-  await syncProfiles(db, client.id, pi.rows, desiredProfiles(pi), now);
+  await syncProfiles(db, client.id, pi.rows, desiredProfiles(pi), now, pi.missing);
   const inputs = await readInputs(db, client, results.tracking ?? null);
   const since = new Date(now.getTime() - READ_DAYS * DAY).toISOString().slice(0, 10);
   const feed = feedPosts(await io.feedSnapshots(db, client.id), String(client.name ?? ""), since);
