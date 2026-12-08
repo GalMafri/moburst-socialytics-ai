@@ -11,6 +11,7 @@ import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
 import { engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
 import { DECIDE, decideAt, lookPrompt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
+import { LOOK_VERSION, lookVersion } from "../../functions/_shared/design-prompts/personLook.ts";
 import { mergePrompt } from "../../functions/_shared/voice/voice.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -478,7 +479,8 @@ describe("runTlLearn", () => {
       }),
     });
     await runAll(m.db, job(), deps(ask, m.db.storage));
-    expect(m.rows("tl_people")[0].look).toBeNull();
+    // Learned under the current version and nothing usable found: an empty look that says so (8 Dec 2026, look upgrade).
+    expect(m.rows("tl_people")[0].look).toEqual({ version: LOOK_VERSION, synthesis: null, reference_paths: [], mix: { graphics: 1, photos: 1, templates: 2 } });
     expect(m.files(BUCKET)).toEqual([]);
   });
 
@@ -489,8 +491,8 @@ describe("runTlLearn", () => {
     expect(prompt).toMatch(/never (describe )?people/i);
   });
 
-  it("keeps the stored look and its files when a re-read leaves no candidates to judge", async () => {
-    const stored = { synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
+  it("keeps a current look and its files when a re-read leaves no candidates to judge", async () => {
+    const stored = { version: LOOK_VERSION, synthesis: { color_usage: "Navy" }, reference_paths: ["c1/people/p1/look-a-2.jpg"] };
     const m = seed({ files: ["c1/people/p1/look-a-2.jpg"], person: { look: stored, topics: [{ name: "Zero trust", state: "learned" }] } });
     const { ask, calls } = fakeAsk();
     await runAll(m.db, job(), deps(ask, m.db.storage));
@@ -501,7 +503,9 @@ describe("runTlLearn", () => {
 
   it("keeps a look kept moments ago when the look stage runs again after a crash and finds no candidates", async () => {
     const files = [1, 2, 3].map((n) => `${CANDIDATES}/${n}.jpg`);
-    const m = seed({ files });
+    // A person already on the current learning: an older look would be replaced by an empty current one instead.
+    const current = { version: LOOK_VERSION, synthesis: null, reference_paths: [] };
+    const m = seed({ files, person: { look: current } });
     const { ask } = fakeAsk({
       "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "photo" }, { n: 3, kind: "graphic" }], style: { color_usage: "Navy and white" } }),
     });
@@ -513,15 +517,38 @@ describe("runTlLearn", () => {
     // Finish then keeps the person's look as it is (here the graphics were uploaded but no look stored yet: nothing is wiped).
     await runTlLearn(m.db, job({ state: again.payload!.state }), deps(ask, m.db.storage));
     expect(m.files(BUCKET)).toEqual(expect.arrayContaining(kept.reference_paths));
-    expect(m.rows("tl_people")[0].look).toBeNull();
+    expect(m.rows("tl_people")[0].look).toEqual(current);
   });
 
-  it("makes no look call when there are no candidates", async () => {
+  it("makes no look call when there are no candidates, and stores an empty look of the current version", async () => {
     const m = seed();
     const { ask, calls } = fakeAsk();
     await runAll(m.db, job(), deps(ask, m.db.storage));
     expect(calls.map((c) => c.feature)).not.toContain("tl.look");
-    expect(m.rows("tl_people")[0].look).toBeNull();
+    expect(m.rows("tl_people")[0].look).toEqual({ version: LOOK_VERSION, synthesis: null, reference_paths: [] });
+  });
+
+  it("stamps the learning's version on the look", async () => {
+    const m = seed({ files: [1, 2].map((n) => `${CANDIDATES}/${n}.jpg`) });
+    const { ask } = fakeAsk({ "tl.look": JSON.stringify({ images: [{ n: 1, kind: "graphic" }, { n: 2, kind: "graphic" }], style: { color_usage: "Navy and white" } }) });
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect((m.rows("tl_people")[0].look as { version: number }).version).toBe(LOOK_VERSION);
+  });
+
+  it("replaces an older look with an empty one of the current version when no images are left to read", async () => {
+    const m = seed({ files: ["c1/people/p1/look-old-1.jpg"], person: { look: { synthesis: { color_usage: "Meme white", source_count: 1 }, reference_paths: ["c1/people/p1/look-old-1.jpg"] } } });
+    const { ask } = fakeAsk();
+    await runAll(m.db, job(), deps(ask, m.db.storage));
+    expect(m.rows("tl_people")[0].look).toEqual({ version: LOOK_VERSION, synthesis: null, reference_paths: [] });
+    expect(m.files(BUCKET)).not.toContain("c1/people/p1/look-old-1.jpg");
+  });
+
+  it("reads a look's version, 1 for a look from before versions", () => {
+    expect(lookVersion(null)).toBe(1);
+    expect(lookVersion({})).toBe(1);
+    expect(lookVersion({ version: 2 })).toBe(2);
+    expect(lookVersion({ version: "2" })).toBe(1);
+    expect(lookVersion({ version: 0 })).toBe(1);
   });
 
   it("tries a failed call again while attempts remain, keeping the stage", async () => {

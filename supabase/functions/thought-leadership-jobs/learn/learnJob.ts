@@ -7,7 +7,7 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import { parseMergeOps, type PlatformVoice, type Preference, type VoiceExample } from "../../_shared/voice/voice.ts";
 import { type DesignStyleSynthesis, flattenSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
-import { MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle } from "../../_shared/design-prompts/personLook.ts";
+import { LOOK_VERSION, lookVersion, MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle } from "../../_shared/design-prompts/personLook.ts";
 import { commonAspect } from "../../_shared/design-prompts/personShape.ts";
 import { imageSize } from "../../_shared/design/logoPick.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
@@ -62,6 +62,8 @@ export interface PersonVoice {
  * MIN_PHOTOS of their own photos; mix counts what the last learning saw (templates, such as memes, count for nothing).
  */
 export interface PersonLook {
+  /** The learning version that made it (LOOK_VERSION); missing on looks from before versions. */
+  version?: number;
   synthesis: DesignStyleSynthesis | null;
   reference_paths: string[];
   photo_style?: PersonPhotoStyle;
@@ -296,6 +298,9 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
   }
   if (!images.length) {
     await removeFiles(deps.storage, candidates, "candidates");
+    // A look from an older learning is replaced by an empty one of this version, so the upgrade sweep does not read the
+    // person again every day; a current look is kept as it is.
+    if (lookVersion(person.look) < LOOK_VERSION) return next(person, base, { ...state, stage: "finish", look: { version: LOOK_VERSION, synthesis: null, reference_paths: [] } }, now);
     const { look: _unjudged, ...rest } = state;
     return next(person, base, { ...rest, stage: "finish" }, now);
   }
@@ -322,14 +327,14 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     kept.push(to);
   }
   await removeFiles(deps.storage, candidates, "candidates");
-  const look: PersonLook | null = kept.length || photoStyle
-    ? {
-      synthesis: kept.length ? { ...parsed.style, synthesized_at: now.toISOString(), source_count: kept.length } : null,
-      reference_paths: kept,
-      ...(photoStyle ? { photo_style: photoStyle } : {}),
-      mix: { graphics: parsed.graphics.length, photos: parsed.photos.length, templates: parsed.templates.length },
-    }
-    : null;
+  // Always a look of this version, empty when nothing made a style, so the upgrade sweep knows this person was learned.
+  const look: PersonLook = {
+    version: LOOK_VERSION,
+    synthesis: kept.length ? { ...parsed.style, synthesized_at: now.toISOString(), source_count: kept.length } : null,
+    reference_paths: kept,
+    ...(photoStyle ? { photo_style: photoStyle } : {}),
+    mix: { graphics: parsed.graphics.length, photos: parsed.photos.length, templates: parsed.templates.length },
+  };
   return next(person, base, { ...state, stage: "finish", look }, now);
 }
 
