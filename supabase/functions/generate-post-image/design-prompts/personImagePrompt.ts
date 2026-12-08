@@ -135,6 +135,14 @@ export interface PersonPhotoPromptInput {
   spec: PlatformDesignSpec;
 }
 
+/**
+ * The subject is chosen with no writing on it. 8 Dec 2026: three of six Wendover photos showed invented writing (a
+ * certificate naming "John D.", a misspelled building plan, a labeled tag): banning words was not enough once the
+ * scene the model picked was paper, which it fills with made-up words.
+ */
+export const WRITING_FREE_SUBJECT =
+  "Pick a subject that carries no writing: never papers, documents, books, a plan or drawing, notes, a certificate, a tag or label, a sign or a screen. Show the idea through a place, a material, a tool or an everyday object instead.";
+
 /** What an AI photo never contains, whatever the person's photos show. */
 export const PHOTO_NEVER = [
   "No words, letters, numbers, captions, signage or lettering anywhere in the picture.",
@@ -155,7 +163,8 @@ export function buildPersonPhotoPrompt(i: PersonPhotoPromptInput): string {
   const sections: string[] = [
     `## The image\nMake ONE realistic photograph for ${what}, as a ${i.spec.aspect} picture. ${placement(i.spec.safe)} ${FULL_BLEED}`,
     `## The idea: one subject\n${i.concept.replace(HEX_RE, "the person's colour").trim()}\n\n` +
-      "Show this idea as ONE real scene or object a photographer could find or set up: a place, a material, a tool or a detail that stands for it. One subject, one point of focus.",
+      "Show this idea as ONE real scene or object a photographer could find or set up: a place, a material, a tool or a detail that stands for it. One subject, one point of focus. " +
+      WRITING_FREE_SUBJECT,
   ];
   const field = (label: string, v: unknown, max: number) => {
     const t = clean(v, max);
