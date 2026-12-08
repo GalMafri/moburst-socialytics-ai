@@ -6,7 +6,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { tlImageUrl } from "@/hooks/useThoughtLeadership";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { personStatusLabel, personStatusTone, type TlPerson } from "@/lib/thoughtLeadership";
+import { personStatusLabel, personStatusTone, personSubtitle, type TlPerson } from "@/lib/thoughtLeadership";
 
 /**
  * Columns follow the count so the grid fills the width and the last row is never a lone card where it can be
@@ -17,13 +17,14 @@ const peopleCols = (n: number) => (n <= 1 ? "max-w-xl" : n === 2 ? "sm:grid-cols
 
 export function PeopleList({ clientId, people, monthCounts }: { clientId: string; people: TlPerson[]; monthCounts: Map<string, number> | undefined }) {
   if (!people.length) {
-    return <EmptyState icon={Users} compact title="No people yet" description="Add a person by their LinkedIn profile address." />;
+    return <EmptyState icon={Users} compact title="No people yet" description="Add a person or a company page by its LinkedIn address." />;
   }
   return (
     <ul className={`grid gap-inner stagger-children ${peopleCols(people.length)}`} aria-label="People">
       {people.map((p) => {
         const n = monthCounts?.get(p.id) ?? 0;
         const name = p.full_name || p.linkedin_slug;
+        const subtitle = personSubtitle(p);
         return (
           <li key={p.id} className="min-w-0">
             <Link
@@ -34,7 +35,7 @@ export function PeopleList({ clientId, people, monthCounts }: { clientId: string
                 <Avatar name={name} src={tlImageUrl(p.photo_path)} />
                 <span className="min-w-0 flex-1">
                   <span className="t-h4 block break-words">{name}</span>
-                  {p.role && <span className="t-label block break-words">{p.role}</span>}
+                  {subtitle && <span className="t-label block break-words">{subtitle}</span>}
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-[#b1b7c1] transition-transform group-hover:translate-x-0.5" aria-hidden />
               </span>

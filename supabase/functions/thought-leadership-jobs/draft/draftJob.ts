@@ -60,7 +60,7 @@ interface PieceRow {
 
 interface PersonRow {
   id: string; client_id: string; full_name: string | null; headline: string | null; role: string | null; expertise: string | null; about: string | null;
-  voice: (Partial<SocialVoice> & { corrections?: unknown; provisional?: boolean }) | null; preferences: unknown; performance: unknown;
+  voice: (Partial<SocialVoice> & { corrections?: unknown; provisional?: boolean }) | null; preferences: unknown; performance: unknown; kind?: string | null;
 }
 
 const PIECE_COLUMNS = "id, person_id, client_id, kind, status, status_before_claim, planned_for, created_at, topic, angle, why_now, proof_kind, proof_id, own_post_id, proof_snapshot, body, image_path, image_source, claim_job_id";
@@ -216,7 +216,7 @@ class Context {
 
   private async loadPerson(): Promise<PersonRow> {
     if (this.person) return this.person;
-    const p = must(await this.db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, voice, preferences, performance").eq("id", this.piece.person_id).maybeSingle(), "read the person") as PersonRow | null;
+    const p = must(await this.db.from("tl_people").select("id, client_id, kind, full_name, headline, role, expertise, about, voice, preferences, performance").eq("id", this.piece.person_id).maybeSingle(), "read the person") as PersonRow | null;
     if (!p) throw new Error("Could not read the person.");
     return (this.person = p);
   }
@@ -304,6 +304,7 @@ class Context {
       kind: this.piece.kind, topic: this.piece.topic, angle: this.piece.angle, whyNow: this.piece.why_now, proof: snapshot,
       performance: this.performance(person),
       openings: await this.openings(person.id),
+      page: person.kind === "page",
     };
   }
 
@@ -312,6 +313,14 @@ class Context {
     const rows = (must(await this.db.from("tl_pieces").select("id, person_id, status, hook, created_at").eq("person_id", personId), "read the person's pieces") ?? []) as
       Array<{ id: string; person_id: string; status: string; hook: string | null; created_at: string | null }>;
     return otherOpenings(rows, this.piece.id, personId);
+  }
+
+  /** Who wrote a post a company page's piece features: "Name, Role". */
+  private async author(personId: string): Promise<string | null> {
+    const row = must(await this.db.from("tl_people").select("full_name, role").eq("id", personId).eq("client_id", this.piece.client_id).maybeSingle(), "read the post's author") as
+      { full_name: string | null; role: string | null } | null;
+    const name = row?.full_name?.trim();
+    return name ? [name, row?.role?.trim()].filter(Boolean).join(", ") : null;
   }
 
   private async snapshot(): Promise<ProofSnapshot | null> {
@@ -326,12 +335,13 @@ class Context {
       return kept;
     }
     if (p.proof_kind === "own_post" && p.own_post_id) {
-      const row = must(await this.db.from("tl_person_posts").select("id, text, url, angle, published_at").eq("id", p.own_post_id).eq("client_id", p.client_id).maybeSingle(), "read the post") as
-        { id: string; text: string | null; url: string | null; angle: string | null; published_at?: string | null } | null;
+      const row = must(await this.db.from("tl_person_posts").select("id, person_id, text, url, angle, published_at").eq("id", p.own_post_id).eq("client_id", p.client_id).maybeSingle(), "read the post") as
+        { id: string; person_id?: string | null; text: string | null; url: string | null; angle: string | null; published_at?: string | null } | null;
       const text = row?.text?.trim() ?? "";
       if (row && text) {
         const title = row.angle?.trim() || text.replace(/\s+/g, " ").slice(0, 120);
-        return { kind: "own_post", id: row.id, title, url: row.url, facts: [{ claim: row.angle?.trim() ?? "", quote: text.slice(0, 3000) }], taken_at: at, published: row.published_at ?? null };
+        const by = row.person_id && row.person_id !== p.person_id ? await this.author(row.person_id) : null;
+        return { kind: "own_post", id: row.id, title, url: row.url, facts: [{ claim: row.angle?.trim() ?? "", quote: text.slice(0, 3000) }], taken_at: at, published: row.published_at ?? null, ...(by ? { by } : {}) };
       }
       return kept;
     }
@@ -436,7 +446,7 @@ class Context {
       colleaguePieces: others.filter((p) => p.person_id !== person.id),
       discarded: others.filter((p) => p.person_id === person.id && p.status === "discarded"),
     });
-    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts, await this.openings(person.id)), ANSWER.check));
+    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts, await this.openings(person.id), { page: person.kind === "page" }), ANSWER.check));
     if (!verdict) throw new NoAnswer("the check could not be read");
     const first = state.first?.check ? state.first : { ...state.first, check: verdict };
     const passed = checkPassed(verdict);

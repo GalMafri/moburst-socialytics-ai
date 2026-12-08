@@ -11,7 +11,8 @@ const MAX_HEADINGS = 6;
 
 export interface ProofFact { claim: string; quote: string }
 
-export interface ProofSnapshot { kind: "proof" | "own_post"; id: string; title: string; url: string | null; facts: ProofFact[]; taken_at?: string; published?: string | null }
+/** by: for a company page's piece resting on a post by one of its people, their name and role ("Jonathan Wolf, President"). */
+export interface ProofSnapshot { kind: "proof" | "own_post"; id: string; title: string; url: string | null; facts: ProofFact[]; taken_at?: string; published?: string | null; by?: string | null }
 
 export interface Section { heading: string; body: string }
 export interface PostDraft { kind: "post"; hook: string; body: string; hashtags: string[] }
@@ -40,6 +41,8 @@ export interface WriteInput {
   performance?: string[];
   /** How the person's other drafts and posted pieces open (otherOpenings), so this one opens differently. */
   openings?: string[];
+  /** A LinkedIn company page: it writes as the company, in the first person plural ("we"). */
+  page?: boolean;
 }
 
 const str = (x: unknown, n: number) => (typeof x === "string" ? x.replace(/[ \t]+/g, " ").trim().slice(0, n) : "");
@@ -161,7 +164,7 @@ function datedLine(p: ProofSnapshot): string {
 function proofLines(p: ProofSnapshot, who: string): string[] {
   const dated = datedLine(p);
   if (p.kind === "own_post") {
-    return [`${who}'s own post${p.url ? ` (${p.url})` : ""}: ${line(p.title, 300)}`, ...(dated ? [dated] : []), ...p.facts.map((f) => `Post text: "${str(f.quote, 3000)}"`)];
+    return [`${p.by ? `Post by ${line(p.by, 200)}` : `${who}'s own post`}${p.url ? ` (${p.url})` : ""}: ${line(p.title, 300)}`, ...(dated ? [dated] : []), ...p.facts.map((f) => `Post text: "${str(f.quote, 3000)}"`)];
   }
   return [`Proof page: ${line(p.title, 300)}${p.url ? ` (${p.url})` : ""}`, ...(dated ? [dated] : []), ...p.facts.map((f) => `- ${line(f.claim, 400)} Quote: "${line(f.quote, 600)}"`)];
 }
@@ -179,6 +182,17 @@ export const COMPANY_FACT_RULE =
   "Where you name something the company did or built, say it in new words and claim no more than the material does, or leave it out: the piece is about the view.";
 export const supportRule = (who: string) =>
   `State as fact only what the material states about ${who} or their company: what they did, built, offer or achieved. Anything more is ${who}'s view: say it as what they believe or have seen, never as something the company does or delivers. ${COMPANY_FACT_RULE}`;
+
+/** A company page's piece about what it did: the company's own claims, said as "we". */
+export const pageSupportRule = (who: string) =>
+  `State as fact only what the material states about ${who}: what it did, built, offers or achieved. Anything more is ${who}'s view: say it as what we believe or have seen, never as something the company delivers. ${COMPANY_FACT_RULE}`;
+
+/**
+ * A company page's piece resting on a post by one of its people features them (Frank, 2 Dec 2026: Jonathan featured as a
+ * thought leader on the company page). Given to the writer and the check word for word.
+ */
+export const featureRule = (by: string) =>
+  `This piece features ${by} and rests on their post: credit them by name and role, quote only words their post says, in quotation marks, and build on its point in new words. Never put words in their mouth or retell the whole post.`;
 
 /** A piece resting on one of the person's posts builds on its point. The writer was told it might retell that post; the check said no. */
 export const ownPostRule = (who: string) =>
@@ -217,7 +231,8 @@ export function otherOpenings(
 }
 
 function context(i: WriteInput): string {
-  const who = line(i.name, 120) || "this person";
+  const who = line(i.name, 120) || (i.page ? "this company" : "this person");
+  const support = i.page ? pageSupportRule(who) : supportRule(who);
   const profile = [
     i.headline && `Headline: ${line(i.headline, 300)}`, i.role && `Role: ${line(i.role, 200)}`, i.expertise && `Expertise: ${line(i.expertise, 300)}`,
     i.about && `About: ${line(i.about, 1200)}`, i.company && `Company: ${line(i.company, 200)}`,
@@ -226,12 +241,16 @@ function context(i: WriteInput): string {
     ? [
       i.proof.kind === "proof"
         ? `The piece is ${who}'s view, from their own experience. This company page is supporting evidence only: cite a fact from it with its link where it backs the view, and never write about the page or the company's services. State only figures and results its quotes state:`
+        : i.proof.by
+        ? `${featureRule(line(i.proof.by, 200))} State only figures the post states:`
         : `The piece rests on ${who}'s own stated experience in this post. ${ownPostRule(who)} State only figures it states:`,
       source("proof", proofLines(i.proof, who)),
     ].join("\n")
     : `This is an opinion piece: it rests on ${who}'s view alone. State no percentages, amounts, results or numbers of 10 or more; years and counts under 10 are fine.`;
   return [
-    `You write LinkedIn ${i.kind === "article" ? "articles" : "posts"} for ${who}, who publishes them as themselves, in the first person ("I"), for a professional audience.`,
+    i.page
+      ? `You write LinkedIn ${i.kind === "article" ? "articles" : "posts"} for ${who}'s company page, published by ${who} as the company, in the first person plural ("we"), for a professional audience. Each one is a forward-looking view that shows ${who} leading its field.`
+      : `You write LinkedIn ${i.kind === "article" ? "articles" : "posts"} for ${who}, who publishes them as themselves, in the first person ("I"), for a professional audience.`,
     profile,
     SOURCE_RULE,
     i.voiceBlock,
@@ -240,7 +259,7 @@ function context(i: WriteInput): string {
     `The view this piece argues: ${line(i.angle, 400) || "a view on the topic that is new for them"}`,
     i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "Nothing makes this piece timely: never open on or mention the time of year, a holiday or the season.",
     proof,
-    `Never invent a figure, a result, a client or a quote. ${supportRule(who)}`,
+    `Never invent a figure, a result, a client or a quote. ${support}`,
     NO_DASH_RULE,
     // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.
     `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts, and never reuse their sentences, sign-offs or closing lines.`,
@@ -333,35 +352,43 @@ function draftLines(d: Draft): string[] {
   return [`Title: ${d.title}`, "", d.hook, ...d.sections.flatMap((s) => ["", `## ${s.heading}`, s.body])];
 }
 
-export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = [], ownPosts: string[] = [], openings: string[] = []): string {
+export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = [], ownPosts: string[] = [], openings: string[] = [], opts: { page?: boolean } = {}): string {
+  const page = !!opts.page;
+  const author = page ? "the company" : "the person";
+  const support = page ? pageSupportRule("the company") : supportRule("the person");
+  const feature = proof?.kind === "own_post" && proof.by ? ` ${featureRule(line(proof.by, 200))}` : "";
   const kind = draft.kind === "article" ? "article" : "post";
-  const performs = performanceBlock("the person", draft.kind, performance);
+  const performs = performanceBlock(author, draft.kind, performance);
   // 3 Dec 2026: a draft retold the moment of one of the person's posts and reworded its line; the check now sees them.
   const posts = ownPosts.map((p) => str(p, 1200)).filter(Boolean).slice(0, CHECK_POSTS);
   const opens = openings.map((o) => line(o, 200)).filter(Boolean).slice(0, OPENINGS_CAP);
   const asksFresh = posts.length > 0 || opens.length > 0;
   const freshQuestion = [
-    posts.length ? "does it avoid retelling a moment, event, story or example from the person's own posts, and avoid reusing their lines with a few words changed?" : "",
-    posts.length && proof?.kind === "own_post" ? ownPostRule("the person") : "",
-    opens.length ? `Does it open differently from the person's other drafts, never with the same first words, label or formula? ${FORMULA_RULE}` : "",
+    posts.length ? `does it avoid retelling a moment, event, story or example from ${author}'s own posts, and avoid reusing their lines with a few words changed?` : "",
+    posts.length && proof?.kind === "own_post" && !proof.by ? ownPostRule("the person") : "",
+    opens.length ? `Does it open differently from ${author}'s other drafts, never with the same first words, label or formula? ${FORMULA_RULE}` : "",
   ].filter(Boolean).join(" ");
   return [
-    `You review a LinkedIn ${kind} drafted for a person to publish as themselves. Judge it only against the material below.`,
+    page
+      ? `You review a LinkedIn ${kind} drafted for a company page to publish as the company, in the first person plural ("we"). Judge it only against the material below.`
+      : `You review a LinkedIn ${kind} drafted for a person to publish as themselves. Judge it only against the material below.`,
     SOURCE_RULE,
     `The draft:\n${source("draft", draftLines(draft))}`,
     proof
-      ? `What it rests on:\n${source("proof", proofLines(proof, "The person"))}`
+      ? `What it rests on:\n${source("proof", proofLines(proof, page ? "The company" : "The person"))}`
       : "It rests on no proof: it is an opinion and should state no figures or results.",
     used.length
-      ? `Angles the person or their colleagues already used, newest first. Lines starting "rejected:" were turned down:\n${source("used_angles", used.map((a) => `- ${line(a, 300)}`))}`
+      ? `Angles ${author} or ${page ? "its people" : "their colleagues"} already used, newest first. Lines starting "rejected:" were turned down:\n${source("used_angles", used.map((a) => `- ${line(a, 300)}`))}`
       : "No angles have been used yet.",
-    performs ? `${performs}\nWhen an answer is no, a note may also point the writer toward what does better for the person.` : "",
-    posts.length ? `The person's own published posts:\n${source("own_posts", posts.map((t, n) => `Post ${n + 1}: "${t}"`))}` : "",
-    opens.length ? `How the person's other drafts open:\n${source("other_openings", opens.map((o) => `- ${o}`))}` : "",
+    performs ? `${performs}\nWhen an answer is no, a note may also point the writer toward what does better for ${author}.` : "",
+    posts.length ? `${page ? "The company" : "The person"}'s own published posts:\n${source("own_posts", posts.map((t, n) => `Post ${n + 1}: "${t}"`))}` : "",
+    opens.length ? `How ${author}'s other drafts open:\n${source("other_openings", opens.map((o) => `- ${o}`))}` : "",
     [
       asksFresh ? "Answer three questions:" : "Answer two questions:",
       "- new_view: does the draft argue a view or lesson that is not one of the used angles or a close rephrasing of one?",
-      `- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy? And does it keep this rule: ${supportRule("the person")}`,
+      page
+        ? `- sounds_like: does it read like a company that leads its field speaking plainly as "we", and not like an advert, a sales pitch or generic copy? And does it keep this rule: ${support}${feature}`
+        : `- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy? And does it keep this rule: ${support}${feature}`,
       ...(asksFresh ? [`- fresh: ${freshQuestion}`] : []),
       `- notes: for each no, one short sentence a writer can act on. Empty when ${asksFresh ? "all are" : "both are"} yes.`,
     ].join("\n"),

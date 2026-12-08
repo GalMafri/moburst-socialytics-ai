@@ -364,6 +364,17 @@ describe("a person's page", () => {
     await waitFor(() => expect(who.db.invoked).toContainEqual(expect.objectContaining({ body: { action: "person.link", person_id: "p1", user_id: "u-3" } })));
   });
 
+  // A company page is no one's account: it is never linked, so it is never posted to directly.
+  it("shows a company page as one, and never offers to link it to an account", async () => {
+    who.auth = { ...staff, isAdmin: true };
+    Object.assign(who.db.tables.tl_people[0], { kind: "page", role: null, headline: null, user_id: null });
+    open();
+    const heading = await screen.findByRole("heading", { name: /Dana Levi/ });
+    expect(within(heading).getByText("Company page")).toBeInTheDocument();
+    const menu = await openMore();
+    expect(within(menu).queryByRole("menuitem", { name: "Link to an account" })).toBeNull();
+  });
+
   it("never offers the link dialog to a client user", async () => {
     who.auth = client;
     who.db.userId = "u-dana";

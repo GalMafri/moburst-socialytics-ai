@@ -12,6 +12,15 @@ export type TlPiece = Database["public"]["Tables"]["tl_pieces"]["Row"];
 export type TlProof = Database["public"]["Tables"]["tl_proof"]["Row"];
 export type TlPersonPost = Database["public"]["Tables"]["tl_person_posts"]["Row"];
 
+/** A LinkedIn company page in the people list: it writes as the company, and is never linked to an account. */
+export const isCompanyPage = (p: { kind?: string | null } | null | undefined): boolean => p?.kind === "page";
+/** The line under a name: a company page says so; a person shows their role. */
+export const personSubtitle = (p: { kind?: string | null; role?: string | null }): string | null => (isCompanyPage(p) ? "Company page" : p.role || null);
+/** The same words as the server's refusal (thought-leadership/actions/people.ts COMPANY_PAGE_IN_CALENDAR). */
+export const COMPANY_PAGE_IN_CALENDAR = "This company's LinkedIn page is planned in its content calendar. Add its people here.";
+/** A LinkedIn company page address, as the server reads it (thought-leadership/reader.ts pageSlugOf). */
+export const isCompanyPageUrl = (url: string): boolean => /^(?:https?:\/\/)?(?:[\w-]+\.)?linkedin\.com\/company\/[^/?#\s]+/i.test(url.trim());
+
 /** The fewest of a person's own graphics that make a graphic style (the same rule as personLook.ts MIN_GRAPHICS). */
 export const MIN_GRAPHICS = 2;
 

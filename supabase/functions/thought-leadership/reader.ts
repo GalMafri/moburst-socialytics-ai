@@ -57,6 +57,37 @@ export function slugOf(url: string): string | null {
 
 export const profileUrl = (slug: string): string => `https://www.linkedin.com/in/${encodeURIComponent(slug)}`;
 
+/** A LinkedIn company page (8 Dec 2026): its slug from /company/<slug>, with anything after it (/posts, a query). */
+export function pageSlugOf(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(str(url));
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  if (!/^(?:www\.|[a-z]{2,3}\.)?linkedin\.com$/i.test(u.hostname)) return null;
+  const m = u.pathname.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
+  if (!m) return null;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+  slug = slug.trim().toLowerCase();
+  return slug && !/[\s/?#]/.test(slug) ? slug : null;
+}
+
+export const pageUrl = (slug: string): string => `https://www.linkedin.com/company/${encodeURIComponent(slug)}`;
+
+/** A company page's posts: the actor the social reports already run (_shared/pipelines/linkedin/sources.ts). */
+export const PAGE_POSTS_ACTOR = { id: "WI0tj4Ieb5Kq458gB", name: "harvestapi/linkedin-company-posts", timeoutSecs: 600, memoryMbytes: 512 };
+
+export const pagePostsInput = (slug: string, since: string, max: number) => ({
+  targetUrls: [pageUrl(slug)], maxPosts: max, postedLimitDate: since, includeReposts: false, includeQuotePosts: true, scrapeReactions: false, scrapeComments: false,
+});
+
 /** A photo set by hand with Change photo (a LinkedIn photo may be shown to signed-in members only); a read never replaces it. */
 export const uploadedPhotoPath = (clientId: string, personId: string, ext: string, at: Date): string => `${clientId}/people/${personId}/photo-uploaded-${at.getTime()}.${ext}`;
 export const isUploadedPhoto = (path: string | null | undefined): boolean => !!path && /\/photo-uploaded-[^/]+$/.test(path);
@@ -111,7 +142,7 @@ const quotePost = (r: Any, mine: boolean): boolean => {
 
 // others: posts by someone else (reshares never count). A quote post (the person's words over a reshared post in
 // `repost`) is the person's post, with their words only; a reshare with no words of their own is skipped.
-export function personPosts(items: unknown, slug: string): { posts: PersonPost[]; author: { name: string | null; headline: string | null; photo: string | null }; others: number } {
+export function personPosts(items: unknown, slug: string, kind: "person" | "page" = "person"): { posts: PersonPost[]; author: { name: string | null; headline: string | null; photo: string | null }; others: number } {
   const posts: PersonPost[] = [];
   const author = { name: null as string | null, headline: null as string | null, photo: null as string | null };
   const wanted = str(slug).toLowerCase();
@@ -121,7 +152,7 @@ export function personPosts(items: unknown, slug: string): { posts: PersonPost[]
     if (!r || typeof r !== "object" || r.error || r.type !== "post") continue;
     if (bareRepost(r)) continue;
     const a = obj(r.author);
-    const ids = [decoded(str(a.publicIdentifier)), slugOf(str(a.linkedinUrl)) ?? ""].filter(Boolean);
+    const ids = kind === "page" ? [pageSlugOf(str(a.linkedinUrl)) ?? ""].filter(Boolean) : [decoded(str(a.publicIdentifier)), slugOf(str(a.linkedinUrl)) ?? ""].filter(Boolean);
     if (r.repost && !quotePost(r, ids.includes(wanted))) continue;
     if (!ids.includes(wanted)) {
       if (ids.length) others++;
@@ -132,7 +163,7 @@ export function personPosts(items: unknown, slug: string): { posts: PersonPost[]
     const key = str(r.id) || link;
     if (!at || !key) continue;
     if (!author.name) author.name = str(a.name) || null;
-    if (!author.headline) author.headline = str(a.info) || null;
+    if (!author.headline && kind === "person") author.headline = str(a.info) || null;
     // The profile photo, only from LinkedIn's own media host. Its address expires: the read keeps a copy.
     if (!author.photo && isLinkedInMediaUrl(str(obj(a.avatar).url))) author.photo = str(obj(a.avatar).url);
     const imageUrls = (Array.isArray(r.postImages) ? r.postImages : []).map((i: Any) => str(obj(i).url)).filter(Boolean);

@@ -55,6 +55,7 @@ const DANA_C: TlCaller = { userId: DANA, staff: false, admin: false };
 
 type Row = Record<string, unknown>;
 interface Seed {
+  tlOnly?: boolean;
   spend?: boolean;
   clientSpend?: boolean;
   enabled?: boolean;
@@ -77,7 +78,7 @@ function world(o: Seed = {}) {
   return memDb({
     app_settings: [{ key: "tl_spend_approved", value: o.spend === false ? "false" : "true" }],
     clients: [
-      { id: A, name: "Acme", website_url: "https://acme.com", archived_at: null, thought_leadership_enabled: o.enabled ?? true, tl_spend_allowed: o.clientSpend ?? true, hub_company_name: "Acme", company_slug: "acme" },
+      { id: A, name: "Acme", website_url: "https://acme.com", archived_at: null, tl_only: o.tlOnly ?? false, thought_leadership_enabled: o.enabled ?? true, tl_spend_allowed: o.clientSpend ?? true, hub_company_name: "Acme", company_slug: "acme" },
       { id: B, name: "Beta", website_url: null, archived_at: null, thought_leadership_enabled: true, tl_spend_allowed: false, hub_company_name: "Beta", company_slug: "beta" },
     ],
     user_roles: [
@@ -159,9 +160,29 @@ describe("person.add", () => {
     expect(readAt).toBeLessThan(readingAt);
   });
 
-  it("refuses a company page, and an address that is not LinkedIn, with 400", async () => {
+  // 8 Dec 2026: Uproar asked for posts on Wendover's company page too. A company page address adds the page.
+  it("adds a company page as a page, read like a person", async () => {
+    const m = world({ people: [], pieces: [], versions: [], tlOnly: true });
+    const r = await act(m, "person.add", STAFF_C, { action: "person.add", client_id: A, linkedin_url: "https://www.linkedin.com/company/Acme-Housing/posts/?feedView=all" });
+    expect(r.status).toBe(202);
+    const p = personOf(m, String(r.body.person_id))!;
+    expect(p).toMatchObject({ kind: "page", linkedin_slug: "acme-housing", linkedin_url: "https://www.linkedin.com/company/acme-housing", status: "reading" });
+    expect(jobs(m, "tl_read")).toHaveLength(1);
+  });
+
+  // Lital, 8 Dec 2026: a company page must never overlap the client's content calendar, which plans the LinkedIn page.
+  it("refuses a company page for a company with a content calendar, adding nothing", async () => {
+    const m = world({ people: [], pieces: [], versions: [] });
+    const r = await act(m, "person.add", STAFF_C, { action: "person.add", client_id: A, linkedin_url: "https://www.linkedin.com/company/acme-housing" });
+    expect(r.status).toBe(409);
+    expect(String(r.body.error)).toMatch(/content calendar/);
+    expect(m.rows("tl_people")).toHaveLength(0);
+    expect(jobs(m, "tl_read")).toHaveLength(0);
+  });
+
+  it("refuses an address that is not a LinkedIn profile or company page with 400", async () => {
     const m = world();
-    for (const url of ["https://www.linkedin.com/company/acme/", "https://evil.com/in/dana", "dana"]) {
+    for (const url of ["https://www.linkedin.com/school/acme/", "https://evil.com/in/dana", "dana"]) {
       const r = await act(m, "person.add", STAFF_C, { action: "person.add", client_id: A, linkedin_url: url });
       expect(r.status).toBe(400);
       expect(String(r.body.error)).not.toMatch(/[—–]/);

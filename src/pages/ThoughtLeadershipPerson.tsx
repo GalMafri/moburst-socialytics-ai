@@ -68,7 +68,7 @@ import { VoiceAndTopics } from "@/components/thought-leadership/VoiceAndTopics";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { formatDate } from "@/lib/display";
 import {
-  datePassed, firstName, nextReadAt, personStatusLabel, planDates, personStatusTone, pieceHeadline, THIN_PIECES, todayIso, type TlPiece,
+  datePassed, firstName, isCompanyPage, nextReadAt, personStatusLabel, planDates, personStatusTone, personSubtitle, pieceHeadline, THIN_PIECES, todayIso, type TlPiece,
 } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 
@@ -238,7 +238,7 @@ export default function ThoughtLeadershipPerson() {
           <Avatar name={name} src={tlImageUrl(p.photo_path)} size="lg" />
           <span className="min-w-0">
             {name}
-            {p.role && <span className="t-h3 ml-2 font-normal text-muted-foreground">{p.role}</span>}
+            {personSubtitle(p) && <span className="t-h3 ml-2 font-normal text-muted-foreground">{personSubtitle(p)}</span>}
           </span>
         </span>
       ) : "Thought leadership"}
@@ -274,7 +274,7 @@ export default function ThoughtLeadershipPerson() {
           <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
             {readItem}
             <DropdownMenuItem onSelect={() => photoInput.current?.click()}><Camera className="h-4 w-4 mr-2" aria-hidden />Change photo</DropdownMenuItem>
-            {isMoburstStaff && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
+            {isMoburstStaff && !isCompanyPage(p) && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
             <LinkedInMenuItems person={p} viewer={viewer} li={linkedin} onDisconnect={() => setDisconnecting(true)} />
             <DropdownMenuItem onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
             {deleteItem && <DropdownMenuSeparator />}
@@ -404,7 +404,7 @@ export default function ThoughtLeadershipPerson() {
         </DialogContent>
       </Dialog>
 
-      {p && isMoburstStaff && <LinkPersonDialog person={p} open={linking} onOpenChange={setLinking} />}
+      {p && isMoburstStaff && !isCompanyPage(p) && <LinkPersonDialog person={p} open={linking} onOpenChange={setLinking} />}
       {p && linkedin.available && <DisconnectLinkedIn person={p} open={disconnecting} onOpenChange={setDisconnecting} />}
       {p && (
         <ConfirmDialog

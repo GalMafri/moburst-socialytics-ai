@@ -118,7 +118,7 @@ export function useTlClient(clientId: string | undefined) {
     queryKey: ["tl", "client", clientId],
     enabled: !!clientId,
     queryFn: async () => {
-      const { data, error } = await supabase.from("clients").select("id, name, thought_leadership_enabled, archived_at").eq("id", clientId!).maybeSingle();
+      const { data, error } = await supabase.from("clients").select("id, name, thought_leadership_enabled, archived_at, tl_only").eq("id", clientId!).maybeSingle();
       if (error) throw error;
       return data;
     },

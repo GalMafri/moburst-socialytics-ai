@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, COMPANY_FACT_RULE, DATED_RULE, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, COMPANY_FACT_RULE, DATED_RULE, featureRule, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -909,6 +909,25 @@ describe("a source's figures carry its year when it is old", () => {
     await drive(m, job(), deps(ask), calls);
     expect(calls[0].prompt).toContain("Published October 2026");
     expect(calls[0].prompt).not.toContain(DATED_RULE);
+  });
+});
+
+// Frank, 2 Dec 2026: Wendover's company page features Jonathan. A page's piece resting on his post credits him by name and role.
+describe("a company page's piece featuring one of its people", () => {
+  it("writes and checks as the company, crediting the person whose post it rests on", async () => {
+    const m = seed({
+      person: { kind: "page", full_name: "Acme", headline: null, role: null },
+      piece: { proof_kind: "own_post", proof_id: null, own_post_id: "sam-1" },
+      posts: [{ id: "sam-1", person_id: "p2", client_id: "c1", published_at: daysAgo(40), url: "https://linkedin.test/sam-1", text: POST_TEXT, angle: "Growing a team changes the job", topic: "Hiring" }],
+    });
+    m.rows("tl_people").find((p) => p.id === "p2")!.role = "Head of Security";
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(piece(m).proof_snapshot).toMatchObject({ kind: "own_post", id: "sam-1", by: "Sam Cohen, Head of Security" });
+    expect(calls[0].prompt).toMatch(/first person plural \("we"\)/);
+    expect(calls[0].prompt).toContain(featureRule("Sam Cohen, Head of Security"));
+    expect(calls.at(-1)!.prompt).toContain(featureRule("Sam Cohen, Head of Security"));
+    expect(calls.at(-1)!.prompt).toMatch(/drafted for a company page/);
   });
 });
 
