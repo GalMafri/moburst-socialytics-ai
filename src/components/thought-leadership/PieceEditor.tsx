@@ -23,7 +23,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { tlImageUrl, useAsked, useTlAction } from "@/hooks/useThoughtLeadership";
 import { shortDate } from "@/lib/calendarPosts";
-import { firstName, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusTone, postOpening, sameText, snapshotOf, type TlOwnPost, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
+import { firstName, ideaAngle, pieceHeadline, pieceStatusLabel, pieceStatusTone, postOpening, proofFactUsed, sameText, sectionsOf, snapshotOf, type TlOwnPost, type TlPerson, type TlPiece, type TlProof, type TlViewer } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 import { JobProgress } from "./JobProgress";
 import { OutsideSource } from "./ProofLibrary";
@@ -118,10 +118,11 @@ export function PieceContext({ piece, proof, ownPost = null, who, angleShown = f
   const headline = pieceHeadline(piece);
   const angle = !angleShown && piece.angle && !sameText(piece.angle, headline) && !sameText(piece.angle, piece.title) ? piece.angle : null;
   const whyNow = piece.why_now && !sameText(piece.why_now, angle ?? headline) ? piece.why_now : null;
-  // The proof in one or two lines: its quote when short, else what it shows. A quote can be a whole post (2 Dec 2026).
-  const first = (snap?.facts ?? [])[0];
-  const quoted = !!(first?.quote && first.quote.length <= QUOTE_MAX);
-  const fact = quoted ? `"${first!.quote}"` : first?.claim || null;
+  // The proof in one or two lines: the fact the piece states, its quote when short, else what it shows (a quote can be a
+  // whole post, 2 Dec 2026). With none stated, the page's name alone (TL01, 8 Dec 2026).
+  const used = proofFactUsed(snap?.facts ?? [], [piece.angle, piece.title, piece.hook, piece.body, ...sectionsOf(piece).map((x) => x.body)]);
+  const quoted = !!(used?.quote && used.quote.length <= QUOTE_MAX);
+  const fact = quoted ? `"${used!.quote}"` : used?.claim || null;
   // A piece built on the person's own post names that post: when, how it opens, and where it is.
   const own = piece.proof_kind === "own_post" && ownPost ? ownPost : null;
   const opening = own ? postOpening(own.text) : "";

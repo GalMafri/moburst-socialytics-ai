@@ -202,6 +202,32 @@ export function snapshotOf(piece: Pick<TlPiece, "proof_snapshot">): ProofSnapsho
   return s && typeof s === "object" && Array.isArray(s.facts) ? s : null;
 }
 
+// Words too common to tell one fact from another.
+const COMMON = new Set("the and for with that this from have has had was were are our you your their they them his her its into over under more most than then when what which who will would about after before also just been being every each other some such only very like make made".split(" "));
+
+function factWords(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => (/^\d/.test(w) || w.length >= 3) && !COMMON.has(w)));
+}
+
+/**
+ * The fact of a proof page the piece states: the one sharing the most words and numbers with the piece's text, at least
+ * three; null when the piece states none of them. A page's only fact is the one used. A snapshot holds every fact of the
+ * page, and the first is often about something else (TL01, 8 Dec 2026: Neria's post on Monopoly GO showed the page's
+ * first fact, about Sephora).
+ */
+export function proofFactUsed<F extends { claim?: string | null; quote?: string | null }>(facts: F[], texts: Array<string | null | undefined>): F | null {
+  if (facts.length === 1) return facts[0];
+  const piece = factWords(texts.filter(Boolean).join(" "));
+  let best: F | null = null;
+  let bestScore = 2;
+  for (const f of facts) {
+    let score = 0;
+    for (const w of factWords(`${f.claim ?? ""} ${f.quote ?? ""}`)) if (piece.has(w)) score += /^\d/.test(w) ? 2 : 1;
+    if (score > bestScore) { best = f; bestScore = score; }
+  }
+  return best;
+}
+
 // ── Article text ───────────────────────────────────────────────────────────
 
 export type Inline = { text: string; href?: string };
