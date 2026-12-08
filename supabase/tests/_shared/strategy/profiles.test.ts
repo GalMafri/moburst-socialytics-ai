@@ -51,4 +51,17 @@ describe("the client's public profiles", () => {
     const got = desiredProfiles({ rows: [], brand: "Moburst", rivaliq: [], site: ["linkedin:moburst"] });
     expect(got.map((r) => [r.platform, r.handle])).toEqual([["linkedin", "moburst"]]);
   });
+
+  it("take a handle the reads found missing off the list when nothing replaces it, and keep a person's", async () => {
+    const rows: ProfileRow[] = [
+      { platform: "instagram", handle: "olo_skiptheline", url: null, source: "website" },
+      { platform: "x", handle: "gone", url: null, source: "person" },
+      { platform: "linkedin", handle: "olo", url: null, source: "website" },
+    ];
+    const missing = ["instagram:olo_skiptheline", "x:gone"];
+    const desired = desiredProfiles({ rows, brand: "Olo", rivaliq: [], site: ["instagram:olo_skiptheline", "linkedin:olo"], missing });
+    const db = fakeDb({ client_public_profiles: rows.map((r) => ({ client_id: "c1", ...r })) });
+    await syncProfiles(db, "c1", rows, desired, new Date("2026-12-08T00:00:00Z"), missing);
+    expect(db.tables.client_public_profiles.map((r) => [r.platform, r.handle])).toEqual([["x", "gone"], ["linkedin", "olo"]]);
+  });
 });

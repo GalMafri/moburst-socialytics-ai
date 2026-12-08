@@ -1592,7 +1592,7 @@ export const STEPS: Record<string, StepDef> = {
             console.warn(`accounts: the profile search for ${client.id} failed:`, String(e));
           }
         }
-        await syncProfiles(db, client.id, pi.rows, desiredProfiles(pi), deps.now());
+        await syncProfiles(db, client.id, pi.rows, desiredProfiles(pi), deps.now(), pi.missing);
       }
       // One own account per network: the client's rows as they are now, with what was just matched.
       const ownRows = new Map<string, OwnRow>();

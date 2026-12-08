@@ -14,6 +14,9 @@
 // source: the reads then search for the right one and record it as source
 // search (social-read/ownSearch.ts), and that row stays (Olo and European
 // Wax Center, 29 Nov 2026: the homepage linked handles that do not exist).
+// When nothing replaces it, the row the app wrote for that handle is taken
+// off the list (Olo, 8 Dec 2026: its profile list still named the Instagram
+// handle the reads found missing). A person's entry stays.
 
 import { canonicalProfileUrl } from "../competitive/extractSocialHandles.ts";
 import { normName, textHash } from "../lifecycle/names.ts";
@@ -101,9 +104,20 @@ export async function confirmedOwnHandles(db: Db, clientId: string): Promise<str
   return [...new Set(((data ?? []) as Array<{ handle: string | null }>).map((r) => clean(r.handle)).filter(Boolean))];
 }
 
-/** Write what changed: only rows the lifecycle made, never a person's. */
-export async function syncProfiles(db: Db, clientId: string, current: ProfileRow[], desired: ProfileRow[], now: Date): Promise<number> {
+/** The sources the app writes; a person's entry and a profile a person removed are theirs. */
+const APP_SOURCES = new Set(["rivaliq", "website", "search"]);
+
+/** Write what changed: only rows the lifecycle made, never a person's. A row the app wrote for a handle known to be missing goes when nothing replaces it. */
+export async function syncProfiles(db: Db, clientId: string, current: ProfileRow[], desired: ProfileRow[], now: Date, missing: string[] = []): Promise<number> {
   let written = 0;
+  const gone = new Set(missing.map((k) => k.toLowerCase()));
+  for (const r of current) {
+    if (!APP_SOURCES.has(r.source) || desired.some((d) => d.platform === r.platform)) continue;
+    if (!gone.has(`${r.platform}:${clean(r.handle).toLowerCase()}`)) continue;
+    const { error } = await db.from("client_public_profiles").delete().eq("client_id", clientId).eq("platform", r.platform).eq("handle", r.handle).eq("source", r.source);
+    if (error) throw new Error(`Could not take a missing profile off the client's list: ${error.message}`);
+    written++;
+  }
   for (const d of desired) {
     if (d.source === "person" || d.source === "removed") continue;
     const had = current.find((r) => r.platform === d.platform);
