@@ -46,4 +46,13 @@ describe("TL01: the Proof tile names what the piece rests on", () => {
     // A page's only fact is the one the piece rests on.
     expect(proofFactUsed([facts[0]], ["A post about something else entirely."])).toBe(facts[0]);
   });
+
+  // Review 8 Dec 2026: list numbers and long quotes full of common words picked the wrong fact.
+  it("is not swayed by list numbers or a long quote's common words", () => {
+    const sephora = { claim: "Sephora's TikTok Shop launch drove 1.2x more mobile app users.", quote: "Brands that win on mobile keep users through retention, not installs: Sephora saw 1.2x more mobile users and better retention across the app." };
+    const monopoly = { claim: "Neria Baruch grew Monopoly Go's social media following from under 1 million to over 15 million.", quote: "Neria scaled Monopoly Go's social media from under 1 million to over 15 million followers" };
+    const listPost = ["3 things I learned growing Monopoly GO's social media following.\n1. Retention beats installs.\n2. Users stay for the community.\n3. Mobile is where they live."];
+    expect(proofFactUsed([sephora, monopoly], listPost)).toBe(monopoly);
+    expect(proofFactUsed([sephora, monopoly], ["1. Community managers are the new growth team.\n2. Users stay for people, not features."])).toBeNull();
+  });
 });

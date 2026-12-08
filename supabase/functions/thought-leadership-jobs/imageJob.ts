@@ -232,6 +232,12 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
     return { status: "queued", reason: "The piece is being drafted; its image waits.", available_at: later(now, DEFER_MINUTES), deferred: true, payload: base };
   }
   if (piece.image_source !== "pending") return end("skipped", "not_pending");
+  // A remake is only for an open piece: one approved (or moved on) meanwhile keeps its image and its approval.
+  const remakeOpen = (status: string) => status === "draft" || status === "waiting_approval";
+  if (payload.upgrade === true && !remakeOpen(piece.status)) {
+    await noImage(db, pieceId, now, true);
+    return end("skipped", "changed");
+  }
 
   const person = must(await db.from("tl_people").select("id, user_id, created_by, full_name").eq("id", piece.person_id).maybeSingle(), "read the person") as
     { id: string; user_id: string | null; created_by: string | null; full_name: string | null } | null;
@@ -272,6 +278,10 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
 
   const fresh = await readPiece(db, pieceId);
   if (!fresh || fresh.status === "drafting" || fresh.image_source !== "pending") return end("skipped", "changed");
+  if (payload.upgrade === true && !remakeOpen(fresh.status)) {
+    await noImage(db, pieceId, now, true);
+    return end("skipped", "changed");
+  }
 
   const path = await storeImage(db, job.client_id, pieceId, image);
   const current = fresh.current_version_id

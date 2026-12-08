@@ -12,8 +12,12 @@
 --   - a look-only read (tl_read) when none are kept; the read keeps them and queues the learning.
 -- Payload { person_id, only: "look", upgrade: true, scheduled: true }. The learning writes the look alone (voice,
 -- topics, dates and status stay), then remakes the images the app made for the person's open pieces in the new look.
--- The person's status is never set to reading. A person with nothing usable gets an empty look of the version, so the
--- sweep reaches each person once per version.
+-- The person's status, read dates and details are never changed. A person with no images at all gets an empty look of
+-- the version, so the sweep reaches each person once per version.
+--
+-- Each try is marked on the look (look->'upgrade_tried' = { version, count, at }). A person whose upgrade did not land
+-- (a private profile, a read that fails, a look call that never parses) is tried again a week later, three times at
+-- most per version, never every day. A successful learning writes a new look, which drops the mark.
 --
 -- Cost, once per person per version: the look call (tl.look, about $0.06), a read when no images are kept (Apify,
 -- about $0.18), and about $0.13 per remade image (post.image). Nothing is spent while spend is off.
@@ -44,6 +48,9 @@ begin
        and c.thought_leadership_enabled
        and c.tl_spend_allowed
        and (case when coalesce(p.look->>'version', '') ~ '^[0-9]+$' then (p.look->>'version')::integer else 1 end) < p_version
+       and not (coalesce(p.look->'upgrade_tried'->>'version', '') = p_version::text
+                and ((case when coalesce(p.look->'upgrade_tried'->>'count', '') ~ '^[0-9]{1,6}$' then (p.look->'upgrade_tried'->>'count')::integer else 0 end) >= 3
+                     or coalesce(p.look->'upgrade_tried'->>'at', '') > to_char((now() at time zone 'utc') - interval '7 days', 'YYYY-MM-DD"T"HH24:MI:SS')))
        and not exists (select 1 from public.scheduled_jobs j
                         where j.kind in ('tl_read', 'tl_learn') and j.payload->>'person_id' = p.id::text
                           and j.status in ('queued', 'running'))
@@ -58,6 +65,16 @@ begin
             jsonb_build_object('person_id', v_person.id, 'only', 'look', 'upgrade', true, 'scheduled', true))
     on conflict do nothing;
     get diagnostics v_rows = row_count;
+    if v_rows > 0 then
+      update public.tl_people p
+         set look = jsonb_set(case when jsonb_typeof(p.look) = 'object' then p.look else '{}'::jsonb end, '{upgrade_tried}', jsonb_build_object(
+               'version', p_version,
+               'count', case when coalesce(p.look->'upgrade_tried'->>'version', '') = p_version::text
+                              and coalesce(p.look->'upgrade_tried'->>'count', '') ~ '^[0-9]{1,6}$'
+                             then (p.look->'upgrade_tried'->>'count')::integer + 1 else 1 end,
+               'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')))
+       where p.id = v_person.id;
+    end if;
     v_count := v_count + v_rows;
   end loop;
   return v_count;

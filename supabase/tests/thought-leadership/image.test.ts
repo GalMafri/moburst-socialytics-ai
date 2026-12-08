@@ -364,6 +364,17 @@ describe("runTlImage: a remake after a look upgrade", () => {
     expect(piece(m)).toMatchObject({ image_source: "generated", image_path: "c1/old.png" });
   });
 
+  // Review 8 Dec 2026: an approval made while a remake ran must stand.
+  it("a remake that finds the piece approved meanwhile keeps the approval and the old image", async () => {
+    const m = seed({ piece: { status: "approved", approved_version_id: "v1", image_path: "c1/old.png" } });
+    const { call } = fakeCall();
+    const out = await runTlImage(m.db, job(REMAKE), deps(call));
+    expect(out.status).toBe("skipped");
+    expect(piece(m)).toMatchObject({ status: "approved", approved_version_id: "v1", image_source: "generated", image_path: "c1/old.png" });
+    expect(versions(m)).toHaveLength(1);
+    expect(m.files(IMAGE_BUCKET)).toEqual([]);
+  });
+
   it("a remake of a waiting piece stays waiting", async () => {
     const m = seed({ piece: { status: "waiting_approval", image_path: "c1/old.png" } });
     const { call } = fakeCall();

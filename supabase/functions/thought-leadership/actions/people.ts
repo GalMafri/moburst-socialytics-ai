@@ -37,9 +37,14 @@ async function readRoom(db: Db, caller: TlCaller, clientId: string, personId: st
 
 export async function startRead(db: Db, caller: TlCaller, clientId: string, personId: string, now: Date): Promise<boolean> {
   const r = await queueJob(db, "tl_read", clientId, { person_id: personId, ...requester(caller) }, now, caller.staff ? TAG.read : TAG.userRead);
-  if (r.queued) must(await db.from("tl_people").update({ status: "reading" }).eq("id", personId).neq("status", "reading"), "mark the person reading");
-  if (r.queued) await firstProof(db, caller, clientId, now);
-  return r.queued;
+  // The look upgrade's read of this person is under way: it becomes this read once the person is reading (its read
+  // then records the dates and queues the full learning). Review, 8 Dec 2026.
+  const taken = !r.queued && (must(await db.from("scheduled_jobs").select("id").eq("kind", "tl_read").eq("client_id", clientId).in("status", ["queued", "running"])
+    .eq("payload->>person_id", personId).eq("payload->>only", "look").limit(1), "read the person's open read") as unknown[] | null ?? []).length > 0;
+  if (!r.queued && !taken) return false;
+  must(await db.from("tl_people").update({ status: "reading" }).eq("id", personId).neq("status", "reading"), "mark the person reading");
+  await firstProof(db, caller, clientId, now);
+  return true;
 }
 
 /**

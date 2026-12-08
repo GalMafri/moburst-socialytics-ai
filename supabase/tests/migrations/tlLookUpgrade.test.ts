@@ -89,6 +89,26 @@ describe("the thought leadership look upgrade", () => {
     expect(await sweep()).toBe(0);
   });
 
+  // Review 8 Dec 2026: a person whose upgrade keeps failing (a private profile, a look call that never parses) is tried
+  // again a week later, three times at most, never every day.
+  it("marks each try on the look, tries again only after a week, and at most three times", async () => {
+    await person(1, { look: { synthesis: { color_usage: "Navy" }, reference_paths: [] } });
+    expect(await sweep()).toBe(1);
+    const look = (await db.query<{ look: Record<string, unknown> }>("select look from public.tl_people")).rows[0].look;
+    expect(look).toMatchObject({ synthesis: { color_usage: "Navy" }, upgrade_tried: { version: LOOK_VERSION, count: 1 } });
+    await db.exec("update public.scheduled_jobs set status = 'done'");
+    expect(await sweep()).toBe(0);
+    await db.exec("update public.tl_people set look = jsonb_set(look, '{upgrade_tried,at}', to_jsonb(now() - interval '8 days'))");
+    expect(await sweep()).toBe(1);
+    await db.exec("update public.scheduled_jobs set status = 'done'; update public.tl_people set look = jsonb_set(jsonb_set(look, '{upgrade_tried,at}', to_jsonb(now() - interval '8 days')), '{upgrade_tried,count}', '3')");
+    expect(await sweep()).toBe(0);
+  });
+
+  it("tries a person again under a newer version whatever the tries under the last one", async () => {
+    await person(1, { look: { upgrade_tried: { version: LOOK_VERSION - 1, count: 3, at: new Date().toISOString() } } });
+    expect(await sweep()).toBe(1);
+  });
+
   it("the scheduled version is the current LOOK_VERSION", () => {
     const files = readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort().reverse();
     const newest = files.map((f) => readFileSync(join(migrations, f), "utf8")).find((t) => t.includes("'tl-look-upgrade'"));

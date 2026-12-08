@@ -7,7 +7,7 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL } from "../../_shared/voice/load.ts";
 import { parseMergeOps, type PlatformVoice, type Preference, type VoiceExample } from "../../_shared/voice/voice.ts";
 import { type DesignStyleSynthesis, flattenSynthesis } from "../../_shared/design-prompts/flattenSynthesis.ts";
-import { LOOK_VERSION, lookVersion, MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle } from "../../_shared/design-prompts/personLook.ts";
+import { LOOK_VERSION, lookVersion, MIN_GRAPHICS, MIN_PHOTOS, type PersonPhotoStyle, photoStyleOf } from "../../_shared/design-prompts/personLook.ts";
 import { commonAspect } from "../../_shared/design-prompts/personShape.ts";
 import { imageSize } from "../../_shared/design/logoPick.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
@@ -39,7 +39,8 @@ const FIELD_POSTS = 12;
 const ANGLES_IN_TOPICS = 60;
 const MAX_SIGNALS = 30;
 // only: "look" learns the look alone; upgrade: true (the look upgrade sweep) also remakes the person's images (8 Dec 2026).
-const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade"] as const;
+// images_found: how many post images the read found, so a look is never judged empty when they could not be kept.
+const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade", "images_found"] as const;
 
 export type Ask = (cost: CostContext, body: Record<string, unknown>) => Promise<AnthropicResult>;
 
@@ -71,6 +72,8 @@ export interface PersonLook {
   reference_paths: string[];
   photo_style?: PersonPhotoStyle;
   mix?: { graphics: number; photos: number; templates: number };
+  /** Set by the upgrade sweep (enqueue_tl_look_upgrades): the version tried, how often and when. */
+  upgrade_tried?: { version: number; count: number; at: string };
 }
 
 type Stage = "voice" | "angles" | "topics" | "provisional" | "look" | "finish";
@@ -299,9 +302,11 @@ async function lookStage(job: ScheduledJob, deps: TlLearnDeps, person: PersonRow
     }
   }
   if (!images.length) {
-    // A look from an older learning is replaced by an empty one of this version, so the upgrade sweep does not read the
-    // person again every day; a current look is kept as it is.
-    if (lookVersion(person.look) < LOOK_VERSION) return next(person, base, { ...state, stage: "finish", look: { version: LOOK_VERSION, synthesis: null, reference_paths: [] } }, now);
+    // The person truly has no images (none kept, and the read found none): a look from an older learning is replaced by
+    // an empty one of this version, so the upgrade sweep does not read them again. Images that were found or kept but
+    // could not be read are a failure: the look stays as it is, unjudged (review, 8 Dec 2026).
+    const none = !candidates.length && !(Number(base.images_found) > 0);
+    if (none && lookVersion(person.look) < LOOK_VERSION) return next(person, base, { ...state, stage: "finish", look: { version: LOOK_VERSION, synthesis: null, reference_paths: [] } }, now);
     const { look: _unjudged, ...rest } = state;
     return next(person, base, { ...rest, stage: "finish" }, now);
   }
@@ -373,6 +378,16 @@ async function finish(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: Pers
   };
 }
 
+/** Whether a look has a style an image follows: a photo style, or a card style from MIN_GRAPHICS of the person's graphics. */
+function hasStyle(look: PersonLook | null | undefined): boolean {
+  if (!look) return false;
+  if (photoStyleOf(look.photo_style)) return true;
+  const synthesis = look.synthesis as (DesignStyleSynthesis & { source_count?: unknown }) | null;
+  if (!synthesis || typeof synthesis !== "object") return false;
+  const count = Number.isFinite(Number(synthesis.source_count)) ? Number(synthesis.source_count) : (look.reference_paths ?? []).length;
+  return count >= MIN_GRAPHICS;
+}
+
 /**
  * The finish of a look-only learning: writes the look when it was judged and removes the earlier look's files. Voice,
  * topics, performance, dates and status stay as they are, and no plan is queued.
@@ -385,7 +400,9 @@ async function finishLook(db: Db, deps: TlLearnDeps, person: PersonRow, base: Re
     must(await db.from("tl_people").update({ look }).eq("id", person.id), "store the look");
     const old = (person.look?.reference_paths ?? []).filter((p) => !(look?.reference_paths ?? []).includes(p));
     await removeFiles(deps.storage, old, "the earlier look");
-    if (base.upgrade === true) remade = await queueRemakes(db, person, look, now);
+    // Remade only when there is a style to remake in, or one to remake away from: an empty look after an empty look
+    // would buy the same unstyled image again (review, 8 Dec 2026).
+    if (base.upgrade === true && (hasStyle(look) || hasStyle(person.look))) remade = await queueRemakes(db, person, look, now);
   }
   // A manual read that ended meanwhile could not queue its learning (one open learning per person): go on as that learning.
   if (person.status === "reading") {
