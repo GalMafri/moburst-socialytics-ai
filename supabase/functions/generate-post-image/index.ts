@@ -17,6 +17,7 @@ import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";
+import { FRAME_QUESTION, parseFrameVerdict, REFILL, refillFramed, type FrameVerdict } from "./frameCheck.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey, paid } from "../_shared/paid/index.ts";
 
@@ -95,6 +96,23 @@ async function detectContactSheet(
   } catch (e: any) {
     return { isContactSheet: false, reason: `validation threw: ${e.message}`, raw: "" };
   }
+}
+
+/** Claude Haiku looks at a person's AI photo: does the scene reach all four edges? (frameCheck.ts) */
+async function askFramed(imageB64: string, mimeType: string, cost: CostContext): Promise<FrameVerdict> {
+  const resp = await anthropicFetch(cost, "/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 150,
+      system: "You are a strict visual checker of finished images. Output JSON only.",
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mimeType, data: imageB64 } }, { type: "text", text: FRAME_QUESTION }] }],
+    }),
+  });
+  if (!resp.ok) throw new Error(`frame check answered ${resp.status}`);
+  const data = await resp.json();
+  return parseFrameVerdict(data.content?.[0]?.text || "");
 }
 
 /**
@@ -603,6 +621,27 @@ Deno.serve(async (req) => {
       }
     }
 
+    // ── An AI photo of a person that came back framed is made once more (8 Dec 2026, frameCheck.ts) ──
+    let frameRetried = false;
+    let frameReason = "";
+    if (asPhoto && personSpec && !creative && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
+      const promptPart = contentParts[contentParts.length - 1];
+      const refilled = await refillFramed({
+        image: { b64: imageB64, mime: imageMime },
+        elapsedMs: Date.now() - requestStartedAt,
+        check: (img) => askFramed(img.b64, img.mime, imageCost("post.image_check")),
+        rerender: async () => {
+          const out = await callGemini([...contentParts.slice(0, -1), { text: `${promptPart.text}\n\n${REFILL}` }]);
+          return out.b64 && out.mime ? { b64: out.b64, mime: out.mime } : null;
+        },
+      });
+      imageB64 = refilled.image.b64;
+      imageMime = refilled.image.mime;
+      frameRetried = refilled.retried;
+      frameReason = refilled.framed ? refilled.reason : "";
+      if (refilled.framed) console.warn(`[generate-post-image] person image came back framed (${refilled.reason}); made again: ${refilled.retried}`);
+    }
+
     const imageUrl = `data:${imageMime};base64,${imageB64}`;
 
     return jsonResp({
@@ -616,7 +655,8 @@ Deno.serve(async (req) => {
       template_headline: null,
       revised_prompt: textResponse,
       // Diagnostics so the frontend can show "this slide was auto-fixed" etc.
-      was_retried: wasRetried,
+      was_retried: wasRetried || frameRetried,
+      frame_reason: frameReason || null,
       validation_layout: validationLayout,
       validation_reason: validationReason,
       brand_footing: footing.strong ? "strong" : footing.weak ? "weak" : "none",

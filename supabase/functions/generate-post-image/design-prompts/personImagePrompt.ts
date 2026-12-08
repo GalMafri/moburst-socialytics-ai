@@ -65,7 +65,7 @@ export function buildPersonImagePrompt(i: PersonImagePromptInput): string {
   const sections: string[] = [];
 
   sections.push(
-    `## The image\nMake ONE finished image for ${what}, in a ${i.spec.aspect} frame. ` +
+    `## The image\nMake ONE finished image for ${what}, as a ${i.spec.aspect} picture. ` +
       `${placement(i.spec.safe)} ${FULL_BLEED}` +
       (i.kind === "article" ? " An article cover is also shown as a small thumbnail: the subject must read at a glance when small and sit near the centre." : ""),
   );
@@ -153,7 +153,7 @@ export function buildPersonPhotoPrompt(i: PersonPhotoPromptInput): string {
   const what = i.kind === "article" ? "the cover of an article" : "a professional's post";
   const p = i.photo;
   const sections: string[] = [
-    `## The image\nMake ONE realistic photograph for ${what}, in a ${i.spec.aspect} frame. ${placement(i.spec.safe)} ${FULL_BLEED}`,
+    `## The image\nMake ONE realistic photograph for ${what}, as a ${i.spec.aspect} picture. ${placement(i.spec.safe)} ${FULL_BLEED}`,
     `## The idea: one subject\n${i.concept.replace(HEX_RE, "the person's colour").trim()}\n\n` +
       "Show this idea as ONE real scene or object a photographer could find or set up: a place, a material, a tool or a detail that stands for it. One subject, one point of focus.",
   ];

@@ -18,6 +18,9 @@ const UI_WORDS = /\binterface|search bar|input field|tab bar|icon (row|column)|\
 // and the picture came back inside a white border. No prompt names a margin, border, poster or the platform; each places
 // the subject by distance from the sides and says the scene fills the picture.
 const BAND_WORDS = /\bmargins?\b|\bborders?\b|\bposter\b|\bpage\b|passe-?partout|\bmat(te)?\b|\bwhite edge/i;
+// 8 Dec 2026: 3 of Jonathan Wolf's 7 AI photos came back framed (a white surround, white side bars, an inset panel). The
+// photo prompt asked for the picture "in a 4:5 frame"; the image model drew one. A person's prompt says "picture", never "frame".
+const FRAME_WORDS = /\bframe[sd]?\b/i;
 const PLATFORMS = /linkedin|instagram|facebook|tiktok|youtube|pinterest|twitter|\bX post\b|stories|reels|shorts/i;
 
 const SURFACES: Array<[string | null, string | null]> = [
@@ -43,6 +46,7 @@ describe("no image prompt names an interface or its parts", () => {
         expect(out).not.toMatch(UI_WORDS);
         expect(out).not.toMatch(/linkedin/i);
         expect(out.split("## The idea")[0]).not.toMatch(BAND_WORDS);
+        expect(out.split("## The idea")[0]).not.toMatch(FRAME_WORDS);
         expect(out).toMatch(/at least \d+% below the top/);
       }
     }
@@ -55,6 +59,7 @@ describe("no image prompt names an interface or its parts", () => {
       const out = buildPersonPhotoPrompt({ concept: "Topic: housing. Its point: delay is a cost.", kind: "post", photo, spec: platformDesignSpec("linkedin", "single_image") });
       expect(out).not.toMatch(UI_WORDS);
       expect(out).not.toMatch(BAND_WORDS);
+      expect(out.split("## The idea")[0]).not.toMatch(FRAME_WORDS);
       expect(out).not.toMatch(PLATFORMS);
       expect(out).toMatch(/realistic photograph/);
     }
