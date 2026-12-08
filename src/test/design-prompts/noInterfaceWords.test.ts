@@ -5,7 +5,7 @@
 // paint the nouns they are given, negated or not. No image prompt names a platform's
 // interface or any of its parts; each says what the picture is instead.
 import { describe, expect, it } from "vitest";
-import { buildPersonImagePrompt, buildPersonPhotoPrompt, PHOTO_NEVER, STANDING_NEVER } from "../../../supabase/functions/generate-post-image/design-prompts/personImagePrompt";
+import { buildPersonImagePrompt, buildPersonPhotoPrompt, PHOTO_NEVER, STANDING_NEVER, WRITING_FREE_SUBJECT } from "../../../supabase/functions/generate-post-image/design-prompts/personImagePrompt";
 import { buildImagePrompt } from "../../../supabase/functions/generate-post-image/design-prompts/buildImagePrompt";
 import { platformDesignSpec } from "../../../supabase/functions/_shared/design-prompts/aspect";
 import { correctionFor } from "../../../supabase/functions/_shared/design-prompts/correction";
@@ -89,5 +89,18 @@ describe("no image prompt names an interface or its parts", () => {
     expect(creativeImagePrompt(plan, 0, "", platformDesignSpec("Instagram", "Single Image"))).not.toMatch(UI_WORDS);
     expect(creativeImagePrompt(plan, 0, "", platformDesignSpec("Instagram", "Single Image"))).not.toMatch(BAND_WORDS);
     expect(creativeVideoPrompt(plan)).not.toMatch(UI_WORDS);
+  });
+});
+
+// 8 Dec 2026: three of six Wendover photos showed invented writing (a certificate naming "John D.", a misspelled
+// building plan, a labeled tag): the scene the model chose was paper, and paper comes out written on.
+describe("an AI photo's subject carries no writing", () => {
+  it("steers the subject away from paper, labels, signs and screens", () => {
+    const out = buildPersonPhotoPrompt({ concept: "Topic: training. Its point: train for the conversation.", kind: "post", photo: null, spec: platformDesignSpec("linkedin", "single_image") });
+    expect(out).toContain(WRITING_FREE_SUBJECT);
+    expect(out.indexOf(WRITING_FREE_SUBJECT)).toBeLessThan(out.indexOf("## Never"));
+    expect(WRITING_FREE_SUBJECT).toMatch(/certificate/);
+    expect(WRITING_FREE_SUBJECT).toMatch(/plan/);
+    expect(WRITING_FREE_SUBJECT).toMatch(/label/);
   });
 });
