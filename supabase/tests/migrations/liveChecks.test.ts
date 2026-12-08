@@ -18,6 +18,7 @@ create function cron.schedule(name text, sched text, cmd text) returns bigint la
   insert into cron.job values (name, sched, cmd) on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning 1::bigint $$;
 create table public.clients (id uuid primary key, name text, archived_at timestamptz, tl_only boolean not null default false,
   exclude_from_reporting boolean, strategy_only boolean not null default false, demo_job_id uuid);
+create function public.is_oauth_session() returns boolean language sql stable as $$ select false $$;
 create function public.client_strategy_only(p uuid) returns boolean language sql stable as $$ select strategy_only from public.clients where id = p $$;
 create table public.scheduled_jobs (id uuid primary key default gen_random_uuid(), kind text, client_id uuid, status text, reason text,
   lease_until timestamptz, available_at timestamptz, updated_at timestamptz, finished_at timestamptz, result jsonb);

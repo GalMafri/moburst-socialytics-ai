@@ -38,6 +38,15 @@ create index if not exists live_check_findings_day on public.live_check_findings
 alter table public.live_check_findings enable row level security;
 revoke all on public.live_check_findings from public, anon, authenticated;
 grant all on public.live_check_findings to service_role;
+drop policy if exists "OAuth sessions cannot insert" on public.live_check_findings;
+create policy "OAuth sessions cannot insert" on public.live_check_findings as restrictive for insert to authenticated
+  with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot update" on public.live_check_findings;
+create policy "OAuth sessions cannot update" on public.live_check_findings as restrictive for update to authenticated
+  using (not (select public.is_oauth_session())) with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot delete" on public.live_check_findings;
+create policy "OAuth sessions cannot delete" on public.live_check_findings as restrictive for delete to authenticated
+  using (not (select public.is_oauth_session()));
 
 create or replace function public.run_live_checks(p_now timestamptz default now())
 returns integer
