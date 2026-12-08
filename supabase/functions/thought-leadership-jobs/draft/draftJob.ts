@@ -16,7 +16,7 @@ import { liftedRuns, maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./chec
 import { measureStyle, readStyle, type Style, styleBlock, styleProblems } from "./style.ts";
 import {
   type ArticleOutline, type CheckVerdict, checkPassed, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
-  parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
+  otherOpenings, parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
 } from "./prompt.ts";
 import { performanceStatements } from "../learn/performance.ts";
 
@@ -274,7 +274,15 @@ class Context {
       voiceBlock: await this.voiceBlock(person),
       kind: this.piece.kind, topic: this.piece.topic, angle: this.piece.angle, whyNow: this.piece.why_now, proof: snapshot,
       performance: this.performance(person),
+      openings: await this.openings(person.id),
     };
+  }
+
+  /** How the person's other pieces open (TL02, 8 Dec 2026), so this one opens differently. */
+  private async openings(personId: string): Promise<string[]> {
+    const rows = (must(await this.db.from("tl_pieces").select("id, person_id, status, hook, created_at").eq("person_id", personId), "read the person's pieces") ?? []) as
+      Array<{ id: string; person_id: string; status: string; hook: string | null; created_at: string | null }>;
+    return otherOpenings(rows, this.piece.id, personId);
   }
 
   private async snapshot(): Promise<ProofSnapshot | null> {
@@ -398,14 +406,14 @@ class Context {
       colleaguePieces: others.filter((p) => p.person_id !== person.id),
       discarded: others.filter((p) => p.person_id === person.id && p.status === "discarded"),
     });
-    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts), ANSWER.check));
+    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts, await this.openings(person.id)), ANSWER.check));
     if (!verdict) throw new NoAnswer("the check could not be read");
     const passed = checkPassed(verdict);
     if (!passed && !state.check_rewritten) {
       const problems = verdict.notes.length ? verdict.notes : [
         ...(verdict.new_view ? [] : ["It repeats a view already posted; argue something new on the topic."]),
         ...(verdict.sounds_like ? [] : ["It does not read like the person writing for themselves; make it plain, first person and specific to their experience."]),
-        ...(verdict.fresh !== false ? [] : ["It retells a moment from the person's own posts or reworks one of their lines; make the point from a different moment, in new words."]),
+        ...(verdict.fresh !== false ? [] : ["It retells a moment from the person's own posts, reworks one of their lines, or opens the way their other drafts open; make the point from a different moment, in new words, with a different opening."]),
       ];
       return { ...state, stage: "rewrite", verdict, rewrite: { for: "check", problems } };
     }

@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, parseCheck } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, otherOpenings, parseCheck } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -118,6 +118,28 @@ describe("checkPrompt and parseCheck", () => {
     expect(p).toMatch(/fresh/);
     expect(p).toMatch(/retell/);
     expect(parseCheck('{"new_view": true, "sounds_like": true, "fresh": false, "notes": ["Retells the maintenance meeting"]}')).toEqual({ new_view: true, sounds_like: true, fresh: false, notes: ["Retells the maintenance meeting"] });
+  });
+
+  // TL02, 8 Dec 2026: 3 of Neria Baruch's 5 drafts opened "<emoji> Hot take:", a formula none of her posts uses.
+  it("shows how the person's other drafts open and asks whether this one opens differently", () => {
+    const p = checkPrompt(draft, proof, [], [], [], ["👊 Hot take: you can tell who's a great boss without ever reporting to them."]);
+    const at = p.indexOf("Hot take: you can tell who's a great boss");
+    expect(at).toBeGreaterThan(p.indexOf("<source_material"));
+    expect(at).toBeLessThan(p.lastIndexOf("</source_material>"));
+    expect(p).toMatch(/fresh/);
+    expect(p).toMatch(/opens? differently/);
+  });
+
+  it("finds the openings of the person's other open and published pieces, newest first, never this piece's own", () => {
+    const pieces = [
+      { id: "self", person_id: "p1", status: "draft", hook: "Mine", created_at: "2026-12-05T00:00:00Z", planned_for: "2026-12-10" },
+      { id: "a", person_id: "p1", status: "draft", hook: "👊 Hot take: bosses.\nMore lines.", created_at: "2026-12-01T00:00:00Z", planned_for: "2026-12-09" },
+      { id: "b", person_id: "p1", status: "approved", hook: "👀 Hot take: algorithms.", created_at: "2026-12-02T00:00:00Z", planned_for: "2026-12-12" },
+      { id: "c", person_id: "p1", status: "discarded", hook: "Discarded opening", created_at: "2026-12-03T00:00:00Z", planned_for: null },
+      { id: "d", person_id: "p1", status: "idea", hook: null, created_at: "2026-12-03T00:00:00Z", planned_for: null },
+      { id: "e", person_id: "p2", status: "draft", hook: "A colleague's opening", created_at: "2026-12-03T00:00:00Z", planned_for: null },
+    ];
+    expect(otherOpenings(pieces, "self", "p1")).toEqual(["👀 Hot take: algorithms.", "👊 Hot take: bosses."]);
   });
 
   it("reads a verdict, and nothing from an unreadable reply", () => {
@@ -410,6 +432,17 @@ describe("runTlDraft", () => {
     for (const s of ["I stopped trusting alert counts.", QUOTE, "Growing a team changes the job", "Sam's colleague angle"]) expect(check).toContain(s);
     // The write may know why now; the check never does.
     expect(calls[0].prompt).toContain("PLAN_REASONING_SECRET");
+  });
+
+  it("gives the writer and the check how the person's other drafts open, so the openings vary", async () => {
+    const sibling = { id: "piece-2", person_id: "p1", client_id: "c1", kind: "post", status: "draft", angle: "Great leadership shows outside the org chart", planned_for: "2026-12-10", created_at: daysAgo(3), hook: "👊 Hot take: you can tell who's a great boss without ever reporting to them.", body: "Body.", hashtags: [] };
+    const m = seed({ pieces: [sibling] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    const write = calls.find((c) => c.feature === DRAFT_FEATURES.post)!.prompt;
+    const check = calls.find((c) => c.feature === DRAFT_FEATURES.check)!.prompt;
+    for (const p of [write, check]) expect(p).toContain("Hot take: you can tell who's a great boss");
+    expect(write).toMatch(/[Oo]pen this one differently/);
   });
 
   it("rewrites once a draft that copies the proof page, and saves the rewrite", async () => {
