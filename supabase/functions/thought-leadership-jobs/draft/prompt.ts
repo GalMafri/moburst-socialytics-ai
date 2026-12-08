@@ -139,6 +139,22 @@ function proofLines(p: ProofSnapshot, who: string): string[] {
   return [`Proof page: ${line(p.title, 300)}${p.url ? ` (${p.url})` : ""}`, ...p.facts.map((f) => `- ${line(f.claim, 400)} Quote: "${line(f.quote, 600)}"`)];
 }
 
+// 8 Dec 2026, root cause: 15 of Jonathan Wolf's last 22 own-post drafts failed the first check and needed a paid rewrite,
+// and two failed it twice, because the writer and the check were given different rules. These three wordings are given
+// to both, word for word, so the writer is judged by exactly what it was told.
+
+/** What may be stated as fact. 5 of the last 9 failed checks were claims about the person or company the proof does not make. */
+export const supportRule = (who: string) =>
+  `State as fact only what the material states about ${who} or their company: what they did, built, offer or achieved. Anything more is ${who}'s view: say it as what they believe or have seen, never as something the company does or delivers.`;
+
+/** A piece resting on one of the person's posts builds on its point. The writer was told it might retell that post; the check said no. */
+export const ownPostRule = (who: string) =>
+  `This piece rests on one of ${who}'s posts: build on that post's point in new words. Never retell the post or reuse its sentences, quoted lines or phrasing.`;
+
+/** Another draft's formula is not reused anywhere. The writer was told only about the opening; the check flagged a formula in the body. */
+export const FORMULA_RULE =
+  "Never reuse one of these openings' formulas (such as \"Hot take:\" or an \"X can't tell you... only Y can\" contrast) anywhere in the piece, in the first line or later.";
+
 /** The most other openings a writer or check is shown. */
 export const OPENINGS_CAP = 8;
 const OPENING_STATUSES = new Set(["draft", "waiting_approval", "approved", "published"]);
@@ -177,7 +193,7 @@ function context(i: WriteInput): string {
     ? [
       i.proof.kind === "proof"
         ? `The piece is ${who}'s view, from their own experience. This company page is supporting evidence only: cite a fact from it with its link where it backs the view, and never write about the page or the company's services. State only figures and results its quotes state:`
-        : `The piece rests on ${who}'s own stated experience in this post. Draw on it in new words; state only figures it states:`,
+        : `The piece rests on ${who}'s own stated experience in this post. ${ownPostRule(who)} State only figures it states:`,
       source("proof", proofLines(i.proof, who)),
     ].join("\n")
     : `This is an opinion piece: it rests on ${who}'s view alone. State no percentages, amounts, results or numbers of 10 or more; years and counts under 10 are fine.`;
@@ -191,11 +207,11 @@ function context(i: WriteInput): string {
     `The view this piece argues: ${line(i.angle, 400) || "a view on the topic that is new for them"}`,
     i.whyNow ? `Why now: ${line(i.whyNow, 400)}` : "Nothing makes this piece timely: never open on or mention the time of year, a holiday or the season.",
     proof,
-    "Never invent a figure, a result, a client or a quote. Never claim anything the material above does not support.",
+    `Never invent a figure, a result, a client or a quote. ${supportRule(who)}`,
     // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.
-    `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts unless the piece rests on that post, and never reuse their sentences, sign-offs or closing lines.`,
+    `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts, and never reuse their sentences, sign-offs or closing lines.`,
     i.openings?.length
-      ? `How ${who}'s other drafts open. Open this one differently: never with the same first words, label or formula as any of them (such as "Hot take:"):\n${source("other_openings", i.openings.map((o) => `- ${line(o, 200)}`))}`
+      ? `How ${who}'s other drafts open. Open this one differently: never with the same first words, label or formula as any of them. ${FORMULA_RULE}\n${source("other_openings", i.openings.map((o) => `- ${line(o, 200)}`))}`
       : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -292,8 +308,8 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
   const asksFresh = posts.length > 0 || opens.length > 0;
   const freshQuestion = [
     posts.length ? "does it avoid retelling a moment, event, story or example from the person's own posts, and avoid reusing their lines with a few words changed?" : "",
-    posts.length && proof?.kind === "own_post" ? "The draft rests on one of their posts, so building on that post's point is fine; retelling it is not." : "",
-    opens.length ? "Does it open differently from the person's other drafts, never with the same first words, label or formula?" : "",
+    posts.length && proof?.kind === "own_post" ? ownPostRule("the person") : "",
+    opens.length ? `Does it open differently from the person's other drafts, never with the same first words, label or formula? ${FORMULA_RULE}` : "",
   ].filter(Boolean).join(" ");
   return [
     `You review a LinkedIn ${kind} drafted for a person to publish as themselves. Judge it only against the material below.`,
@@ -311,7 +327,7 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
     [
       asksFresh ? "Answer three questions:" : "Answer two questions:",
       "- new_view: does the draft argue a view or lesson that is not one of the used angles or a close rephrasing of one?",
-      "- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy, claiming only what its proof supports?",
+      `- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy? And does it keep this rule: ${supportRule("the person")}`,
       ...(asksFresh ? [`- fresh: ${freshQuestion}`] : []),
       `- notes: for each no, one short sentence a writer can act on. Empty when ${asksFresh ? "all are" : "both are"} yes.`,
     ].join("\n"),

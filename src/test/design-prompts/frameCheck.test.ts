@@ -70,3 +70,65 @@ describe("refillFramed", () => {
     expect(rerender).not.toHaveBeenCalled();
   });
 });
+
+// 8 Dec 2026, root cause: two of the three framed photos (31 Dec, 5 Jan) had a flat white surround on all four sides
+// (86/86/92/92 px and 35/36/41/41 px on 1856x2304). That kind is found in the pixels and cut off, for free, before the
+// paid look; the photo is then cropped back to its own shape.
+import { fillCrop, surroundOf } from "../../../supabase/functions/generate-post-image/frameCheck";
+
+type Px = { width: number; height: number; data: Uint8ClampedArray };
+
+/** A busy "photo" (varied pixels), with an optional flat band of `colour` on each side. */
+function picture(width: number, height: number, band: { top: number; right: number; bottom: number; left: number } | null, colour = [250, 250, 248]): Px {
+  const data = new Uint8ClampedArray(width * height * 4);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % 256;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    const inBand = band && (y < band.top || y >= height - band.bottom || x < band.left || x >= width - band.right);
+    const [r, g, b] = inBand ? colour : [rnd(), rnd(), rnd()];
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  }
+  return { width, height, data };
+}
+
+describe("surroundOf: a flat surround on all four sides", () => {
+  it("finds a white surround like the 31 Dec and 5 Jan photos", () => {
+    expect(surroundOf(picture(232, 288, { top: 11, right: 11, bottom: 12, left: 12 }))).toEqual({ top: 11, right: 11, bottom: 12, left: 12 });
+    expect(surroundOf(picture(232, 288, { top: 5, right: 4, bottom: 5, left: 5 }))).toEqual({ top: 5, right: 4, bottom: 5, left: 5 });
+  });
+
+  it("finds a black surround too", () => {
+    expect(surroundOf(picture(200, 250, { top: 8, right: 8, bottom: 8, left: 8 }, [6, 6, 8]))).toEqual({ top: 8, right: 8, bottom: 8, left: 8 });
+  });
+
+  it("finds nothing in a photo that reaches every edge", () => {
+    expect(surroundOf(picture(232, 288, null))).toBeNull();
+  });
+
+  it("finds nothing when a side has no band: a white sky or wall along one or two edges is part of the scene", () => {
+    expect(surroundOf(picture(232, 288, { top: 30, right: 0, bottom: 0, left: 0 }))).toBeNull();
+    expect(surroundOf(picture(232, 288, { top: 10, right: 10, bottom: 10, left: 0 }))).toBeNull();
+  });
+
+  it("finds nothing when the sides are different colours", () => {
+    const px = picture(200, 250, { top: 8, right: 8, bottom: 8, left: 8 });
+    for (let y = 0; y < 250; y++) for (let x = 0; x < 8; x++) { const i = (y * 200 + x) * 4; px.data[i] = 20; px.data[i + 1] = 30; px.data[i + 2] = 200; }
+    expect(surroundOf(px)).toBeNull();
+  });
+
+  it("leaves a picture that is mostly flat alone: a band past a fifth of a side is the picture, not a surround", () => {
+    expect(surroundOf(picture(200, 250, { top: 60, right: 50, bottom: 60, left: 50 }))).toBeNull();
+  });
+});
+
+describe("fillCrop: what is kept once the surround is cut", () => {
+  it("keeps the largest centred part inside the surround with the picture's own shape", () => {
+    const box = fillCrop(1856, 2304, { top: 86, right: 86, bottom: 92, left: 92 });
+    expect(box.x).toBeGreaterThanOrEqual(92);
+    expect(box.y).toBeGreaterThanOrEqual(86);
+    expect(box.x + box.width).toBeLessThanOrEqual(1856 - 86);
+    expect(box.y + box.height).toBeLessThanOrEqual(2304 - 92);
+    expect(Math.abs(box.width / box.height - 1856 / 2304)).toBeLessThan(0.005);
+  });
+});

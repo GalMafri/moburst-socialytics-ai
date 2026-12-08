@@ -410,11 +410,15 @@ class Context {
     if (!verdict) throw new NoAnswer("the check could not be read");
     const passed = checkPassed(verdict);
     if (!passed && !state.check_rewritten) {
-      const problems = verdict.notes.length ? verdict.notes : [
+      // 8 Dec 2026: the rewrite was given the check's notes only, so a word-for-word copy the code had found (and the rules
+      // rewrite had not fixed) went back into the second draft. The rewrite now gets both.
+      const found = (await this.evaluate(state.draft, state.snapshot ?? null)).problems;
+      const notes = verdict.notes.length ? verdict.notes : [
         ...(verdict.new_view ? [] : ["It repeats a view already posted; argue something new on the topic."]),
         ...(verdict.sounds_like ? [] : ["It does not read like the person writing for themselves; make it plain, first person and specific to their experience."]),
         ...(verdict.fresh !== false ? [] : ["It retells a moment from the person's own posts, reworks one of their lines, or opens the way their other drafts open; make the point from a different moment, in new words, with a different opening."]),
       ];
+      const problems = [...notes, ...found];
       return { ...state, stage: "rewrite", verdict, rewrite: { for: "check", problems } };
     }
     return { ...state, stage: "save", verdict };
