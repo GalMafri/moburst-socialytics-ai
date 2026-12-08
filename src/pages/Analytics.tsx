@@ -1,6 +1,6 @@
 import { SPROUT_RATE_LABEL, SPROUT_RATE_NOTE } from "@/lib/rateLabels";
 import { chunkWindow, DateRange, isValidRange, localToday, PRESET_LABELS, presetRange, rangeDays, rangesOverlap, reportPeriod, toISODate, yesterdayIn } from "@/lib/dateRange";
-import { cleanText, countOf, countryNames, NO_DATA, firstRunSentence, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames, platformName } from "@/lib/display";
+import { cleanText, countOf, countryNames, NO_DATA, firstRunSentence, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames } from "@/lib/display";
 import { useNextRun } from "@/lib/nextRun";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import { sproutEngagementRate, sproutEngagements } from "@/lib/reportFigures";
@@ -917,10 +917,8 @@ function mergeSproutChunks(chunks: any[], window: DateRange) {
   let profiles: any[] = [];
   let client: any = null;
   const failedNetworks = new Set<string>();
-  const disconnected = new Map<string, any>();
   for (const c of chunks) {
     if (!c) continue;
-    for (const p of c.disconnected_profiles || []) disconnected.set(String(p.id), p);
     for (const n of c.top_posts_failed_networks || []) failedNetworks.add(n);
     client = client || c.client;
     if (Array.isArray(c.profiles) && c.profiles.length) profiles = c.profiles;
@@ -946,7 +944,6 @@ function mergeSproutChunks(chunks: any[], window: DateRange) {
     by_profile: [...byProfile.values()],
     top_posts: posts.slice(0, 20),
     top_posts_failed_networks: [...failedNetworks],
-    disconnected_profiles: [...disconnected.values()],
     chunks: chunks.length,
     fetched_at: new Date().toISOString(),
   };
@@ -1047,8 +1044,6 @@ function LiveSproutSection({
   };
   const note = (key: string) => coverageLine(networks, measureFor(key)) ?? undefined;
   const change = (key: string) => ch[key] as MetricChange;
-  // A page Sprout no longer has (sprout-analytics leaves it out): said once, so the team reconnects it.
-  const disconnected: Array<{ id: string; name: string; network: string }> = Array.isArray(data.disconnected_profiles) ? data.disconnected_profiles : [];
   return (
     <div className="space-y-section">
       <div className="space-y-3">
@@ -1058,9 +1053,6 @@ function LiveSproutSection({
             ? <>{rangeLabel} · compared with the {data.previous_range.days} days before ({formatRange(data.previous_range)})</>
             : <>{rangeLabel}</>}
         </p>
-        {disconnected.map((p) => (
-          <p key={p.id} className="t-secondary">{p.name} on {platformName(p.network)} is no longer in Sprout, so its figures are left out.</p>
-        ))}
         <StatGrid>
           <SummaryCard icon={<Eye className="h-3.5 w-3.5" />} label={metricLabel("impressions")} value={metric("impressions")} change={change("impressions")} sub={note("impressions")} />
           <SummaryCard icon={<Heart className="h-3.5 w-3.5" />} label={metricLabel("reactions")} value={metric("reactions")} change={change("reactions")} sub={note("reactions")} />
