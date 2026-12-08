@@ -260,7 +260,11 @@ export async function runWork(name: string, args: Record<string, unknown>, who: 
     if (!client || !who.auth.clients.allows(client)) return refused(404, "not_found", NO_CLIENT);
     // QA 2 Dec 2026, A1-04: a client that does not exist (a name in place of the id, say) is not found
     // before the person's own checks, which would fail on anything that is not an id.
-    if (!(await work.actions.store.getClient(client, who.auth.clients))) return refused(404, "not_found", `${NO_CLIENT} ${FIND_CLIENT}`);
+    const found = await work.actions.store.getClient(client, who.auth.clients);
+    if (!found) return refused(404, "not_found", `${NO_CLIENT} ${FIND_CLIENT}`);
+    // QA 8 Dec 2026, G8-01: every work tool's action refuses a thought-leadership-only client (mustClient in
+    // socialytics-api/actions.ts); the person is told so before an estimate, not after they agreed.
+    if (found.tl_only === true) return refused(409, "conflict", `${found.name} has thought leadership only, so its social work does not run.`);
     if (who.person) {
       const staff = who.person.role === "admin" || who.person.role === "moburst_user";
       if (!staff || !(await who.person.checks.isStaff()) || !(await who.person.checks.canWrite(client))) return refused(403, "forbidden", STAFF_ONLY);

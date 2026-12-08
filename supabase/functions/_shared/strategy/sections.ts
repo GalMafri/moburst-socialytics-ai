@@ -123,14 +123,16 @@ const sameName = (a: unknown, b: unknown) => {
  * QA 2 Dec 2026, S1-03: a goal has no target number of its own, so a
  * posts-a-week goal used to repeat today's figure as its target ("Raise it
  * above 0"). Its target is the pace the plan sets for its platform, when that
- * pace is above today's figure; 0 when there is none (the goal keeps its
+ * pace is above today's figure (as the goal states it, in whole posts); 0 when there is none (the goal keeps its
  * direction). Not now platforms plan no posts.
  */
 export function goalPace(g: Pick<Goal, "metric" | "direction" | "baseline" | "platform">, platforms: unknown): number {
   if (g.metric !== "posts_per_week" || g.direction !== "above" || !Array.isArray(platforms)) return 0;
   const row = (platforms as PaceRow[]).find((p) => p && sameName(p.platform, g.platform) && p.state !== "not_now");
   const pace = plannedPace(row?.cadence, row?.state);
-  return pace > (g.baseline ?? 0) ? pace : 0;
+  // The goal states whole posts (goalTargetPosts), so the pace counts only when that figure is above today's (QA 8 Dec 2026, G8-03: 1.4 against 1.2 stated "1 a week").
+  const today = g.baseline ?? 0;
+  return pace > today && goalTargetPosts(pace) > today ? pace : 0;
 }
 
 /**

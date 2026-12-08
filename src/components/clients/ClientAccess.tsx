@@ -17,8 +17,13 @@
  * opens its Thought leadership page instead (8 Dec 2026).
  *
  * A read that fails (no answer) closes nothing: the page is shown and keeps
- * its own way to try again. The page is mounted from the start, so its own
- * reads are not delayed, and is shown once the answer is known.
+ * its own way to try again.
+ *
+ * The page is built once the answer is known, and only then (live check,
+ * 8 Dec 2026): built hidden while the client was read, a TL-only company's
+ * Analytics page asked Sprout for figures before the redirect. The answer is
+ * kept, so moving between one client's pages does not wait again; while
+ * sign-in finishes the page is not built either, so it is built once.
  */
 
 import type { ReactNode } from "react";
@@ -95,16 +100,14 @@ export function ClientAccessGate({ children }: { children?: ReactNode }) {
 
   if (enabled && access.data === "closed") return <ClientNotAvailable />;
   if (enabled && access.data === "tl_only" && !isTlPage(pathname, id!)) return <Navigate to={`/clients/${id}/${TL_PAGES}`} replace />;
-  // One shape whatever the state, so the page is never built a second time when sign-in finishes or ends.
-  const waiting = enabled && access.isPending && !access.isError;
-  return (
-    <>
-      {waiting && (
-        <div className="flex min-h-screen items-center justify-center bg-background">
-          <Loading variant="page" label="Loading" />
-        </div>
-      )}
-      <div style={{ display: waiting ? "none" : "contents" }}>{content}</div>
-    </>
-  );
+  // Nothing of the page is built until the answer is known: its reads start only for a page this person has.
+  const waiting = signingIn || (enabled && access.isPending && !access.isError);
+  if (waiting) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loading variant="page" label="Loading" />
+      </div>
+    );
+  }
+  return <>{content}</>;
 }

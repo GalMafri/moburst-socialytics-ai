@@ -20,6 +20,7 @@ import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
 import { STUCK_MS, useAsked, useClientSweep, useTlAction, useTlProof } from "@/hooks/useThoughtLeadership";
 import type { TlProof } from "@/lib/thoughtLeadership";
 
+// "pending" is in line for a read; it is under way only while paid work can run (spend on). QA 8 Dec 2026, A8-05.
 const STATE: Record<string, [string, StatusTone]> = { pending: ["Being read", "info"], read: ["Read", "success"], failed: ["Not read", "warning"] };
 
 export function OutsideSource() {
@@ -67,7 +68,7 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
       {proof.length > 0 && (
         <ul className="grid gap-inner sm:grid-cols-2 xl:grid-cols-3" aria-label="Proof pages">
           {proof.map((p) => {
-            const [label, tone] = STATE[p.status] ?? STATE.read;
+            const [label, tone] = p.status === "pending" && !spend ? ["Waiting to be read", "neutral" as StatusTone] : STATE[p.status] ?? STATE.read;
             return (
               <li key={p.id} className="glass-inner flex min-w-0 flex-col gap-3 p-inner">
                 <div className="flex min-w-0 items-start gap-3">

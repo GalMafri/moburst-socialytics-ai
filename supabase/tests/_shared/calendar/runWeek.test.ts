@@ -347,6 +347,23 @@ describe("runWeekPlan", () => {
     expect(db.writes).toContainEqual(expect.objectContaining({ table: "calendar_plans", value: expect.objectContaining({ status: "failed", error: out.reason }) }));
   });
 
+  it("never closes a week as nothing to plan from when the strategy could not be read (E-05)", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    const bare = { ...CLIENT, name: "Faranak", content_pillars: [], brand_identity: null };
+    const db = fakeDb({ calendar_plans: [plan], clients: [bare] });
+    const from = db.from.bind(db);
+    db.from = (table: string) => {
+      const q = from(table);
+      if (table === "content_strategies") q.maybeSingle = async () => ({ data: null, error: { message: "connection reset" } });
+      return q;
+    };
+    const out = await runWeekPlan(db, job(), NOW);
+    expect(out.status).toBe("queued");
+    expect(m.anthropic).not.toHaveBeenCalled();
+    const statuses = db.writes.filter((w) => w.table === "calendar_plans").map((w) => (w.value as { status?: string }).status).filter(Boolean);
+    expect(statuses).not.toContain("failed");
+  });
+
   it("closes a week that is over quietly, never as a failure", async () => {
     m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
     const db = fakeDb({ calendar_plans: [{ ...plan, week_start: "2026-10-05" }], clients: [CLIENT] });

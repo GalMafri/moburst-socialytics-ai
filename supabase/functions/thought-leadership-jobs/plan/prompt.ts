@@ -354,7 +354,7 @@ export function planPrompt(i: PlanInput): string {
     dropped.length ? `Never plan a piece on these topics, or anything that means the same: ${dropped.map((t) => `"${t}"`).join(", ")}.` : "",
     i.field.length ? `What people in ${who}'s field are discussing on LinkedIn now:\n${source("field", i.field.map((f) => `- "${str(f.text, 400)}"${f.why ? ` (${str(f.why, 200)})` : ""}`))}` : "",
     i.usedAngles.length
-      ? `Angles already used by ${who} or their colleagues, newest first. Lines starting "rejected:" were turned down. Never repeat or closely rephrase any of them:\n${source("used_angles", i.usedAngles.map((a) => `- ${a}`))}`
+      ? `Angles already used by ${who} or ${i.page ? "its people" : "their colleagues"}, newest first. Lines starting "rejected:" were turned down. Never repeat or closely rephrase any of them:\n${source("used_angles", i.usedAngles.map((a) => `- ${a}`))}`
       : "",
     own.length
       ? `${who}'s own posts, the first thing to build on. Build a piece on a post with a new angle: the lesson it points to, what it means for ${who}'s field, a view it supports, or where ${who} has changed their mind. Never repeat the post's own point:\n${source("own_posts", ownLines)}`

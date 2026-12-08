@@ -15,6 +15,7 @@
 // Nothing is written, and no model, Apify or Firecrawl call is made. A
 // picture's address is shown by its host only.
 
+import { readLeavingOutRefused, refusedProfiles } from "../_shared/sprout/refused.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
 import { sproutAccessToken } from "../_shared/sprout/profiles.ts";
 import { OWNED_POST_FIELDS, OWNED_POST_METRICS } from "../_shared/sprout/posts.ts";
@@ -57,7 +58,19 @@ export async function onboardingFieldsCheck(db: Db, clientId: string, o: { fetch
 
   const token = await (o.token ?? (() => sproutAccessToken(f)))();
   const customer = String(client.sprout_customer_id || defaultSproutCustomerId());
+  // A page that left the agency's Sprout account is left out of the ids a read names and the rest read (sprout/refused.ts).
+  const gone = new Set<string>();
   const ask = async (path: string, body?: unknown): Promise<Answer> => {
+    const b = body as { filters?: string[] } | undefined;
+    const at = b?.filters?.findIndex((x) => x.startsWith("customer_profile_id.eq(")) ?? -1;
+    if (b && at >= 0) {
+      const done = await readLeavingOutRefused(ids, (live) => askOnce(path, { ...b, filters: b.filters!.map((x, i) => (i === at ? `customer_profile_id.eq(${live.join(", ")})` : x)) }, true), gone);
+      for (const id of done.refused) gone.add(id);
+      return done.result ?? { ok: true, status: 200, rows: [] };
+    }
+    return askOnce(path, body, false);
+  };
+  const askOnce = async (path: string, body: unknown, throwRefused: boolean): Promise<Answer> => {
     const response = await f(`${API_BASE}/${encodeURIComponent(customer)}/${path}`, {
       method: body ? "POST" : "GET",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -65,7 +78,9 @@ export async function onboardingFieldsCheck(db: Db, clientId: string, o: { fetch
       signal: AbortSignal.timeout(20000),
     });
     if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).split(token).join("[redacted]").replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 400);
+      const raw = await response.text().catch(() => "");
+      const detail = raw.split(token).join("[redacted]").replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 400);
+      if (throwRefused) { const refused = refusedProfiles(response.status, raw, detail); if (refused) throw refused; }
       return { ok: false, status: response.status, rows: [], detail };
     }
     const data = await response.json();

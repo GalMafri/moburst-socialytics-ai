@@ -209,6 +209,16 @@ describe("connecting on the person's page", () => {
     expect(within(menu).queryByRole("menuitem", { name: /LinkedIn/ })).toBeNull();
   });
 
+  it("offers no Connect LinkedIn for a company page", async () => {
+    who.status = { ...CONNECTED, connected: false, member_name: null };
+    who.db.tables.tl_people = [{ ...person, kind: "page", user_id: null, full_name: "Acme", archived_at: null, topics: [], cadence: null }];
+    showPage();
+    await statusAsked();
+    fireEvent.keyDown(await screen.findByRole("button", { name: "More actions for Acme" }), { key: "Enter" });
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).queryByRole("menuitem", { name: "Connect LinkedIn" })).toBeNull();
+  });
+
   it("says a new connection once, and clears the word from the address", async () => {
     showPage("/clients/c1/thought-leadership/p1?linkedin=connected");
     await waitFor(() => expect(who.toasts.map((t) => t.title)).toContain("LinkedIn connected"));

@@ -29,7 +29,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   functions: { invoke: async () => ({ data: {}, error: null }) },
   from: (table: string) => {
     const q: any = {
-      select: () => q, eq: () => q, neq: () => q, in: () => q, order: () => q, limit: () => q, is: () => q, gte: () => q,
+      select: () => q, eq: () => q, neq: () => q, in: () => q, order: () => q, range: () => q, limit: () => q, is: () => q, gte: () => q,
       maybeSingle: async () => ({ data: table === 'design_brand_settings' ? { confirmed_at: '2026-10-20T10:00:00Z' } : null, error: null }),
       then: (resolve: any) => Promise.resolve({ data: table === 'design_requests' ? f.requests : [], error: null }).then(resolve),
     };

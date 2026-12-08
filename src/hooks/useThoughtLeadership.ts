@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { describeInvokeError, safeToResend } from "@/lib/invokeError";
+import { readAll } from "@/lib/readAll";
 import { sendQuietly } from "@/lib/quietSend";
 import { postsWithText, type TlOwnPost, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
 
@@ -225,19 +226,19 @@ export function useTlOverview(monthStart: string, monthEnd: string) {
   return useQuery({
     queryKey: ["tl", "overview", monthStart],
     queryFn: async () => {
+      // Page by page: the database answers at most 1,000 rows to one request (QA 8 Dec 2026, A8-06).
       const [people, month, waiting] = await Promise.all([
-        supabase.from("tl_people").select("id, client_id").is("archived_at", null),
-        supabase.from("tl_pieces").select("client_id, person_id, status").gte("planned_for", monthStart).lte("planned_for", monthEnd),
-        supabase.from("tl_pieces").select("client_id, person_id").eq("status", "waiting_approval"),
+        readAll((a, b) => supabase.from("tl_people").select("id, client_id").is("archived_at", null).order("id").range(a, b)),
+        readAll((a, b) => supabase.from("tl_pieces").select("id, client_id, person_id, status").gte("planned_for", monthStart).lte("planned_for", monthEnd).order("id").range(a, b)),
+        readAll((a, b) => supabase.from("tl_pieces").select("id, client_id, person_id").eq("status", "waiting_approval").order("id").range(a, b)),
       ]);
-      for (const r of [people, month, waiting]) if (r.error) throw r.error;
       const out = new Map<string, TlClientOverview>();
       const of = (id: string) => out.get(id) ?? (out.set(id, { people: 0, month: 0, waiting: 0 }), out.get(id)!);
       const active = new Set<string>();
-      for (const r of (people.data ?? []) as Array<{ id: string; client_id: string }>) { active.add(r.id); of(r.client_id).people += 1; }
+      for (const r of people as Array<{ id: string; client_id: string }>) { active.add(r.id); of(r.client_id).people += 1; }
       // Only active people's pieces, as the client page lists them. QA 2 Dec 2026, T1-03: archived people's pieces were counted.
-      for (const r of (month.data ?? []) as Array<{ client_id: string; person_id: string; status: string }>) if (r.status !== "discarded" && active.has(r.person_id)) of(r.client_id).month += 1;
-      for (const r of (waiting.data ?? []) as Array<{ client_id: string; person_id: string }>) if (active.has(r.person_id)) of(r.client_id).waiting += 1;
+      for (const r of month as Array<{ client_id: string; person_id: string; status: string }>) if (r.status !== "discarded" && active.has(r.person_id)) of(r.client_id).month += 1;
+      for (const r of waiting as Array<{ client_id: string; person_id: string }>) if (active.has(r.person_id)) of(r.client_id).waiting += 1;
       return out;
     },
   });
@@ -245,10 +246,12 @@ export function useTlOverview(monthStart: string, monthEnd: string) {
 
 /** The client's proof library, without what was removed. Looked at again while a page is being read, or until `watchUntil` after the site was asked to be read again. */
 export function useTlProof(clientId: string | undefined, watchUntil = 0) {
+  // A page waiting while spend is off is not being read, so there is nothing to look for (QA 8 Dec 2026, A8-05).
+  const { spend } = useClientSweep(clientId);
   return useQuery({
     queryKey: ["tl", "proof", clientId],
     enabled: !!clientId,
-    refetchInterval: (q) => ((q.state.data as TlProof[] | undefined)?.some((p) => p.status === "pending") || Date.now() < watchUntil ? 15_000 : false),
+    refetchInterval: (q) => (((spend && (q.state.data as TlProof[] | undefined)?.some((p) => p.status === "pending")) || Date.now() < watchUntil) ? 15_000 : false),
     queryFn: async () => {
       const { data, error } = await supabase.from("tl_proof").select("*").eq("client_id", clientId!).is("removed_at", null).order("created_at", { ascending: false });
       if (error) throw error;
@@ -293,9 +296,15 @@ export function useClientSweep(clientId: string | undefined): { spend: boolean }
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
+    // A failed sweep is not an answer: spend stays unknown (the paid buttons stay hidden, quietly) and is asked again,
+    // when another observer mounts and every 20 seconds meanwhile. QA 8 Dec 2026, A8-03.
+    refetchInterval: (query) => (query.state.status === "error" ? 20_000 : false),
     queryFn: async () => {
       const a = await callTl("client.sweep", { client_id: clientId });
-      if (!a.ok) console.warn("[thought leadership] sweep not done:", a.message);
+      if (!a.ok) {
+        console.warn("[thought leadership] sweep not done:", a.message);
+        throw new Error(a.message ?? "The sweep did not go through.");
+      }
       return { spend: a.data?.spend === true };
     },
   });

@@ -111,7 +111,9 @@ import { RETRY_MINUTES } from "./worker.ts";
 
 /** Why a set reported from the public profile reads waits: none of its profiles has been read yet. */
 export const PROFILES_NOT_READ = "Waiting for this set's first profile reads.";
+export const PROFILES_NEVER_READ = "This client's profiles are never read (a demo or test client), so its set has nothing to report from.";
 import { STRATEGY_ONLY_JOB_REASON } from "../_shared/sprout/strategyOnly.ts";
+import { profilesNeverRead } from "../_shared/strategy/competitorSet.ts";
 import type { Engine, PipelineDefinition } from "../_shared/pipelines/types.ts";
 import type { ReportPipelineStart } from "./pipelines/shadow.ts";
 import type { AppRunView } from "../_shared/pipelines/store.ts";
@@ -814,6 +816,15 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
       // It waits, looked at again daily, until its first reads are done.
       const fromReads = d.readsFromProfiles ? d.readsFromProfiles(set) : true;
       if (fromReads && target.engine !== "app") target = { engine: "app", pipeline: route.pipeline, refused: route.refused, unreadable: route.unreadable };
+      // A demo or test client is never read, so its set would wait for good: the occurrence ends quietly, as a
+      // strategy-only client's social report does, and the schedule's next run takes over.
+      if (fromReads && !reportId && profilesNeverRead(client)) {
+        if (d.dryRun) return { status: "skipped", reason: `dry run: ${PROFILES_NEVER_READ}` };
+        await d.store.releaseHeldSocial(client.id);
+        await noRedoComes(runs, d);
+        if (schedule) await d.store.close(schedule, moved ? schedule.next_run_at : deadline);
+        return { status: "skipped", reason: PROFILES_NEVER_READ };
+      }
       if (fromReads && !reportId && !(await d.profilesRead?.(client.id))) {
         const reason = PROFILES_NOT_READ;
         if (!d.dryRun) {

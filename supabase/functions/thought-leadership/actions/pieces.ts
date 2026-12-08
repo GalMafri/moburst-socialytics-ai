@@ -18,6 +18,7 @@ type Content = Pick<Piece, "title" | "hook" | "body" | "sections" | "hashtags">;
 
 export const REWRITING = "This piece is being rewritten";
 const CHANGED = "This piece changed while you were working on it. Reload it and try again.";
+const CHANGED_SINCE_OPENED = "This piece changed since you opened it. Look at it again, then approve.";
 const BAD_IMAGE = "Upload a PNG or JPEG image of at most 8 MB.";
 /** The longest article opening: the draft job writes up to this many characters (draft/prompt.ts parseSections). */
 export const ARTICLE_OPENING_MAX = 3000;
@@ -178,6 +179,8 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
 
     "piece.edit": async (db, caller, t, body) => {
       const p = await pieceOf(db, t.pieceId!);
+      // QA 8 Dec 2026, A8-02: a Save carries the version the editor opened on; a newer one is never written over.
+      if ("version_id" in body && (body.version_id ?? null) !== p.current_version_id) throw new HttpError(409, CHANGED);
       const next = contentAfter(p, body);
       if (key(p) === key(next)) return { changed: false, status: p.status, version_id: p.current_version_id };
       const now = deps.now(), at = now.toISOString();
@@ -219,9 +222,11 @@ export function pieceActions(deps: ActionDeps): TlActionTable {
       return { status: p.status === "approved" && p.approved_version_id === p.current_version_id ? "approved" : "waiting_approval", approved_version_id: p.approved_version_id };
     },
 
-    "piece.approve": async (db, caller, t) => {
+    "piece.approve": async (db, caller, t, body) => {
       const p = await pieceOf(db, t.pieceId!);
       if (!p.current_version_id) throw new HttpError(409, "There is nothing to approve yet.");
+      // QA 8 Dec 2026, A8-01: approval follows the exact version the person saw (as piece.post_linkedin).
+      if (body.version_id !== p.current_version_id) throw new HttpError(409, CHANGED_SINCE_OPENED);
       const at = deps.now().toISOString();
       await swap(db, p, { status: "approved", approved_version_id: p.current_version_id, approved_by: caller.userId, approved_at: at, updated_at: at });
       return { status: "approved", approved_version_id: p.current_version_id };

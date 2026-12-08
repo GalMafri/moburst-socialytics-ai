@@ -123,11 +123,12 @@ describe("a client user on its own client's page", () => {
     });
   }
 
-  it("is not shown the page for a moment before the answer, and the page is mounted only once", async () => {
+  it("is not shown the page for a moment before the answer, and the page is built only once", async () => {
     mount(`/clients/${OWN}/analytics`);
-    expect(screen.getByLabelText("Analytics page")).not.toBeVisible();
+    expect(screen.queryByLabelText("Analytics page")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Analytics page")).toBeVisible());
     expect(screen.getAllByLabelText("Analytics page")).toHaveLength(1);
+    expect(w.mounts).toBe(1);
   });
 
   it("sees the sentence once its client is archived, as its dashboard no longer lists it", async () => {
@@ -192,7 +193,7 @@ describe("sign-in", () => {
   it("finishing does not build the page a second time", async () => {
     w.auth = { user: null, userRole: null, isMoburstStaff: false, isClient: false, isLoading: true, isAuthenticated: false };
     const view = mount(`/clients/${OWN}/analytics`);
-    expect(screen.getByLabelText("Analytics page")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Analytics page")).not.toBeInTheDocument();
     asClient();
     view.again();
     await waitFor(() => expect(screen.getByLabelText("Analytics page")).toBeVisible());
@@ -242,6 +243,17 @@ describe("a company that buys only thought leadership", () => {
       mount(`/clients/${TL}/${tab}`);
       expect(await screen.findByLabelText("Thought leadership page")).toBeInTheDocument();
       expect(screen.queryByText(/Loading figures|Client setup form/)).not.toBeInTheDocument();
+    });
+  }
+
+  // Live check 8 Dec 2026: the Analytics page was built hidden while the gate
+  // read the client, and asked Sprout for figures before the redirect (a 500
+  // for Wendover). A page a TL-only company has none of is never built.
+  for (const tab of ["calendar", "analytics", "reports"]) {
+    it(`never builds the ${tab} page, so none of its reads start`, async () => {
+      mount(`/clients/${TL}/${tab}`);
+      expect(await screen.findByLabelText("Thought leadership page")).toBeInTheDocument();
+      expect(w.mounts).toBe(0);
     });
   }
 

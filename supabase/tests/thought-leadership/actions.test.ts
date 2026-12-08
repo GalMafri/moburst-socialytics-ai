@@ -69,7 +69,7 @@ interface Seed {
 }
 
 const person = (id: string, extra: Row = {}): Row => ({
-  id, client_id: A, full_name: null, linkedin_url: `https://www.linkedin.com/in/${id}`, linkedin_slug: id, status: "ready", archived_at: null,
+  id, client_id: A, kind: "person", full_name: null, linkedin_url: `https://www.linkedin.com/in/${id}`, linkedin_slug: id, status: "ready", archived_at: null,
   user_id: null, last_good_read_at: ago(30 * DAY), voice: { tone: "plain" }, topics: [], preferences: {}, created_by: STAFF, ...extra,
 });
 
@@ -498,7 +498,7 @@ describe("versions and approval", () => {
   it("approve ties the approval to the current version", async () => {
     const m = world();
     Object.assign(pieceOf(m, PC_DANA), { status: "waiting_approval" });
-    const r = await act(m, "piece.approve", DANA_C, { action: "piece.approve", piece_id: PC_DANA });
+    const r = await act(m, "piece.approve", DANA_C, { action: "piece.approve", piece_id: PC_DANA, version_id: V_DANA });
     expect(r.status).toBe(200);
     expect(pieceOf(m, PC_DANA)).toMatchObject({ status: "approved", approved_version_id: V_DANA, approved_by: DANA, approved_at: NOW.toISOString() });
   });

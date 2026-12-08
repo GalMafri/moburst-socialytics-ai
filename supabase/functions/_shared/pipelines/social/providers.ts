@@ -15,6 +15,7 @@
 // that fails three times answers { error }, as n8n's node continues with its
 // error and the report says the deck did not complete.
 
+import { readLeavingOutRefused, RefusedProfiles, refusedProfiles } from "../../sprout/refused.ts";
 import { sproutAccessToken } from "../../sprout/profiles.ts";
 import type { CostContext } from "../../cost/context.ts";
 import { paid } from "../../paid/index.ts";
@@ -110,23 +111,37 @@ export function sproutReader(o: { customerId: string; signal?: AbortSignal; fetc
         });
         if (r.ok) return await r.json();
         const detail = (await r.text().catch(() => "")).replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 300);
-        throw new Error(`Sprout ${path} answered ${r.status}: ${detail}`);
+        // A page Sprout no longer has is not a failure to retry: the read leaves it out (sprout/refused.ts).
+        const message = `Sprout ${path} answered ${r.status}: ${detail}`;
+        throw refusedProfiles(r.status, detail, message) ?? new Error(message);
       } catch (e) {
-        if (o.signal?.aborted || attempt >= 3) throw e;
+        if (o.signal?.aborted || attempt >= 3 || e instanceof RefusedProfiles) throw e;
         await sleep(5000);
       }
     }
   };
+  const gone = new Set<string>();
+  const ID_FILTER = /^customer_profile_id\.eq\((.*)\)$/;
   return {
     async pages(path, body) {
-      const out: Any[] = [];
-      for (let n = 1; n <= MAX_PAGES; n++) {
-        if (n > 1) await sleep(200);
-        const answer = await page(path, body, n);
-        out.push(answer);
-        if (!answer?.paging || Number(answer.paging.current_page) >= Number(answer.paging.total_pages)) return out;
-      }
-      return out;
+      const filters = Array.isArray(body.filters) ? (body.filters as string[]) : [];
+      const at = filters.findIndex((x) => ID_FILTER.test(String(x)));
+      const read = async (b: Record<string, unknown>): Promise<Any[]> => {
+        const out: Any[] = [];
+        for (let n = 1; n <= MAX_PAGES; n++) {
+          if (n > 1) await sleep(200);
+          const answer = await page(path, b, n);
+          out.push(answer);
+          if (!answer?.paging || Number(answer.paging.current_page) >= Number(answer.paging.total_pages)) return out;
+        }
+        return out;
+      };
+      if (at < 0) return read(body);
+      // A page that left the agency's Sprout account is left out of every read and the rest read (sprout/refused.ts).
+      const ids = ID_FILTER.exec(String(filters[at]))![1].split(",").map((x) => x.trim()).filter(Boolean);
+      const done = await readLeavingOutRefused(ids, (live) => read({ ...body, filters: filters.map((f, i) => (i === at ? `customer_profile_id.eq(${live.join(", ")})` : f)) }), gone);
+      for (const id of done.refused) gone.add(id);
+      return done.result ?? [];
     },
   };
 }

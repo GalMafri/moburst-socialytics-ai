@@ -3,6 +3,7 @@
 // Worker: a job looking again later answers queued with deferred: true (never waiting); a stage that moves on adds resetAttempts.
 
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
+import { hasKey } from "../_shared/paid/index.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -182,7 +183,10 @@ export async function sweepStuck(db: Db, clientId: string, now: Date): Promise<{
     const pending = (must(await db.from("tl_proof").select("id").eq("client_id", clientId).eq("status", "pending").is("removed_at", null).limit(1), "read the pending proof") ?? []) as unknown[];
     if (pending.length) {
       const client = must(await db.from("clients").select("thought_leadership_enabled").eq("id", clientId).maybeSingle(), "read the client") as { thought_leadership_enabled: boolean } | null;
-      if (client?.thought_leadership_enabled === true && (await spendOn(db, clientId))) await queueJob(db, "tl_proof", clientId, { scheduled: true }, now);
+      if (client?.thought_leadership_enabled === true && (await spendOn(db, clientId)) && (await hasKey("firecrawl"))) {
+        // QA 8 Dec 2026, S-07: with no Firecrawl key the job could only end skipped, and the next sweep queued another.
+        await queueJob(db, "tl_proof", clientId, { scheduled: true }, now);
+      }
     }
   }
 

@@ -52,9 +52,10 @@ describe("resolveBrandContext without a person (the calendar's path)", () => {
     expect(await resolveBrandContext({ supabase: clientsDb, clientId: "c1", platform: "LinkedIn" })).toEqual(TODAY);
   });
 
-  it("keeps the caller's brand book over the row's, as before", async () => {
+  it("uses the client's own brand book, never a path the caller names", async () => {
     const out = await resolveBrandContext({ supabase: clientsDb, clientId: "c1", platform: "LinkedIn", clientContext: { design_references: ["caller.png"], brand_book_file_path: "caller-book.pdf" } });
-    expect(out).toEqual({ ...TODAY, brandBookPath: "caller-book.pdf" });
+    expect(out).toEqual(TODAY);
+    expect(out.brandBookPath).toBe("c1/book.pdf");
   });
 
   it("is the same with person null or undefined", async () => {

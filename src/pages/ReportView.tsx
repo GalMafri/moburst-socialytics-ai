@@ -8,7 +8,7 @@ import { StatCard, biggestMove, describeChange, DELTA_MIN_BASE, SHOWN_METRIC_KEY
 import { useQuery } from "@tanstack/react-query";
 import { useReportInsights } from "@/hooks/useReportInsights";
 import { THEME_WAIT_MS, useTrendThemes, useWaitedOut } from "@/hooks/useTrendThemes";
-import { clientSafeAnalysis, readShownInsights, shownCompetitive, shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
+import { clientSafeAnalysis, readShownInsights, reportCompanyNames, shownCompetitive, shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
 import { supabase } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { StatGrid } from "@/components/ui/stat-card";
@@ -302,7 +302,9 @@ export default function ReportView() {
   const monthComparison = sproutPerformance?.month_comparison || {};
   // QA 2 Dec 2026, R1-06 and L3: the parts of the analysis the page reads directly show what shownSocial shows:
   // no data vendor named, no sentence about the team's review of gaps.
-  const aiAnalysis = clientSafeAnalysis(rd?.ai_analysis || {});
+  // A company of the report called like a data source ("Sprout Social") keeps its name (G8-04).
+  const companyNames = reportCompanyNames(clientRow?.name, (latestCompetitive as { report_data?: unknown } | null)?.report_data);
+  const aiAnalysis = clientSafeAnalysis(rd?.ai_analysis || {}, companyNames);
   const tiktokTrends = rd?.tiktok_trends || {};
   const instagramTrends = rd?.instagram_trends || {};
   // Which trends the report shows, read once for every part of it (reportTrends): the weeks whose Monday falls in
@@ -394,7 +396,7 @@ export default function ReportView() {
     ? ((latestCompetitive.report_data as any)?.ai_analysis?.gaps_for_client || []).filter((g: any) => verdictFor(g.gap) === "up")
     : [];
   // The report's insights where it has them, its own fields otherwise, field by field (shownFields.ts).
-  const shown = shownSocial(aiAnalysis, insightsRow, { staff: isMoburstStaff });
+  const shown = shownSocial(aiAnalysis, insightsRow, { staff: isMoburstStaff, companyNames });
   const competitiveTakeaways: string[] = shown.takeaways;
   const pillarRecs: string[] = shown.recommendations.map((r) => r.text);
   const pillarRecsBasis = shown.recommendations.map((r) => r.basedOn);

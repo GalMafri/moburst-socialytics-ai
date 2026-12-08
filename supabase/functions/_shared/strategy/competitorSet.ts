@@ -10,6 +10,10 @@ type Db = any;
 /** The statuses of a competitor set the strategy reads from. */
 export const READABLE_SET_STATUSES = ["confirmed", "analyzing", "complete", "failed"] as const;
 
+/** The profile reader never reads a demo client or a test client (roundClients in social-read/plan.ts filters the same two). */
+export const profilesNeverRead = (client: { demo_job_id?: unknown; exclude_from_reporting?: unknown }): boolean =>
+  !!client.demo_job_id || client.exclude_from_reporting === true;
+
 /** The client's newest readable competitor set: { data: { id } | null, error }. */
 export function latestCompetitorSet(db: Db, clientId: string) {
   return db.from("competitor_sets").select("id").eq("client_id", clientId).in("status", [...READABLE_SET_STATUSES])

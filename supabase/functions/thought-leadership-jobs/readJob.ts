@@ -160,14 +160,30 @@ async function start(db: Db, job: ScheduledJob, person: PersonRow, apify: ApifyC
   const read = must(await db.from("tl_reads").insert({
     person_id: person.id, client_id: job.client_id, job_id: job.id, status: "running", runs: [], started_at: now.toISOString(),
   }).select("id").single(), "record the read") as { id: string };
-  const run = await startRun(apify, person, since);
-  const profile = isPage(person) ? null : await startProfile(apify, person);
-  const state: TlReadState = {
-    read_id: read.id, stage: "posts", run_id: run.id, run_started_at: now.toISOString(), tries: 0, since, profile_run_id: profile?.id ?? null,
-    runs: [{ actor: postsActor(person).name, run_id: run.id, status: run.status, usd: null }, ...(profile ? [{ actor: PROFILE_ACTOR.name, run_id: profile.id, status: profile.status, usd: null }] : [])],
-  };
-  await saveRuns(db, state);
-  return lookAgain(person, base, state, now, true);
+  const runs: RunRecord[] = [];
+  try {
+    const run = await startRun(apify, person, since);
+    runs.push({ actor: postsActor(person).name, run_id: run.id, status: run.status, usd: null });
+    // The profile run is extra: whatever stops it leaves the posts run, already started, to be collected.
+    const profile = isPage(person) ? null : await startProfile(apify, person).catch((e) => {
+      console.warn(`[thought-leadership] ${person.linkedin_slug} profile not started:`, e instanceof Error ? e.message : String(e));
+      return null;
+    });
+    if (profile) runs.push({ actor: PROFILE_ACTOR.name, run_id: profile.id, status: profile.status, usd: null });
+    const state: TlReadState = { read_id: read.id, stage: "posts", run_id: run.id, run_started_at: now.toISOString(), tries: 0, since, profile_run_id: profile?.id ?? null, runs };
+    await saveRuns(db, state);
+    return lookAgain(person, base, state, now, true);
+  } catch (e) {
+    // The job throws and is tried again from the start with a row of its own: this one is closed, never left "running".
+    const token = e instanceof ApifyTokenMissing || e instanceof ApifyTokenRefused;
+    const reason = e instanceof ApifyTokenRefused ? "apify_refused" : e instanceof ApifyTokenMissing ? "no_apify_token" : "start_failed";
+    try {
+      await finishRead(db, read.id, { status: token ? "skipped" : "failed", reason, runs }, now);
+    } catch (closing) {
+      console.warn(`[thought-leadership] read ${read.id} not closed:`, closing instanceof Error ? closing.message : String(closing));
+    }
+    throw e;
+  }
 }
 
 function lookAgain(person: PersonRow, base: Record<string, unknown>, state: TlReadState, now: Date, movedOn: boolean, minutes = LOOK_AGAIN_MINUTES): JobOutcome {
@@ -332,8 +348,14 @@ const totalUsd = (runs: RunRecord[]) => {
   return known.length ? Math.round(known.reduce((s, u) => s + u, 0) * 10_000) / 10_000 : null;
 };
 
+// The runs are also on the job's own state, which the retry reads: failing to note them on the read row must never throw
+// after a paid run has started, or the retry would start (and pay for) another.
 async function saveRuns(db: Db, state: TlReadState) {
-  must(await db.from("tl_reads").update({ runs: state.runs, usd: totalUsd(state.runs) }).eq("id", state.read_id), "record the read's runs");
+  try {
+    must(await db.from("tl_reads").update({ runs: state.runs, usd: totalUsd(state.runs) }).eq("id", state.read_id), "record the read's runs");
+  } catch (e) {
+    console.warn(`[thought-leadership] read ${state.read_id}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 async function finishRead(db: Db, readId: string, o: { status: string; reason?: string; runs: RunRecord[] }, now: Date) {

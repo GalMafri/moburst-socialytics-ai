@@ -66,7 +66,7 @@ import { FALLBACK_SPROUT_CUSTOMER_ID } from "../../sprout/customer.ts";
 import { anthropicMessages } from "../../anthropic.ts";
 import { runCost } from "../cost.ts";
 import type { InsightsDeps, InsightsHistory, InsightsRow } from "../../reports/insights.ts";
-import { shownSocial } from "../../reports/shownFields.ts";
+import { reportCompanyNames, shownSocial } from "../../reports/shownFields.ts";
 import { SOCIAL_REPORT_FEATURES } from "../reportFeatures.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -370,7 +370,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
             need(ctx, "normalized"), need(ctx, KEPT.analysis), ctx.payloads.get<{ row: InsightsRow | null }>("insights"), ctx.payloads.get<KeptTrends>(KEPT.trends),
           ]);
           // The analysis as the screens, the API and the planner show it: the insights' fields where the report has them.
-          const shown = shownSocial(analysis, insights?.row ?? null).analysis ?? analysis;
+          const shown = shownSocial(analysis, insights?.row ?? null, { companyNames: reportCompanyNames(normalized) }).analysis ?? analysis;
           presentation = buildPresentationContent(normalized, shown, ctx.now(), kept?.trends ?? null);
           await ctx.payloads.put("presentation", presentation);
         }

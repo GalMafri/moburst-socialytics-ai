@@ -48,7 +48,7 @@ import { LoadRetry } from "@/components/ui/load-error";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { coverageLine, formatCount, reportsMeasure } from "@/lib/platformMeasures";
 import { useReportInsights } from "@/hooks/useReportInsights";
-import { shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
+import { reportCompanyNames, shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
 import { withoutDashes } from "../../supabase/functions/_shared/trends/text";
 
 type TimeRange = "7d" | "30d" | "90d" | "all" | "custom";
@@ -278,8 +278,8 @@ export default function Analytics() {
   // The latest report's analysis, read one way for both Takeaway lines.
   const latestAnalysis = useMemo(() => {
     if (!latestRd) return null;
-    return shownSocial(latestRd.ai_analysis, latestInsightsRow).analysis || {};
-  }, [latestRd, latestInsightsRow]);
+    return shownSocial(latestRd.ai_analysis, latestInsightsRow, { companyNames: reportCompanyNames(client?.name, latestRd) }).analysis || {};
+  }, [latestRd, latestInsightsRow, client?.name]);
 
   // Extract AI summary from latest report for the Takeaway card
   const latestAISummary = useMemo(() => {

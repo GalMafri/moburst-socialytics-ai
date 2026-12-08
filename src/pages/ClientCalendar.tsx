@@ -152,11 +152,13 @@ export default function ClientCalendar() {
   const active = !!client.data && !(client.data as { archived_at?: string | null }).archived_at;
   const planButton = id && active ? <PlanNextWeekButton clientId={id} week={nextWeek} onRequested={(w, plan) => { if (w) goTo(w); planChanged(plan); }} /> : null;
   const planView = weekPlanView(weekPlan, today);
-  const showPlanBand = !!weekPlan && !!planView && (weekPlan.status !== "canceled" || inWeek.length > 0);
+  // A stopped or removed plan (a canceled one, or a failed one with nothing to plan from) says so in the empty state, not in the band.
+  const stoppedView = planView?.kind === "stopped" || planView?.kind === "removed";
+  const showPlanBand = !!weekPlan && !!planView && (!stoppedView || inWeek.length > 0);
   // A week planned or revised while another is shown.
   const elsewhere = (plans.data ?? []).filter((p) => p.week_start !== week && inFlight(p));
   // A week whose plan was stopped or removed says so while it is empty, and offers planning it again.
-  const stoppedLine = weekPlan?.status === "canceled" ? planView?.line ?? null : null;
+  const stoppedLine = stoppedView ? planView?.line ?? null : null;
   // The week's posts can be designed with one press once its plan is ready.
   const designable = !!id && active && weekPlan?.status === "ready";
   // A look again that did not answer keeps what the page already shows; only a first read that did not answer waits on it.

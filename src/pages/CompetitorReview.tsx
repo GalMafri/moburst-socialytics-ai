@@ -538,6 +538,8 @@ export default function CompetitorReview() {
         .select("id"), { again: writeResendable });
       if (error) throw error;
     },
+    onMutate: () => setNotSaved(null),
+    onError: () => setNotSaved("Not reopened yet."),
     onSettled: refreshAll,
   });
 

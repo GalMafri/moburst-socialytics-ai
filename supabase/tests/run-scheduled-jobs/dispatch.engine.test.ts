@@ -8,7 +8,7 @@
 // missing pipeline, stopped app runs and a repeated request all run again in
 // the app.
 import { describe, expect, it, vi } from "vitest";
-import { PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
+import { PROFILES_NEVER_READ, PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
 import type { ReportPipelineStart } from "../../functions/run-scheduled-jobs/pipelines/shadow";
 import type { AppRunView } from "../../functions/_shared/pipelines/store";
@@ -633,5 +633,28 @@ describe("a set reported from the public profile reads", () => {
     expect(out).toMatchObject({ status: "waiting", reason: PROFILES_NOT_READ });
     expect(h.starts).toHaveLength(0);
     expect(w.writes.filter((x) => /insert competitive/.test(x))).toEqual([]);
+  });
+  // Aranelli and Natural Intelligence, 8 Dec 2026: demo clients are never read (social-read/plan.ts), so their
+  // competitive schedules waited "for this set's first profile reads" every day, for good.
+  for (const [who, flags] of [["a demo client", { demo_job_id: "demo-1" }], ["a test client", { exclude_from_reporting: true }]] as const) {
+    it(`ends the occurrence quietly for ${who}, whose profiles are never read, and moves the schedule on`, async () => {
+      const w = world(["competitive"], PUBLIC_SET);
+      w.store.client = async (id) => (id === "client-1" ? { id, name: "Fixture", archived_at: null, ...flags } : null);
+      const h = harness(w, "app", { profilesRead: false });
+      const out = await h.run(job("competitive"));
+      expect(out).toMatchObject({ status: "skipped", reason: PROFILES_NEVER_READ });
+      expect(h.starts).toHaveLength(0);
+      expect(w.writes).toContain("close sched-competitive");
+      expect(w.writes).toContain("release social client-1");
+      expect(w.writes.filter((x) => /insert competitive|note /.test(x))).toEqual([]);
+      expect(w.tables.schedules[0].next_run_at).not.toBe(DUE);
+    });
+  }
+  it("still runs for a demo client whose set is read from RivalIQ", async () => {
+    const w = world(["competitive"]);
+    w.store.client = async (id) => (id === "client-1" ? { id, name: "Fixture", archived_at: null, demo_job_id: "demo-1" } : null);
+    const h = harness(w, "app", { profilesRead: false });
+    await h.run(job("competitive"));
+    expect(w.writes.filter((x) => /insert competitive/.test(x))).toHaveLength(1);
   });
 });

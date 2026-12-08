@@ -80,6 +80,8 @@ function Body({ text }: { text: string }) {
 
 export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, onQueued }: EditorProps) {
   const [editing, setEditing] = useState(false);
+  // The version the editor opened on: a Save names it, and the server refuses it once the piece has moved on (QA 8 Dec 2026, A8-02).
+  const [base, setBase] = useState<string | null>(null);
   const [title, setTitle] = useState(piece.title ?? "");
   const [hook, setHook] = useState(piece.hook ?? "");
   const [sections, setSections] = useState<Section[]>(sectionsOf(piece));
@@ -90,7 +92,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
   const writing = useAsked(writingKey(piece));
 
   const save = async () => {
-    if (await run("piece.edit", { piece_id: piece.id, title, hook, sections }, { done: "Saved" })) setEditing(false);
+    if (await run("piece.edit", { piece_id: piece.id, version_id: base, title, hook, sections }, { done: "Saved" })) setEditing(false);
   };
   const copy = async () => {
     try {
@@ -122,7 +124,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
           </>
         ) : (
           <PieceActions piece={piece} person={person} viewer={viewer} markPosted={false} onQueued={onQueued} writing={writing}>
-            {!idea && piece.status !== "drafting" && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setHook(piece.hook ?? ""); setSections(sectionsOf(piece)); setEditing(true); }}><Pencil aria-hidden />Edit</Button>}
+            {!idea && piece.status !== "drafting" && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setHook(piece.hook ?? ""); setSections(sectionsOf(piece)); setBase(piece.current_version_id ?? null); setEditing(true); }}><Pencil aria-hidden />Edit</Button>}
           </PieceActions>
         )}
         {/* The ways to post it: not for an idea, a draft being written or an article put aside (owner, 2 Dec 2026). */}

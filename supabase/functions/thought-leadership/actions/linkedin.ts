@@ -24,6 +24,8 @@ import { commentaryOf, createPost, LinkedInError, MAX_COMMENTARY, plainOf, postU
 type Db = any;
 
 const NOT_SET_UP = "This is not available yet.";
+// QA 8 Dec 2026, B8-05: a company page is written as the company, not as a member, so no personal sign-in is tied to it.
+const PAGE_NOT_POSTED = "A company page is not posted to LinkedIn from here. Post it from the page itself, then mark it as posted.";
 
 interface Piece {
   id: string; client_id: string; person_id: string; kind: string; status: string; hook: string | null; body: string | null; hashtags: string[] | null;
@@ -43,12 +45,14 @@ export function linkedinActions(deps: ActionDeps): TlActionTable {
   };
 
   return {
-    "linkedin.status": async (db, _c, t) => connectionStatus(db, t.personId!, deps.now(), !!config()),
+    "linkedin.status": async (db, _c, t) => connectionStatus(db, t.personId!, deps.now(), !!config(), config()?.clientSecret),
 
     "linkedin.connect": async (db, caller, t, body) => {
       const c = config();
       if (!c || !deps.linkedin) throw new HttpError(400, NOT_SET_UP);
       const origin = typeof body.return_origin === "string" ? body.return_origin : null;
+      const who = must(await db.from("tl_people").select("kind").eq("id", t.personId!).maybeSingle(), "read the person") as { kind: string | null } | null;
+      if (who?.kind === "page") throw new HttpError(409, PAGE_NOT_POSTED);
       const url = await startConnect(db, c, { personId: t.personId!, clientId: t.clientId!, userId: caller.userId, redirectUri: deps.linkedin.redirectUri(), returnOrigin: origin, now: deps.now() });
       return { authorize_url: url };
     },
@@ -69,8 +73,9 @@ export function linkedinActions(deps: ActionDeps): TlActionTable {
       if (p.status === "published") throw new HttpError(409, "This piece is already posted.");
       if (p.status === "discarded") throw new HttpError(409, "This piece was discarded.");
       if (p.kind !== "post") throw new HttpError(409, "Articles are posted from LinkedIn's article editor.");
-      const person = must(await db.from("tl_people").select("full_name").eq("id", p.person_id).maybeSingle(), "read the person") as { full_name: string | null } | null;
+      const person = must(await db.from("tl_people").select("full_name, kind").eq("id", p.person_id).maybeSingle(), "read the person") as { full_name: string | null; kind: string | null } | null;
       const name = first(person?.full_name);
+      if (person?.kind === "page") throw new HttpError(409, PAGE_NOT_POSTED);
 
       // One post per piece: what an earlier press did decides first.
       const earlier = must(await db.from("tl_linkedin_posts").select("piece_id, status, started_at, post_urn, post_url").eq("piece_id", p.id).maybeSingle(), "read the post") as Intent | null;

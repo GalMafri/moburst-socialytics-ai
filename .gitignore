@@ -42,3 +42,4 @@ server/dist/
 
 # Superpowers plan workspaces (ledgers, briefs, review packages)
 .superpowers/
+qa-live/

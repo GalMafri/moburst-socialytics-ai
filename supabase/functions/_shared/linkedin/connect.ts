@@ -113,12 +113,15 @@ export type LinkedInStatus =
   | { available: true; connected: boolean; expired: boolean; member_name: string | null; expires_at: string | null; refused: string | null; holds: Record<string, "posting" | "unknown"> };
 
 /** What the screens may know: nothing while the LinkedIn app is not set up; otherwise who is connected, until when, and posts under way. */
-export async function connectionStatus(db: Db, personId: string, now: Date, configured: boolean): Promise<LinkedInStatus> {
+export async function connectionStatus(db: Db, personId: string, now: Date, configured: boolean, clientSecret?: string): Promise<LinkedInStatus> {
   if (!configured) return { available: false };
-  const { data: c, error } = await db.from("tl_linkedin_connections").select("member_urn, member_name, expires_at, refused_reason").eq("person_id", personId).maybeSingle();
+  const { data: c, error } = await db.from("tl_linkedin_connections").select("member_urn, member_name, expires_at, refused_reason, token_sealed").eq("person_id", personId).maybeSingle();
   if (error) throw new Error(`Could not read the LinkedIn connection: ${error.message}`);
   const linked = !!c?.member_urn && !!c.expires_at;
-  const inDate = linked && Date.parse(c.expires_at) > now.getTime();
+  // QA 8 Dec 2026, B8-04: a connection counts as connected only while its kept token still opens (the secret
+  // may have changed), as accessFor decides for a post; otherwise Connect is offered again.
+  const opens = !linked || clientSecret === undefined || !!(await openToken(clientSecret, personId, c.token_sealed));
+  const inDate = linked && opens && Date.parse(c.expires_at) > now.getTime();
   const { data: posts, error: postsError } = await db.from("tl_linkedin_posts").select("piece_id, status, started_at").eq("person_id", personId).in("status", ["posting", "unknown"]);
   if (postsError) throw new Error(`Could not read the LinkedIn posts: ${postsError.message}`);
   const holds: Record<string, "posting" | "unknown"> = {};

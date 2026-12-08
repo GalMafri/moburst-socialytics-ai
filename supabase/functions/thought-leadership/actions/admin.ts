@@ -35,7 +35,10 @@ async function waitingReads(db: Db, clientId: string): Promise<string[]> {
 async function queueWaiting(db: Db, caller: TlCaller, clientId: string, now: Date) {
   // The proof first: a read also queues the company's first proof read (people.ts firstProof), which this counts.
   const c = must(await db.from("clients").select("thought_leadership_enabled").eq("id", clientId).maybeSingle(), "read the client") as { thought_leadership_enabled: boolean } | null;
-  const proof = c?.thought_leadership_enabled && (await queueWaitingProof(db, caller, clientId, now)) ? 1 : 0;
+  // QA 8 Dec 2026, B8-03: a company that does not use thought leadership has nothing waiting for a read either
+  // (a read queued here carries the staff flag, which the job's own tab check lets through).
+  if (!c?.thought_leadership_enabled) return { reads: 0, proof: 0 };
+  const proof = (await queueWaitingProof(db, caller, clientId, now)) ? 1 : 0;
   let reads = 0;
   for (const id of await waitingReads(db, clientId)) if (await startRead(db, caller, clientId, id, now)) reads++;
   return { reads, proof };

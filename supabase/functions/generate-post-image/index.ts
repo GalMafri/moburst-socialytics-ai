@@ -17,7 +17,7 @@ import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";
-import { FRAME_QUESTION, parseFrameVerdict, REFILL, refillFramed, type FrameVerdict } from "./frameCheck.ts";
+import { ANSWER_BY_MS, withinTime, copyForCheck, FRAME_QUESTION, parseFrameVerdict, REFILL, refillFramed, type FrameVerdict } from "./frameCheck.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey, paid } from "../_shared/paid/index.ts";
 
@@ -95,6 +95,31 @@ async function detectContactSheet(
     };
   } catch (e: any) {
     return { isContactSheet: false, reason: `validation threw: ${e.message}`, raw: "" };
+  }
+}
+
+/**
+ * A smaller copy of a full-size image for the frame check, made by the storage service's resizer: the image is stored
+ * for a moment, read back resized (width 1024, JPEG), and removed. No decode here (the 8 Dec outage).
+ */
+async function shrinkForCheck(img: { b64: string; mime: string }): Promise<{ b64: string; mime: string }> {
+  const base = Deno.env.get("SUPABASE_URL")!;
+  const client = createClient(base, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const bin = atob(img.b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const path = `frame-check/${crypto.randomUUID()}.${img.mime.includes("jpeg") ? "jpg" : "png"}`;
+  const up = await client.storage.from("generated-media").upload(path, bytes, { contentType: img.mime });
+  if (up.error) throw new Error(`store for the check: ${up.error.message}`);
+  try {
+    const res = await fetch(`${base}/storage/v1/render/image/public/generated-media/${path}?width=1024&quality=80`);
+    if (!res.ok) throw new Error(`resized copy answered ${res.status}`);
+    const out = new Uint8Array(await res.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < out.length; i++) binary += String.fromCharCode(out[i]);
+    return { b64: btoa(binary), mime: res.headers.get("content-type") || "image/jpeg" };
+  } finally {
+    await client.storage.from("generated-media").remove([path]).catch(() => {});
   }
 }
 
@@ -543,7 +568,7 @@ Deno.serve(async (req) => {
         // Single images have no in-function retry and can use more of the
         // 150-second request window. Reference imports consume part of this
         // budget; carousel slides still reserve time for their layout retry.
-        budgetMs: Math.min(slide_context ? 80_000 : 115_000, Math.max(10_000, 140_000 - (Date.now() - requestStartedAt))),
+        budgetMs: Math.min(slide_context ? 80_000 : 115_000, Math.max(10_000, ANSWER_BY_MS - (Date.now() - requestStartedAt))),
       });
       imageB64 = rendered.imageB64;
       imageMime = rendered.imageMime;
@@ -602,7 +627,7 @@ Deno.serve(async (req) => {
           console.log("[generate-post-image] retry prompt (first 600 chars):", retryPrompt.slice(0, 600));
 
           try {
-            const again = await renderFromPromptAlone(retryPrompt);
+            const again = await withinTime(() => renderFromPromptAlone(retryPrompt), ANSWER_BY_MS - (Date.now() - requestStartedAt));
             if (again) {
               imageB64 = again.b64;
               imageMime = again.mime;
@@ -628,17 +653,24 @@ Deno.serve(async (req) => {
       const promptPart = contentParts[contentParts.length - 1];
       const refilled = await refillFramed({
         image: { b64: imageB64, mime: imageMime },
-        elapsedMs: Date.now() - requestStartedAt,
-        check: (img) => askFramed(img.b64, img.mime, imageCost("post.image_check")),
+        elapsedMs: () => Date.now() - requestStartedAt,
+        check: async (img) => {
+          const seen = await copyForCheck(img, shrinkForCheck);
+          return askFramed(seen.b64, seen.mime, imageCost("post.image_check"));
+        },
         rerender: async () => {
-          const out = await callGemini([...contentParts.slice(0, -1), { text: `${promptPart.text}\n\n${REFILL}` }]);
-          return out.b64 && out.mime ? { b64: out.b64, mime: out.mime } : null;
+          // Measured now, after the check: the second image must be back before the caller gives up.
+          return await withinTime(async () => {
+            const out = await callGemini([...contentParts.slice(0, -1), { text: `${promptPart.text}\n\n${REFILL}` }]);
+            return out.b64 && out.mime ? { b64: out.b64, mime: out.mime } : null;
+          }, ANSWER_BY_MS - (Date.now() - requestStartedAt));
         },
       });
       imageB64 = refilled.image.b64;
       imageMime = refilled.image.mime;
       frameRetried = refilled.retried;
       frameReason = refilled.framed ? refilled.reason : "";
+      if (refilled.reason.startsWith("check failed")) console.warn(`[generate-post-image] frame check did not run: ${refilled.reason}`);
       if (refilled.framed) console.warn(`[generate-post-image] person image came back framed (${refilled.reason}); made again: ${refilled.retried}`);
     }
 

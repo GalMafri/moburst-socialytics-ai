@@ -15,6 +15,7 @@
 
 import { defaultSproutCustomerId } from "./customer.ts";
 import { sproutAccessToken } from "./profiles.ts";
+import { readLeavingOutRefused, refusedProfiles } from "./refused.ts";
 import { countryCode, textAddresses, type Address } from "../lifecycle/location.ts";
 
 const API_BASE = "https://api.sproutsocial.com/v1";
@@ -89,33 +90,39 @@ export function followerLocations(rows: any[]): FollowerLocations {
 
 /** The follower-location readings of the profiles between two days, from analytics/profiles. */
 // deno-lint-ignore no-explicit-any
-export async function listFollowerLocations(profileIds: string[], o: { since: Date; until: Date; customerId?: string; fetchImpl?: typeof fetch; token?: () => Promise<string> }): Promise<any[]> {
+export async function listFollowerLocations(profileIds: string[], o: { since: Date; until: Date; customerId?: string; onRefused?: (profileIds: string[]) => void; fetchImpl?: typeof fetch; token?: () => Promise<string> }): Promise<any[]> {
   const ids = [...new Set(profileIds.map(String).filter((id) => /^\d+$/.test(id)))];
   if (!ids.length) return [];
   const f = o.fetchImpl ?? fetch;
   const token = await (o.token ?? (() => sproutAccessToken(f)))();
   const customer = o.customerId || defaultSproutCustomerId();
-  // deno-lint-ignore no-explicit-any
-  const rows: any[] = [];
-  for (let page = 1; page <= 10; page++) {
-    const response = await f(`${API_BASE}/${encodeURIComponent(customer)}/analytics/profiles`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filters: [`customer_profile_id.eq(${ids.join(", ")})`, `reporting_period.in(${day(o.since)}...${day(o.until)})`],
-        metrics: FOLLOWER_LOCATION_METRICS, page, limit: 1000,
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 300);
-      throw new Error(`Sprout's profile analytics did not answer (${response.status}): ${detail}`);
+  // A page Sprout no longer has is left out and the rest read (see refused.ts).
+  const read = await readLeavingOutRefused(ids, async (live) => {
+    // deno-lint-ignore no-explicit-any
+    const rows: any[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const response = await f(`${API_BASE}/${encodeURIComponent(customer)}/analytics/profiles`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filters: [`customer_profile_id.eq(${live.join(", ")})`, `reporting_period.in(${day(o.since)}...${day(o.until)})`],
+          metrics: FOLLOWER_LOCATION_METRICS, page, limit: 1000,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) {
+        const detail = (await response.text().catch(() => "")).replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 300);
+        const message = `Sprout's profile analytics did not answer (${response.status}): ${detail}`;
+        throw refusedProfiles(response.status, detail, message) ?? new Error(message);
+      }
+      const data = await response.json();
+      rows.push(...(Array.isArray(data?.data) ? data.data : []));
+      if (page >= Number(data?.paging?.total_pages || 1)) break;
     }
-    const data = await response.json();
-    rows.push(...(Array.isArray(data?.data) ? data.data : []));
-    if (page >= Number(data?.paging?.total_pages || 1)) break;
-  }
-  return rows;
+    return rows;
+  });
+  if (read.refused.length) o.onRefused?.(read.refused);
+  return read.result ?? [];
 }
 
 const pick = (o: Record<string, unknown>, ...keys: string[]) => {

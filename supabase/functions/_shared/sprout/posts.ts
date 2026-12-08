@@ -19,6 +19,7 @@
 
 import { defaultSproutCustomerId } from "./customer.ts";
 import { sproutAccessToken } from "./profiles.ts";
+import { readLeavingOutRefused, refusedProfiles } from "./refused.ts";
 
 const API_BASE = "https://api.sproutsocial.com/v1";
 
@@ -60,6 +61,8 @@ interface ReadOptions {
   customerId?: string;
   /** At most this many pages of 50 (POST_PAGES unless given). */
   pages?: number;
+  /** Told the pages Sprout no longer has (left out of the read) when there are any. */
+  onRefused?: (profileIds: string[]) => void;
   fetchImpl?: typeof fetch;
   token?: () => Promise<string>;
   sleep?: (ms: number) => Promise<void>;
@@ -76,27 +79,33 @@ async function readPostPages(profileIds: string[], o: ReadOptions, ask: Record<s
   const customer = o.customerId || defaultSproutCustomerId();
   const pages = Math.max(1, Math.min(MAX_POST_PAGES, Math.floor(o.pages ?? POST_PAGES)));
   // deno-lint-ignore no-explicit-any
-  const rows: any[] = [];
-  for (let page = 1; page <= pages; page++) {
-    if (page > 1) await sleep(PAGE_GAP_MS);
-    const response = await f(`${API_BASE}/${encodeURIComponent(customer)}/analytics/posts`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filters: [`customer_profile_id.eq(${ids.join(", ")})`, `created_time.in(${day(o.since)}T00:00:00...${day(o.until)}T23:59:59)`],
-        ...ask, timezone: "UTC", page, limit: PAGE_SIZE,
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
-    if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 300);
-      throw new SproutPostsError(response.status, `Sprout's post list did not answer (${response.status}).`, detail);
+  // A page Sprout no longer has is left out and the rest read (see refused.ts).
+  const read = await readLeavingOutRefused(ids, async (live) => {
+    // deno-lint-ignore no-explicit-any
+    const rows: any[] = [];
+    for (let page = 1; page <= pages; page++) {
+      if (page > 1) await sleep(PAGE_GAP_MS);
+      const response = await f(`${API_BASE}/${encodeURIComponent(customer)}/analytics/posts`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          filters: [`customer_profile_id.eq(${live.join(", ")})`, `created_time.in(${day(o.since)}T00:00:00...${day(o.until)}T23:59:59)`],
+          ...ask, timezone: "UTC", page, limit: PAGE_SIZE,
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!response.ok) {
+        const detail = (await response.text().catch(() => "")).replace(/Bearer\s+\S+/gi, "[redacted]").slice(0, 300);
+        throw refusedProfiles(response.status, detail, detail) ?? new SproutPostsError(response.status, `Sprout's post list did not answer (${response.status}).`, detail);
+      }
+      const data = await response.json();
+      rows.push(...(Array.isArray(data?.data) ? data.data : []));
+      if (page >= Number(data?.paging?.total_pages || 1)) break;
     }
-    const data = await response.json();
-    rows.push(...(Array.isArray(data?.data) ? data.data : []));
-    if (page >= Number(data?.paging?.total_pages || 1)) break;
-  }
-  return rows;
+    return rows;
+  });
+  if (read.refused.length) o.onRefused?.(read.refused);
+  return read.result ?? [];
 }
 
 /** The posts the profiles published between since and until (whole days, UTC), newest-first by Sprout's own sort. */

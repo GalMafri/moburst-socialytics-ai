@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readAll } from "@/lib/readAll";
 import { sendQuietly, writeResendable } from "@/lib/quietSend";
 import { CalendarFilters, type CalendarFilterState } from "./CalendarFilters";
 import { effectiveFilters } from "./effectiveFilters";
@@ -79,17 +80,16 @@ export function ContentIdeasTab({
       if (!clientId) return [];
       // Rejected and archived designs stay in the table (the learnings point
       // at them) but leave the board.
-      const { data, error } = await (supabase.from("post_iterations") as any)
+      // The database answers at most 1,000 rows to one request: page through them all.
+      // A failed page throws, so a failed read is never taken for a client with no designs.
+      return readAll<any>((a, b) => (supabase.from("post_iterations") as any)
         .select("*")
         .eq("client_id", clientId)
         .is("rejected_at", null)
         .is("archived_at", null)
-        .order("created_at", { ascending: false });
-      // Swallowing this made a failed read indistinguishable from a client who
-      // has generated nothing, and react-query reported success either way, so
-      // no error state downstream could ever have caught it.
-      if (error) throw error;
-      return data || [];
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(a, b));
     },
     enabled: !!clientId,
   });

@@ -19,7 +19,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   from: (table: string) => {
     let updating: any = null;
     const row = () => ({ id: "it1", client_id: "c1", calendar_post_key: "a", platform: "Instagram", post_copy: "Monday on Instagram", media_urls: ["https://x/1.png"], is_selected: true, is_approved: store.approved, variant_group_id: null, created_at: "2026-11-03T10:00:00Z" });
-    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, gte: () => q,
+    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, limit: () => q, gte: () => q,
       update: (u: any) => { updating = u; return q; },
       maybeSingle: async () => ({ data: { variant_group_id: null, is_approved: store.approved }, error: null }),
       then: (ok: any, bad: any) => {

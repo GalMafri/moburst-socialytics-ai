@@ -186,6 +186,8 @@ function LinkedInBar() {
 
 export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQueued }: EditorProps) {
   const [editing, setEditing] = useState(false);
+  // The version the editor opened on: a Save names it, and the server refuses it once the piece has moved on (QA 8 Dec 2026, A8-02).
+  const [base, setBase] = useState<string | null>(null);
   const [hook, setHook] = useState(piece.hook ?? "");
   const [body, setBody] = useState(piece.body ?? "");
   const { run, busy } = useTlAction();
@@ -197,9 +199,9 @@ export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQu
   const hasImage = !!piece.image_path || piece.image_source === "pending";
 
   const save = async () => {
-    if (await run("piece.edit", { piece_id: piece.id, hook, body }, { done: "Saved" })) setEditing(false);
+    if (await run("piece.edit", { piece_id: piece.id, version_id: base, hook, body }, { done: "Saved" })) setEditing(false);
   };
-  const startEdit = () => { setHook(piece.hook ?? ""); setBody(piece.body ?? ""); setEditing(true); };
+  const startEdit = () => { setHook(piece.hook ?? ""); setBody(piece.body ?? ""); setBase(piece.current_version_id ?? null); setEditing(true); };
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[960px] flex-col gap-section" data-testid="piece-workspace">

@@ -19,6 +19,8 @@ export const DEFER_MINUTES = 2;
 export const RETRY_MINUTES = 5;
 // upgrade: true marks a remake after the person's look was learned again (learn/remake.ts, 8 Dec 2026).
 const CARRIED = ["piece_id", "person_id", "requested_by", "requested_by_staff", "scheduled", "style", "upgrade"] as const;
+// The words the image carries, kept on the job once asked for: a retry does not pay for them again.
+const WORDS = "words";
 /** The cost label of the call that writes an image's words. */
 export const LINE_FEATURE = "tl.image.line";
 
@@ -160,18 +162,24 @@ export function parseImageLine(text: string, topic: string | null): string | nul
   return line && within(line, 2, HEADLINE_WORDS) && !sameWords(line, topic) ? line : null;
 }
 
-/** The image's words: the piece's own when short, else one short statement from the model, else none (a picture only). */
-async function wordsFor(job: ScheduledJob, piece: PieceRow, name: string | null, deps: TlImageDeps): Promise<string | null> {
+/**
+ * The image's words: the piece's own when short, else one short statement from the model, else none (a picture only).
+ * asked: what an earlier attempt of this job already got from the model (a statement, or none), so a retry asks nothing.
+ * answered: set when the model was asked and answered now, for the job to keep.
+ */
+async function wordsFor(job: ScheduledJob, piece: PieceRow, name: string | null, deps: TlImageDeps, asked: { line: string | null } | null): Promise<{ headline: string | null; answered?: { line: string | null } }> {
   const own = imageHeadline(piece);
-  if (own || !deps.ask || !(piece.hook || piece.title || piece.angle)) return own;
+  if (own || !deps.ask || !(piece.hook || piece.title || piece.angle)) return { headline: own };
+  if (asked) return { headline: asked.line };
   try {
     const reply = await deps.ask(costCtx({ clientId: job.client_id, feature: LINE_FEATURE, actor: "schedule", executionId: job.id }), {
       model: COPY_MODEL, max_tokens: roomFor(120), messages: [{ role: "user", content: imageLinePrompt(name, piece) }],
     });
-    return parseImageLine(answerText(reply), piece.topic);
+    const line = parseImageLine(answerText(reply), piece.topic);
+    return { headline: line, answered: { line } };
   } catch (e) {
     console.warn(`[thought-leadership] words for the image of ${piece.id} failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
-    return null;
+    return { headline: null };
   }
 }
 
@@ -254,7 +262,11 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   const place = await placeOf(db, piece);
   // An AI photo in the person's photo style carries no words; a designed card carries a short statement or none.
   const style = payload.style === "photo" ? "photo" : "card";
-  const headline = style === "photo" ? null : await wordsFor(job, piece, person.full_name, deps);
+  const earlier = payload[WORDS];
+  const asked = earlier && typeof earlier === "object" && "line" in earlier ? { line: str((earlier as { line?: unknown }).line) } : null;
+  const words = style === "photo" ? { headline: null } : await wordsFor(job, piece, person.full_name, deps, asked);
+  const headline = words.headline;
+  const kept: Record<string, unknown> = words.answered ? { [WORDS]: words.answered } : asked ? { [WORDS]: asked } : {};
   const res = await deps.call("generate-post-image", {
     client_id: job.client_id, platform: "linkedin", format: piece.kind === "article" ? "article" : "single_image", prompt, post: { copy }, person_id: piece.person_id,
     variant_angle: layoutFor(place.position, place.made), variant_index: place.position + place.made, headline, image_style: style,
@@ -270,7 +282,7 @@ export async function runTlImage(db: Db, job: ScheduledJob, deps: TlImageDeps): 
   if (!image) {
     const why = str(data.error) ?? (res.text ? res.text.slice(0, 300) : `status ${res.status}`);
     const reason = `generate-post-image gave no image: ${why}`;
-    if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: base };
+    if (job.attempts < job.max_attempts) return { status: "queued", reason, available_at: later(now, RETRY_MINUTES), payload: { ...base, ...kept } };
     await noImage(db, pieceId, now, payload.upgrade === true);
     console.warn(`[thought-leadership] image of ${pieceId} failed: ${reason}`);
     return end("failed", reason);

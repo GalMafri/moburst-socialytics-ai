@@ -125,7 +125,8 @@ async function resolveClientBrand(args: BrandArgs): Promise<ResolvedBrand> {
     brandIdentity: ctx.brand_identity ?? legacy.brandIdentity ?? null,
     synthesis: ctx.design_style_synthesis ?? null,
     designReferences: asArray(ctx.design_references ?? legacy.designReferences),
-    brandBookPath: ctx.brand_book_file_path ?? legacy.brandBookPath ?? null,
+    // Never the caller's: the file is read with the service role, so only the client's own stored path is used.
+    brandBookPath: null,
     pillars: Array.isArray(ctx.content_pillars) ? ctx.content_pillars : [],
     briefText: ctx.brief_text ?? null,
     brandNotes: ctx.brand_notes ?? null,
@@ -155,7 +156,7 @@ async function resolveClientBrand(args: BrandArgs): Promise<ResolvedBrand> {
       brandIdentity: data.brand_identity ?? fromCaller.brandIdentity ?? null,
       synthesis: data.design_style_synthesis ?? null,
       designReferences: referencesFor(data.design_references, data.harvested_design_references, 8, args.platform ?? null),
-      brandBookPath: fromCaller.brandBookPath ?? data.brand_book_file_path ?? null,
+      brandBookPath: data.brand_book_file_path ?? null,
       pillars: fromCaller.pillars.length
         ? fromCaller.pillars
         : Array.isArray(data.content_pillars)

@@ -12,6 +12,7 @@ import { FileDown } from "lucide-react";
 import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readAll } from "@/lib/readAll";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -89,15 +90,16 @@ export function CalendarExportButton({ clientId, clientName, week, timeZone, pos
     refetchInterval: again,
     queryFn: async () => {
       // The designs and copy edits the board reads: rejected and archived rows have left it.
-      const { data, error } = await supabase
+      // The database answers at most 1,000 rows to one request: page through them all.
+      return readAll<ExportIteration>((a, b) => supabase
         .from("post_iterations")
         .select("id, calendar_post_key, platform, post_copy, hashtags, cta, version, media_urls, variant_angle, variant_group_id, is_selected, is_approved, created_at")
         .eq("client_id", clientId)
         .is("rejected_at", null)
         .is("archived_at", null)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as ExportIteration[];
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(a, b) as any);
     },
   });
   const notNow = useQuery({

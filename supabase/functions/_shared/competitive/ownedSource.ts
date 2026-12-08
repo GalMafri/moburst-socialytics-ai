@@ -1,4 +1,5 @@
 import { defaultSproutCustomerId } from '../sprout/customer.ts';
+import { readLeavingOutRefused, refusedProfiles } from '../sprout/refused.ts';
 
 type Period = {start:string;end:string};
 export type OwnedProfile = {sprout_profile_id:number;network_type:string;native_name?:string;profile_name?:string;native_link?:string};
@@ -184,24 +185,35 @@ async function openSprout(db:any,client:any) {
   const {access_token:token}=await tokenResponse.json();
   if(!token) throw new Error('Sprout connection did not return a token');
   const customer=String(client.sprout_customer_id||defaultSproutCustomerId());
-  const filter=`customer_profile_id.eq(${selected.map((p:OwnedProfile)=>p.sprout_profile_id).join(',')})`;
+  const filterFor=(ids:(string|number)[])=>`customer_profile_id.eq(${ids.join(',')})`;
+  const filter=filterFor(selected.map((p:OwnedProfile)=>p.sprout_profile_id));
+  // Pages Sprout no longer has (it refuses every read that names one): left out of every read, the rest read.
+  const refused=new Set<string>();
+  const live=()=>selected.filter((p:OwnedProfile)=>!refused.has(String(p.sprout_profile_id)));
   const pages=async(path:string,body:any)=>{
-    const rows:any[]=[];
-    for(let page=1;page<=100;page++) {
-      const response=await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(customer)}/analytics/${path}`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({...body,page}),signal:AbortSignal.timeout(20000)});
-      if(!response.ok) {
-        const detail=await response.text();
-        throw new Error(`Sprout ${path} collection failed [${response.status}]: ${detail.split(token).join('[redacted]').slice(0,600)}`);
+    const read=await readLeavingOutRefused(selected.map((p:OwnedProfile)=>p.sprout_profile_id),async(ids)=>{
+      // The request names the pages still read; its filters are those the caller built on the full list.
+      const filters=(body.filters as string[]).map(f=>f===filter?filterFor(ids):f);
+      const rows:any[]=[];
+      for(let page=1;page<=100;page++) {
+        const response=await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(customer)}/analytics/${path}`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({...body,filters,page}),signal:AbortSignal.timeout(20000)});
+        if(!response.ok) {
+          const detail=(await response.text()).split(token).join('[redacted]').slice(0,600);
+          const message=`Sprout ${path} collection failed [${response.status}]: ${detail}`;
+          throw refusedProfiles(response.status,detail,message) ?? new Error(message);
+        }
+        const data=await response.json();
+        if(!Array.isArray(data.data)||data.paging&&Number(data.paging.current_page)!==page) throw new Error('Sprout pagination response is incomplete');
+        rows.push(...data.data);
+        if(page>=Number(data.paging?.total_pages||1)) return rows;
       }
-      const data=await response.json();
-      if(!Array.isArray(data.data)||data.paging&&Number(data.paging.current_page)!==page) throw new Error('Sprout pagination response is incomplete');
-      rows.push(...data.data);
-      if(page>=Number(data.paging?.total_pages||1)) return rows;
-    }
-    throw new Error('Sprout source pagination limit exceeded');
+      throw new Error('Sprout source pagination limit exceeded');
+    },refused);
+    for(const id of read.refused) refused.add(id);
+    return read.result ?? [];
   };
   const audience=async(range:Period)=>pages('profiles',{filters:[filter,`reporting_period.in(${range.start}...${range.end})`],metrics:['lifetime_snapshot.followers_count'],limit:1000});
-  return {selected,filter,pages,audience};
+  return {selected,filter,pages,audience,live,refused};
 }
 
 /** Days back the newest follower reading may be: Sprout can go a week without one for LinkedIn and YouTube. */
@@ -214,7 +226,7 @@ export async function collectOwnedFollowers(db:any,client:any,now:Date=new Date(
   if(!sprout) return {};
   const end=day(now.toISOString());
   const rows=await sprout.audience({start:new Date(Date.parse(end)-FOLLOWERS_LOOKBACK_DAYS*DAY).toISOString().slice(0,10),end});
-  return newestFollowers(sprout.selected,rows);
+  return newestFollowers(sprout.live(),rows);
 }
 
 /**
@@ -224,13 +236,16 @@ export async function collectOwnedFollowers(db:any,client:any,now:Date=new Date(
 export async function collectOwnedCompetitive(db:any,client:any,period:Period,opts:{fields?:string[];stories?:boolean}={}) {
   const sprout=await openSprout(db,client);
   if(!sprout) return {provider:'sprout',coverage:'not_connected',profiles:[],posts:[],metrics:null,period,...(opts.stories?{stories:[]}:{})};
-  const {selected,filter,pages,audience}=sprout;
+  const {filter,pages,audience}=sprout;
   const previous=previousPeriod(period);
   const collectedAt=new Date().toISOString(); const latest=day(collectedAt);
   const [postRows,currentRows,previousRows,latestRows]=await Promise.all([
     pages('posts',{timezone:'UTC',filters:[filter,`created_time.in(${previous.start}T00:00:00...${period.end}T23:59:59)`],fields:['guid','customer_profile_id','network','created_time','perma_link','text','post_type','content_category','visual_media',...(opts.fields||[])],metrics:['lifetime.reactions','lifetime.likes','lifetime.comments_count','lifetime.shares_count','lifetime.impressions','lifetime.video_views'],limit:50}),
     audience(period),audience(previous),audience({start:new Date(Date.parse(latest)-2*DAY).toISOString().slice(0,10),end:latest}),
   ]);
+  // None of the client's pages is left: it reads as a client with no pages Sprout covers.
+  const selected=sprout.live();
+  if(!selected.length) return {provider:'sprout',coverage:'not_connected',profiles:[],posts:[],metrics:null,period,...(opts.stories?{stories:[]}:{})};
   const owned=normalizeOwnedCompetitive(selected,period,postRows,[...currentRows,...previousRows,...latestRows],collectedAt);
   return opts.stories ? {...owned,stories:ownedStories(selected,period,postRows)} : owned;
 }

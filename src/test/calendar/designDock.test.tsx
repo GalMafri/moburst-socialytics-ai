@@ -18,7 +18,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
       id: 'r1', client_id: 'c1', calendar_post_key: 'a', platform: 'Instagram', post_copy: 'Monday on Instagram', status: 'preparing', stage: 'designing', kind: 'single',
       options_wanted: 1, options_ready: 0, requested_by: 'me', error: null, batch_id: null, created_at: '2026-11-03T10:00:00Z', updated_at: '2026-11-03T10:05:00Z', started_at: '2026-11-03T10:00:00Z',
     }] : [];
-    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, limit: () => q, gte: () => q,
+    const q: any = { select: () => q, eq: () => q, neq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, limit: () => q, gte: () => q,
       maybeSingle: async () => ({ data: null, error: null }), then: (ok: any) => Promise.resolve({ data: rows, error: null }).then(ok) };
     return q;
   },

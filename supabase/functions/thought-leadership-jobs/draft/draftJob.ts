@@ -91,7 +91,14 @@ async function release(db: Db, piece: PieceRow, jobId: string, now: Date): Promi
  * still to draft (`after`); when it ends, however it ends, it queues the next, unless drafting was switched off.
  */
 export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): Promise<JobOutcome> {
-  const out = await runDraft(db, job, deps);
+  let out: JobOutcome;
+  try {
+    out = await runDraft(db, job, deps);
+  } catch (e) {
+    // A draft that throws on its last attempt is over: the rest of the plan's pieces are not lost with it.
+    if (job.attempts >= job.max_attempts) await draftNext(db, job, { status: "failed" }, deps.now());
+    throw e;
+  }
   await draftNext(db, job, out, deps.now());
   return out;
 }
@@ -101,14 +108,20 @@ async function draftNext(db: Db, job: ScheduledJob, out: JobOutcome, now: Date):
   if (out.status === "queued" || payload.scheduled !== true || RELEASE_ON.has(String(out.reason ?? ""))) return;
   const after = (Array.isArray(payload.after) ? payload.after : []).filter((x): x is string => typeof x === "string" && x !== "");
   if (!after.length) return;
-  const [next, ...rest] = after;
   const by: Record<string, unknown> = {};
   for (const k of ["requested_by", "requested_by_staff"] as const) if (payload[k] !== undefined) by[k] = payload[k];
   const person = str(payload.person_id) ?? str((out.payload as Record<string, unknown> | undefined)?.person_id);
-  try {
-    await queueJob(db, "tl_draft", job.client_id, { piece_id: next, ...(person ? { person_id: person } : {}), ...by, scheduled: true, after: rest }, now);
-  } catch (e) {
-    console.warn(`[thought-leadership] could not queue the next draft (${next}): ${(e as Error).message}`);
+  // A piece that already has a draft job of its own (someone pressed Draft on it) is being drafted: the chain goes on
+  // to the next piece after it, carrying what is left.
+  for (let i = 0; i < after.length; i++) {
+    const next = after[i];
+    try {
+      const queued = await queueJob(db, "tl_draft", job.client_id, { piece_id: next, ...(person ? { person_id: person } : {}), ...by, scheduled: true, after: after.slice(i + 1) }, now);
+      if (queued.queued) return;
+    } catch (e) {
+      console.warn(`[thought-leadership] could not queue the next draft (${next}): ${(e as Error).message}`);
+      return;
+    }
   }
 }
 
@@ -250,7 +263,9 @@ class Context {
   }
 
   private async voiceBlock(person: PersonRow): Promise<string> {
-    const name = person.full_name?.trim() || "the person";
+    // A company page writes as the company ("we"): its voice is the company's own, never something to keep apart from it.
+    const page = person.kind === "page";
+    const name = person.full_name?.trim() || (page ? "the company" : "the person");
     const preferences = preferencesOf(person.preferences);
     const corrections = correctionLines(person.voice?.corrections);
     const own = ownVoice(person.voice);
@@ -258,7 +273,9 @@ class Context {
     if (own && person.voice?.provisional === true) {
       // A thin history (learn's provisional voice): their own, lower-confidence voice and the posts it came from, never the company's.
       block = [
-        `${name}'s voice below is provisional: learned from only ${own.post_count} post${own.post_count === 1 ? "" : "s"} and their profile, so it is lower-confidence. Write as ${name}, in the first person ("I"), from it and from their own posts. Where it says "not shown yet", write plainly, as ${name} would speak to peers; never borrow a company's voice and never invent anything about ${name}.`,
+        page
+          ? `${name}'s voice below is provisional: learned from only ${own.post_count} post${own.post_count === 1 ? "" : "s"} and its profile, so it is lower-confidence. Write as ${name}, the company, in the first person plural ("we"), from it and from its own posts. Where it says "not shown yet", write plainly, as a company would speak to peers; never invent anything about ${name}.`
+          : `${name}'s voice below is provisional: learned from only ${own.post_count} post${own.post_count === 1 ? "" : "s"} and their profile, so it is lower-confidence. Write as ${name}, in the first person ("I"), from it and from their own posts. Where it says "not shown yet", write plainly, as ${name} would speak to peers; never borrow a company's voice and never invent anything about ${name}.`,
         await this.ownPosts(person, name),
         voicePromptBlock({ brand: name, preferences, social: own, briefTone: null }, { platforms: [PLATFORM] }),
       ].filter(Boolean).join("\n\n");
@@ -271,9 +288,13 @@ class Context {
       const sample = await this.ownPosts(person, name);
       const brand = company.brand || "the company";
       block = [
-        sample
-          ? `${name} has too few posts for a full voice profile. Write as ${name}, in the first person ("I"), from how they write in their own posts below, never as ${brand}. Borrow the company's tone below only for what their posts do not show.`
-          : `${name} has no posts to learn a voice from. Write as ${name}, in the first person ("I"), never as ${brand}; borrow the tone of the company's voice below.`,
+        page
+          ? sample
+            ? `${name} has too few posts for a full voice profile. Write as ${name}, the company, in the first person plural ("we"), from how it writes in its own posts below. Borrow the company's tone below only for what its posts do not show.`
+            : `${name} has no posts to learn a voice from. Write as ${name}, the company, in the first person plural ("we"), in the tone of the company's voice below.`
+          : sample
+            ? `${name} has too few posts for a full voice profile. Write as ${name}, in the first person ("I"), from how they write in their own posts below, never as ${brand}. Borrow the company's tone below only for what their posts do not show.`
+            : `${name} has no posts to learn a voice from. Write as ${name}, in the first person ("I"), never as ${brand}; borrow the tone of the company's voice below.`,
         sample,
         voicePromptBlock({ ...company, preferences: [...preferences, ...company.preferences] }, { platforms: [PLATFORM] }),
       ].filter(Boolean).join("\n\n");

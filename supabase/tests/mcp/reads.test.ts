@@ -137,7 +137,8 @@ describe("socialytics_strategy_get", () => {
       edits: [{ section_key: "audience", text: "Drivers hurt in Queens", editor_name: "Neria", edited_at: "2026-11-03T09:00:00+00:00", source: "app" }],
     };
     const shown = strategySections(rows);
-    expect(shown[0]).toMatchObject({ key: "goals", text: "- Grow leads (Instagram posts a week: 2 today, above it by 1 Feb 2027). Why: Calls.", product: "- Grow leads (Instagram posts a week: 2 today, above it by 1 Feb 2027). Why: Calls." });
+    // The text is what the page shows now (G8-06), the product what was stored.
+    expect(shown[0]).toMatchObject({ key: "goals", text: "- Grow leads (Instagram posts a week: 2 today, above it by Feb 1, 2027). Why: Calls.", product: "- Grow leads (Instagram posts a week: 2 today, above it by 1 Feb 2027). Why: Calls." });
     expect(shown[1]).toMatchObject({ key: "audience", text: "Drivers hurt in Queens", product: "Drivers" });
     expect(JSON.stringify(shown)).not.toContain("[object Object]");
   });
@@ -189,7 +190,8 @@ describe("socialytics_strategy_get", () => {
     const again = data(await call("socialytics_strategy_get", { client_id: BADER }, STAFF, back));
     expect(again.sections.map((s: { key: string }) => s.key)).toContain("platform:x:new");
     expect(again.platforms.find((p: { platform: string }) => p.platform === "X").state).toBe("new");
-    expect(again.sections[0].text).toBe("- Grow leads\n- Launch X");
+    // Each goal states its platform's planned pace, as the page does (G8-06).
+    expect(again.sections[0].text).toBe("- Grow leads (Instagram posts a week: 2 today, 3 a week by Feb 1, 2027). Why: Calls.\n- Launch X (X posts a week: 0 today, 2 a week by Feb 1, 2027). Why: Reach.");
   });
 
   it("makes a version that changes with the text and nothing else", async () => {

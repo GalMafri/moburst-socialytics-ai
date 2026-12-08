@@ -189,7 +189,8 @@ export function strategySections(rows: StrategyRows): ShownSection[] {
     // A version saved with fields shows the current numbers and dates, as the page does; goals on a not now platform and a not now platform in the audience's where are left out, as the page leaves them out.
     const fields = edit?.value && typeof edit.value === "object" ? editShown(key, edit, own) : !edit && own && typeof own === "object" ? own : null;
     const trimmed = fields === null ? null : withoutNotNow(key, fields, notNow);
-    const shown = trimmed !== null && (edit || trimmed !== fields) ? sectionLines(key, trimmed) : "";
+    // With the strategy's platforms, as the page shows it: a posts-a-week goal states its planned pace (G8-06).
+    const shown = trimmed !== null ? sectionLines(key, trimmed, { platforms }) : "";
     out.push({ key, title, text: shown || stored, stored, product, edit });
   }
   return out;

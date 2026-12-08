@@ -49,8 +49,9 @@ export const PROVISIONAL_MIN_ABOUT = 40;
  * A thin history's voice (fewer than COPY_MIN_POSTS usable posts): a provisional, lower-confidence description from
  * the posts they have (quote posts carry only their own words) and their profile's words, kept to what that shows.
  * Null when there is nothing they wrote to describe: no post and too short an about.
+ * page: a LinkedIn company page, whose words are the company's own, written as "we".
  */
-export function provisionalVoicePrompt(i: ProvisionalVoiceInput): string | null {
+export function provisionalVoicePrompt(i: ProvisionalVoiceInput, page = false): string | null {
   const about = str(i.about, 1500);
   if (!i.posts.length && about.length < PROVISIONAL_MIN_ABOUT) return null;
   const who = nameOf(i.name);
@@ -65,6 +66,7 @@ export function provisionalVoicePrompt(i: ProvisionalVoiceInput): string | null 
     n
       ? `${who} has only ${n} LinkedIn post${n === 1 ? "" : "s"} with words of their own, fewer than the ${COPY_MIN_POSTS} a full voice profile needs. Describe how ${who} writes as a provisional, lower-confidence profile, from what exists: their posts below (their own words, including words they added on top of a post they reshared) and the words in their profile.`
       : `${who} has no posts yet, fewer than the ${COPY_MIN_POSTS} a full voice profile needs. Describe how ${who} writes as a provisional, lower-confidence profile from the words in their profile only: its wording, formality and person.`,
+    page ? `${who} is a company page: its posts and profile are the company's own words, written as the company in the first person plural ("we"). Describe how ${who} writes as a company.` : "",
     `Describe only what this material shows. Where it shows nothing for a field (for example emoji or hashtags), write "not shown yet" rather than guessing. Never add facts about ${who}: no employer, result, number, story or opinion the material does not state.`,
     profile ? `${who}'s profile:\n${profile}` : "",
     topics.length ? `${who}'s topics (what they write about, not how; use them only to keep the summary about their own subjects): ${topics.map((t) => `"${t}"`).join(", ")}.` : "",

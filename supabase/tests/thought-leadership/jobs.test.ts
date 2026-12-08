@@ -7,7 +7,11 @@
 // docs/superpowers/specs/2026-11-29-thought-leadership-design.md, section 8.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// Whether a Firecrawl key is set (S-07): on unless a test turns it off.
+const keys = vi.hoisted(() => ({ firecrawl: true }));
+vi.mock("../../functions/_shared/paid/index.ts", () => ({ hasKey: async (p: string) => (p === "firecrawl" ? keys.firecrawl : true) }));
 import { functionsDir } from "../paths.ts";
 import { memDb } from "./memDb.ts";
 import { claim, dedupeKey, queueJob, spendOn, stillRunnable, sweepStuck, type TlJobKind } from "../../functions/thought-leadership/jobs.ts";
@@ -215,6 +219,25 @@ describe("claim", () => {
     };
     expect(await claim(racing, "pc1", "jA", NOW)).toBe(false);
     expect(m.rows("tl_pieces")[0].claim_job_id).toBe("jOther");
+  });
+});
+
+describe("sweepStuck without a Firecrawl key (S-07)", () => {
+  it("queues no proof job for a pending page, however often it sweeps", async () => {
+    keys.firecrawl = false;
+    try {
+      const m = memDb({
+        app_settings: [spend()], clients: [client()], tl_people: [], tl_pieces: [],
+        tl_proof: [{ id: "pr1", client_id: "c1", status: "pending", removed_at: null }], scheduled_jobs: [],
+      });
+      for (let i = 0; i < 4; i++) await sweepStuck(m.db, "c1", NOW);
+      expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_proof")).toHaveLength(0);
+      keys.firecrawl = true;
+      await sweepStuck(m.db, "c1", NOW);
+      expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_proof")).toHaveLength(1);
+    } finally {
+      keys.firecrawl = true;
+    }
   });
 });
 
