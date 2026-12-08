@@ -13,6 +13,11 @@
 //             top_posts_failed_networks: [...] }
 // A top post carries its reach (impressions, or views on YouTube, the figure
 // the posts are ranked on) and its picture (thumbnail_url, media_type).
+// disconnected_profiles names the client's pages Sprout no longer has (live
+// check, 8 Dec 2026: Wendover's LinkedIn page left the agency's Sprout account
+// and every read that named it was refused, so one page failed them all). The
+// read leaves those out and reads the rest; with none left it answers 422, the
+// answer for a client with no live figures.
 
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { createClient } from "../_shared/supabase.ts";
@@ -49,13 +54,31 @@ async function sproutToken(): Promise<string> {
   return (await r.json()).access_token;
 }
 
+/** Sprout refused the request because it names pages the account no longer has; ids are those pages. */
+class RefusedProfiles extends Error {
+  constructor(readonly ids: number[], message: string) { super(message); }
+}
+
+/** The page ids in Sprout's "Unauthorized customer profile IDs in request: [1, 2]" answer. */
+export function refusedProfileIds(status: number, text: string): number[] {
+  if (status !== 403) return [];
+  const m = /Unauthorized customer profile IDs[^[]*\[([^\]]*)\]/i.exec(text);
+  return m ? m[1].split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0) : [];
+}
+
 async function sproutPost(token: string, customerId: string, path: string, body: unknown) {
   const r = await fetch(`${SPROUT_API_BASE}/${customerId}/${path}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(`Sprout ${path} failed [${r.status}]: ${(await r.text()).slice(0, 300)}`);
+  if (!r.ok) {
+    const text = (await r.text()).slice(0, 300);
+    const message = `Sprout ${path} failed [${r.status}]: ${text}`;
+    const refused = refusedProfileIds(r.status, text);
+    if (refused.length) throw new RefusedProfiles(refused, message);
+    throw new Error(message);
+  }
   return await r.json();
 }
 
@@ -150,18 +173,37 @@ Deno.serve(async (req) => {
       .eq("client_id", clientId)
       .eq("is_active", true);
     if (profilesError) return json({ error: `The client's Sprout profiles could not be read: ${profilesError.message}` }, 500);
-    const profileIds = (profiles || []).map((p: any) => Number(p.sprout_profile_id)).filter((n: number) => Number.isFinite(n));
-    if (profileIds.length === 0) return json({ error: "No Sprout profiles are assigned to this client." }, 422);
+    const allIds = (profiles || []).map((p: any) => Number(p.sprout_profile_id)).filter((n: number) => Number.isFinite(n));
+    if (allIds.length === 0) return json({ error: "No Sprout profiles are assigned to this client." }, 422);
 
     const customerId = String(visible.sprout_customer_id || DEFAULT_CUSTOMER_ID);
     const prevEnd = new Date(startD.getTime() - DAY);
     const prevStart = new Date(prevEnd.getTime() - (days - 1) * DAY);
     const token = await sproutToken();
     const compare = body.compare !== false;
-    const [current, previous, topRead] = await Promise.all([
-      profileAnalytics(token, customerId, profileIds, start, end),
+    // The window's own read first: a page Sprout refuses is left out and the rest read again.
+    const refused = new Set<number>();
+    let current: Awaited<ReturnType<typeof profileAnalytics>> | null = null;
+    while (!current) {
+      const ids = allIds.filter((n: number) => !refused.has(n));
+      if (ids.length === 0) break;
+      try {
+        current = await profileAnalytics(token, customerId, ids, start, end);
+      } catch (err) {
+        const fresh = err instanceof RefusedProfiles ? err.ids.filter((n) => ids.includes(n) && !refused.has(n)) : [];
+        if (!fresh.length) throw err;
+        for (const n of fresh) refused.add(n);
+      }
+    }
+    const disconnected = (profiles || []).filter((p: any) => refused.has(Number(p.sprout_profile_id)))
+      .map((p: any) => ({ id: String(p.sprout_profile_id), name: p.native_name || p.profile_name, network: p.network_type }));
+    if (refused.size) console.warn(`[sprout-analytics] ${clientId}: Sprout no longer has page(s) ${[...refused].join(", ")}; left out`);
+    if (!current) return json({ error: "Sprout no longer has this client's pages.", disconnected_profiles: disconnected }, 422);
+    const connected = (profiles || []).filter((p: any) => !refused.has(Number(p.sprout_profile_id)));
+    const profileIds = allIds.filter((n: number) => !refused.has(n));
+    const [previous, topRead] = await Promise.all([
       compare ? profileAnalytics(token, customerId, profileIds, iso(prevStart), iso(prevEnd)) : Promise.resolve(null),
-      readTopPosts((path, req) => sproutPost(token, customerId, path, req), profiles || [], start, end),
+      readTopPosts((path, req) => sproutPost(token, customerId, path, req), connected, start, end),
     ]);
     const posts = topRead.posts;
 
@@ -186,7 +228,8 @@ Deno.serve(async (req) => {
       client: { id: visible.id, name: visible.name },
       range: { start, end, days },
       previous_range: compare ? { start: iso(prevStart), end: iso(prevEnd), days } : null,
-      profiles: (profiles || []).map((p: any) => ({ id: String(p.sprout_profile_id), name: p.native_name || p.profile_name, network: p.network_type })),
+      profiles: connected.map((p: any) => ({ id: String(p.sprout_profile_id), name: p.native_name || p.profile_name, network: p.network_type })),
+      disconnected_profiles: disconnected,
       totals: current.totals,
       previous_totals: previous ? previous.totals : null,
       changes,
