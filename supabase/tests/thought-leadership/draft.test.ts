@@ -911,3 +911,59 @@ describe("a source's figures carry its year when it is old", () => {
     expect(calls[0].prompt).not.toContain(DATED_RULE);
   });
 });
+
+// 8 Dec 2026: 36 of 44 posts failed the check on the first draft and 18 failed the code rules, but a piece kept only the
+// final verdict, so no one could see why first drafts fail. A piece now keeps what its first draft failed on.
+describe("a piece keeps what its first draft failed on", () => {
+  it("keeps the rules problems and the check's notes after the rewrites fixed them", async () => {
+    const m = seed({ piece: { proof_kind: "opinion", proof_id: null } });
+    const bad = post("Three lessons from 2026.", "Most teams waste 30% of their week on alerts. Here are 3 lessons from 2026.");
+    const clean = post("Three lessons from 2026.", "Most teams waste their week on alerts. Here are 3 lessons from 2026.");
+    const retells = JSON.stringify({ new_view: true, sounds_like: true, fresh: false, notes: ["Retells the moment from their own post"] });
+    const { ask, calls } = fakeAsk([bad, clean, retells, clean, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(piece(m).check).toMatchObject({
+      notes: [],
+      first_pass: { rules: [expect.stringMatching(/opinion piece/)], check: { new_view: true, sounds_like: true, fresh: false, notes: ["Retells the moment from their own post"] } },
+    });
+  });
+
+  it("records a first draft that met the rules and passed the check", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(piece(m).check).toMatchObject({ first_pass: { rules: [], check: { new_view: true, sounds_like: true, notes: [] } } });
+  });
+});
+
+// 8 Dec 2026: a plan's drafts all ran at once, so no writer saw how its sibling drafts open, and the check, run later,
+// failed a draft for opening like a sibling saved in the meantime. A plan's pieces are now drafted one after another.
+describe("a plan's drafts run one after another", () => {
+  const sibling = (id: string, planned_for: string) => ({ ...piece(seed(), "piece-1"), id, planned_for, status: "idea" });
+
+  it("queues the next piece when a scheduled draft finishes, carrying the rest", async () => {
+    const m = seed({ pieces: [sibling("piece-2", "2026-12-10"), sibling("piece-3", "2026-12-15")] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    const outs = await drive(m, job({ scheduled: true, after: ["piece-2", "piece-3"] }), deps(ask), calls);
+    expect(outs.at(-1)).toMatchObject({ status: "done" });
+    const queued = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft" && j.id !== "job-1");
+    expect(queued).toHaveLength(1);
+    expect(queued[0]).toMatchObject({ client_id: "c1", available_at: NOW.toISOString() });
+    expect(queued[0].payload).toEqual({ piece_id: "piece-2", person_id: "p1", requested_by: "u1", requested_by_staff: true, scheduled: true, after: ["piece-3"] });
+  });
+
+  it("keeps the chain going when a scheduled draft is skipped", async () => {
+    const m = seed({ piece: { status: "draft", body: "A draft someone wrote", hook: "Hook" }, pieces: [sibling("piece-2", "2026-12-10")] });
+    const { ask, calls } = fakeAsk([]);
+    await drive(m, job({ scheduled: true, after: ["piece-2"] }), deps(ask), calls);
+    const queued = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft" && j.id !== "job-1");
+    expect(queued.map((j) => (j.payload as Record<string, unknown>).piece_id)).toEqual(["piece-2"]);
+  });
+
+  it("queues nothing more when the spend or Auto-draft is off", async () => {
+    const m = seed({ person: { auto_draft: false }, pieces: [sibling("piece-2", "2026-12-10")] });
+    const { ask, calls } = fakeAsk([]);
+    await drive(m, job({ scheduled: true, after: ["piece-2"] }), deps(ask), calls);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft" && j.id !== "job-1")).toHaveLength(0);
+  });
+});

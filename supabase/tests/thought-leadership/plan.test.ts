@@ -507,18 +507,20 @@ describe("runTlPlan", () => {
   // Owner, 3 Dec 2026: "have it write the drafts not ideas". A plan for a person with Auto-draft on is drafted
   // straight away, each piece as its own scheduled draft (the draft job checks spend and Auto-draft again, and
   // makes no design: the design is its button's).
-  it("queues a draft of every piece it writes for a person with Auto-draft on", async () => {
+  // 8 Dec 2026: the drafts ran at once, so no writer saw its siblings' openings. They now run one after another, in date order.
+  it("drafts every piece it writes for a person with Auto-draft on, one after another in date order", async () => {
     const m = seed();
     const { ask } = fakeAsk();
     const o = await runTlPlan(m.db, job(), deps(ask));
     expect(o.status).toBe("done");
-    const written = ideas(m);
+    const written = [...ideas(m)].sort((a, b) => String(a.planned_for).localeCompare(String(b.planned_for)) || (a.kind === b.kind ? 0 : a.kind === "article" ? -1 : 1));
+    expect(written.length).toBeGreaterThan(1);
     const drafts = m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft");
-    expect(drafts.map((j) => (j.payload as Record<string, unknown>).piece_id).sort()).toEqual(written.map((r) => r.id).sort());
-    for (const d of drafts) {
-      expect(d).toMatchObject({ client_id: "c1", status: "queued", available_at: NOW.toISOString() });
-      expect(d.payload).toMatchObject({ person_id: "p1", scheduled: true, requested_by: "u1", requested_by_staff: true });
-    }
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toMatchObject({ client_id: "c1", status: "queued", available_at: NOW.toISOString() });
+    expect(drafts[0].payload).toMatchObject({
+      piece_id: written[0].id, person_id: "p1", scheduled: true, requested_by: "u1", requested_by_staff: true, after: written.slice(1).map((r) => r.id),
+    });
     expect(o.result).toMatchObject({ drafts_queued: written.length });
   });
 

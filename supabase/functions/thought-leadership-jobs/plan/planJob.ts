@@ -206,16 +206,18 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
       drafted_by: null, created_at: at, updated_at: at,
     };
   });
-  const inserted = (must(await db.from("tl_pieces").insert(rows).select("id"), "write the planned pieces") ?? []) as Array<{ id: string }>;
-  // Owner, 3 Dec 2026: a plan is drafted, not left as ideas. Each piece gets its own scheduled draft; the draft job
-  // checks spend and Auto-draft again and makes no design (the design is made by its button).
+  const inserted = (must(await db.from("tl_pieces").insert(rows).select("id, kind, planned_for"), "write the planned pieces") ?? []) as
+    Array<{ id: string; kind: string; planned_for: string | null }>;
+  // Owner, 3 Dec 2026: a plan is drafted, not left as ideas; the draft job checks spend and Auto-draft again and makes no
+  // design (the design is made by its button). 8 Dec 2026: the drafts run one after another in date order, so each writer
+  // sees how the drafts before it open: the first is queued here, and each queues the next (`after`) when it ends.
   let draftsQueued = 0;
-  if (person.auto_draft !== false) {
+  if (person.auto_draft !== false && inserted.length) {
     const by: Record<string, unknown> = {};
     for (const k of ["requested_by", "requested_by_staff"] as const) if (payload[k] !== undefined) by[k] = payload[k];
-    for (const r of inserted) {
-      if ((await queueJob(db, "tl_draft", job.client_id, { piece_id: r.id, person_id: person.id, scheduled: true, ...by }, now)).queued) draftsQueued++;
-    }
+    const order = [...inserted].sort((a, b) => String(a.planned_for ?? "").localeCompare(String(b.planned_for ?? "")) || (a.kind === b.kind ? 0 : a.kind === "article" ? -1 : 1));
+    const [first, ...rest] = order.map((r) => r.id);
+    if ((await queueJob(db, "tl_draft", job.client_id, { piece_id: first, person_id: person.id, scheduled: true, ...by, after: rest }, now)).queued) draftsQueued = order.length;
   }
   return {
     status: "done",
