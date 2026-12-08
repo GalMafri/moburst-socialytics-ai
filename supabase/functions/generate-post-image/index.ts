@@ -17,7 +17,7 @@ import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";
-import { fillCrop, FRAME_QUESTION, parseFrameVerdict, REFILL, refillFramed, surroundOf, type FrameVerdict } from "./frameCheck.ts";
+import { FRAME_QUESTION, parseFrameVerdict, REFILL, refillFramed, type FrameVerdict } from "./frameCheck.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey, paid } from "../_shared/paid/index.ts";
 
@@ -624,27 +624,6 @@ Deno.serve(async (req) => {
     // ── An AI photo of a person that came back framed is made once more (8 Dec 2026, frameCheck.ts) ──
     let frameRetried = false;
     let frameReason = "";
-    // A flat surround on all four sides is cut off first, from the pixels, for free (frameCheck.ts, surroundOf).
-    if (asPhoto && personSpec && !creative && imageB64 && imageMime) {
-      try {
-        const { Image } = await import("https://deno.land/x/imagescript@1.3.0/mod.ts");
-        const img = await Image.decode(Uint8Array.from(atob(imageB64), (c) => c.charCodeAt(0)));
-        const surround = surroundOf({ width: img.width, height: img.height, data: img.bitmap });
-        if (surround) {
-          const box = fillCrop(img.width, img.height, surround);
-          const kept = img.crop(box.x, box.y, box.width, box.height).resize(img.width, img.height);
-          const png = await kept.encode();
-          let bin = "";
-          for (let i = 0; i < png.length; i += 0x8000) bin += String.fromCharCode(...png.subarray(i, i + 0x8000));
-          imageB64 = btoa(bin);
-          imageMime = "image/png";
-          frameReason = `flat surround cut off (${surround.top}/${surround.right}/${surround.bottom}/${surround.left} px)`;
-          console.warn(`[generate-post-image] person photo had a flat surround; ${frameReason}`);
-        }
-      } catch (e) {
-        console.warn("[generate-post-image] surround check skipped:", e instanceof Error ? e.message : e);
-      }
-    }
     if (asPhoto && personSpec && !creative && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
       const promptPart = contentParts[contentParts.length - 1];
       const refilled = await refillFramed({
@@ -659,7 +638,7 @@ Deno.serve(async (req) => {
       imageB64 = refilled.image.b64;
       imageMime = refilled.image.mime;
       frameRetried = refilled.retried;
-      frameReason = refilled.framed ? refilled.reason : frameReason;
+      frameReason = refilled.framed ? refilled.reason : "";
       if (refilled.framed) console.warn(`[generate-post-image] person image came back framed (${refilled.reason}); made again: ${refilled.retried}`);
     }
 

@@ -132,3 +132,14 @@ describe("fillCrop: what is kept once the surround is cut", () => {
     expect(Math.abs(box.width / box.height - 1856 / 2304)).toBeLessThan(0.005);
   });
 });
+
+// 8 Dec 2026: decoding the 1856x2304 photo inside generate-post-image (imagescript, about 380 MB) hit the function's
+// compute limit after the image was paid for (WORKER_RESOURCE_LIMIT), so every AI person photo failed. The function
+// must never open the full image.
+import { readFileSync } from "node:fs";
+describe("generate-post-image stays inside its limits", () => {
+  it("never decodes the full image in the function", () => {
+    const src = readFileSync("supabase/functions/generate-post-image/index.ts", "utf8");
+    expect(src).not.toMatch(/imagescript|Image\.decode/);
+  });
+});
