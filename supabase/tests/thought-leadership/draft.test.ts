@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, COMPANY_FACT_RULE, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, COMPANY_FACT_RULE, DATED_RULE, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -880,5 +880,34 @@ describe("a draft never carries an em or en dash", () => {
     expect(JSON.stringify(a)).not.toMatch(/[\u2013\u2014]/);
     const o = parseOutline(JSON.stringify({ title: `A ${D} b`, claim: `C ${D} d.`, headings: [`E ${D} f?`] }))!;
     expect(JSON.stringify(o)).not.toMatch(/[\u2013\u2014]/);
+  });
+});
+
+// 8 Dec 2026: Wendover drafts stated a May 2022 report and a Feb 2025 post as today's figures: the writer never saw a source's date.
+describe("a source's figures carry its year when it is old", () => {
+  const PROOF = [{ id: "pr-1", client_id: "c1", person_id: null, title: "Acme cuts response time", url: "https://acme.test/case", status: "read", removed_at: null, published_on: "2022-05-04", facts: [{ claim: "Response time fell 40%", quote: QUOTE }], page_text: PAGE }];
+  it("tells the writer and the check when an old proof page was published, and to date its figures", async () => {
+    const m = seed({ proof: PROOF });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    for (const c of calls.slice(0, 2)) {
+      expect(c.prompt).toContain("Published May 2022");
+      expect(c.prompt).toContain(DATED_RULE);
+    }
+    expect((piece(m).proof_snapshot as { published?: string }).published).toBe("2022-05-04");
+  });
+  it("dates an old post the piece rests on", async () => {
+    const m = seed({ piece: { proof_kind: "own_post", proof_id: null, own_post_id: "post-1" }, posts: [{ id: "post-1", person_id: "p1", client_id: "c1", published_at: "2025-02-03T16:46:20.407Z", url: "https://linkedin.test/1", text: POST_TEXT, angle: "Growing a team changes the job", topic: "Hiring" }] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toContain("Published February 2025");
+    expect(calls[0].prompt).toContain(DATED_RULE);
+  });
+  it("leaves a recent source undated-by-rule", async () => {
+    const m = seed({ proof: [{ ...PROOF[0], published_on: "2026-10-01" }] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[0].prompt).toContain("Published October 2026");
+    expect(calls[0].prompt).not.toContain(DATED_RULE);
   });
 });

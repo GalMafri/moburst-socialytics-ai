@@ -11,7 +11,7 @@ const MAX_HEADINGS = 6;
 
 export interface ProofFact { claim: string; quote: string }
 
-export interface ProofSnapshot { kind: "proof" | "own_post"; id: string; title: string; url: string | null; facts: ProofFact[]; taken_at?: string }
+export interface ProofSnapshot { kind: "proof" | "own_post"; id: string; title: string; url: string | null; facts: ProofFact[]; taken_at?: string; published?: string | null }
 
 export interface Section { heading: string; body: string }
 export interface PostDraft { kind: "post"; hook: string; body: string; hashtags: string[] }
@@ -140,11 +140,30 @@ export function lengthProblem(who: string, d: Draft, statements: string[] | unde
   return `At ${text.trim().length} characters this is a ${band} post, and ${who}'s ${band} posts do worse ("${worse.text}"). Rewrite it as a post of ${RANGE[target]}, keeping the view and the voice, and stating no figure about engagement.`;
 }
 
+/**
+ * 8 Dec 2026: Wendover drafts stated a May 2022 report and a Feb 2025 post as today's figures; the writer never saw a
+ * source's date. A source a year older than the snapshot gets this rule, for the writer and the check alike.
+ */
+export const DATED_RULE = "This source is more than a year old: give any figure, count or event from it with its year (\"In 2022, ...\"), never as if it were current.";
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const YEAR_MS = 365 * 86_400_000;
+
+/** "Published May 2022.", plus DATED_RULE when the source is over a year older than the snapshot; empty without a date. */
+function datedLine(p: ProofSnapshot): string {
+  const at = Date.parse(String(p.published ?? ""));
+  if (!Number.isFinite(at)) return "";
+  const d = new Date(at);
+  const taken = Date.parse(String(p.taken_at ?? ""));
+  const old = Number.isFinite(taken) && taken - at > YEAR_MS;
+  return `Published ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}.${old ? ` ${DATED_RULE}` : ""}`;
+}
+
 function proofLines(p: ProofSnapshot, who: string): string[] {
+  const dated = datedLine(p);
   if (p.kind === "own_post") {
-    return [`${who}'s own post${p.url ? ` (${p.url})` : ""}: ${line(p.title, 300)}`, ...p.facts.map((f) => `Post text: "${str(f.quote, 3000)}"`)];
+    return [`${who}'s own post${p.url ? ` (${p.url})` : ""}: ${line(p.title, 300)}`, ...(dated ? [dated] : []), ...p.facts.map((f) => `Post text: "${str(f.quote, 3000)}"`)];
   }
-  return [`Proof page: ${line(p.title, 300)}${p.url ? ` (${p.url})` : ""}`, ...p.facts.map((f) => `- ${line(f.claim, 400)} Quote: "${line(f.quote, 600)}"`)];
+  return [`Proof page: ${line(p.title, 300)}${p.url ? ` (${p.url})` : ""}`, ...(dated ? [dated] : []), ...p.facts.map((f) => `- ${line(f.claim, 400)} Quote: "${line(f.quote, 600)}"`)];
 }
 
 // 8 Dec 2026, root cause: 15 of Jonathan Wolf's last 22 own-post drafts failed the first check and needed a paid rewrite,
