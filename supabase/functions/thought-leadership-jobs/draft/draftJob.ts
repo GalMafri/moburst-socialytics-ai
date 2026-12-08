@@ -6,7 +6,7 @@ import { answerText, replySample, roomFor } from "../../_shared/anthropicReply.t
 import { COPY_MODEL, loadClientVoice } from "../../_shared/voice/load.ts";
 import { type ClientVoice, type Preference, type SocialVoice, voicePromptBlock } from "../../_shared/voice/voice.ts";
 import type { JobOutcome, ScheduledJob } from "../../_shared/scheduled-jobs/types.ts";
-import { claim, stillRunnable } from "../jobs.ts";
+import { claim, queueJob, stillRunnable } from "../jobs.ts";
 import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { PLATFORM } from "../learn/prompts.ts";
@@ -25,7 +25,7 @@ type Db = any;
 
 export const DRAFT_FEATURES = { post: "tl.draft", article: "tl.article", check: "tl.check" } as const;
 export const RETRY_MINUTES = 5;
-const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled"] as const;
+const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "after"] as const;
 const ANSWER = { post: 1500, outline: 1500, sections: 5000, articleRewrite: 6000, check: 800 } as const;
 const RELEASE_ON = new Set(["spend_off", "switch_off", "auto_draft_off"]);
 
@@ -42,6 +42,8 @@ export interface TlDraftState {
   check_rewritten?: boolean;
   rewrite_unfinished?: { for: "rules" | "check"; reason: string };
   verdict?: CheckVerdict;
+  /** What the first draft failed on, kept after the rewrites: the code rules' problems and the check's first verdict. */
+  first?: { rules?: string[]; check?: CheckVerdict };
 }
 
 export interface TlDraftDeps {
@@ -83,7 +85,34 @@ async function release(db: Db, piece: PieceRow, jobId: string, now: Date): Promi
   );
 }
 
+/**
+ * A plan's drafts run one after another (8 Dec 2026): run at once, no writer saw how its sibling drafts open, and the check,
+ * run later, failed a draft for opening like a sibling saved in the meantime. A scheduled draft carries the plan's pieces
+ * still to draft (`after`); when it ends, however it ends, it queues the next, unless drafting was switched off.
+ */
 export async function runTlDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): Promise<JobOutcome> {
+  const out = await runDraft(db, job, deps);
+  await draftNext(db, job, out, deps.now());
+  return out;
+}
+
+async function draftNext(db: Db, job: ScheduledJob, out: JobOutcome, now: Date): Promise<void> {
+  const payload = (job.payload ?? {}) as Record<string, unknown>;
+  if (out.status === "queued" || payload.scheduled !== true || RELEASE_ON.has(String(out.reason ?? ""))) return;
+  const after = (Array.isArray(payload.after) ? payload.after : []).filter((x): x is string => typeof x === "string" && x !== "");
+  if (!after.length) return;
+  const [next, ...rest] = after;
+  const by: Record<string, unknown> = {};
+  for (const k of ["requested_by", "requested_by_staff"] as const) if (payload[k] !== undefined) by[k] = payload[k];
+  const person = str(payload.person_id) ?? str((out.payload as Record<string, unknown> | undefined)?.person_id);
+  try {
+    await queueJob(db, "tl_draft", job.client_id, { piece_id: next, ...(person ? { person_id: person } : {}), ...by, scheduled: true, after: rest }, now);
+  } catch (e) {
+    console.warn(`[thought-leadership] could not queue the next draft (${next}): ${(e as Error).message}`);
+  }
+}
+
+async function runDraft(db: Db, job: ScheduledJob, deps: TlDraftDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
   const base = carried(payload, CARRIED);
   const now = deps.now();
@@ -376,7 +405,8 @@ class Context {
   async rules(state: TlDraftState): Promise<TlDraftState> {
     if (!state.draft) throw new NoAnswer("the draft was lost");
     const ev = await this.evaluate(state.draft, state.snapshot ?? null);
-    const { rewrite: _done, ...rest } = state;
+    const { rewrite: _done, ...base } = state;
+    const rest = base.first?.rules ? base : { ...base, first: { ...base.first, rules: ev.problems } };
     if (ev.problems.length && !state.rules_rewritten) return { ...rest, stage: "rewrite", rewrite: { for: "rules", problems: ev.problems } };
     return { ...rest, stage: "check" };
   }
@@ -408,6 +438,7 @@ class Context {
     });
     const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts, await this.openings(person.id)), ANSWER.check));
     if (!verdict) throw new NoAnswer("the check could not be read");
+    const first = state.first?.check ? state.first : { ...state.first, check: verdict };
     const passed = checkPassed(verdict);
     if (!passed && !state.check_rewritten) {
       // 8 Dec 2026: the rewrite was given the check's notes only, so a word-for-word copy the code had found (and the rules
@@ -419,9 +450,9 @@ class Context {
         ...(verdict.fresh !== false ? [] : ["It retells a moment from the person's own posts, reworks one of their lines, or opens the way their other drafts open; make the point from a different moment, in new words, with a different opening."]),
       ];
       const problems = [...notes, ...found];
-      return { ...state, stage: "rewrite", verdict, rewrite: { for: "check", problems } };
+      return { ...state, first, stage: "rewrite", verdict, rewrite: { for: "check", problems } };
     }
-    return { ...state, stage: "save", verdict };
+    return { ...state, first, stage: "save", verdict };
   }
 
   async save(state: TlDraftState, end: End): Promise<JobOutcome> {
@@ -441,7 +472,8 @@ class Context {
     const check = {
       new_view: state.verdict?.new_view ?? null, sounds_like: state.verdict?.sounds_like ?? null, fresh: state.verdict?.fresh ?? null, notes: state.verdict && !checkPassed(state.verdict) ? state.verdict.notes : [],
       unbacked_figures: ev.unbacked, overlap: Math.round(ev.overlap * 1000) / 1000, overlap_with: ev.overlap > OVERLAP_LIMIT ? ev.overlapWith : null,
-      rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
+      rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten },
+      first_pass: { rules: state.first?.rules ?? null, check: state.first?.check ?? null }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
       ...(d.kind === "post" ? { style: { draft: readStyle([d.hook, d.body].filter(Boolean).join("\n\n")), person: await this.style(await this.loadPerson()) } } : {}),
     };
 
