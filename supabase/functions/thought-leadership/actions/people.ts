@@ -3,7 +3,7 @@
 import type { TlActionTable, TlCaller } from "../access.ts";
 import { HttpError, Reply } from "../http.ts";
 import { queueJob, spendOn } from "../jobs.ts";
-import { isUploadedPhoto, profileUrl, slugOf, uploadedPhotoPath } from "../reader.ts";
+import { isUploadedPhoto, pageSlugOf, pageUrl, profileUrl, slugOf, uploadedPhotoPath } from "../reader.ts";
 import { IMAGE_BUCKET } from "../common.ts";
 import { decodeImage } from "./pieces.ts";
 import { addSignal } from "./preferences.ts";
@@ -115,17 +115,29 @@ async function canReach(db: Db, user: string, client: string): Promise<boolean> 
   return data === true;
 }
 
+/** Why a company with a content calendar cannot add its company page here (the screen holds Add with the same words). */
+export const COMPANY_PAGE_IN_CALENDAR = "This company's LinkedIn page is planned in its content calendar. Add its people here.";
+
 export function peopleActions(deps: ActionDeps): TlActionTable {
   return {
     "person.add": async (db, caller, t, body) => {
       const clientId = t.clientId!;
-      const slug = typeof body.linkedin_url === "string" ? slugOf(body.linkedin_url) : null;
-      if (!slug) throw new HttpError(400, "That is not a LinkedIn profile address. Paste one like https://www.linkedin.com/in/name.");
+      const url = typeof body.linkedin_url === "string" ? body.linkedin_url : "";
+      // 8 Dec 2026: a company page address adds the page, written as the company.
+      const page = slugOf(url) ? null : pageSlugOf(url);
+      const slug = page ?? slugOf(url);
+      if (!slug) throw new HttpError(400, "That is not a LinkedIn profile or company page address. Paste one like https://www.linkedin.com/in/name or https://www.linkedin.com/company/name.");
+      // Lital, 8 Dec 2026: a company page never overlaps the content calendar, which plans a client's LinkedIn page. Only a
+      // company with thought leadership alone (clients.tl_only, no calendar) has its page written here.
+      if (page) {
+        const c = must(await db.from("clients").select("tl_only").eq("id", clientId).maybeSingle(), "read the client") as { tl_only: boolean | null } | null;
+        if (!c?.tl_only) throw new HttpError(409, COMPANY_PAGE_IN_CALENDAR);
+      }
       const now = deps.now();
       const fields = profile(body);
       const old = must(await db.from("tl_people").select("id, status, archived_at").eq("client_id", clientId).eq("linkedin_slug", slug).maybeSingle(), "read the person") as
         { id: string; status: string; archived_at: string | null } | null;
-      const dup = new HttpError(409, "This person is already in the list.");
+      const dup = new HttpError(409, page ? "This company page is already in the list." : "This person is already in the list.");
       if (old && !old.archived_at) throw dup;
       await roomForOne(db, clientId);
       const spend = await spendOn(db, clientId);
@@ -135,7 +147,7 @@ export function peopleActions(deps: ActionDeps): TlActionTable {
       if (old) must(await db.from("tl_people").update({ archived_at: null, ...fields }).eq("id", id), "restore the person");
       else {
         const { data, error } = await db.from("tl_people").insert({
-          client_id: clientId, linkedin_url: profileUrl(slug), linkedin_slug: slug, ...fields, status: "new", created_by: caller.userId, created_at: now.toISOString(),
+          client_id: clientId, linkedin_url: page ? pageUrl(slug) : profileUrl(slug), linkedin_slug: slug, kind: page ? "page" : "person", ...fields, status: "new", created_by: caller.userId, created_at: now.toISOString(),
         }).select("id").single();
         if (error?.code === "23505") throw dup;
         if (error) throw new Error(`Could not add the person: ${error.message}`);

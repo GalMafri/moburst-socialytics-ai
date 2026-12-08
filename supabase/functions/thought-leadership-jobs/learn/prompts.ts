@@ -19,12 +19,15 @@ export function voicePosts(posts: LearnPost[]): VoicePost[] {
   return voiceSample(posts.map((p) => ({ platform: PLATFORM, text: p.text, publishedAt: p.publishedAt, format: p.format, link: p.url })))[PLATFORM] ?? [];
 }
 
-export function voicePrompt(name: string | null, sample: VoicePost[]): string | null {
+/** page: a LinkedIn company page, whose posts are the company's own, written as "we". */
+export function voicePrompt(name: string | null, sample: VoicePost[], page = false): string | null {
   if (sample.length < COPY_MIN_POSTS) return null;
   const who = nameOf(name);
   return [
     voiceProfilePrompt(who, { [PLATFORM]: sample.map(({ text, date, format }) => ({ text, date, format })) }, [PLATFORM]),
-    `These are ${who}'s own posts, written in the first person: describe how ${who} writes, never a company voice.`,
+    page
+      ? `These are ${who}'s own company page posts, written as the company in the first person plural ("we"): describe how ${who} writes as a company.`
+      : `These are ${who}'s own posts, written in the first person: describe how ${who} writes, never a company voice.`,
   ].join("\n\n");
 }
 
@@ -128,6 +131,8 @@ export interface TopicsInput {
   field: Array<{ text: string; why: string | null }>;
   /** The person's posts with text; the angles' count when not given. */
   postCount?: number;
+  /** A LinkedIn company page, which writes as the company. */
+  page?: boolean;
 }
 
 // Below this many posts, the person's profile carries the topics.
@@ -139,7 +144,9 @@ export function topicsPrompt(i: TopicsInput): string {
   const posts = i.postCount ?? i.angles.length;
   const thin = posts < THIN_HISTORY_POSTS;
   return [
-    `Suggest the thought leadership topics ${who} should write about on LinkedIn, as themselves: subjects ${who} already talks about or can speak on from their own role and experience, that their audience cares about. The topics are ${who}'s, never a topic about the company's services, pages or products.`,
+    i.page
+      ? `Suggest the thought leadership topics ${who} should write about on ${who}'s LinkedIn company page, as the company: subjects in its field where it can lead the conversation, from what it already posts about and the work it does, that its audience cares about. Each topic is a view the company can lead on, never a topic about the company's own services, pages or products.`
+      : `Suggest the thought leadership topics ${who} should write about on LinkedIn, as themselves: subjects ${who} already talks about or can speak on from their own role and experience, that their audience cares about. The topics are ${who}'s, never a topic about the company's services, pages or products.`,
     [line("Name", i.name), line("Headline", i.headline), line("Role", i.role), line("Expertise", i.expertise), line("About", i.about), line("Company", i.company)].filter(Boolean).join("\n") || "No profile was typed in.",
     i.angles.length
       ? `What ${who}'s own posts said (angle, then topic). These come first:\n${i.angles.map((a) => `- ${str(a.angle, 300)}${a.topic ? ` (${str(a.topic, 80)})` : ""}`).join("\n")}`

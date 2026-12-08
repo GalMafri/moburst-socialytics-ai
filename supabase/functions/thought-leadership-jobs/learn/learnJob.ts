@@ -87,7 +87,7 @@ export interface TlLearnState {
 
 interface PersonRow {
   id: string; client_id: string; full_name: string | null; headline: string | null; about: string | null; role: string | null; expertise: string | null;
-  status: string; voice: PersonVoice | null; topics: unknown; look: PersonLook | null;
+  status: string; voice: PersonVoice | null; topics: unknown; look: PersonLook | null; kind?: string | null;
 }
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
@@ -120,7 +120,7 @@ export async function runTlLearn(db: Db, job: ScheduledJob, deps: TlLearnDeps): 
     if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
-  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, about, role, expertise, status, voice, topics, look").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
+  const person = must(await db.from("tl_people").select("id, client_id, kind, full_name, headline, about, role, expertise, status, voice, topics, look").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: { ...base, state: null } };
 
   try {
@@ -175,7 +175,7 @@ const learnPost = (r: PostRow): LearnPost => ({ id: r.id, publishedAt: r.publish
 async function voiceStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person: PersonRow, base: Record<string, unknown>, now: Date): Promise<JobOutcome> {
   const rows = (await personPosts(db, person.id)).filter((r) => r.published_at);
   const sample = voicePosts(rows.map(learnPost));
-  const prompt = voicePrompt(person.full_name, sample);
+  const prompt = voicePrompt(person.full_name, sample, person.kind === "page");
   if (!prompt) return next(person, base, { stage: "angles", voice: null }, now);
   const parsed = parseVoice(await call(deps, job, person.client_id, FEATURES.voice, { max_tokens: roomFor(6000), ...userMessage(prompt) }));
   if (!parsed) throw new NoAnswer("the voice could not be read");
@@ -227,7 +227,7 @@ async function topicsStage(db: Db, job: ScheduledJob, deps: TlLearnDeps, person:
     name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
     pillars: pillarNames(client?.content_pillars), angles, performance: performanceOf(performancePosts(rows), now).statements.map((s) => s.text),
     kept: choices.kept, dropped: choices.dropped, field: field.filter((f) => (f.text ?? "").trim()).map((f) => ({ text: f.text!, why: f.why })),
-    postCount: rows.filter((r) => (r.text ?? "").trim()).length,
+    postCount: rows.filter((r) => (r.text ?? "").trim()).length, page: person.kind === "page",
   });
   const topics = parseTopics(await call(deps, job, person.client_id, FEATURES.topics, { max_tokens: roomFor(1500), ...userMessage(prompt) }));
   if (!topics.length) throw new NoAnswer("no topic could be read");

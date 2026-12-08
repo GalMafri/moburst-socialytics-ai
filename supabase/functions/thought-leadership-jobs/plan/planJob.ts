@@ -10,7 +10,7 @@ import { carried, must } from "../util.ts";
 import type { Ask } from "../learn/learnJob.ts";
 import { performanceStatements } from "../learn/performance.ts";
 import {
-  ANGLE_AS_HEADING_MAX, type AnglePiece, type HeadingIdea, headingPrompt, type OwnPostRow, parseHeadings, parsePlan, piecesInWindow, type PlannedPiece, planPrompt, type PlanTopic, proofCap, proofChoices, type ProofRow, type ProofUse,
+  ANGLE_AS_HEADING_MAX, type AnglePiece, type ColleaguePostRow, type HeadingIdea, headingPrompt, type OwnPostRow, parseHeadings, parsePlan, piecesInWindow, type PlannedPiece, planPrompt, type PlanTopic, proofCap, proofChoices, type ProofRow, type ProofUse,
   type SlotPiece, openSlots, spreadSlots, STALE_DAYS, THIN_PIECES, THIN_POSTS, usedAngles,
 } from "./prompt.ts";
 
@@ -39,11 +39,24 @@ interface PersonRow {
   performance: { enough?: boolean; statements?: Array<{ text?: string; posts?: number }> } | null;
   preferences: unknown;
   topics: unknown;
+  kind?: string | null;
 }
 
 interface PieceRow extends SlotPiece, AnglePiece {
   id: string; person_id: string; kind: string; status: string; planned_for: string | null; date_passed: boolean | null; created_at: string | null;
   angle: string | null; proof_id: string | null; own_post_id: string | null; topic: string | null; title: string | null; hook: string | null;
+}
+
+/** For a company page: the posts of the company's people still on the list, each with their name and role. */
+async function peoplesPosts(db: Db, clientId: string, pageId: string): Promise<ColleaguePostRow[]> {
+  const people = ((must(await db.from("tl_people").select("id, kind, full_name, role, archived_at").eq("client_id", clientId), "read the company's people") ?? []) as
+    Array<{ id: string; kind: string | null; full_name: string | null; role: string | null; archived_at: string | null }>)
+    .filter((p) => p.id !== pageId && p.kind !== "page" && !p.archived_at && p.full_name?.trim());
+  if (!people.length) return [];
+  const by = new Map(people.map((p) => [p.id, [p.full_name!.trim(), p.role?.trim()].filter(Boolean).join(", ")]));
+  const posts = (must(await db.from("tl_person_posts").select("id, person_id, text, angle, url, published_at").in("person_id", [...by.keys()]), "read the people's posts") ?? []) as
+    Array<OwnPostRow & { person_id: string }>;
+  return posts.map((p) => ({ id: p.id, text: p.text, angle: p.angle, url: p.url, published_at: p.published_at, by: by.get(p.person_id)! }));
 }
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
@@ -117,7 +130,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
 
   const stop = await stillRunnable(db, job, {});
   if (stop) return { status: "skipped", reason: stop, payload: base };
-  const person = must(await db.from("tl_people").select("id, client_id, full_name, headline, role, expertise, about, cadence, voice, performance, preferences, topics, auto_draft").eq("id", payload.person_id).maybeSingle(), "read the person") as
+  const person = must(await db.from("tl_people").select("id, client_id, kind, full_name, headline, role, expertise, about, cadence, voice, performance, preferences, topics, auto_draft").eq("id", payload.person_id).maybeSingle(), "read the person") as
     PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: base };
 
@@ -160,7 +173,8 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   const live = all.filter((p) => p.status !== "discarded");
   const uses: ProofUse[] = live.filter((p) => p.proof_id || p.own_post_id)
     .map((p) => ({ proof_id: p.proof_id, own_post_id: p.own_post_id, planned_for: p.planned_for, created_at: p.created_at, mine: p.person_id === person.id }));
-  const { options, ids } = proofChoices(proof, ownPosts, uses, now);
+  const page = person.kind === "page";
+  const { options, ids } = proofChoices(proof, ownPosts, uses, now, page ? await peoplesPosts(db, job.client_id, person.id) : []);
   const angles = usedAngles({
     ownPosts,
     pieces: mine.filter((p) => p.status !== "discarded"),
@@ -171,7 +185,7 @@ export async function runTlPlan(db: Db, job: ScheduledJob, deps: TlPlanDeps): Pr
   const prompt = planPrompt({
     name: person.full_name, headline: person.headline, role: person.role, expertise: person.expertise, about: person.about, company: client?.name ?? null,
     voice: voiceLine(person.voice), performance: statements(person.performance), preferences: preferenceLines(person.preferences), postCount,
-    topics, field: field.filter((f) => (f.text ?? "").trim()).map((f) => ({ text: f.text!, why: f.why })), options, usedAngles: angles, slots,
+    topics, field: field.filter((f) => (f.text ?? "").trim()).map((f) => ({ text: f.text!, why: f.why })), options, usedAngles: angles, slots, page,
   });
 
   let planned: PlannedPiece[];

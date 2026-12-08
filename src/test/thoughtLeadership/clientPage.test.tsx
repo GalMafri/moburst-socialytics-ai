@@ -185,9 +185,42 @@ describe("a client's Thought leadership page", () => {
     who.auth = staff;
     at("/clients/c1/thought-leadership");
     fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
-    fireEvent.change(screen.getByLabelText("LinkedIn profile address"), { target: { value: "https://www.linkedin.com/in/dana-levi" } });
+    fireEvent.change(screen.getByLabelText(/^LinkedIn profile/), { target: { value: "https://www.linkedin.com/in/dana-levi" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "person.add")?.body).toMatchObject({ client_id: "c1", linkedin_url: "https://www.linkedin.com/in/dana-levi" }));
+  });
+
+  // Frank, 2 Dec 2026: Wendover wants its company page written too. A company page is added by its address, with no role.
+  it("adds a company page by its LinkedIn address for a company with thought leadership alone, asking for its name and no role", async () => {
+    who.auth = staff;
+    who.db.tables.clients[0].tl_only = true;
+    at("/clients/c1/thought-leadership");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
+    expect(screen.getByLabelText("Role")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^LinkedIn profile/), { target: { value: "https://www.linkedin.com/company/acme-housing/" } });
+    expect(screen.getByLabelText("Company name")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Role")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "person.add")?.body).toMatchObject({ client_id: "c1", linkedin_url: "https://www.linkedin.com/company/acme-housing/" }));
+  });
+
+  // Lital, 8 Dec 2026: a company with a content calendar has its LinkedIn page planned there, never here too.
+  it("holds Add for a company page when the company has a content calendar, saying where its page is planned", async () => {
+    who.auth = staff;
+    at("/clients/c1/thought-leadership");
+    fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
+    expect(screen.getByLabelText("LinkedIn profile address")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("LinkedIn profile address"), { target: { value: "https://www.linkedin.com/company/acme-housing" } });
+    const add = screen.getByRole("button", { name: /^Add/ , description: /content calendar/ });
+    expect(add).toBeDisabled();
+  });
+
+  it("shows a company page as a Company page", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people.push({ id: "pg", client_id: "c1", kind: "page", full_name: "Acme Housing", role: null, status: "ready", archived_at: null, user_id: null });
+    at("/clients/c1/thought-leadership");
+    const page = await screen.findByRole("link", { name: /Acme Housing/ });
+    expect(within(page).getByText("Company page")).toBeInTheDocument();
   });
 
   it("labels outside sources in the proof library", async () => {

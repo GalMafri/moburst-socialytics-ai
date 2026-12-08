@@ -4,7 +4,7 @@ import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatu
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { queueJob, releaseReading, stillRunnable } from "./jobs.ts";
 import { carried, must } from "./util.ts";
-import { isLinkedInMediaUrl, isUploadedPhoto, type PersonPost, personPosts, type PersonProfile, personProfile, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "./reader.ts";
+import { isLinkedInMediaUrl, isUploadedPhoto, PAGE_POSTS_ACTOR, pagePostsInput, type PersonPost, personPosts, type PersonProfile, personProfile, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "./reader.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -59,6 +59,8 @@ export interface TlReadState {
   profile_run_id?: string | null;
   about?: string | null;
   title?: string | null;
+  /** A company page's name, from its posts. */
+  name?: string | null;
 }
 
 export interface TlReadDeps {
@@ -68,7 +70,7 @@ export interface TlReadDeps {
   storage: Storage;
 }
 
-interface PersonRow { id: string; client_id: string; linkedin_slug: string; headline: string | null; about: string | null; role: string | null; photo_path?: string | null; last_good_read_at: string | null; status?: string }
+interface PersonRow { id: string; client_id: string; linkedin_slug: string; kind?: string | null; full_name?: string | null; headline: string | null; about: string | null; role: string | null; photo_path?: string | null; last_good_read_at: string | null; status?: string }
 
 const later = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -86,7 +88,7 @@ export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Pr
     if (stop !== "archived" && stop !== "client_mismatch") await releaseReading(db, payload.person_id);
     return { status: "skipped", reason: stop, payload: { ...base, state: null } };
   }
-  const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, headline, about, role, photo_path, last_good_read_at, status").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
+  const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, kind, full_name, headline, about, role, photo_path, last_good_read_at, status").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: { ...base, state: null } };
 
   if (state?.stage === "images") return await images(db, job, person, deps, base, state, now);
@@ -114,8 +116,14 @@ async function noApify(db: Db, person: PersonRow, base: Record<string, unknown>,
   return { status: "skipped", reason, payload: { ...base, state: null } };
 }
 
+/** A company page is read with the company posts reader, and has no profile to read. */
+const isPage = (person: PersonRow) => person.kind === "page";
+const postsActor = (person: PersonRow) => (isPage(person) ? PAGE_POSTS_ACTOR : POSTS_ACTOR);
+
 async function startRun(apify: ApifyClient, person: PersonRow, since: string) {
-  return await apify.startRun(POSTS_ACTOR.id, postsInput(person.linkedin_slug, since, READ_MAX_POSTS), { timeoutSecs: POSTS_ACTOR.timeoutSecs, memoryMbytes: POSTS_ACTOR.memoryMbytes });
+  const actor = postsActor(person);
+  const input = isPage(person) ? pagePostsInput(person.linkedin_slug, since, READ_MAX_POSTS) : postsInput(person.linkedin_slug, since, READ_MAX_POSTS);
+  return await apify.startRun(actor.id, input, { timeoutSecs: actor.timeoutSecs, memoryMbytes: actor.memoryMbytes });
 }
 
 /** The profile run is extra: a refusal leaves the read to the posts. */
@@ -153,10 +161,10 @@ async function start(db: Db, job: ScheduledJob, person: PersonRow, apify: ApifyC
     person_id: person.id, client_id: job.client_id, job_id: job.id, status: "running", runs: [], started_at: now.toISOString(),
   }).select("id").single(), "record the read") as { id: string };
   const run = await startRun(apify, person, since);
-  const profile = await startProfile(apify, person);
+  const profile = isPage(person) ? null : await startProfile(apify, person);
   const state: TlReadState = {
     read_id: read.id, stage: "posts", run_id: run.id, run_started_at: now.toISOString(), tries: 0, since, profile_run_id: profile?.id ?? null,
-    runs: [{ actor: POSTS_ACTOR.name, run_id: run.id, status: run.status, usd: null }, ...(profile ? [{ actor: PROFILE_ACTOR.name, run_id: profile.id, status: profile.status, usd: null }] : [])],
+    runs: [{ actor: postsActor(person).name, run_id: run.id, status: run.status, usd: null }, ...(profile ? [{ actor: PROFILE_ACTOR.name, run_id: profile.id, status: profile.status, usd: null }] : [])],
   };
   await saveRuns(db, state);
   return lookAgain(person, base, state, now, true);
@@ -182,7 +190,7 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   }
   if (!items) return await again(db, person, apify, base, { ...state, runs }, now, status);
 
-  const { posts: all, author, others } = personPosts(items, person.linkedin_slug);
+  const { posts: all, author, others } = personPosts(items, person.linkedin_slug, isPage(person) ? "page" : "person");
   // Only someone else's posts: the profile was not read.
   if (!all.length && others) return await failRead(db, person, base, { ...state, runs }, "posts_by_someone_else", now);
   const posts = all.filter((p) => p.publishedAt.slice(0, 10) >= state.since);
@@ -191,7 +199,7 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   const p = read.profile;
   const next: TlReadState = {
     ...state, stage: "images", runs: read.runs, posts: posts.length, headline: author.headline ?? p?.headline ?? null, images: candidates(posts),
-    photo: p?.photo ?? author.photo, about: p?.about ?? null, title: p?.title ?? null,
+    photo: p?.photo ?? author.photo, about: p?.about ?? null, title: p?.title ?? null, ...(isPage(person) ? { name: author.name } : {}),
   };
   await saveRuns(db, next);
   return lookAgain(person, base, next, now, true, 0);
@@ -202,7 +210,7 @@ async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record
     const run = await startRun(apify, person, state.since);
     const next: TlReadState = {
       ...state, run_id: run.id, run_started_at: now.toISOString(), tries: state.tries + 1,
-      runs: [...state.runs, { actor: POSTS_ACTOR.name, run_id: run.id, status: run.status, usd: null }],
+      runs: [...state.runs, { actor: postsActor(person).name, run_id: run.id, status: run.status, usd: null }],
     };
     await saveRuns(db, next);
     return lookAgain(person, base, next, now, true);
@@ -256,6 +264,7 @@ async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlRead
     last_read_at: at, last_good_read_at: at, ...(!person.headline?.trim() && state.headline ? { headline: state.headline } : {}), ...(photo ? { photo_path: photo } : {}),
     // About and title fill what is empty: what the team wrote stays.
     ...(!person.about?.trim() && state.about ? { about: state.about } : {}), ...(!person.role?.trim() && state.title ? { role: state.title } : {}),
+    ...(!person.full_name?.trim() && state.name ? { full_name: state.name } : {}),
   }).eq("id", person.id), "record the read on the person");
   return {
     status: "done", reason: `Read ${state.posts ?? 0} posts.`,

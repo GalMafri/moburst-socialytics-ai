@@ -12,7 +12,7 @@ import { functionsDir } from "../paths.ts";
 import { memDb } from "./memDb.ts";
 import { ApifyTokenMissing, type ApifyClient, type ApifyRun } from "../../functions/_shared/apify/client.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
-import { POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "../../functions/thought-leadership/reader.ts";
+import { PAGE_POSTS_ACTOR, pagePostsInput, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "../../functions/thought-leadership/reader.ts";
 import {
   FIRST_READ_DAYS, GIVE_UP_MINUTES, LOOK_AGAIN_MINUTES, MAX_LOOK_IMAGES, READ_MAX_POSTS, RUN_RETRIES, runTlRead,
 } from "../../functions/thought-leadership-jobs/readJob.ts";
@@ -536,6 +536,55 @@ describe("runTlRead: a read that fails", () => {
     expect(out).toMatchObject({ status: "skipped", reason: "spend_off", payload: { person_id: "p1", state: null } });
     expect(started).toHaveLength(1);
     expect(m.rows("tl_reads")[0]).toMatchObject({ status: "skipped", reason: "spend_off" });
+  });
+});
+
+describe("runTlRead: a company page", () => {
+  const PAGE = { kind: "page", linkedin_slug: "acme-housing", linkedin_url: "https://www.linkedin.com/company/acme-housing", full_name: null };
+  const logo = "https://media.licdn.com/dms/image/v2/logo/company-logo_200_200/0/1?e=1&t=x";
+  const pageAuthor = { type: "company", name: "Acme Housing", linkedinUrl: "https://www.linkedin.com/company/acme-housing/posts", avatar: { url: logo } };
+  const pagePost = (id: string, date: string, over: Record<string, unknown> = {}) =>
+    item(id, date, { linkedinUrl: `https://www.linkedin.com/posts/acme-housing_${id}`, author: pageAuthor, ...over });
+
+  it("reads the page with the company posts reader and starts no profile run", async () => {
+    const m = setup({ person: PAGE });
+    const { client: apify, started, profileStarted } = fakeApify([{ status: "SUCCEEDED", items: [] }]);
+    await runTlRead(m.db, job(), { now: () => NOW, apify: () => apify, fetchImage: images().fetchImage, storage: m.db.storage });
+    const since = new Date(NOW.getTime() - FIRST_READ_DAYS * 86_400_000).toISOString().slice(0, 10);
+    expect(started).toEqual([{ actor: PAGE_POSTS_ACTOR.id, input: pagePostsInput("acme-housing", since, READ_MAX_POSTS), opts: { timeoutSecs: PAGE_POSTS_ACTOR.timeoutSecs, memoryMbytes: PAGE_POSTS_ACTOR.memoryMbytes } }]);
+    expect(profileStarted).toHaveLength(0);
+    expect(m.rows("tl_reads")[0].runs).toEqual([expect.objectContaining({ run_id: "run-1", actor: PAGE_POSTS_ACTOR.name })]);
+  });
+
+  it("keeps the page's own posts, and takes its name and logo when it has none", async () => {
+    const m = setup({ person: PAGE });
+    const { client: apify, profileStarted } = fakeApify([{
+      status: "SUCCEEDED", items: [
+        pagePost("9001", "2026-11-20T10:00:00.000Z"),
+        pagePost("9002", "2026-11-10T10:00:00.000Z", { author: { ...pageAuthor, linkedinUrl: "https://www.linkedin.com/company/other-co" } }),
+      ],
+    }]);
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 1 } });
+    expect(profileStarted).toHaveLength(0);
+    expect(m.rows("tl_person_posts").map((p) => p.key)).toEqual(["9001"]);
+    expect(fetched).toContain(logo);
+    expect(m.rows("tl_people")[0]).toMatchObject({ full_name: "Acme Housing", photo_path: "c1/people/p1/photo.jpg", headline: null });
+  });
+
+  it("keeps a name the team wrote", async () => {
+    const m = setup({ person: { ...PAGE, full_name: "Acme" } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [pagePost("9001", "2026-11-20T10:00:00.000Z")] }]);
+    await drive(m.db, apify, images().fetchImage, m.db.storage);
+    expect(m.rows("tl_people")[0]).toMatchObject({ full_name: "Acme" });
+  });
+
+  it("records a page read that found only other pages' posts as failed", async () => {
+    const m = setup({ person: PAGE });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [pagePost("9002", "2026-11-10T10:00:00.000Z", { author: { ...pageAuthor, linkedinUrl: "https://www.linkedin.com/company/other-co" } })] }]);
+    const outcomes = await drive(m.db, apify, images().fetchImage, m.db.storage);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { failed: "posts_by_someone_else" } });
   });
 });
 

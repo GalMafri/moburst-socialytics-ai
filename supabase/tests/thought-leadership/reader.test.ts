@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { isLinkedInMediaUrl, personPosts, POSTS_ACTOR, postsInput, profileUrl, slugOf } from "../../functions/thought-leadership/reader";
+import { isLinkedInMediaUrl, PAGE_POSTS_ACTOR, pagePostsInput, pageSlugOf, pageUrl, personPosts, POSTS_ACTOR, postsInput, profileUrl, slugOf } from "../../functions/thought-leadership/reader";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const items = JSON.parse(readFileSync(join(here, "fixtures", "profile-posts.json"), "utf8"));
@@ -132,5 +132,32 @@ describe("isLinkedInMediaUrl", () => {
     for (const u of ["http://media.licdn.com/x", "https://licdn.com.evil.com/x", "https://evil.com/media.licdn.com", "https://notlicdn.com/x", "https://example.com/x.png", "javascript:alert(1)", "", "nope"]) {
       expect(isLinkedInMediaUrl(u), u).toBe(false);
     }
+  });
+});
+
+// 8 Dec 2026: a LinkedIn company page is read with the company posts actor the social reports already run.
+describe("a company page", () => {
+  it("reads a company page address and makes it back", () => {
+    expect(pageSlugOf("https://www.linkedin.com/company/Wendover-Housing-Partners/posts/?feedView=all")).toBe("wendover-housing-partners");
+    expect(pageSlugOf("https://linkedin.com/company/acme")).toBe("acme");
+    for (const u of ["https://www.linkedin.com/in/jane", "https://evil.com/company/acme", "acme"]) expect(pageSlugOf(u), u).toBeNull();
+    expect(pageUrl("acme")).toBe("https://www.linkedin.com/company/acme");
+  });
+
+  it("asks harvestapi/linkedin-company-posts for the page's own posts", () => {
+    expect(PAGE_POSTS_ACTOR).toMatchObject({ id: "WI0tj4Ieb5Kq458gB", name: "harvestapi/linkedin-company-posts" });
+    expect(pagePostsInput("acme", "2026-01-01", 100)).toMatchObject({ targetUrls: ["https://www.linkedin.com/company/acme"], maxPosts: 100, postedLimitDate: "2026-01-01", includeReposts: false, includeQuotePosts: true });
+  });
+
+  it("keeps the page's own posts and its name and logo, and counts posts by others", () => {
+    const post = (o: Record<string, unknown>) => ({
+      type: "post", id: "9001", linkedinUrl: "https://www.linkedin.com/posts/acme_news-activity-9001", content: "We opened 120 homes in Orlando.", postedAt: { date: "2026-11-05T10:00:00.000Z" },
+      author: { type: "company", name: "Acme Housing", linkedinUrl: "https://www.linkedin.com/company/acme/posts", avatar: { url: "https://media.licdn.com/logo.png" } }, engagement: { likes: 5, comments: 1, shares: 0 }, ...o,
+    });
+    const r = personPosts([post({}), post({ id: "9002", author: { type: "company", linkedinUrl: "https://www.linkedin.com/company/other" } })], "acme", "page");
+    expect(r.posts.map((p) => p.key)).toEqual(["9001"]);
+    expect(r.posts[0]).toMatchObject({ text: "We opened 120 homes in Orlando.", reactions: 5 });
+    expect(r.author).toMatchObject({ name: "Acme Housing", photo: "https://media.licdn.com/logo.png" });
+    expect(r.others).toBe(1);
   });
 });
