@@ -13,7 +13,6 @@ vi.mock("../../functions/_shared/supabase.ts", () => ({ createClient: () => { th
 vi.mock("../../functions/_shared/auth/requireStaff.ts", async () => ({ AuthzError: (await import("../../functions/_shared/auth/authz.ts")).AuthzError, requireStaff: () => { throw new Error("not in tests"); } }));
 vi.stubGlobal("Deno", { env: { get: () => undefined }, serve: () => undefined });
 const { handle, JOBS } = await import("../../functions/satellite/index.ts");
-const { SPEND_OFF } = await import("../../functions/satellite/spend.ts");
 
 const SECRET = "op-secret";
 const job = (kind: string) => ({ id: "job-1", kind, client_id: "00000000-0000-4000-8000-0000000000aa" }) as unknown as ScheduledJob;
@@ -52,8 +51,9 @@ describe("the satellite function", () => {
 
   it("hands a pack job to the pack runner, which reads the spend switch first", async () => {
     const { d, calls } = deps();
-    expect((await fromWorker(d, { mode: "job", job: job("satellite_pack") })).data).toEqual({ status: "skipped", reason: SPEND_OFF });
-    expect(calls.map((c) => c.table)).toEqual(["app_settings"]);
+    // No site row here: the runner reads the switch, then the site, and ends skipped.
+    expect((await fromWorker(d, { mode: "job", job: job("satellite_pack") })).data).toEqual({ status: "skipped", reason: "This client is not a linked Satellite site." });
+    expect(calls.map((c) => c.table)).toEqual(["app_settings", "satellite_sites"]);
   });
 
   it("refuses a job without the secret, and a kind that is not a Satellite job", async () => {
