@@ -31,6 +31,7 @@ import { listCustomerGroups, listCustomerProfiles, type CustomerGroup } from "..
 import { searchWebsite, webReader, websiteJoins, type SiteFact, type SiteReader, type WebsiteSearch } from "../_shared/sprout/website.ts";
 import { siteKeyOf } from "../_shared/net/domains.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
+import { markLeftSprout, type LeftSprout } from "./leftSprout.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -118,6 +119,8 @@ export interface OnboardingReport {
   /** The brands left for the next run, by key. */
   left: string[];
   results: BrandResult[];
+  /** The clients' pages Sprout no longer lists, switched off, and those it lists again, switched back on (leftSprout.ts). */
+  left_sprout: LeftSprout;
 }
 
 const FACT_WORDS: Record<SiteFact, string> = {
@@ -207,6 +210,7 @@ export async function sproutOnboarding(db: Db, deps: OnboardingDeps, o: { dryRun
   const started = deps.clock();
   const now = deps.now();
   const [listed, groups] = await Promise.all([deps.profiles(), deps.groups()]);
+  const leftSprout = await markLeftSprout(db, listed.map((p) => String(p.id)), now, o.dryRun);
   const index = await readIndex(db, listed.map((p) => Number(p.id)).filter(Number.isFinite));
   const declines = await readDeclines(db);
   const brands = groupBrands(listed, groups);
@@ -322,7 +326,7 @@ export async function sproutOnboarding(db: Db, deps: OnboardingDeps, o: { dryRun
     results.push({ ...base(b), decision: "later", reason: o.dryRun ? "Not looked at: this run's time was used. Ask again with these brands as left." : "Left for the next run, a minute from now: this run's time was used." });
   }
   results.sort(resultOrder);
-  return { dry_run: o.dryRun, at: now.toISOString(), profiles: listed.length, brands: brands.length, created, left: [...left].sort((a, b) => a.length - b.length || (a < b ? -1 : 1)), results };
+  return { dry_run: o.dryRun, at: now.toISOString(), profiles: listed.length, brands: brands.length, created, left: [...left].sort((a, b) => a.length - b.length || (a < b ? -1 : 1)), results, left_sprout: leftSprout };
 }
 
 /**
