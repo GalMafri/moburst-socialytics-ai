@@ -297,6 +297,9 @@ Deno.serve(async (req) => {
           case "tl_draft": return runElsewhere("thought-leadership-jobs", job);
           case "tl_image": return runElsewhere("thought-leadership-jobs", job);
           case "tl_pref": return runElsewhere("thought-leadership-jobs", job);
+          // Satellite sites: the brand setup and the week's designs run in their own function (satellite/index.ts).
+          case "satellite_setup": return runElsewhere("satellite", job);
+          case "satellite_pack": return runElsewhere("satellite", job);
           default: return Promise.resolve({ status: "failed" as const, reason: `Unknown job kind ${(job as ScheduledJob).kind}` });
         }
       })),
