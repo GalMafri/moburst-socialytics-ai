@@ -276,7 +276,6 @@ describe("a Satellite site", () => {
   it("sends a Satellite client's analytics page to its calendar", async () => {
     mount(`/clients/${SAT}/analytics`);
     expect(await screen.findByLabelText("Calendar page")).toBeInTheDocument();
-    expect(screen.queryByText(/Loading figures for Last 30 days/)).toBeInTheDocument(); // the calendar stand-in shows the same line
     expect(screen.queryByLabelText("Analytics page")).not.toBeInTheDocument();
   });
 

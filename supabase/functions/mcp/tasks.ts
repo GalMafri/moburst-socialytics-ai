@@ -294,7 +294,7 @@ export async function runWork(name: string, args: Record<string, unknown>, who: 
 
 /** The read routes this caller may call: the API's reads, and the cost routes with the costs scope. */
 function readable(who: Who, deps: TaskDeps): Route[] {
-  const reads = readRoutes({ store: deps.reads.store, analytics: deps.reads.analytics, health: async () => { throw new Error("health is not served to the connector"); } });
+  const reads = readRoutes({ store: deps.reads.store, analytics: deps.reads.analytics, health: async () => { throw new Error("health is not served to the connector"); }, satelliteReach: deps.reads.satelliteReach });
   const costs = deps.work && who.auth.scopes.includes("costs") ? costRoutes({ tool: "socialytics", store: deps.work.costs, prices: PRICES }) : [];
   return [...reads, ...costs].filter((r) => r.method === "GET" && r.auth === "key" && r.path !== "/v1/status" && (!r.scope || who.auth.scopes.includes(r.scope as Scope)));
 }

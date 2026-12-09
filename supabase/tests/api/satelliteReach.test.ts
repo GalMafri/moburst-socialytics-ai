@@ -76,6 +76,12 @@ describe("the Satellites key", () => {
     expect((await get("/v1/clients/c-bader", "soc_satellites")).status).toBe(404);
   });
 
+  it("treats company_slug=satellites as the Satellite clients, as the key's reach does", async () => {
+    const { get } = await app();
+    expect(ids(await get("/v1/clients?company_slug=satellites", "soc_satellites"))).toEqual(["c-sat"]);
+    expect(ids(await get("/v1/clients?company_slug=bader-law", "soc_satellites"))).toEqual([]);
+  });
+
   it("lists no Satellite client to a key for all companies, to a key for another company or to a personal key", async () => {
     const { get } = await app();
     expect(ids(await get("/v1/clients", "soc_all"))).toEqual(["c-bader"]);

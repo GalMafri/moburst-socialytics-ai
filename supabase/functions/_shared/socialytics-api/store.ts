@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { decodeCursor, type Cursor } from "../api/cursor.ts";
 import type { ClientScope } from "../api/router.ts";
+import { SATELLITE_SCOPE_SLUG } from "../satellite/constants.ts";
 import { DESIGN_SETUP_STEPS, type DesignStepRow } from "../design/setup.ts";
 import { readShownInsights } from "../reports/shownFields.ts";
 import { readReportTrendRows } from "../trends/reportWeeks.ts";
@@ -134,7 +135,9 @@ export function makeStore(db: SupabaseClient): Store {
       let q = db.from("clients").select(CLIENT_COLUMNS);
       if (!f.include_archived) q = q.is("archived_at", null);
       if (f.q) q = q.ilike("name", `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
-      if (f.company_slug) q = q.eq("company_slug", f.company_slug);
+      // The company "satellites" is the Satellite clients, as a key's reach counts it (satellite/scope.ts).
+      if (f.company_slug === SATELLITE_SCOPE_SLUG) q = q.not("satellite_site_id", "is", null);
+      else if (f.company_slug) q = q.eq("company_slug", f.company_slug).is("satellite_site_id", null);
       if (!f.satellite) q = q.is("satellite_site_id", null);
       return rows<ClientRow>(keyset(q, page, "id", scope));
     },

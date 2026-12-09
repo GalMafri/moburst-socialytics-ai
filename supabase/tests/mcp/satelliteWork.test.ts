@@ -45,3 +45,23 @@ describe("a Satellite client and the work tools", () => {
     expect((first as any).body?.confirm_token).toBeTruthy();
   });
 });
+
+describe("a Satellite client in the connector's client list", () => {
+  it("lists only Satellite clients to a satellites key, and none to a key for every company", async () => {
+    const { runTool } = await import("../../functions/mcp/tools");
+    const { scopeOf, scopeAll } = await import("../../functions/_shared/api/keys");
+    const { satelliteReachOver } = await import("../../functions/_shared/satellite/scope");
+    const { eqs, fakeDb } = await import("../support/dbFake");
+    const SAT = { ...CLIENT, id: "c-sat", name: "Faceless Gadgets", satellite_site_id: 42, created_at: "2026-12-01T00:00:00.000Z" };
+    const store = makeFakeStore(emptyData({ clients: [CLIENT as never, SAT as never] }));
+    const keyRows = fakeDb((c) => ({ data: eqs(c).id === "k-sat" ? { company_slugs: ["satellites"], owner_user_id: null } : { company_slugs: null, owner_user_id: null } })).db;
+    const deps = { store, analytics: async () => ({ ok: true, status: 200, data: {} }), trendThemes: async () => ({}), apiUrl: "https://x.invalid/functions/v1/api", satelliteReach: satelliteReachOver(keyRows) } as never;
+    const ids = async (reader: any) => {
+      const r = await runTool("socialytics_clients_list", {}, reader, deps, "r");
+      expect(r.ok).toBe(true);
+      return ((r as any).body.data as Array<{ id: string }>).map((c) => c.id);
+    };
+    expect(await ids({ userId: "u", scope: scopeOf(["c-sat"]), keyId: "k-sat" })).toEqual(["c-sat"]);
+    expect(await ids({ userId: "u", scope: scopeAll(), keyId: "k-all" })).toEqual(["c-bader"]);
+  });
+});
