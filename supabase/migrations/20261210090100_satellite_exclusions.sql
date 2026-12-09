@@ -378,7 +378,7 @@ begin
   if not exists (select 1 from clients where id = p_client and archived_at is null) then
     raise exception 'This client is archived, so its calendar is not planned.';
   end if;
-  if exists (select 1 from clients where id = p_client and tl_only and satellite_site_id is null) then
+  if exists (select 1 from clients where id = p_client and tl_only) then
     raise exception 'This company has thought leadership only, so it has no calendar.';
   end if;
 
@@ -429,8 +429,8 @@ end $$;
 revoke all on function public.calendar_request_week(uuid, date, text, uuid) from public, anon, authenticated;
 grant execute on function public.calendar_request_week(uuid, date, text, uuid) to service_role;
 
--- the restore branch now skips a TL-only client. A social client's schedules
--- come back as before.
+-- When an archived client is restored, its report schedules now stay paused if it is TL-only or a Satellite site.
+-- A social client's schedules come back as before.
 create or replace function public.clients_archive_schedules()
 returns trigger
 language plpgsql security definer set search_path = public as $$

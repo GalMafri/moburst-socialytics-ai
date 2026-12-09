@@ -80,17 +80,14 @@ describe(`${FILE}, as text`, () => {
     expect(now.body).toBe(was.body.replace(tl, `${tl} if new.satellite_site_id is not null then return new; end if;`));
   });
 
-  it("allows a Satellite week but queues no voice profile job, and changes nothing else", () => {
+  it("keeps the TL-only refusal as it was, queues no voice profile job for a Satellite client, and changes nothing else", () => {
     const was = earlier(TL_FILE, "calendar_request_week");
     const now = definition(sql, "calendar_request_week");
-    const refusal = "if exists (select 1 from clients where id = p_client and tl_only) then";
     const voice = "if v_voice is null or (current_date >= v_first_monday and v_voice::date < v_first_monday) then";
     expect(now.args).toBe(was.args);
     expect(now.head).toBe(was.head);
-    expect(was.body).toContain(refusal);
     expect(was.body).toContain(voice);
     expect(now.body).toBe(was.body
-      .replace(refusal, "if exists (select 1 from clients where id = p_client and tl_only and satellite_site_id is null) then")
       .replace(voice, "if (v_voice is null or (current_date >= v_first_monday and v_voice::date < v_first_monday)) and not exists (select 1 from clients where id = p_client and satellite_site_id is not null) then"));
     expect(sql).toContain("revoke all on function public.calendar_request_week(uuid, date, text, uuid) from public, anon, authenticated;");
     expect(sql).toContain("grant execute on function public.calendar_request_week(uuid, date, text, uuid) to service_role;");
