@@ -59,9 +59,9 @@ export interface CompetitorPost {
 }
 
 export interface EvidenceItem {
-  /** P = the client's post, C = competitor post, T = competitor topic, N = platform trend, R = report finding, M = a dated moment (moments.ts). */
+  /** P = the client's post, C = competitor post, T = competitor topic, N = platform trend, R = report finding, M = a dated moment (moments.ts), A = one of the Satellite site's own articles (satellite/articles.ts). */
   id: string;
-  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment";
+  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment" | "article";
   text: string;
   platform?: string;
   company?: string;
