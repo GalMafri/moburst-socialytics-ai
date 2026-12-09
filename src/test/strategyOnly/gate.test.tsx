@@ -49,8 +49,8 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const LINE = "Its analytics and monthly social report open once its social accounts are connected in Sprout.";
-const CLIENT_LINE = "Its analytics and monthly social report open once its social accounts are connected.";
+const LINE = "Its monthly social report opens once its social accounts are connected in Sprout.";
+const CLIENT_LINE = "Its monthly social report opens once its social accounts are connected.";
 
 describe("a strategy-only client's page", () => {
   it("shows the one sentence in place of the content, under the page's own title", async () => {
@@ -134,14 +134,17 @@ describe("any other client's page", () => {
 });
 
 describe("which of a client's pages the gate stands in front of (src/App.tsx)", () => {
-  it("is the Analytics and monthly report pages, never the Calendar or the competitive reports (1 Dec 2026)", async () => {
+  it("is the monthly report pages, never Analytics, the Calendar or the competitive reports (1 Dec 2026; Analytics opened 9 Dec 2026)", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const app = readFileSync(join(process.cwd(), "src", "App.tsx"), "utf8");
     const route = (path: string) => app.split("\n").find((l) => l.includes(`<Route path="${path}" `)) ?? "";
     expect(route("calendar")).toContain("element={<ClientCalendar />}");
     expect(route("calendar")).not.toContain("StrategyOnlyGate");
-    for (const path of ["analytics", "reports", "reports/:reportId", "analyze"]) expect(route(path)).toContain("StrategyOnlyGate");
+    for (const path of ["reports", "reports/:reportId", "analyze"]) expect(route(path)).toContain("StrategyOnlyGate");
+    // A client not on Sprout has Analytics from its own public page reads (Lital, 9 Dec 2026).
+    expect(route("analytics")).toContain("<Analytics />");
+    expect(route("analytics")).not.toContain("StrategyOnlyGate");
     for (const path of ["competitive/run", "competitive/reports", "competitive/reports/:reportId"]) {
       expect(route(path)).not.toBe("");
       expect(route(path)).not.toContain("StrategyOnlyGate");

@@ -264,7 +264,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Sprout Social performance for a client over a window (default the last 30 days): totals, the previous window, changes, per profile and top posts. Call socialytics_clients_list first to find the client id.",
+      "description": "Social performance for a client over a window (default the last 30 days): totals, the previous window, changes, per profile and top posts. From Sprout Social when the client is connected there; otherwise from Socialytics' own reads of its public pages (source \"public\": no impressions or link clicks, listed in missing_measures). Call socialytics_clients_list first to find the client id.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -291,7 +291,7 @@
         "key_scope": "read",
         "people": "everyone"
       },
-      "title": "Get a client's Sprout Social performance",
+      "title": "Get a client's social performance",
       "uses": [
         "GET /v1/clients/:id/analytics"
       ]

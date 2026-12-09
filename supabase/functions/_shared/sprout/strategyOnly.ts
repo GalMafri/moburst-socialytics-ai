@@ -4,7 +4,7 @@
 // Sprout. It gets its strategy, its weekly calendar and trends, its designs
 // and videos, and its competitive report and feed like any client (Lital,
 // 1 Dec 2026). What needs Sprout stays closed until an account is connected,
-// and opens by itself the moment one is: its analytics, its monthly social
+// and opens by itself the moment one is (Analytics opened for every client 9 Dec 2026, from its own public page reads): its monthly social
 // report, and sending its posts to Sprout. Nothing is stored for it: the state is read from
 // sprout_profiles every time.
 //
@@ -64,8 +64,8 @@ export function strategyOnlyLead(clientName: string | null | undefined): string 
  * so there are two wordings: the plain one, which every server answer and a
  * client user's screens use, and the staff one, which names Sprout.
  */
-export const STRATEGY_ONLY_OPENS = "Its analytics and monthly social report open once its social accounts are connected.";
-export const STRATEGY_ONLY_OPENS_STAFF = "Its analytics and monthly social report open once its social accounts are connected in Sprout.";
+export const STRATEGY_ONLY_OPENS = "Its monthly social report opens once its social accounts are connected.";
+export const STRATEGY_ONLY_OPENS_STAFF = "Its monthly social report opens once its social accounts are connected in Sprout.";
 
 /** What opens it, for this viewer. */
 export const strategyOnlyOpens = (staff: boolean): string => (staff ? STRATEGY_ONLY_OPENS_STAFF : STRATEGY_ONLY_OPENS);
@@ -76,8 +76,8 @@ export function strategyOnlySentence(clientName: string | null | undefined): str
 }
 
 /** The same in a few words, for a card or a row of a list: plain, and for staff. */
-export const STRATEGY_ONLY_SHORT = "Analytics and the monthly social report open once its social accounts are connected.";
-export const STRATEGY_ONLY_SHORT_STAFF = "Analytics and the monthly social report open once its social accounts are connected in Sprout.";
+export const STRATEGY_ONLY_SHORT = "The monthly social report opens once its social accounts are connected.";
+export const STRATEGY_ONLY_SHORT_STAFF = "The monthly social report opens once its social accounts are connected in Sprout.";
 export const strategyOnlyShort = (staff: boolean): string => (staff ? STRATEGY_ONLY_SHORT_STAFF : STRATEGY_ONLY_SHORT);
 
 /** Why a social report dispatch for such a client ends without running (scheduled_jobs.reason, read by developers). */
