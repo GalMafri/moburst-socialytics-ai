@@ -344,6 +344,14 @@
 
 ## Release (after review, with Lital's go-ahead)
 
-1. Open a PR from `feat/satellite-publisher`; merge when CI passes.
-2. Ask the Lovable agent to apply `20261210090000_satellite_sites.sql` and `20261210090100_satellite_exclusions.sql` and deploy `satellite`, `api`, `run-scheduled-jobs`, `social-read`, `mcp`; set `SATELLITES_API_URL` and `SATELLITES_API_TOKEN` once Asif gives them. Publish the site with `deploy_project`.
-3. Make the Satellites key, link one pilot site with spending on and `posts_per_week` 1, check setup, one plan, its designs and the API answers, then the other four.
+The order matters. The functions and the published site read `clients.satellite_site_id` and `satellite_post_reviews.copy_hash`. Deployed before the migrations, they break every job and every client list.
+
+1. **Before the Satellites key is made:** run `select count(*) from clients where company_slug = 'satellites'` (the Lovable connector's `query_database`). It must be 0: every Satellite client counts as company `satellites` for the key's reach, and a real client already under that slug would be reached by the Satellites key too. Do not make the key until it is 0.
+2. Open a PR from `feat/satellite-publisher`; merge when CI passes. The code syncs into Lovable; nothing is live yet.
+3. **Migrations first.** Ask the Lovable agent (`send_message`) to apply, in this order, `20261210090000_satellite_sites.sql`, `20261210090100_satellite_exclusions.sql` and `20261210090200_satellite_review_copy_hash.sql`. Then confirm the columns exist with `query_database`:
+   `select table_name, column_name from information_schema.columns where table_schema = 'public' and ((table_name = 'clients' and column_name = 'satellite_site_id') or (table_name = 'satellite_post_reviews' and column_name = 'copy_hash') or (table_name = 'satellite_sites' and column_name = 'site_id'));`
+   Expected: 3 rows. Stop here until they are there.
+4. **Then the functions.** Ask the Lovable agent to deploy `satellite`, `api`, `run-scheduled-jobs`, `social-read`, `mcp`, `calendar-posts` and `claude-direct`. These are the functions whose own code, or the shared code they run, changed on this branch (`git diff --stat 2ea4f6e9..HEAD -- supabase/functions`, followed through each function's imports with `deno info`). The other functions that import a changed shared file only take types, a comment, `formatKind` or the `NOT_PAID_SECRETS` list, none of which changed what they do, so they can wait for their next deploy.
+5. **Then the secrets.** Set `SATELLITES_API_URL` and `SATELLITES_API_TOKEN` once Asif gives them.
+6. **Publish the site last** with `deploy_project` (no name), and check the live bundle changed.
+7. Make the Satellites key (tool key, scopes `read` and `run`, company `satellites`). Turn Satellite spending on, link one pilot site with `posts_per_week` 1, and check setup, one plan, its designs and the API answers. Then link the other four.
