@@ -57,7 +57,8 @@ export interface CopyCheck { outside: OutsideSource[]; own: OwnFacts }
 export interface RefusedPost { id?: string; date: string; platform: string; copy: string; why: string; ids: string[]; kind: RefusalKind }
 
 /** What a refusal is about, for the words a person reads (the reason itself names evidence ids, which a person never sees). */
-export type RefusalKind = "borrowed" | "chapters" | "link" | "handle" | "pointer";
+/** article: a Satellite post that does not rest on exactly one of the site's articles, or is not an image or a carousel (weekPlan.ts parseWeekPlan). */
+export type RefusalKind = "borrowed" | "chapters" | "link" | "handle" | "pointer" | "article";
 
 const LINK = /https?:\/\/\S+|(?<![\p{L}\p{N}])www\.\S+/giu;
 const HANDLE = /(?<![\p{L}\p{N}._])@[\p{L}\p{N}_.]+/gu;
@@ -289,9 +290,10 @@ export function foreignHandles(text: string, own: OwnFacts): string[] {
 /**
  * What is wrong with a post's refers_to, or null. Null or absent is fine.
  * One that names what the reader is sent to ("what") has to cite the client's
- * own material that shows it: a P or R id, "notes" for a client that has
- * notes in use, or one of the other parts of its own material the planner
- * was given (own.material: "pillars", "strategy", "voice").
+ * own material that shows it: a P or R id, a Satellite site's own article
+ * (an A id), "notes" for a client that has notes in use, or one of the other
+ * parts of its own material the planner was given (own.material: "pillars",
+ * "strategy", "voice").
  */
 export function refersToProblem(refersTo: unknown, evidence: EvidenceItem[], own: OwnFacts): string | null {
   if (!refersTo || typeof refersTo !== "object") return null;
@@ -300,7 +302,7 @@ export function refersToProblem(refersTo: unknown, evidence: EvidenceItem[], own
   const id = typeof r.evidence_id === "string" ? r.evidence_id.trim() : "";
   if (id.toLowerCase() === "notes" && own.hasNotes) return null;
   if ((own.material ?? []).includes(id.toLowerCase())) return null;
-  if (evidence.some((e) => e.id === id && (e.kind === "own" || e.kind === "report"))) return null;
+  if (evidence.some((e) => e.id === id && (e.kind === "own" || e.kind === "report" || e.kind === "article"))) return null;
   return "points to something the client's evidence does not show";
 }
 

@@ -88,21 +88,32 @@ export function articleEvidence(m: ArticleMaterial[]): EvidenceItem[] {
     date: new Date(article.created_at).toISOString().slice(0, 10),
     metric: "sessions_14d",
     value: article.sessions,
+    articleId: article.article_id,
+    title: article.title,
   }));
 }
 
 /**
- * Ids of the articles the site's posts used in the last 60 days, and of those
- * planned for later dates (a post planned ahead still uses its article).
+ * The articles the site's posts used in the last 60 days, and those planned
+ * for later dates (a post planned ahead still uses its article): their ids,
+ * and their titles once each, for the planner to stay off their subjects.
  */
-export async function usedArticleIds(db: Db, clientId: string, today: string): Promise<Set<number>> {
+export async function usedArticles(db: Db, clientId: string, today: string): Promise<{ ids: Set<number>; titles: string[] }> {
   const since = new Date(dayMs(today) - USED_WINDOW_DAYS * DAY_MS).toISOString().slice(0, 10);
   const { data, error } = await db.from("calendar_posts").select("raw").eq("client_id", clientId).gte("post_date", since);
   if (error) throw new Error(`Could not read the articles already used: ${error.message}`);
   const ids = new Set<number>();
-  for (const row of (data ?? []) as Array<{ raw: { article?: { article_id?: unknown } } | null }>) {
+  const titles = new Set<string>();
+  for (const row of (data ?? []) as Array<{ raw: { article?: { article_id?: unknown; title?: unknown } } | null }>) {
     const id = Number(row.raw?.article?.article_id);
     if (row.raw?.article?.article_id != null && Number.isFinite(id)) ids.add(id);
+    const title = row.raw?.article?.title;
+    if (typeof title === "string" && title.trim()) titles.add(title.trim());
   }
-  return ids;
+  return { ids, titles: [...titles] };
+}
+
+/** Ids of the articles the site's posts used (usedArticles). */
+export async function usedArticleIds(db: Db, clientId: string, today: string): Promise<Set<number>> {
+  return (await usedArticles(db, clientId, today)).ids;
 }

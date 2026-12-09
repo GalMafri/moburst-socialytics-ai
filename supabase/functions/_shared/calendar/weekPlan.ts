@@ -69,6 +69,8 @@ export interface PlannedPost {
   post_key?: string;
   /** A Story: its post's key. */
   story_of?: string;
+  /** A Satellite site's post: the article it is about (calendar_posts.raw). */
+  raw?: { article: { article_id: number; title: string; url: string } };
 }
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -78,7 +80,7 @@ export function weekDates(monday: string): string[] {
   return WEEKDAYS.map((_, i) => new Date(base + i * 86400_000).toISOString().slice(0, 10));
 }
 
-const firstLine = (s: string) => String(s || "").split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 120);
+export const firstLine = (s: string) => String(s || "").split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 120);
 
 /** Said under the client's content strategy in both prompts: where they differ, the week's own rules win. */
 export const STRATEGY_PRECEDENCE = "The posting rhythm, the dates and the evidence rules here win wherever the strategy differs from them.";
@@ -255,6 +257,7 @@ function typeFor(evidence: EvidenceRef[]): Exclude<ReasonType, "test"> {
   if (kind === "moment") return "seasonal";
   if (kind === "competitor" || kind === "topic") return "competitor";
   if (kind === "trend") return "trend";
+  if (kind === "article") return "article";
   return "performance";
 }
 
@@ -262,12 +265,13 @@ function typeFor(evidence: EvidenceRef[]): Exclude<ReasonType, "test"> {
  * A piece of evidence as a post's reason keeps it: the fields a reason is
  * worded from, picked one by one, so what only the planner reads (a trend's
  * lesson, its theme's why and angle, a competitor post's subject) never lands
- * on a post.
+ * on a post. An article is kept by its title, never its body.
  */
 const REF_FIELDS = ["id", "kind", "text", "platform", "company", "format", "date", "link", "metric", "value", "median", "multiple", "sample", "thin", "companies", "theme", "key", "category", "fit"] as const;
 const toRef = (e: EvidenceItem): EvidenceRef => {
   const ref: Record<string, unknown> = {};
   for (const k of REF_FIELDS) if (e[k] !== undefined) ref[k] = e[k];
+  if (e.kind === "article") ref.text = e.title ?? e.text.split("\n")[0].trim();
   return ref as unknown as EvidenceRef;
 };
 
@@ -314,9 +318,13 @@ export interface DroppedPost {
  * visual direction are saved with them written plainly. With `opts.check`,
  * a post whose copy fails a copy check (copyChecks.ts) is refused: listed in
  * `opts.refused` with the reason, never returned, and it takes no slot of its
- * platform. `opts.noTest`: the week has its test already.
+ * platform. `opts.noTest`: the week has its test already. `opts.articles`:
+ * a Satellite site's week (satellite/weekPrompt.ts), where a post that does
+ * not cite exactly one article (an A id), or is not an image or a carousel,
+ * is refused the same way, and each post keeps its article in raw and is
+ * never a test.
  */
-export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "firstDate" | "rhythm" | "evidence" | "existing">, opts: { dropped?: DroppedPost[]; refused?: RefusedPost[]; check?: CopyCheck; names?: ListedName[]; noTest?: boolean } = {}): PlannedPost[] {
+export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "firstDate" | "rhythm" | "evidence" | "existing">, opts: { dropped?: DroppedPost[]; refused?: RefusedPost[]; check?: CopyCheck; names?: ListedName[]; noTest?: boolean; articles?: boolean } = {}): PlannedPost[] {
   const names = opts.names ?? [];
   const data = jsonObject(text);
   const raw = Array.isArray(data?.posts) ? data!.posts as Array<Record<string, unknown>> : [];
@@ -335,6 +343,19 @@ export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "fir
     const platform = str(p.platform, 40);
     const copy = plainStr(p.copy, names);
     if (!dates.has(date) || !platform || !copy) continue;
+    // A Satellite post is about one of the site's articles and is a still: anything else is refused.
+    let article: EvidenceItem | undefined;
+    if (opts.articles) {
+      const ids = Array.isArray(p.evidence_ids) ? p.evidence_ids : [];
+      const only = ids.length === 1 ? byId.get(String(ids[0])) : undefined;
+      const kind = formatKind(str(p.format, 200), platform);
+      const why = only?.kind !== "article" ? "does not cite exactly one of the site's articles" : kind !== "image" && kind !== "carousel" ? "is not an image or a carousel" : "";
+      if (why) {
+        opts.refused?.push({ date, platform, copy: firstLine(copy), why, ids: [], kind: "article" });
+        continue;
+      }
+      article = only;
+    }
     // A seasonal post rests on a moment the client's data checked, or it isn't planned.
     const reasonParts = cited(p, byId);
     if (!reasonParts.moment && str(p.reason_type) === "seasonal") {
@@ -354,7 +375,7 @@ export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "fir
       if ((used.get(key) ?? 0) >= (cap.get(key) ?? 0)) continue;
     }
     used.set(key, (used.get(key) ?? 0) + 1);
-    const test = p.test === true && !testTaken;
+    const test = !opts.articles && p.test === true && !testTaken;
     if (test) testTaken = true;
     const reason = buildReason({ type: typeFor(reasonParts.evidence), evidence: reasonParts.evidence, fit: reasonParts.fit, test });
     out.push({
@@ -371,6 +392,7 @@ export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "fir
       visual_direction: plainStr(p.visual_direction, names, 600) || null,
       reasons: [reason],
       source: "plan",
+      ...(article ? { raw: { article: { article_id: Number(article.articleId), title: article.title ?? "", url: article.link ?? "" } } } : {}),
     });
   }
   return spreadDays(out, c);

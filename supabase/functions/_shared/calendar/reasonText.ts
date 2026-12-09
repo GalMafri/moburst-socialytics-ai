@@ -12,13 +12,14 @@
 
 import { isStoryFormat } from "../design/story.ts";
 
-/** story: a Story the planner added with a feed post; its label says where the week's count of Stories came from. */
-export type ReasonType = "performance" | "competitor" | "trend" | "seasonal" | "test" | "story";
+/** story: a Story the planner added with a feed post; its label says where the week's count of Stories came from. article: a Satellite site's post about one of its own articles. */
+export type ReasonType = "performance" | "competitor" | "trend" | "seasonal" | "test" | "story" | "article";
 
 /** A piece of evidence as a post's reason keeps it (the planner's EvidenceItem). */
 export interface EvidenceRef {
   id: string;
-  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment";
+  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment" | "article";
+  /** An article's text is its title only (weekPlan.ts toRef). */
   text: string;
   platform?: string;
   company?: string;
@@ -126,6 +127,8 @@ export function evidenceSentence(e: EvidenceRef): string {
       if (e.companies === 1) return `${head}. A competitor posted about it`;
       return head;
     }
+    case "article":
+      return `From the article: ${e.text.split("\n")[0].trim()}`;
     default:
       return "";
   }

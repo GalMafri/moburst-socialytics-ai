@@ -14,7 +14,8 @@ export { evidenceSentence };
 /** The evidence a planned post acts on, with its real numbers (supabase/functions/_shared/calendar/reasonText.ts). */
 export interface PostEvidence {
   id: string;
-  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment";
+  /** article: one of a Satellite site's own articles, kept by its title in text and its address in link. */
+  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment" | "article";
   text: string;
   platform?: string;
   company?: string;
