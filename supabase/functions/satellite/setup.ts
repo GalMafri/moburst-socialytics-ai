@@ -44,6 +44,15 @@ const ARCHIVED = "The client is archived.";
 /** The most article images kept as references, and the fewest a setup can design from. */
 const MAX_IMAGES = 8;
 const MIN_IMAGES = 3;
+/** The most articles tried for their image, so a site of articles with no usable image cannot keep the run going. */
+const MAX_TRIED = 3 * MAX_IMAGES;
+/**
+ * How long a running setup counts as alive after its last stage was saved: the worker's lease
+ * (run-scheduled-jobs/worker.ts, LEASE_SECONDS). A run saves its time after each stage, so a run that is still
+ * working stays inside it, and one that was killed falls out of it and is run again.
+ */
+export const ALIVE_MS = 300_000;
+export const BUSY = "Another run is setting this site up.";
 /** How far back the articles are read. */
 const ARTICLE_DAYS = 60;
 /** The most articles the pillars read. */
@@ -141,13 +150,48 @@ async function setStatus(db: Db, clientId: string, fields: Record<string, unknow
   if (error) throw new Error(`Could not save the setup status: ${error.message}`);
 }
 
+/**
+ * The failed status. A write that fails is logged and the job still ends failed: an error here would reach the
+ * worker as a throw, and the worker would queue the job again and pay for the setup a second time.
+ */
+async function markFailed(db: Db, clientId: string, reason: string, now: Date): Promise<JobOutcome> {
+  try {
+    await setStatus(db, clientId, { setup_status: "failed", setup_error: reason, updated_at: now.toISOString() });
+  } catch (e) {
+    console.error(`[satellite] setup of ${clientId} failed (${reason}) and its status could not be saved:`, e instanceof Error ? e.message : String(e));
+  }
+  return { status: "failed", reason };
+}
+
+interface SiteRow { site_id: number; domain: string; setup_status: string | null; setup_error: string | null; setup_at: string | null; updated_at: string | null }
+
+const at = (iso: string | null | undefined): number => (iso ? Date.parse(iso) : NaN);
+
+/**
+ * What an earlier run of this setup says about this one: another run is still working (the job waits, nothing is
+ * spent), or this job already finished (its end is answered again). Null when the setup is to run.
+ */
+function earlierRun(site: SiteRow, job: ScheduledJob, now: Date): JobOutcome | null {
+  if (site.setup_status === "running" && now.getTime() - at(site.updated_at) < ALIVE_MS) {
+    return { status: "queued", reason: BUSY, available_at: new Date(now.getTime() + 2 * 60_000).toISOString(), deferred: true };
+  }
+  const created = at(job.created_at);
+  if (Number.isNaN(created)) return null;
+  if (site.setup_status === "ready" && at(site.setup_at) >= created) return { status: "done", result: { setup_status: "ready", setup_at: site.setup_at, repeated: true } };
+  if (site.setup_status === "failed" && at(site.updated_at) >= created) return { status: "failed", reason: site.setup_error || "The setup failed." };
+  return null;
+}
+
 export async function runSatelliteSetup(db: Db, job: ScheduledJob, deps: SetupDeps = liveSetupDeps(db)): Promise<JobOutcome> {
   // The switch first: while it is off nothing is read and nothing is spent.
   if (!(await spendOn(db))) return { status: "skipped", reason: SPEND_OFF };
   const clientId = job.client_id;
-  const { data: site, error: siteErr } = await db.from("satellite_sites").select("client_id, site_id, domain").eq("client_id", clientId).maybeSingle();
+  const { data: site, error: siteErr } = await db.from("satellite_sites").select("client_id, site_id, domain, setup_status, setup_error, setup_at, updated_at").eq("client_id", clientId).maybeSingle();
   if (siteErr) throw new Error(`Could not read the Satellite site: ${siteErr.message}`);
   if (!site) return { status: "skipped", reason: NOT_SATELLITE };
+  // Before anything is spent: a run that is still working, or a job that already finished, runs nothing.
+  const earlier = earlierRun(site as SiteRow, job, deps.now());
+  if (earlier) return earlier;
   const { data: client, error: clientErr } = await db.from("clients").select(CLIENT_COLUMNS).eq("id", clientId).maybeSingle();
   if (clientErr) throw new Error(`Could not read the client: ${clientErr.message}`);
   if (!client) return { status: "skipped", reason: NOT_SATELLITE };
@@ -155,21 +199,19 @@ export async function runSatelliteSetup(db: Db, job: ScheduledJob, deps: SetupDe
 
   const now = deps.now();
   await setStatus(db, clientId, { setup_status: "running", setup_error: null, updated_at: now.toISOString() });
+  let out: Awaited<ReturnType<typeof setUp>>;
   try {
-    const out = await setUp(db, job, client, site as { site_id: number; domain: string }, deps);
-    if ("few" in out) {
-      await setStatus(db, clientId, { setup_status: "failed", setup_error: FEW_IMAGES, updated_at: deps.now().toISOString() });
-      return { status: "failed", reason: FEW_IMAGES };
+    out = await setUp(db, job, client, site as SiteRow, deps);
+    if (!("few" in out)) {
+      const done = deps.now().toISOString();
+      await setStatus(db, clientId, { setup_status: "ready", setup_error: null, setup_at: done, updated_at: done });
+      return { status: "done", result: out.result };
     }
-    const at = deps.now().toISOString();
-    await setStatus(db, clientId, { setup_status: "ready", setup_error: null, setup_at: at, updated_at: at });
-    return { status: "done", result: out.result };
   } catch (e) {
     // A failed setup ends here with its reason, never retried on its own: a person asks for it again.
-    const reason = e instanceof Error ? e.message : String(e);
-    await setStatus(db, clientId, { setup_status: "failed", setup_error: reason, updated_at: deps.now().toISOString() });
-    return { status: "failed", reason };
+    return markFailed(db, clientId, e instanceof Error ? e.message : String(e), deps.now());
   }
+  return markFailed(db, clientId, FEW_IMAGES, deps.now());
 }
 
 // deno-lint-ignore no-explicit-any
@@ -179,6 +221,8 @@ async function setUp(db: Db, job: ScheduledJob, client: ClientRow, row: { site_i
   const clientId = String(client.id);
   const cost = (feature: string) => costCtx({ clientId, feature, actor: "schedule", executionId: job.id });
   const may = (f: string) => lifecycleMayWrite(client.field_sources, f);
+  // Saved after each stage, so a run that is still working is never taken for one that stopped (earlierRun).
+  const alive = () => setStatus(db, clientId, { updated_at: deps.now().toISOString() });
 
   // 1. The site record.
   const site = await deps.getSite(row.site_id);
@@ -204,13 +248,15 @@ async function setUp(db: Db, job: ScheduledJob, client: ClientRow, row: { site_i
   const brand = brandWrite.written.includes("brand_identity") ? read!.brand_identity : client.brand_identity;
   const logoUrl: string | null = brandWrite.written.includes("logo_url") ? found : (client.logo_url as string | null) || null;
 
-  // 3. The article images, newest first, up to 8.
+  await alive();
+
+  // 3. The article images, newest first, up to 8, from at most 24 articles.
   const since = day(new Date(deps.now().getTime() - ARTICLE_DAYS * DAY));
   const articles = [...await deps.recentArticles(domain, since)].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const images: StoredEntry[] = [];
   const excerpts = new Map<number, string>();
   const media = new Set<number>();
-  for (const a of articles) {
+  for (const a of articles.slice(0, MAX_TRIED)) {
     if (images.length >= MAX_IMAGES) break;
     if (a.wp_post_id == null) continue;
     try {
@@ -236,6 +282,8 @@ async function setUp(db: Db, job: ScheduledJob, client: ClientRow, row: { site_i
   const library = [...images, ...before.filter((e: { path?: unknown }) => !String(e?.path ?? "").startsWith(own))];
   const { error: libErr } = await db.from("clients").update({ harvested_design_references: library, design_refs_harvested_at: deps.now().toISOString() }).eq("id", clientId);
   if (libErr) throw new Error(`Could not save the reference images: ${libErr.message}`);
+
+  await alive();
 
   // 4. Pillars and keywords from the articles, where a person has not set them.
   const keywords = Array.isArray(client.social_keywords) ? client.social_keywords : [];
@@ -266,6 +314,8 @@ async function setUp(db: Db, job: ScheduledJob, client: ClientRow, row: { site_i
       if (!(e instanceof PillarsError && e.code === "no_evidence")) throw e;
     }
   }
+
+  await alive();
 
   // 5. The design settings: the logo file, its default place and the background.
   if (!logoUrl) throw new Error("The site shows no logo to design with.");

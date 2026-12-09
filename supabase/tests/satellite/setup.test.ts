@@ -3,7 +3,8 @@
 // homepage's brand and logo, up to 8 article images as JPEG references, pillars from the articles, the design
 // settings and the learned style. Nothing is read or spent while Satellite spending is off.
 import { describe, expect, it, vi } from "vitest";
-import { FEW_IMAGES, runSatelliteSetup, type SetupDeps } from "../../functions/satellite/setup.ts";
+import { BUSY, FEW_IMAGES, runSatelliteSetup, type SetupDeps } from "../../functions/satellite/setup.ts";
+import { pickBackground } from "../../functions/_shared/lifecycle/designSettings.ts";
 import { SPEND_OFF } from "../../functions/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
@@ -11,7 +12,7 @@ import type { SatelliteArticle } from "../../functions/_shared/satellite/satelli
 
 const CLIENT = "00000000-0000-4000-8000-0000000000aa";
 const NOW = new Date("2026-12-09T08:00:00Z");
-const job = { id: "job-setup-1", kind: "satellite_setup", client_id: CLIENT, attempts: 0, max_attempts: 3 } as unknown as ScheduledJob;
+const job = { id: "job-setup-1", kind: "satellite_setup", client_id: CLIENT, attempts: 0, max_attempts: 3, created_at: "2026-12-09T07:50:00Z" } as unknown as ScheduledJob;
 
 const IDENTITY = { primary_color: "#112233", secondary_color: "#445566", accent_color: "#FFAA00", font_family: "Inter", visual_style: "clean", logo_description: "wordmark", tone_of_voice: "plain and calm", design_elements: "lines", background_style: "white" };
 
@@ -26,6 +27,10 @@ interface World {
   articles?: SatelliteArticle[];
   /** Media ids whose image cannot be read or converted. */
   badImages?: number[];
+  /** The site row's setup state. */
+  site?: Record<string, unknown>;
+  /** The failed status write is refused. */
+  failedWriteRefused?: boolean;
 }
 
 function world(w: World = {}) {
@@ -37,7 +42,11 @@ function world(w: World = {}) {
   };
   const { db, calls } = fakeDb((call: FakeCall) => {
     if (call.table === "app_settings") return { data: w.spend === undefined ? { value: "true" } : { value: w.spend } };
-    if (call.table === "satellite_sites") return { data: { client_id: CLIENT, site_id: 24, domain: "news.example.com" } };
+    if (call.table === "satellite_sites") {
+      const update = op(call, "update")?.[0] as Record<string, unknown> | undefined;
+      if (update?.setup_status === "failed" && w.failedWriteRefused) return { error: { message: "database away" } };
+      return { data: { client_id: CLIENT, site_id: 24, domain: "news.example.com", setup_status: "queued", setup_error: null, setup_at: null, updated_at: "2026-12-09T07:50:00Z", ...w.site } };
+    }
     if (call.table === "clients") return { data: client };
     if (call.table === "rpc:lifecycle_write_client") {
       const fields = (op(call, "rpc")![0] as { p_fields: Record<string, unknown> }).p_fields;
@@ -72,6 +81,8 @@ function world(w: World = {}) {
   return { db, calls, deps, stored, client };
 }
 
+const PAID = (deps: SetupDeps) => [deps.getSite, deps.fetchSiteHtml, deps.researchBrand, deps.recentArticles, deps.storeJpeg, deps.derivePillars, deps.logoPng, deps.learnBrandStyle];
+const ALIVE = { updated_at: NOW.toISOString() };
 const statusWrites = (calls: FakeCall[]) => calls.filter((c) => c.table === "satellite_sites" && op(c, "update")).map((c) => op(c, "update")![0] as Record<string, unknown>);
 const rpcArgs = (calls: FakeCall[], name: string) => calls.filter((c) => c.table === `rpc:${name}`).map((c) => op(c, "rpc")![0] as Record<string, unknown>);
 
@@ -124,9 +135,10 @@ describe("runSatelliteSetup", () => {
     expect(settings.p_reference_paths).toEqual(expect.arrayContaining(stored.map((s) => s.path)));
     expect(settings.p_derived).toMatchObject({ logo_from: "https://news.example.com/logo.png", placement_from: "default" });
 
-    // The status: running, then ready with the time.
+    // The status: running, its time saved after the brand, the images and the pillars, then ready with the time.
     expect(statusWrites(calls)).toEqual([
       { setup_status: "running", setup_error: null, updated_at: NOW.toISOString() },
+      ALIVE, ALIVE, ALIVE,
       { setup_status: "ready", setup_error: null, setup_at: NOW.toISOString(), updated_at: NOW.toISOString() },
     ]);
   });
@@ -170,7 +182,7 @@ describe("runSatelliteSetup", () => {
   });
 
   it("keeps a tone a person set", async () => {
-    const own = { ...IDENTITY, tone_of_voice: "warm and personal", primary_color: "#000000" };
+    const own = { ...IDENTITY, tone_of_voice: "warm and personal", primary_color: "#2E7D32", secondary_color: "#F4E9D8", accent_color: "#C0392B" };
     const { db, calls, deps } = world({ client: { brand_identity: own, field_sources: { brand_identity: { by: "person" }, content_pillars: { by: "person" } }, content_pillars: [{ name: "Ours", description: "x" }] } });
     expect((await runSatelliteSetup(db, job, deps)).status).toBe("done");
     // The model is not asked for a brand a person set; the logo comes from the page itself.
@@ -179,8 +191,56 @@ describe("runSatelliteSetup", () => {
     expect(writes.some((f) => "brand_identity" in f)).toBe(false);
     expect(writes.some((f) => "content_pillars" in f)).toBe(false);
     expect(writes[0]).toMatchObject({ logo_url: "https://news.example.com/logo.png" });
-    // The person's colors choose the background.
+    // The person's colors choose the background, not the ones the site would have given.
     const [settings] = rpcArgs(calls, "lifecycle_write_design_settings");
-    expect(settings.p_derived).toMatchObject({ background_from: expect.any(String) });
+    const ink: Array<[number, number, number]> = [[17, 34, 51]];
+    const theirs = pickBackground([own.primary_color, own.secondary_color, own.accent_color], ink);
+    const site = pickBackground([IDENTITY.primary_color, IDENTITY.secondary_color, IDENTITY.accent_color], ink);
+    expect(theirs.hex).not.toBe(site.hex);
+    expect(settings.p_background).toBe(theirs.hex);
+    expect(settings.p_derived).toMatchObject({ background_from: theirs.from });
+  });
+
+  it("waits, spending nothing, while another run is setting the site up", async () => {
+    const { db, calls, deps } = world({ site: { setup_status: "running", updated_at: "2026-12-09T07:57:00Z" } });
+    expect(await runSatelliteSetup(db, job, deps)).toEqual({ status: "queued", reason: BUSY, available_at: "2026-12-09T08:02:00.000Z", deferred: true });
+    for (const fn of PAID(deps)) expect(fn).not.toHaveBeenCalled();
+    expect(statusWrites(calls)).toEqual([]);
+  });
+
+  it("answers done, spending nothing, when this job already finished", async () => {
+    const { db, calls, deps } = world({ site: { setup_status: "ready", setup_at: "2026-12-09T07:55:00Z", updated_at: "2026-12-09T07:55:00Z" } });
+    expect(await runSatelliteSetup(db, job, deps)).toEqual({ status: "done", result: { setup_status: "ready", setup_at: "2026-12-09T07:55:00Z", repeated: true } });
+    for (const fn of PAID(deps)) expect(fn).not.toHaveBeenCalled();
+    expect(statusWrites(calls)).toEqual([]);
+    const failed = world({ site: { setup_status: "failed", setup_error: "The site's logo is a kind the designs cannot use.", updated_at: "2026-12-09T07:58:00Z" } });
+    expect(await runSatelliteSetup(failed.db, job, failed.deps)).toEqual({ status: "failed", reason: "The site's logo is a kind the designs cannot use." });
+    for (const fn of PAID(failed.deps)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("runs again after a setup that finished before this job was queued, or a run that stopped", async () => {
+    const earlier = world({ site: { setup_status: "ready", setup_at: "2026-12-01T07:00:00Z", updated_at: "2026-12-01T07:00:00Z" } });
+    expect((await runSatelliteSetup(earlier.db, job, earlier.deps)).status).toBe("done");
+    expect(earlier.deps.getSite).toHaveBeenCalled();
+    // Running, but its last stage was saved more than 300 seconds ago: that run stopped.
+    const stale = world({ site: { setup_status: "running", updated_at: "2026-12-09T07:54:59Z" } });
+    expect((await runSatelliteSetup(stale.db, job, stale.deps)).status).toBe("done");
+    expect(stale.deps.getSite).toHaveBeenCalled();
+  });
+
+  it("tries at most 24 articles for their images", async () => {
+    const articles = Array.from({ length: 40 }, (_, i) => article(i + 1, "2026-12-01"));
+    const { db, deps } = world({ articles, badImages: articles.map((a) => 1100 + a.article_id) });
+    expect(await runSatelliteSetup(db, job, deps)).toEqual({ status: "failed", reason: FEW_IMAGES });
+    expect(deps.readWpPost).toHaveBeenCalledTimes(24);
+  });
+
+  it("still ends failed when the failed status cannot be saved", async () => {
+    const { db, deps } = world({ failedWriteRefused: true });
+    deps.getSite = vi.fn(async () => null);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await runSatelliteSetup(db, job, deps)).toEqual({ status: "failed", reason: "Satellites does not know site 24." });
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("could not be saved"), "Could not save the setup status: database away");
+    error.mockRestore();
   });
 });
