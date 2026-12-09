@@ -1,7 +1,6 @@
-// supabase/functions/satellite/spend.ts
+// supabase/functions/_shared/satellite/spend.ts
 //
-// Kept in this function's folder while only it reads the switch (packaging.test.ts); it moves to _shared/satellite
-// when the public API's Satellite routes read it too.
+// Read by the satellite function and by the public API's Satellite routes.
 //
 // The switch that keeps every paid Satellite call off until a person turns it on (app_settings
 // satellite_spend_approved, 'false' at first), and the caps on what a Satellite site may ask for (app_settings

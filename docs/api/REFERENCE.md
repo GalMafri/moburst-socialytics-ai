@@ -2,7 +2,7 @@
 
 <!-- Generated from the route table by `npm run api:gen`. Do not edit by hand: change the routes and regenerate. -->
 
-Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.
+Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), the Satellite publisher's routes for the Satellites key (/v1/satellite: link sites, their settings and brand), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.
 
 Version 1. The live copy of this document is `GET /v1/openapi.json` on the deployed API.
 
@@ -390,6 +390,62 @@ Returns: [ReportList](#reportlist)
 One social report with its analysis, calendar, performance, trends and the industry trends stored for its period. Scope: `read`.
 
 Returns: [Report](#report)
+
+### Satellite
+
+#### `DELETE /v1/satellite/sites/{site_id}`
+
+Unlink a Satellite site (its client is archived; linking it again picks its history back up). Scope: `run`.
+
+Returns: [Empty](#empty)
+
+#### `GET /v1/satellite/sites`
+
+List the linked Satellite sites with their status and settings. Scope: `read`.
+
+Returns: [SatelliteSiteList](#satellitesitelist)
+
+#### `GET /v1/satellite/sites/{site_id}`
+
+One linked Satellite site. Scope: `read`.
+
+Returns: [SatelliteSite](#satellitesite)
+
+#### `GET /v1/satellite/sites/{site_id}/brand`
+
+A Satellite site's logo, colors, font, tone, pillars and reference images. Scope: `read`.
+
+Returns: [SatelliteBrand](#satellitebrand)
+
+#### `PATCH /v1/satellite/sites/{site_id}`
+
+Change a Satellite site's settings, or pause it. Scope: `run`.
+
+Body: [UpdateSatelliteSiteInput](#updatesatellitesiteinput)
+
+Returns: [SatelliteSite](#satellitesite)
+
+#### `PATCH /v1/satellite/sites/{site_id}/brand`
+
+Correct a Satellite site's tone, pillars or colors (a later brand setup keeps the correction). Scope: `run`.
+
+Body: [UpdateSatelliteBrandInput](#updatesatellitebrandinput)
+
+Returns: [SatelliteBrand](#satellitebrand)
+
+#### `POST /v1/satellite/sites`
+
+Link a Satellite site and start its brand setup (409 spend_off while Satellite spending is off). Scope: `run`.
+
+Body: [LinkSatelliteSiteInput](#linksatellitesiteinput)
+
+Returns: [SatelliteSite](#satellitesite)
+
+#### `POST /v1/satellite/sites/{site_id}/setup`
+
+Run a Satellite site's brand setup again (409 spend_off while Satellite spending is off). Scope: `run`.
+
+Returns: [SatelliteSite](#satellitesite)
 
 ### Schedules
 
@@ -1632,6 +1688,17 @@ Returns: [Status](#status)
 | `api` |  |  |
 | `app` |  |  |
 
+### LinkSatelliteSiteInput
+
+| Field | Required | Values |
+|---|---|---|
+| `callback_url` |  |  |
+| `platforms` | yes | `Facebook`, `Instagram`, `X`, `LinkedIn`, `Threads`, `Pinterest` |
+| `posts_per_week` |  |  |
+| `review_required` |  |  |
+| `site_id` | yes |  |
+| `timezone` |  |  |
+
 ### MediaJobList
 
 | Field | Required | Values |
@@ -2051,6 +2118,99 @@ Returns: [Status](#status)
 | `post_key` |  |  |
 | `saved` |  |  |
 
+### SatelliteBrand
+
+| Field | Required | Values |
+|---|---|---|
+| `data` | yes |  |
+| `data.colors` |  |  |
+| `data.colors.accent` |  |  |
+| `data.colors.primary` |  |  |
+| `data.colors.secondary` |  |  |
+| `data.font` |  |  |
+| `data.logo_url` |  |  |
+| `data.pillars` |  |  |
+| `data.pillars[].description` |  |  |
+| `data.pillars[].name` |  |  |
+| `data.reference_images` |  |  |
+| `data.tone_of_voice` |  |  |
+
+### SatelliteBrandObject
+
+| Field | Required | Values |
+|---|---|---|
+| `colors` |  |  |
+| `colors.accent` |  |  |
+| `colors.primary` |  |  |
+| `colors.secondary` |  |  |
+| `font` |  |  |
+| `logo_url` |  |  |
+| `pillars` |  |  |
+| `pillars[].description` |  |  |
+| `pillars[].name` |  |  |
+| `reference_images` |  |  |
+| `tone_of_voice` |  |  |
+
+### SatelliteSite
+
+| Field | Required | Values |
+|---|---|---|
+| `data` | yes |  |
+| `data.callback_url` |  |  |
+| `data.client_id` | yes |  |
+| `data.domain` | yes |  |
+| `data.language` |  |  |
+| `data.last_week` | yes |  |
+| `data.linked_at` | yes |  |
+| `data.name` | yes |  |
+| `data.platforms` | yes |  |
+| `data.posts_per_week` | yes |  |
+| `data.review_required` | yes |  |
+| `data.setup_error` |  |  |
+| `data.site_id` | yes |  |
+| `data.status` | yes | `setting_up`, `ready`, `needs_attention`, `paused` |
+| `data.timezone` |  |  |
+
+### SatelliteSiteList
+
+| Field | Required | Values |
+|---|---|---|
+| `data` | yes |  |
+| `data[].callback_url` |  |  |
+| `data[].client_id` | yes |  |
+| `data[].domain` | yes |  |
+| `data[].language` |  |  |
+| `data[].last_week` | yes |  |
+| `data[].linked_at` | yes |  |
+| `data[].name` | yes |  |
+| `data[].platforms` | yes |  |
+| `data[].posts_per_week` | yes |  |
+| `data[].review_required` | yes |  |
+| `data[].setup_error` |  |  |
+| `data[].site_id` | yes |  |
+| `data[].status` | yes | `setting_up`, `ready`, `needs_attention`, `paused` |
+| `data[].timezone` |  |  |
+| `next_cursor` | yes |  |
+
+### SatelliteSiteObject
+
+| Field | Required | Values |
+|---|---|---|
+| `callback_url` |  |  |
+| `client_id` | yes |  |
+| `domain` | yes |  |
+| `language` |  |  |
+| `last_week` | yes |  |
+| `linked_at` | yes |  |
+| `name` | yes |  |
+| `platforms` | yes |  |
+| `posts_per_week` | yes |  |
+| `review_required` | yes |  |
+| `setup_error` |  |  |
+| `site_id` | yes |  |
+| `status` | yes | `setting_up`, `ready`, `needs_attention`, `paused` |
+| `timezone` |  |  |
+
 ### ScheduledPostList
 
 | Field | Required | Values |
@@ -2194,6 +2354,30 @@ Returns: [Status](#status)
 | `findings[].severity` |  |  |
 | `time` |  |  |
 | `tool` |  |  |
+
+### UpdateSatelliteBrandInput
+
+| Field | Required | Values |
+|---|---|---|
+| `colors` |  |  |
+| `colors.accent` |  |  |
+| `colors.primary` |  |  |
+| `colors.secondary` |  |  |
+| `pillars` |  |  |
+| `pillars[].description` |  |  |
+| `pillars[].name` | yes |  |
+| `tone_of_voice` |  |  |
+
+### UpdateSatelliteSiteInput
+
+| Field | Required | Values |
+|---|---|---|
+| `callback_url` |  |  |
+| `paused` |  |  |
+| `platforms` |  | `Facebook`, `Instagram`, `X`, `LinkedIn`, `Threads`, `Pinterest` |
+| `posts_per_week` |  |  |
+| `review_required` |  |  |
+| `timezone` |  |  |
 
 ### WeekPlanned
 

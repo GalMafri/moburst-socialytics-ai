@@ -1,8 +1,8 @@
 // @vitest-environment node
 // The switch that keeps Satellite spend off until a person approves it, and the caps on how much a person may ask for.
 import { describe, expect, it } from "vitest";
-import { capsInput, capsOf, DEFAULT_CAPS, setSpend, SPEND_OFF, spendOn, spendState } from "../../functions/satellite/spend.ts";
-import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
+import { capsInput, capsOf, DEFAULT_CAPS, setSpend, SPEND_OFF, spendOn, spendState } from "../../../functions/_shared/satellite/spend.ts";
+import { eqs, fakeDb, op, type FakeCall } from "../../support/dbFake";
 
 const settings = (rows: Record<string, string | undefined>) => (call: FakeCall) => {
   if (call.table === "app_settings" && op(call, "select")) return { data: rows[String(eqs(call).key)] === undefined ? null : { value: rows[String(eqs(call).key)] } };

@@ -30,6 +30,10 @@ import { runChecks } from "../_shared/cost/audit.ts";
 import { socialyticsCheckDeps } from "../_shared/paid/checks.ts";
 import { makeActionRunStore } from "../_shared/socialytics-api/action-runs-store.ts";
 import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
+import { makeSatelliteStore } from "../_shared/socialytics-api/satellite-store.ts";
+import { getSite } from "../_shared/satellite/satellitesApi.ts";
+import { capsOf, spendOn } from "../_shared/satellite/spend.ts";
+import type { SatelliteRouteDeps } from "./routes-satellite.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -63,6 +67,24 @@ const sessions = makeSessionChecks({
 });
 
 const ctx = makeDemoCtx(db, env);
+const actions = makeActionDeps(db, env);
+
+// The Satellite routes (routes-satellite.ts). A job kind with one open job per client (scheduled_jobs_one_open_satellite_setup)
+// refuses a second with a unique violation: that one is already queued. dedupe_key is unique over every row, so each job has its own.
+const satellite: SatelliteRouteDeps = {
+  store: makeSatelliteStore(db),
+  satellites: { getSite: (siteId) => getSite(siteId) },
+  spendOn: () => spendOn(db),
+  caps: () => capsOf(db),
+  queueJob: async (kind, clientId, payload) => {
+    const { error } = await db.from("scheduled_jobs").insert({ kind, client_id: clientId, dedupe_key: `${kind}:${clientId}:${crypto.randomUUID()}`, available_at: new Date().toISOString(), payload });
+    if (!error) return true;
+    if (error.code === "23505") return false;
+    throw new Error(`Could not queue the ${kind} job: ${error.message}`);
+  },
+  call: actions.call,
+  actingUser: actions.actingUser,
+};
 const routeDeps: Omit<AllDeps, "sessionToken"> = {
   store, health,
   analytics: async (clientId, start, end) => {
@@ -72,8 +94,9 @@ const routeDeps: Omit<AllDeps, "sessionToken"> = {
   jobs, kickWorker: async () => { await callFunction("api/internal/worker", { kick: true }, env); }, discard: (job) => discardJob(job, { db, call: (name, body, actAs) => callFunction(name, body, { ...env, actAs }) }),
   capacity: 3, stepNames: DEMO_STEPS.map((s) => s.name), keys, serverUrl, costs: costStore(db), costCheck: { run: (opts) => runChecks(opts, socialyticsCheckDeps(db)) }, refresh: (job) => refreshOutputs(job, ctx),
   satelliteReach: satelliteReachOver(db),
-  actions: makeActionDeps(db, env),
+  actions,
   actionRuns: makeActionRunStore(db),
+  satellite,
   extraRoutes: [workerRoute({ jobs, ctx, steps: DEMO_STEPS })],
   verifyStaffSession: sessions.staff,
   companySlugs: async () => {

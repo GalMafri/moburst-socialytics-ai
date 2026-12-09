@@ -12,7 +12,7 @@ import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
-import { capsInput, setSpend, spendState } from "./spend.ts";
+import { capsInput, setSpend, spendState } from "../_shared/satellite/spend.ts";
 import { runSatelliteSetup } from "./setup.ts";
 import { runSatellitePack } from "./pack.ts";
 

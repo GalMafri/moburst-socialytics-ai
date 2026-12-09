@@ -3,7 +3,7 @@
 // reaches the Satellite routes, posts listed with a status worked out from their design, request, review and
 // result, and the review and unlink writes.
 import { describe, expect, it } from "vitest";
-import { CANDIDATE_BATCH, CANDIDATE_LIMIT, makeSatelliteStore } from "../../../functions/_shared/socialytics-api/satellite-store";
+import { CANDIDATE_BATCH, CANDIDATE_LIMIT, LAST_WEEK_ROWS, makeSatelliteStore } from "../../../functions/_shared/socialytics-api/satellite-store";
 import { copyHash } from "../../../functions/_shared/satellite/status";
 import type { AuthContext } from "../../../functions/_shared/api/router";
 import { decodeCursor } from "../../../functions/_shared/api/cursor";
@@ -239,5 +239,52 @@ describe("writes", () => {
     expect(op(writes[0], "update")).toEqual([{ archived_at: NOW.toISOString() }]);
     expect(eqs(writes[0])).toEqual({ id: CLIENT });
     expect(op(writes[0], "is")).toEqual(["archived_at", null]);
+  });
+});
+
+describe("what the site routes read and write", () => {
+  it("reads every site's newest week plan in one bounded query", async () => {
+    const other = "00000000-0000-4000-8000-0000000000bb";
+    const { db, calls } = fakeDb((call: FakeCall): FakeAnswer => ({
+      data: call.table !== "calendar_plans" ? null : [
+        { client_id: CLIENT, week_start: "2026-12-14", status: "queued" },
+        { client_id: other, week_start: "2026-12-07", status: "failed" },
+        { client_id: CLIENT, week_start: "2026-12-07", status: "ready" },
+      ],
+    }));
+    const weeks = await store(db).lastWeeks([CLIENT, other]);
+    expect([...weeks]).toEqual([[CLIENT, { week_start: "2026-12-14", status: "queued" }], [other, { week_start: "2026-12-07", status: "failed" }]]);
+    expect(calls).toHaveLength(1);
+    expect(op(calls[0], "in")).toEqual(["client_id", [CLIENT, other]]);
+    expect(op(calls[0], "gte")).toEqual(["week_start", "2026-09-16"]);
+    expect(op(calls[0], "order")).toEqual(["week_start", { ascending: false }]);
+    expect(op(calls[0], "limit")).toEqual([2 * LAST_WEEK_ROWS]);
+    expect(await store(db).lastWeeks([])).toEqual(new Map());
+    expect(calls).toHaveLength(1);
+  });
+
+  it("marks a site's setup queued, leaving a running one as it is", async () => {
+    const { db, calls } = fakeDb(() => ({ data: null }));
+    await store(db).setupQueued(CLIENT);
+    expect(op(calls[0], "update")).toEqual([{ setup_status: "queued", setup_error: null, updated_at: NOW.toISOString() }]);
+    expect(eqs(calls[0])).toEqual({ client_id: CLIENT });
+    expect(op(calls[0], "in")).toEqual(["setup_status", ["ready", "failed"]]);
+  });
+
+  it("writes a brand correction as one the setup never overwrites, with where it came from", async () => {
+    const { db, calls } = fakeDb((call: FakeCall): FakeAnswer => {
+      if (call.table === "satellite_sites") return { data: site };
+      if (call.table === "clients") return { data: { logo_url: null, brand_identity: { primary_color: "#111111", tone_of_voice: "Old" }, content_pillars: [], field_sources: {}, harvested_design_references: [] } };
+      if (call.table === "rpc:lifecycle_write_client") return { data: { written: ["brand_identity", "content_pillars"], skipped: [] } };
+      return { data: null };
+    });
+    const out = await store(db).updateBrand(24, { tone_of_voice: "New", pillars: [{ name: "Benefits", description: null }] });
+    expect(out).toMatchObject({ brand: { brand_identity: { primary_color: "#111111" } } });
+    const rpc = calls.find((c) => c.table === "rpc:lifecycle_write_client")!;
+    expect(op(rpc, "rpc")).toEqual([{
+      p_client: CLIENT, p_by: "portal",
+      p_fields: { brand_identity: { primary_color: "#111111", tone_of_voice: "New" }, content_pillars: [{ name: "Benefits", description: null }], _from: { brand_identity: "satellites_api", content_pillars: "satellites_api" } },
+    }]);
+    expect(await store(fakeDb(() => ({ data: null })).db).updateBrand(99, { tone_of_voice: "New" })).toBeNull();
   });
 });

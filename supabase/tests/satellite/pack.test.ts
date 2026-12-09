@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isVideoPost, NOT_SET_UP, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
 import { designKind } from "../../functions/design-request/design/weekRules.ts";
 import { copyHash } from "../../functions/_shared/satellite/status.ts";
-import { SPEND_OFF } from "../../functions/satellite/spend.ts";
+import { SPEND_OFF } from "../../functions/_shared/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 

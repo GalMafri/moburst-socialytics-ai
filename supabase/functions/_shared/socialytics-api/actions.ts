@@ -145,7 +145,7 @@ export function failed(r: CallResult, what: string): ApiError {
   return new ApiError(502, "upstream_failed", `${what} failed; try again in a few minutes`);
 }
 
-const NO_ACTOR = "This key has no Socialytics user to act for. Ask an admin for a key made from a signed-in session.";
+export const NO_ACTOR = "This key has no Socialytics user to act for. Ask an admin for a key made from a signed-in session.";
 
 type Kind = "social" | "competitive";
 

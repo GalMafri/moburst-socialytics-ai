@@ -21,12 +21,22 @@ import { encodeCursor, type Cursor } from "../api/cursor.ts";
 import type { AuthContext } from "../api/router.ts";
 import { satelliteReachOver } from "../satellite/scope.ts";
 import { copyHash, readPostFacts, satellitePostStatus, type ResultRow, type ReviewRow, type SatellitePostStatus, type SelectedDesign } from "../satellite/status.ts";
+import { setBy, writeClientFields, type LifecycleField } from "../lifecycle/fields.ts";
 import { isId, type Page } from "./store.ts";
 
 /** Candidate posts read per query while filtering by status. */
 export const CANDIDATE_BATCH = 500;
 /** The most candidate posts one page looks at while filtering by status; past it the page ends with a cursor to go on. */
 export const CANDIDATE_LIMIT = 2_000;
+/** How far back a site's last week is looked for, and the most plans read per site (12 weeks back, up to 4 ahead, and room). */
+export const LAST_WEEK_DAYS = 84;
+export const LAST_WEEK_ROWS = 20;
+/** The most reference images a brand read lists, and how long their addresses work. */
+const MAX_REFERENCE_IMAGES = 12;
+const REFERENCE_URL_SECONDS = 3600;
+const REFERENCES = "design-references";
+/** Where a brand correction through the API came from (clients.field_sources[field].from). */
+export const BRAND_SOURCE = "satellites_api";
 
 export interface SatelliteSiteRow {
   client_id: string; site_id: number; domain: string; platforms: string[]; posts_per_week: number; review_required: boolean; paused: boolean;
@@ -63,6 +73,18 @@ export interface SatelliteSitePatch {
   /** Written to clients.timezone. */
   timezone?: string;
 }
+/** The newest calendar week plan of a site's client: its Monday and its status as stored (failed included). */
+export interface SatelliteLastWeek { week_start: string; status: string }
+/** A site's brand as the client holds it; reference_images are addresses that work for an hour. */
+export interface SatelliteBrandRow { logo_url: string | null; brand_identity: Record<string, unknown> | null; content_pillars: unknown; reference_images: string[] }
+export interface SatelliteBrandChange {
+  tone_of_voice?: string;
+  colors?: { primary?: string; secondary?: string; accent?: string };
+  pillars?: Array<{ name: string; description: string | null }>;
+}
+/** The brand after the correction, or the fields a person set and so were kept (nothing was written). */
+export type SatelliteBrandWrite = { brand: SatelliteBrandRow } | { kept: LifecycleField[] };
+
 export interface SatelliteResultInput { status: "posted" | "failed" | "skipped"; post_url?: string | null; posted_at?: string | null; error?: string | null }
 
 /** A write the database refused, with its Postgres code (23505: the site or the brand already has a client). */
@@ -84,6 +106,14 @@ export interface SatelliteStore {
   updateSite(siteId: number, patch: SatelliteSitePatch): Promise<SatelliteSiteRow | null>;
   /** Archives the site's client; false when the site is not linked. */
   unlinkSite(siteId: number): Promise<boolean>;
+  /** Each client's newest week plan of the last LAST_WEEK_DAYS (or ahead), in one query; a client with none is left out. */
+  lastWeeks(clientIds: string[]): Promise<Map<string, SatelliteLastWeek>>;
+  /** After a setup job was queued: the site shows its setup queued, unless a run is already working on it. */
+  setupQueued(clientId: string): Promise<void>;
+  /** Null when the site is not linked. */
+  brand(siteId: number): Promise<SatelliteBrandRow | null>;
+  /** Null when the site is not linked. */
+  updateBrand(siteId: number, change: SatelliteBrandChange): Promise<SatelliteBrandWrite | null>;
   posts(f: SatellitePostFilters, page: Page): Promise<SatellitePostPage>;
   post(id: string): Promise<SatellitePostRow | null>;
   /** Records the decision on the post's current design and copy; null when it is not a linked site's post. */
@@ -133,6 +163,25 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
   async function siteOfClient(clientId: string): Promise<SatelliteSiteRow | null> {
     const s = await one<SiteRead>(linkedSites().eq("client_id", clientId).maybeSingle(), "the Satellite site");
     return s ? siteOut(s) : null;
+  }
+
+  async function brand(siteId: number): Promise<SatelliteBrandRow | null> {
+    const s = await site(siteId);
+    if (!s) return null;
+    const c = await one<{ logo_url: string | null; brand_identity: Record<string, unknown> | null; content_pillars: unknown; harvested_design_references: unknown }>(
+      db.from("clients").select("logo_url, brand_identity, content_pillars, harvested_design_references").eq("id", s.client_id).maybeSingle(), "the site's brand");
+    if (!c) return null;
+    // The images the setup kept as references (Task 7 writes them kept), newest first as stored.
+    const paths = (Array.isArray(c.harvested_design_references) ? c.harvested_design_references : [])
+      .filter((e): e is { path: string } => !!e && typeof e === "object" && (e as { kept?: unknown }).kept === true && typeof (e as { path?: unknown }).path === "string")
+      .map((e) => e.path).slice(0, MAX_REFERENCE_IMAGES);
+    let reference_images: string[] = [];
+    if (paths.length) {
+      const { data, error } = await db.storage.from(REFERENCES).createSignedUrls(paths, REFERENCE_URL_SECONDS);
+      if (error) throw new Error(`Could not sign the reference images: ${error.message}`);
+      reference_images = ((data ?? []) as Array<{ signedUrl?: string | null; error?: string | null }>).flatMap((u) => (u.signedUrl && !u.error ? [u.signedUrl] : []));
+    }
+    return { logo_url: c.logo_url, brand_identity: c.brand_identity, content_pillars: c.content_pillars, reference_images };
   }
 
   /** The posts with their facts and status, each by its site. */
@@ -225,6 +274,47 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
       if (!s) return false;
       await write(db.from("clients").update({ archived_at: now().toISOString() }).eq("id", s.client_id).is("archived_at", null), "the site's client");
       return true;
+    },
+
+    async lastWeeks(clientIds) {
+      const out = new Map<string, SatelliteLastWeek>();
+      if (!clientIds.length) return out;
+      const since = new Date(now().getTime() - LAST_WEEK_DAYS * 86_400_000).toISOString().slice(0, 10);
+      const plans = await rows<SatelliteLastWeek & { client_id: string }>(
+        db.from("calendar_plans").select("client_id, week_start, status").in("client_id", clientIds).gte("week_start", since)
+          .order("week_start", { ascending: false }).limit(clientIds.length * LAST_WEEK_ROWS), "the sites' week plans");
+      for (const p of plans) if (!out.has(p.client_id)) out.set(p.client_id, { week_start: p.week_start, status: p.status });
+      return out;
+    },
+
+    async setupQueued(clientId) {
+      await write(db.from("satellite_sites").update({ setup_status: "queued", setup_error: null, updated_at: now().toISOString() }).eq("client_id", clientId).in("setup_status", ["ready", "failed"]), "the setup status");
+    },
+
+    brand,
+
+    async updateBrand(siteId, change) {
+      const s = await site(siteId);
+      if (!s) return null;
+      const c = await one<{ brand_identity: Record<string, unknown> | null; content_pillars: unknown; field_sources: unknown }>(
+        db.from("clients").select("brand_identity, content_pillars, field_sources").eq("id", s.client_id).maybeSingle(), "the site's brand");
+      if (!c) return null;
+      const fields: Partial<Record<LifecycleField, unknown>> = {};
+      if (change.tone_of_voice !== undefined || change.colors) {
+        const identity: Record<string, unknown> = { ...(c.brand_identity ?? {}) };
+        if (change.tone_of_voice !== undefined) identity.tone_of_voice = change.tone_of_voice;
+        if (change.colors?.primary !== undefined) identity.primary_color = change.colors.primary;
+        if (change.colors?.secondary !== undefined) identity.secondary_color = change.colors.secondary;
+        if (change.colors?.accent !== undefined) identity.accent_color = change.colors.accent;
+        fields.brand_identity = identity;
+      }
+      if (change.pillars) fields.content_pillars = change.pillars;
+      const names = Object.keys(fields) as LifecycleField[];
+      const kept = names.filter((f) => setBy(c.field_sources, f) === "person");
+      if (kept.length) return { kept };
+      const done = await writeClientFields(db, s.client_id, fields, "portal", Object.fromEntries(names.map((f) => [f, BRAND_SOURCE])));
+      if (done.skipped.length) return { kept: done.skipped as LifecycleField[] };
+      return { brand: (await brand(siteId))! };
     },
 
     async posts(f, page) {

@@ -8,6 +8,7 @@ import { shownWarnings } from "../reports/shownWarnings.ts";
 import { reportCompanyNames, shownCompetitive, shownSocial, type ShownInsightsRow } from "../reports/shownFields.ts";
 import { FINISHED_TREND_WEEKS } from "../trends/reportWeeks.ts";
 import { designWaitingFor, designWaitingLine, type DesignStepRow, type DesignWaitingFor } from "../design/setup.ts";
+import type { SatelliteBrandRow, SatelliteLastWeek, SatelliteSiteRow } from "./satellite-store.ts";
 declare const Deno: { env: { get(k: string): string | undefined } } | undefined;
 /**
  * The host the API puts in `links.app`. gOS users reach the tool through its branded
@@ -353,5 +354,41 @@ export function analyticsOut(body: Record<string, unknown>): Record<string, unkn
     profiles: Array.isArray(profiles) ? profiles.map((p) => ({ name: str(obj(p).name), network: str(obj(p).network) })) : [],
     by_profile: Array.isArray(by_profile) ? by_profile.map((p) => omitDeep(obj(p), INTERNAL_KEYS)) : [],
     top_posts: Array.isArray(top_posts) ? top_posts.map((p) => omitDeep(obj(p), INTERNAL_KEYS)) : [],
+  };
+}
+
+// ── Satellite sites (/v1/satellite/*) ──
+export type SatelliteSiteStatus = "setting_up" | "ready" | "needs_attention" | "paused";
+export interface SatelliteSiteOut {
+  site_id: number; client_id: string; domain: string; name: string; language: string | null; status: SatelliteSiteStatus; setup_error: string | null;
+  platforms: string[]; posts_per_week: number; review_required: boolean; timezone: string | null; callback_url: string | null; linked_at: string;
+  last_week: SatelliteLastWeek | null;
+}
+export interface SatelliteBrandOut {
+  logo_url: string | null; colors: { primary: string | null; secondary: string | null; accent: string | null }; font: string | null; tone_of_voice: string | null;
+  pillars: Array<{ name: string; description: string | null }>; reference_images: string[];
+}
+
+/** paused when the site is paused; else its setup: setting_up while queued or running, needs_attention when it failed, ready when done. */
+export function satelliteSiteStatus(row: Pick<SatelliteSiteRow, "paused" | "setup_status">): SatelliteSiteStatus {
+  if (row.paused) return "paused";
+  if (row.setup_status === "failed") return "needs_attention";
+  if (row.setup_status === "ready") return "ready";
+  return "setting_up";
+}
+
+export function satelliteSiteOut(row: SatelliteSiteRow, lastWeek: SatelliteLastWeek | null): SatelliteSiteOut {
+  return {
+    site_id: row.site_id, client_id: row.client_id, domain: row.domain, name: row.client.name, language: row.client.language, status: satelliteSiteStatus(row),
+    setup_error: row.setup_status === "failed" ? row.setup_error : null, platforms: row.platforms, posts_per_week: row.posts_per_week, review_required: row.review_required,
+    timezone: row.client.timezone, callback_url: row.callback_url, linked_at: row.linked_at, last_week: lastWeek ? { week_start: lastWeek.week_start, status: lastWeek.status } : null,
+  };
+}
+
+export function satelliteBrandOut(b: SatelliteBrandRow): SatelliteBrandOut {
+  const id = obj(b.brand_identity);
+  return {
+    logo_url: str(b.logo_url), colors: { primary: str(id.primary_color), secondary: str(id.secondary_color), accent: str(id.accent_color) }, font: str(id.font_family),
+    tone_of_voice: str(id.tone_of_voice), pillars: pillarsOut(b.content_pillars), reference_images: b.reference_images,
   };
 }

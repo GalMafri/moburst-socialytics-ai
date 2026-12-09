@@ -23,7 +23,7 @@ import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { deliverOnce } from "../_shared/api/callback.ts";
 import { formatKind } from "../_shared/calendar/reasonText.ts";
 import { copyHash, OPEN_REQUEST, readPostFacts, satellitePostStatus } from "../_shared/satellite/status.ts";
-import { SPEND_OFF, spendOn } from "./spend.ts";
+import { SPEND_OFF, spendOn } from "../_shared/satellite/spend.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;

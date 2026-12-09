@@ -2791,6 +2791,56 @@
         },
         "type": "object"
       },
+      "LinkSatelliteSiteInput": {
+        "properties": {
+          "callback_url": {
+            "description": "An https:// address Socialytics posts week.ready to, signed with this key's hash.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platforms": {
+            "description": "The platforms the site posts to. Within the caps a Socialytics admin sets (satellite caps: sites linked, platforms per site, posts per week).",
+            "items": {
+              "enum": [
+                "Facebook",
+                "Instagram",
+                "X",
+                "LinkedIn",
+                "Threads",
+                "Pinterest"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "posts_per_week": {
+            "description": "Posts per week, from 1 to the cap. Default: 3, or the cap when it is lower.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review_required": {
+            "description": "Whether each post waits for an approval before it is ready. Default: true.",
+            "type": "boolean"
+          },
+          "site_id": {
+            "description": "The site's id in Satellites. Socialytics reads its domain, name and language from Satellites.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "timezone": {
+            "description": "The IANA time zone the site posts in. Default: America/New_York.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id",
+          "platforms"
+        ],
+        "type": "object"
+      },
       "Links": {
         "properties": {
           "api": {
@@ -3844,6 +3894,226 @@
         },
         "type": "object"
       },
+      "SatelliteBrand": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SatelliteBrandObject"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "SatelliteBrandObject": {
+        "properties": {
+          "colors": {
+            "properties": {
+              "accent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "primary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "secondary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "font": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pillars": {
+            "items": {
+              "properties": {
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "reference_images": {
+            "description": "The article images the designs build on. Each address works for an hour.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tone_of_voice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SatelliteSite": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SatelliteSiteObject"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "SatelliteSiteList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SatelliteSiteObject"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "SatelliteSiteObject": {
+        "properties": {
+          "callback_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_id": {
+            "description": "The Socialytics client made for the site.",
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_week": {
+            "description": "The newest week plan of the last 12 weeks or ahead; null when there is none.",
+            "oneOf": [
+              {
+                "properties": {
+                  "status": {
+                    "description": "queued, planning, ready, failed, expired or canceled, as the week plan holds it.",
+                    "type": "string"
+                  },
+                  "week_start": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "week_start",
+                  "status"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "posts_per_week": {
+            "type": "integer"
+          },
+          "review_required": {
+            "type": "boolean"
+          },
+          "setup_error": {
+            "description": "Why the last brand setup failed; null unless status is needs_attention (or the site is paused after a failed setup).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_id": {
+            "description": "The site's id in Satellites.",
+            "type": "integer"
+          },
+          "status": {
+            "description": "paused: the site is paused. Otherwise its brand setup: setting_up while it is queued or running, needs_attention when it failed (setup_error says why), ready when it is done.",
+            "enum": [
+              "setting_up",
+              "ready",
+              "needs_attention",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "site_id",
+          "client_id",
+          "domain",
+          "name",
+          "status",
+          "platforms",
+          "posts_per_week",
+          "review_required",
+          "linked_at",
+          "last_week"
+        ],
+        "type": "object"
+      },
       "ScheduleList": {
         "properties": {
           "data": {
@@ -4166,6 +4436,101 @@
         },
         "type": "object"
       },
+      "UpdateSatelliteBrandInput": {
+        "properties": {
+          "colors": {
+            "properties": {
+              "accent": {
+                "type": "string"
+              },
+              "primary": {
+                "description": "A hex color such as #1A2B3C.",
+                "type": "string"
+              },
+              "secondary": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "pillars": {
+            "description": "Replaces the pillars.",
+            "items": {
+              "properties": {
+                "description": {
+                  "maxLength": 300,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "tone_of_voice": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSatelliteSiteInput": {
+        "properties": {
+          "callback_url": {
+            "description": "An https:// address, or null to stop the callbacks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused": {
+            "description": "A paused site gets no new weeks until it is resumed.",
+            "type": "boolean"
+          },
+          "platforms": {
+            "description": "Within the caps a Socialytics admin sets (satellite caps: sites linked, platforms per site, posts per week).",
+            "items": {
+              "enum": [
+                "Facebook",
+                "Instagram",
+                "X",
+                "LinkedIn",
+                "Threads",
+                "Pinterest"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "posts_per_week": {
+            "description": "From 1 to the cap.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review_required": {
+            "type": "boolean"
+          },
+          "timezone": {
+            "description": "An IANA time zone.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "WeekPlanned": {
         "properties": {
           "data": {
@@ -4232,7 +4597,7 @@
     }
   },
   "info": {
-    "description": "Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.",
+    "description": "Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), the Satellite publisher's routes for the Satellites key (/v1/satellite: link sites, their settings and brand), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.",
     "title": "Socialytics API",
     "version": "1"
   },
@@ -6684,6 +7049,378 @@
           "Reports"
         ],
         "x-scope": "read"
+      }
+    },
+    "/v1/satellite/sites": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSiteList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List the linked Satellite sites with their status and settings",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "post": {
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkSatelliteSiteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Link a Satellite site and start its brand setup (409 spend_off while Satellite spending is off)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Unlink a Satellite site (its client is archived; linking it again picks its history back up)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "One linked Satellite site",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSatelliteSiteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Change a Satellite site's settings, or pause it",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}/brand": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteBrand"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "A Satellite site's logo, colors, font, tone, pillars and reference images",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSatelliteBrandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteBrand"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Correct a Satellite site's tone, pillars or colors (a later brand setup keeps the correction)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}/setup": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Run a Satellite site's brand setup again (409 spend_off while Satellite spending is off)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
       }
     },
     "/v1/scheduled-posts": {

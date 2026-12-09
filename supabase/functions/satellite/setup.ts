@@ -32,7 +32,7 @@ import { KIT_JPEG_QUALITY, PICTURE_MAX_INPUT_BYTES } from "../_shared/picture/co
 import { fetchPublic } from "../_shared/net/safeUrl.ts";
 import { getSite, recentArticles, type SatelliteArticle, type SatelliteSite } from "../_shared/satellite/satellitesApi.ts";
 import { featuredImageUrl, readWpPost, type WpArticle } from "../_shared/satellite/wordpress.ts";
-import { SPEND_OFF, spendOn } from "./spend.ts";
+import { SPEND_OFF, spendOn } from "../_shared/satellite/spend.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;

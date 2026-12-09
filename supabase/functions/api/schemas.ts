@@ -5,6 +5,7 @@
  */
 import { SCOPES } from "../_shared/api/router.ts";
 import { COST_SCHEMAS } from "../_shared/cost/routes.ts";
+import { DEFAULT_TIMEZONE, SATELLITE_PLATFORMS } from "../_shared/satellite/constants.ts";
 type S = Record<string, unknown>;
 const str = { type: ["string", "null"] };
 const num = { type: ["number", "null"] };
@@ -155,6 +156,40 @@ const FeedRefreshed = obj({
 const PlanWeekInput = obj({ week: { type: "string", format: "date", description: "Optional: the Monday of the week to plan, up to four weeks ahead. Default: the earliest week without a plan." }, idempotency_key: idem });
 const WeekPlanned = obj({ client_id: { type: "string" }, week: str, plan: { oneOf: [obj({ id: { type: "string" }, week_start: str, status: str }), { type: "null" }] } });
 
+// ── Satellite sites (routes-satellite.ts) ──
+const platformList = (description: string) => ({ type: "array", items: { type: "string", enum: [...SATELLITE_PLATFORMS] }, minItems: 1, description });
+const SatelliteSite = obj({
+  site_id: { type: "integer", description: "The site's id in Satellites." }, client_id: { type: "string", description: "The Socialytics client made for the site." },
+  domain: { type: "string" }, name: { type: "string" }, language: str,
+  status: { type: "string", enum: ["setting_up", "ready", "needs_attention", "paused"], description: "paused: the site is paused. Otherwise its brand setup: setting_up while it is queued or running, needs_attention when it failed (setup_error says why), ready when it is done." },
+  setup_error: { ...str, description: "Why the last brand setup failed; null unless status is needs_attention (or the site is paused after a failed setup)." },
+  platforms: arr({ type: "string" }), posts_per_week: { type: "integer" }, review_required: bool, timezone: str, callback_url: str, linked_at: { type: "string", format: "date-time" },
+  last_week: { oneOf: [obj({ week_start: { type: "string", format: "date" }, status: { type: "string", description: "queued, planning, ready, failed, expired or canceled, as the week plan holds it." } }, ["week_start", "status"]), { type: "null" }], description: "The newest week plan of the last 12 weeks or ahead; null when there is none." },
+}, ["site_id", "client_id", "domain", "name", "status", "platforms", "posts_per_week", "review_required", "linked_at", "last_week"]);
+const satelliteCaps = "Within the caps a Socialytics admin sets (satellite caps: sites linked, platforms per site, posts per week).";
+const LinkSatelliteSiteInput = obj({
+  site_id: { type: "integer", minimum: 1, description: "The site's id in Satellites. Socialytics reads its domain, name and language from Satellites." },
+  platforms: platformList(`The platforms the site posts to. ${satelliteCaps}`),
+  posts_per_week: { type: "integer", minimum: 1, description: "Posts per week, from 1 to the cap. Default: 3, or the cap when it is lower." },
+  review_required: { type: "boolean", description: "Whether each post waits for an approval before it is ready. Default: true." },
+  timezone: { type: "string", description: `The IANA time zone the site posts in. Default: ${DEFAULT_TIMEZONE}.` },
+  callback_url: { type: ["string", "null"], description: "An https:// address Socialytics posts week.ready to, signed with this key's hash." },
+}, ["site_id", "platforms"]);
+const UpdateSatelliteSiteInput = obj({
+  platforms: platformList(satelliteCaps), posts_per_week: { type: "integer", minimum: 1, description: "From 1 to the cap." }, review_required: { type: "boolean" },
+  paused: { type: "boolean", description: "A paused site gets no new weeks until it is resumed." }, timezone: { type: "string", description: "An IANA time zone." },
+  callback_url: { type: ["string", "null"], description: "An https:// address, or null to stop the callbacks." },
+});
+const SatelliteBrand = obj({
+  logo_url: str, colors: obj({ primary: str, secondary: str, accent: str }), font: str, tone_of_voice: str,
+  pillars: arr(obj({ name: { type: "string" }, description: str })), reference_images: { ...arr({ type: "string" }), description: "The article images the designs build on. Each address works for an hour." },
+});
+const UpdateSatelliteBrandInput = obj({
+  tone_of_voice: { type: "string", minLength: 1, maxLength: 300 },
+  colors: obj({ primary: { type: "string", description: "A hex color such as #1A2B3C." }, secondary: { type: "string" }, accent: { type: "string" } }),
+  pillars: { type: "array", minItems: 1, maxItems: 8, items: obj({ name: { type: "string", minLength: 1, maxLength: 80 }, description: { type: ["string", "null"], maxLength: 300 } }, ["name"]), description: "Replaces the pillars." },
+});
+
 export const SCHEMAS: Record<string, S> = {
   // The cost routes' schemas, shared with every Moburst tool.
   ...(COST_SCHEMAS as Record<string, S>),
@@ -184,4 +219,6 @@ export const SCHEMAS: Record<string, S> = {
   IdentifyCompetitorsInput, CompetitorProposalObject: CompetitorProposal, CompetitorProposal: one("CompetitorProposalObject"),
   RefreshFeedInput, FeedRefreshedObject: FeedRefreshed, FeedRefreshed: one("FeedRefreshedObject"),
   PlanWeekInput, WeekPlannedObject: WeekPlanned, WeekPlanned: one("WeekPlannedObject"),
+  SatelliteSiteObject: SatelliteSite, SatelliteSite: one("SatelliteSiteObject"), SatelliteSiteList: list("SatelliteSiteObject"), LinkSatelliteSiteInput, UpdateSatelliteSiteInput,
+  SatelliteBrandObject: SatelliteBrand, SatelliteBrand: one("SatelliteBrandObject"), UpdateSatelliteBrandInput,
 };

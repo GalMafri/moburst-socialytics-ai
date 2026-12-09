@@ -5,7 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { BUSY, FEW_IMAGES, runSatelliteSetup, type SetupDeps } from "../../functions/satellite/setup.ts";
 import { pickBackground } from "../../functions/_shared/lifecycle/designSettings.ts";
-import { SPEND_OFF } from "../../functions/satellite/spend.ts";
+import { SPEND_OFF } from "../../functions/_shared/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { SatelliteArticle } from "../../functions/_shared/satellite/satellitesApi.ts";
