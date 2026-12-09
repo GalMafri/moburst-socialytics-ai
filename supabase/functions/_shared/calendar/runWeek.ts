@@ -671,9 +671,10 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     if (plan.status === "canceled") return STOPPED;
     if (plan.status === "ready") {
       // A Satellite week's pack is queued again (once per plan, by its key), so a run that could not queue it is made good here.
+      // A client that cannot be read leaves the week done, as it always was: the next run of the week tries the pack again.
       const { data: owner, error: ownerError } = await admin.from("clients").select("satellite_site_id").eq("id", job.client_id).maybeSingle();
-      if (ownerError) throw new Error(`Could not read the client: ${ownerError.message}`);
-      if (owner?.satellite_site_id != null) {
+      if (ownerError) console.warn("[calendar] could not read whether the client is a Satellite site:", ownerError.message);
+      else if (owner?.satellite_site_id != null) {
         const packError = await queueSatellitePack(admin, job.client_id, plan.id, now);
         if (packError) return retryLater(job, packError, now);
       }

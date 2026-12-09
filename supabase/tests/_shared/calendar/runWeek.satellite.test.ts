@@ -40,7 +40,7 @@ const article = (id: number, day: string) => ({
   created_at: `${day}T10:00:00Z`, published_at: `${day}T11:00:00Z`, wp_post_id: id * 10,
 });
 
-/** The stand-in for the service client of runWeek.test.ts: each table answers with its rows, and every write is recorded. `fail` makes a "table:op" write answer an error. */
+/** The stand-in for the service client of runWeek.test.ts: each table answers with its rows, and every write is recorded. `fail` makes a "table:op" write, or a "table:select" read, answer an error. */
 function fakeDb(tables: Record<string, unknown[]>, fail: Record<string, { message: string; code?: string }> = {}) {
   const writes: Array<{ table: string; op: string; value: unknown; options?: unknown }> = [];
   const db = {
@@ -50,12 +50,13 @@ function fakeDb(tables: Record<string, unknown[]>, fail: Record<string, { messag
       let rows = tables[table] ?? [];
       // deno-lint-ignore no-explicit-any
       const q: any = {};
-      for (const name of ["select", "neq", "in", "gte", "lte", "lt", "order", "limit", "not", "or", "range", "contains"]) q[name] = () => q;
+      let error: { message: string; code?: string } | null = null;
+      for (const name of ["neq", "in", "gte", "lte", "lt", "order", "limit", "not", "or", "range", "contains"]) q[name] = () => q;
+      q.select = () => { error ??= fail[`${table}:select`] ?? null; return q; };
       q.eq = (column: string, value: unknown) => { rows = rows.filter((r) => !(column in (r as Record<string, unknown>)) || (r as Record<string, unknown>)[column] === value); return q; };
       q.is = (column: string, value: unknown) => { if (value === null) rows = rows.filter((r) => (r as Record<string, unknown>)[column] == null); return q; };
-      let error: { message: string; code?: string } | null = null;
       for (const op of ["update", "insert", "upsert", "delete"]) q[op] = (value: unknown, options?: unknown) => { writes.push({ table, op, value, options }); error = fail[`${table}:${op}`] ?? null; return q; };
-      q.maybeSingle = async () => ({ data: rows[0] ?? null, error: null });
+      q.maybeSingle = async () => ({ data: error ? null : rows[0] ?? null, error });
       q.single = q.maybeSingle;
       q.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error, count: rows.length }).then(ok, bad);
       return q;
@@ -194,6 +195,11 @@ describe("runWeekPlan for a Satellite site", () => {
     expect(await runWeekPlan(again, job(), NOW)).toEqual({ status: "done", result: { plan_id: "plan-s", already: true } });
     expect(again.writes.filter((w) => w.table === "scheduled_jobs").map((w) => w.value)).toEqual([expect.objectContaining({ kind: "satellite_pack", dedupe_key: "satellite_pack:plan-s" })]);
     expect(m.anthropic).not.toHaveBeenCalled();
+
+    // A ready week whose client cannot be read stays done, as it always was, and queues nothing.
+    const unread = fakeDb({ calendar_plans: [{ ...plan, status: "ready" }], clients: [CLIENT] }, { "clients:select": { message: "db down" } });
+    expect(await runWeekPlan(unread, job(), NOW)).toEqual({ status: "done", result: { plan_id: "plan-s", already: true } });
+    expect(unread.writes).toEqual([]);
 
     // Another client's ready week queues nothing.
     const social = fakeDb({ calendar_plans: [{ ...plan, status: "ready" }], clients: [{ ...CLIENT, satellite_site_id: null }] });
