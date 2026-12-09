@@ -95,7 +95,7 @@ export function headline(text: string): string {
  */
 export function clientFit(fit: string | undefined): string | undefined {
   const first = String(fit ?? "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0]?.trim() ?? "";
-  if (!first || /\b[PCTNRMO]\d{1,2}\b/.test(first) || first.length > 180) return undefined;
+  if (!first || /\b[PCTNRMOA]\d{1,2}\b/.test(first) || first.length > 180) return undefined;
   return first;
 }
 
@@ -156,6 +156,12 @@ function atSentenceEnd(text: string, max: number): string {
   return `${head.slice(0, Math.max(head.lastIndexOf(" "), 1)).replace(/[\s,;:.]+$/, "")}.`;
 }
 
+/** A sentence ended once: a full stop added unless it already ends in one, a question mark or an exclamation mark. */
+const ended = (s: string) => {
+  const text = s.replace(/[.\s]+$/, "");
+  return /[?!]$/.test(text) ? text : `${text}.`;
+};
+
 /**
  * A reason in words: the evidence with its real numbers (or the moment), then
  * why it fits. A test's reason does not say so: its chip does.
@@ -166,9 +172,8 @@ export function reasonLabel(parts: ReasonParts): string {
   const base = (first && evidenceSentence(first)) || parts.moment?.trim() || (parts.type === "seasonal" ? "A dated moment this week" : "Planned from your content pillars");
   const fit = clientFit(parts.fit);
   return atSentenceEnd([
-    base.replace(/[.\s]+$/, ""),
-    ".",
-    fit ? ` ${fit.replace(/[.\s]+$/, "")}.` : "",
+    ended(base),
+    fit ? ` ${ended(fit)}` : "",
     evidence.some((e) => e.thin) ? " Early signal." : "",
   ].join(""), REASON_MAX);
 }

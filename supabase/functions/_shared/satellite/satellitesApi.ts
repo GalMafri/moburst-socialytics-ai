@@ -13,8 +13,9 @@ export interface SatelliteArticle {
 
 export const SATELLITES_AUTH = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+/** status: the HTTP status the API answered with, for a refused request. */
 export class SatellitesError extends Error {
-  constructor(public code: "not_configured" | "unreachable" | "refused", message: string) {
+  constructor(public code: "not_configured" | "unreachable" | "refused", message: string, public status?: number) {
     super(message);
     this.name = "SatellitesError";
   }
@@ -38,12 +39,12 @@ async function getPage(path: string, params: Record<string, string | number>, f:
   }
   if (!res.ok) {
     await res.body?.cancel();
-    throw new SatellitesError("refused", `The Satellites API refused the request (status ${res.status}).`);
+    throw new SatellitesError("refused", `The Satellites API refused the request (status ${res.status}).`, res.status);
   }
   try {
     return (await res.json()) as Envelope;
   } catch {
-    throw new SatellitesError("refused", `The Satellites API answered with something unreadable (status ${res.status}).`);
+    throw new SatellitesError("refused", `The Satellites API answered with something unreadable (status ${res.status}).`, res.status);
   }
 }
 

@@ -52,7 +52,7 @@ import { HASHTAG_PLATFORMS, type HashtagPlatform } from "../trends/types.ts";
 import { strategyPlatforms, strategyPromptBlock } from "../strategy/prompt.ts";
 import { readShownInsights, reportCompanyNames, shownSocial } from "../reports/shownFields.ts";
 import { plainNames, storedNames, type ListedName } from "../text/displayName.ts";
-import { NO_ARTICLES_REASON, satelliteGather } from "../satellite/gather.ts";
+import { articleHosts, NO_ARTICLES_REASON, NO_PLATFORMS_REASON, satelliteGather } from "../satellite/gather.ts";
 import { satelliteWeekPrompt } from "../satellite/weekPrompt.ts";
 import { SatellitesError } from "../satellite/satellitesApi.ts";
 
@@ -669,7 +669,16 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     if (planError) throw new Error(`Could not read the plan: ${planError.message}`);
     if (!plan) return { status: "skipped", reason: "The plan this job was for no longer exists." };
     if (plan.status === "canceled") return STOPPED;
-    if (plan.status === "ready") return { status: "done", result: { plan_id: plan.id, already: true } };
+    if (plan.status === "ready") {
+      // A Satellite week's pack is queued again (once per plan, by its key), so a run that could not queue it is made good here.
+      const { data: owner, error: ownerError } = await admin.from("clients").select("satellite_site_id").eq("id", job.client_id).maybeSingle();
+      if (ownerError) throw new Error(`Could not read the client: ${ownerError.message}`);
+      if (owner?.satellite_site_id != null) {
+        const packError = await queueSatellitePack(admin, job.client_id, plan.id, now);
+        if (packError) return retryLater(job, packError, now);
+      }
+      return { status: "done", result: { plan_id: plan.id, already: true } };
+    }
     if (plan.status === "expired") return { status: "skipped", reason: "The week is over." };
     planId = plan.id;
 
@@ -719,8 +728,9 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     if (written) {
       const rules = (plan.evidence as { rules?: unknown } | null)?.rules ? {} : { evidence: { ...((plan.evidence as Record<string, unknown> | null) ?? {}), rules: COPY_RULE } };
       if (!(await markReady(rules))) return STOPPED;
-      const packNote = satellite ? await queueSatellitePack(admin, client.id, plan.id, now) : null;
-      return { status: "done", ...(packNote ? { reason: packNote } : {}), result: { plan_id: plan.id, posts: written, finished: true } };
+      const packError = satellite ? await queueSatellitePack(admin, client.id, plan.id, now) : null;
+      if (packError) return retryLater(job, packError, now);
+      return { status: "done", result: { plan_id: plan.id, posts: written, finished: true } };
     }
     const { data: started, error: startError } = await admin.from("calendar_plans").update({ status: "planning", error: null, updated_at: now.toISOString() })
       .eq("id", plan.id).neq("status", "canceled").select("id");
@@ -731,15 +741,21 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     const closeWeek = (reason: string) => must(admin.from("calendar_plans").update({ status: "failed", error: reason, claimed_at: null, updated_at: now.toISOString() }).eq("id", plan.id).neq("status", "canceled"), "Could not close the week");
     let gathered: Gathered;
     if (satellite) {
-      // The Satellites API not set, not answering or refusing closes the week with its own words, so the problem shows.
+      // The Satellites API not set, or refusing the request (a 4xx), closes the week with its own words, so the problem
+      // shows. Not answering, or failing on its side (a 5xx), is tried again later like any other error.
       try {
         gathered = await satelliteGather(admin, client, now, { week });
       } catch (e) {
-        if (!(e instanceof SatellitesError)) throw e;
+        const closes = e instanceof SatellitesError && (e.code === "not_configured" || (e.code === "refused" && e.status !== undefined && e.status >= 400 && e.status < 500));
+        if (!closes) throw e;
         await closeWeek(e.message);
         return { status: "failed", reason: e.message };
       }
-      // No article to post about: the week closes with no model call.
+      // No platform to post on, or no article to post about: the week closes with no model call.
+      if (!gathered.rhythm.length) {
+        await closeWeek(NO_PLATFORMS_REASON);
+        return { status: "skipped", reason: NO_PLATFORMS_REASON };
+      }
       if (!gathered.evidence.length) {
         await closeWeek(NO_ARTICLES_REASON);
         return { status: "skipped", reason: NO_ARTICLES_REASON };
@@ -805,7 +821,10 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     // Display names the client's Sprout account lists with decorations are written plainly in what is saved.
     const { names } = await accountsFacts(admin, client.id);
     // Every post is checked before it is saved: against the outside posts of the week, and against what is the client's own.
-    const check: CopyCheck = { outside: gathered.outside, own: ownFacts(client, gathered, voice, { handles: await ownHandles(admin, client.id) }, { pillars: ctx.pillars.length > 0, strategy: !!ctx.strategy }) };
+    const own = ownFacts(client, gathered, voice, { handles: await ownHandles(admin, client.id) }, { pillars: ctx.pillars.length > 0, strategy: !!ctx.strategy });
+    // A Satellite site's article links are its own, whatever its website field says.
+    if (satellite) own.hosts = [...new Set([...own.hosts, ...articleHosts(items)])];
+    const check: CopyCheck = { outside: gathered.outside, own };
     const tokens = { input: 0, output: 0 };
     /** One model call and what its reply came to: the posts that passed, the seasonal posts dropped and the posts the checks refused. */
     const ask = async (context: typeof ctx, noTest = false) => {
@@ -855,8 +874,9 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     // Checked again right before writing: a run that outlived its claim may have written them meanwhile.
     if (await writtenSoFar()) {
       if (!(await markReady(finishing))) return STOPPED;
-      const packNote = satellite ? await queueSatellitePack(admin, client.id, plan.id, now) : null;
-      return { status: "done", ...(packNote ? { reason: packNote } : {}), result: { plan_id: plan.id, finished: true } };
+      const packError = satellite ? await queueSatellitePack(admin, client.id, plan.id, now) : null;
+      if (packError) return retryLater(job, packError, now);
+      return { status: "done", result: { plan_id: plan.id, finished: true } };
     }
     // The week's Stories are added in code, with no model call: the client's own rate, or one with each Instagram post (storyPlan).
     // A plan stopped after the check above takes none of them (calendar_posts_plan_open).
@@ -867,8 +887,9 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     await must(admin.from("calendar_plans").update({ ...finishing, updated_at: new Date().toISOString() }).eq("id", plan.id).neq("status", "canceled"), "Could not keep the week's evidence");
     await must(admin.from("calendar_posts").insert(rows), "Could not add the week's posts");
     if (!(await markReady(finishing))) return STOPPED;
-    const packNote = satellite ? await queueSatellitePack(admin, client.id, plan.id, now) : null;
-    return { status: "done", ...(packNote ? { reason: packNote } : {}), result: { plan_id: plan.id, posts: rows.length, input_tokens: tokens.input, output_tokens: tokens.output } };
+    const packError = satellite ? await queueSatellitePack(admin, client.id, plan.id, now) : null;
+    if (packError) return retryLater(job, packError, now);
+    return { status: "done", result: { plan_id: plan.id, posts: rows.length, input_tokens: tokens.input, output_tokens: tokens.output } };
   } catch (e) {
     // A plan a person stopped stays stopped, whatever went wrong after the stop.
     if (planId && (await planStopped(admin, planId).catch(() => false))) return STOPPED;
@@ -892,15 +913,15 @@ async function queueVoiceRebuild(admin: Db, clientId: string, now: Date): Promis
 
 /**
  * A Satellite site's ready week gets its designs made (the satellite_pack
- * job), once per plan: a pack already queued for it is left as it is. A
- * queue that does not take it is said on the job's outcome, as the week is
- * ready either way.
+ * job), once per plan: a pack already queued for it is left as it is. Null
+ * once queued; otherwise the reason, and the job is tried again (the plan
+ * stays ready, and the run that finds it ready queues the pack).
  */
 async function queueSatellitePack(admin: Db, clientId: string, planId: string, now: Date): Promise<string | null> {
   const { error } = await admin.from("scheduled_jobs").upsert({
     kind: "satellite_pack", client_id: clientId, payload: { plan_id: planId }, dedupe_key: `satellite_pack:${planId}`, priority: 30, available_at: now.toISOString(),
   }, { onConflict: "dedupe_key", ignoreDuplicates: true });
-  if (!error) return null;
+  if (!error || error.code === "23505") return null;
   console.warn("[calendar] could not queue the Satellite pack:", error.message);
   return `The week is ready, but its designs could not be queued: ${error.message}`;
 }

@@ -65,6 +65,15 @@ describe("satelliteGather", () => {
     const { db: admin } = db({ domain: "news.example.com", platforms: ["Instagram"], posts_per_week: 3 });
     const g = await satelliteGather(admin, CLIENT, NOW, { week: "2026-12-14" }, deps({ recentArticles: vi.fn(async () => []) }));
     expect(g.evidence).toEqual([]);
+    expect(g.rhythm.map((r) => [r.platform, r.perWeek])).toEqual([["Instagram", 0]]);
+  });
+
+  it("reads no article for a site with no platforms", async () => {
+    const { db: admin } = db({ domain: "news.example.com", platforms: [], posts_per_week: 3 });
+    const d = deps();
+    const g = await satelliteGather(admin, CLIENT, NOW, { week: "2026-12-14" }, d);
     expect(g.rhythm).toEqual([]);
+    expect(g.evidence).toEqual([]);
+    expect(d.recentArticles).not.toHaveBeenCalled();
   });
 });

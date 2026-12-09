@@ -8,7 +8,7 @@
 // planner, which closes the week with their message.
 
 import type { Gathered } from "../calendar/runWeek.ts";
-import type { RhythmLine } from "../calendar/evidence.ts";
+import type { EvidenceItem, RhythmLine } from "../calendar/evidence.ts";
 import { articleEvidence, articleMaterial, pickArticles, usedArticles } from "./articles.ts";
 import { recentArticles, sessionsByPath, type SatelliteArticle } from "./satellitesApi.ts";
 import { featuredImageUrl, readWpPost, type WpArticle } from "./wordpress.ts";
@@ -18,6 +18,9 @@ type Db = any;
 
 /** What the plan says when the site has no article to post about. */
 export const NO_ARTICLES_REASON = "No new articles to post about this week.";
+
+/** What the plan says when the site has no platform to post on. */
+export const NO_PLATFORMS_REASON = "This site has no platforms to post on yet.";
 
 /** Articles published in this many days can be posted about. */
 const ARTICLE_DAYS = 30;
@@ -52,7 +55,8 @@ const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00
  * spread the way the planner spreads any week (weekPlan.ts spreadDays).
  * `avoid` holds the titles of the articles posted about in the last 60 days.
  * Nothing social is read: every other part is empty. No article read leaves
- * the evidence and the rhythm empty.
+ * the evidence empty and each platform at 0 posts; a site with no platform
+ * reads no article and has no rhythm line.
  */
 export async function satelliteGather(admin: Db, client: Record<string, any>, now: Date, opts: { week: string }, deps: GatherDeps = LIVE): Promise<Gathered> {
   const { data: site, error } = await admin.from("satellite_sites").select("domain, platforms, posts_per_week").eq("client_id", client.id).maybeSingle();
@@ -60,6 +64,8 @@ export async function satelliteGather(admin: Db, client: Record<string, any>, no
   if (!site) throw new Error("The Satellite site's settings are missing.");
   const domain = String(site.domain);
   const perWeek = Number(site.posts_per_week ?? DEFAULT_POSTS_PER_WEEK);
+  const platforms: string[] = (Array.isArray(site.platforms) ? site.platforms : []).map(String).filter(Boolean);
+  if (!platforms.length) return gathered([], [], []);
   const today = now.toISOString().slice(0, 10);
   const [articles, sessions, used] = await Promise.all([
     deps.recentArticles(domain, addDays(today, -ARTICLE_DAYS)),
@@ -69,15 +75,19 @@ export async function satelliteGather(admin: Db, client: Record<string, any>, no
   const picked = pickArticles(articles, sessions, used.ids, perWeek + SPARE_ARTICLES, today);
   const material = await articleMaterial(domain, picked, perWeek, deps);
   const count = material.length;
-  const platforms: string[] = (Array.isArray(site.platforms) ? site.platforms : []).map(String).filter(Boolean);
-  const rhythm: RhythmLine[] = count ? platforms.map((platform) => ({ platform, perWeek: count, days: [], time: null, average: count, source: "setting" })) : [];
+  const rhythm: RhythmLine[] = platforms.map((platform) => ({ platform, perWeek: count, days: [], time: null, average: count, source: "setting" }));
+  return gathered(rhythm, articleEvidence(material), used.titles);
+}
+
+/** A Satellite week's Gathered: its rhythm, its articles and the titles to stay off; nothing social. */
+function gathered(rhythm: RhythmLine[], evidence: EvidenceItem[], avoid: string[]): Gathered {
   return {
     own: [],
     learnedRhythm: [],
     rhythm,
     rhythmSources: { platforms: "satellite", competitor_weeks: 0, competitor_companies: 0, unrated: [] },
-    evidence: articleEvidence(material),
-    avoid: used.titles,
+    evidence,
+    avoid,
     thin: [],
     examples: {},
     hashtags: { instagram: [], tiktok: [], linkedin: [] },
@@ -86,4 +96,18 @@ export async function satelliteGather(admin: Db, client: Record<string, any>, no
     stories: { stories: 0, average: 0, perWeek: 0 },
     outside: [],
   };
+}
+
+/** The hosts the articles' own links are on, lowercase and without www: the site's own, for the copy checks' link rule. */
+export function articleHosts(evidence: EvidenceItem[]): string[] {
+  const hosts = new Set<string>();
+  for (const e of evidence) {
+    if (e.kind !== "article" || !e.link) continue;
+    try {
+      hosts.add(new URL(e.link).hostname.toLowerCase().replace(/^www\./, ""));
+    } catch {
+      // A link that is not a URL adds no host.
+    }
+  }
+  return [...hosts];
 }

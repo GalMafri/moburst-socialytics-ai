@@ -14,8 +14,9 @@ const db = () => fakeDb((call) => ({ data: { satellite_site_id: eqs(call).id ===
 
 describe("runsForSatellite", () => {
   it("lets only its calendar and Satellite jobs run", () => {
-    for (const kind of ["week_plan", "week_revise", "week_moments", "satellite_setup", "satellite_pack"]) expect(runsForSatellite(kind)).toBe(true);
-    for (const kind of ["lifecycle", "lifecycle_step", "dispatch", "social_read", "sprout_onboarding", "trend_refresh", "report_pipeline", "voice_profile", "feed_refresh", "tl_draft", "notes_read"]) expect(runsForSatellite(kind)).toBe(false);
+    for (const kind of ["week_plan", "week_moments", "satellite_setup", "satellite_pack"]) expect(runsForSatellite(kind)).toBe(true);
+    // A rewrite from a note has no article rules: Satellites rewrite copy through their own API route.
+    for (const kind of ["week_revise", "lifecycle", "lifecycle_step", "dispatch", "social_read", "sprout_onboarding", "trend_refresh", "report_pipeline", "voice_profile", "feed_refresh", "tl_draft", "notes_read"]) expect(runsForSatellite(kind)).toBe(false);
   });
 });
 

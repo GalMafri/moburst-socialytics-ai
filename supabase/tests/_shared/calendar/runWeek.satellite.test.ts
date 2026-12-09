@@ -25,7 +25,7 @@ vi.mock("../../../functions/_shared/satellite/satellitesApi.ts", async (original
 vi.mock("../../../functions/_shared/satellite/wordpress.ts", () => ({ readWpPost: m.wp, featuredImageUrl: async () => null }));
 
 import { runWeekPlan, type WeekJob } from "../../../functions/_shared/calendar/runWeek";
-import { NO_ARTICLES_REASON } from "../../../functions/_shared/satellite/gather";
+import { NO_ARTICLES_REASON, NO_PLATFORMS_REASON } from "../../../functions/_shared/satellite/gather";
 import { SatellitesError } from "../../../functions/_shared/satellite/satellitesApi";
 
 vi.stubGlobal("Deno", { env: { get: (name: string) => (name === "ANTHROPIC_API_KEY" ? "test" : undefined) } });
@@ -40,8 +40,8 @@ const article = (id: number, day: string) => ({
   created_at: `${day}T10:00:00Z`, published_at: `${day}T11:00:00Z`, wp_post_id: id * 10,
 });
 
-/** The stand-in for the service client of runWeek.test.ts: each table answers with its rows, and every write is recorded. */
-function fakeDb(tables: Record<string, unknown[]>) {
+/** The stand-in for the service client of runWeek.test.ts: each table answers with its rows, and every write is recorded. `fail` makes a "table:op" write answer an error. */
+function fakeDb(tables: Record<string, unknown[]>, fail: Record<string, { message: string; code?: string }> = {}) {
   const writes: Array<{ table: string; op: string; value: unknown; options?: unknown }> = [];
   const db = {
     writes,
@@ -53,10 +53,11 @@ function fakeDb(tables: Record<string, unknown[]>) {
       for (const name of ["select", "neq", "in", "gte", "lte", "lt", "order", "limit", "not", "or", "range", "contains"]) q[name] = () => q;
       q.eq = (column: string, value: unknown) => { rows = rows.filter((r) => !(column in (r as Record<string, unknown>)) || (r as Record<string, unknown>)[column] === value); return q; };
       q.is = (column: string, value: unknown) => { if (value === null) rows = rows.filter((r) => (r as Record<string, unknown>)[column] == null); return q; };
-      for (const op of ["update", "insert", "upsert", "delete"]) q[op] = (value: unknown, options?: unknown) => { writes.push({ table, op, value, options }); return q; };
+      let error: { message: string; code?: string } | null = null;
+      for (const op of ["update", "insert", "upsert", "delete"]) q[op] = (value: unknown, options?: unknown) => { writes.push({ table, op, value, options }); error = fail[`${table}:${op}`] ?? null; return q; };
       q.maybeSingle = async () => ({ data: rows[0] ?? null, error: null });
       q.single = q.maybeSingle;
-      q.then = (ok: (v: unknown) => unknown, fail?: (e: unknown) => unknown) => Promise.resolve({ data: rows, error: null, count: rows.length }).then(ok, fail);
+      q.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error, count: rows.length }).then(ok, bad);
       return q;
     },
   };
@@ -135,6 +136,69 @@ describe("runWeekPlan for a Satellite site", () => {
       options: { onConflict: "dedupe_key", ignoreDuplicates: true },
     }]);
     expect(planUpdates(db).some((v) => v.status === "ready")).toBe(true);
+  });
+
+  it("tries the week again later when the Satellites API is down or failing, and closes it when the API refuses the request", async () => {
+    m.sessions.mockResolvedValue(new Map());
+    for (const e of [new SatellitesError("unreachable", "The Satellites API could not be reached: down"), new SatellitesError("refused", "The Satellites API refused the request (status 503).", 503)]) {
+      m.recent.mockRejectedValueOnce(e);
+      const db = fakeDb({ calendar_plans: [plan], clients: [CLIENT], satellite_sites: [SITE] });
+      const out = await runWeekPlan(db, job(), NOW);
+      expect(out).toMatchObject({ status: "queued", reason: e.message, available_at: expect.any(String) });
+      // Not closed: put back in the queue with the error, for the next try.
+      expect(planUpdates(db).some((v) => v.status === "failed")).toBe(false);
+      expect(planUpdates(db)).toContainEqual(expect.objectContaining({ status: "queued", error: e.message }));
+    }
+    m.recent.mockRejectedValueOnce(new SatellitesError("refused", "The Satellites API refused the request (status 404).", 404));
+    const closed = fakeDb({ calendar_plans: [plan], clients: [CLIENT], satellite_sites: [SITE] });
+    expect(await runWeekPlan(closed, job(), NOW)).toEqual({ status: "failed", reason: "The Satellites API refused the request (status 404)." });
+    expect(m.anthropic).not.toHaveBeenCalled();
+  });
+
+  it("closes the week of a site with no platforms, with no read of its articles and no model call", async () => {
+    const db = fakeDb({ calendar_plans: [plan], clients: [CLIENT], satellite_sites: [{ ...SITE, platforms: [] }] });
+    expect(await runWeekPlan(db, job(), NOW)).toEqual({ status: "skipped", reason: NO_PLATFORMS_REASON });
+    expect(NO_PLATFORMS_REASON).toBe("This site has no platforms to post on yet.");
+    expect(planUpdates(db)).toContainEqual(expect.objectContaining({ status: "failed", error: NO_PLATFORMS_REASON }));
+    expect(m.recent).not.toHaveBeenCalled();
+    expect(m.anthropic).not.toHaveBeenCalled();
+  });
+
+  it("counts the articles' own links as the site's, even with no website on the client", async () => {
+    m.recent.mockResolvedValue([article(1, "2026-12-12")]);
+    m.sessions.mockResolvedValue(new Map());
+    m.wp.mockImplementation(async (_d: string, id: number) => ({ excerpt: "", text: `Body ${id}`, featuredMediaId: null }));
+    m.anthropic.mockResolvedValue({ text: JSON.stringify({ posts: [post({}), post({ date: "2026-12-23", platform: "Facebook", copy: "More at https://www.news.example.com/slug-1/" })] }), raw: {} });
+    const db = fakeDb({ calendar_plans: [plan], clients: [{ ...CLIENT, website_url: null }], satellite_sites: [SITE] });
+    expect((await runWeekPlan(db, job(), NOW)).status).toBe("done");
+    expect(m.anthropic).toHaveBeenCalledTimes(1);
+    expect(inserted(db)).toHaveLength(2);
+  });
+
+  it("tries again when the pack cannot be queued, and queues it on the run that finds the week ready", async () => {
+    m.recent.mockResolvedValue([article(1, "2026-12-12")]);
+    m.sessions.mockResolvedValue(new Map());
+    m.wp.mockImplementation(async (_d: string, id: number) => ({ excerpt: "", text: `Body ${id}`, featuredMediaId: null }));
+    m.anthropic.mockResolvedValue({ text: JSON.stringify({ posts: [post({})] }), raw: {} });
+    const db = fakeDb({ calendar_plans: [plan], clients: [CLIENT], satellite_sites: [SITE] }, { "scheduled_jobs:upsert": { message: "queue down" } });
+    const out = await runWeekPlan(db, job(), NOW);
+    expect(out).toMatchObject({ status: "queued", reason: "The week is ready, but its designs could not be queued: queue down", available_at: expect.any(String) });
+    // The week stays ready: nothing puts it back in the queue.
+    const updates = planUpdates(db);
+    expect(updates.findIndex((v) => v.status === "ready")).toBeGreaterThan(-1);
+    expect(updates.slice(updates.findIndex((v) => v.status === "ready")).some((v) => v.status === "queued")).toBe(false);
+
+    // The next run finds the week ready and queues the pack, with no model call.
+    vi.clearAllMocks();
+    const again = fakeDb({ calendar_plans: [{ ...plan, status: "ready" }], clients: [CLIENT], satellite_sites: [SITE] });
+    expect(await runWeekPlan(again, job(), NOW)).toEqual({ status: "done", result: { plan_id: "plan-s", already: true } });
+    expect(again.writes.filter((w) => w.table === "scheduled_jobs").map((w) => w.value)).toEqual([expect.objectContaining({ kind: "satellite_pack", dedupe_key: "satellite_pack:plan-s" })]);
+    expect(m.anthropic).not.toHaveBeenCalled();
+
+    // Another client's ready week queues nothing.
+    const social = fakeDb({ calendar_plans: [{ ...plan, status: "ready" }], clients: [{ ...CLIENT, satellite_site_id: null }] });
+    expect((await runWeekPlan(social, job(), NOW)).status).toBe("done");
+    expect(social.writes).toEqual([]);
   });
 
   it("refuses a post that cites no article", async () => {

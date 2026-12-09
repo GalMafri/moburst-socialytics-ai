@@ -13,9 +13,12 @@ type Db = any;
 
 export const SATELLITE_JOB_REASON = "This is a Satellite site, so only its calendar and Satellite work run.";
 
-const SATELLITE_JOBS = new Set(["week_plan", "week_revise", "week_moments", "satellite_setup", "satellite_pack"]);
+const SATELLITE_JOBS = new Set(["week_plan", "week_moments", "satellite_setup", "satellite_pack"]);
 
-/** The jobs a Satellite client runs: its calendar weeks and its Satellite setup and packs. */
+/**
+ * The jobs a Satellite client runs: its calendar weeks and its Satellite setup and packs. Not week_revise: a
+ * rewrite has no article rules, and Satellites rewrite a post's copy through their own API route.
+ */
 export const runsForSatellite = (kind: string): boolean => SATELLITE_JOBS.has(kind);
 
 /** True when the client is a Satellite site. False for no client or one that is gone; throws when the database does not answer. */

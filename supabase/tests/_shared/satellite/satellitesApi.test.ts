@@ -47,7 +47,8 @@ describe("Satellites API reader", () => {
 
   it("names a network failure unreachable and a non-2xx answer refused with its status", async () => {
     await expect(getSite(24, (async () => { throw new Error("down"); }) as unknown as typeof fetch)).rejects.toMatchObject({ code: "unreachable" });
-    await expect(getSite(24, (async () => json({}, 403)) as unknown as typeof fetch)).rejects.toMatchObject({ code: "refused", message: expect.stringContaining("403") });
+    await expect(getSite(24, (async () => json({}, 403)) as unknown as typeof fetch)).rejects.toMatchObject({ code: "refused", status: 403, message: expect.stringContaining("403") });
+    await expect(getSite(24, (async () => json({}, 503)) as unknown as typeof fetch)).rejects.toMatchObject({ code: "refused", status: 503 });
   });
 
   it("pages through articles until has_more is false", async () => {
