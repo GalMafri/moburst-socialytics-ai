@@ -196,6 +196,8 @@ export function AdminDashboard() {
   const filtered = clients?.filter((c: any) => {
     // A company that buys only thought leadership is on the Thought leadership page, not here (src/lib/activeClients.ts).
     if (c.tl_only === true) return false;
+    // A Satellite site is managed from Satellites and has no card here (src/lib/activeClients.ts).
+    if (c.satellite_site_id != null) return false;
     const matchesSearch = c.name.toLowerCase().includes(search.trim().toLowerCase());
     return matchesSearch && (showArchived ? !isActiveClient(c) : isActiveClient(c));
   });
@@ -219,7 +221,7 @@ export function AdminDashboard() {
 
   // The tiles and the header count the agency's clients: a demo client is a prospect's (QA 2 Dec 2026, F2-05),
   // and a company that buys only thought leadership is counted on the Thought leadership page.
-  const active = (clients ?? []).filter((c) => isActiveClient(c) && !isDemoClient(c) && c.tl_only !== true);
+  const active = (clients ?? []).filter((c) => isActiveClient(c) && !isDemoClient(c) && c.tl_only !== true && c.satellite_site_id == null);
   // The tiles describe the active clients; an archived client's reports are not theirs,
   // and a strategy-only client's stored monthly reports are not shown anywhere. Its
   // competitor reports are, as every client's are (1 Dec 2026: 14 November competitor

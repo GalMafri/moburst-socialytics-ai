@@ -15,7 +15,11 @@ import { readReportTrendRows } from "../trends/reportWeeks.ts";
 import { type AlertRow, type ClientRow, type CompetitiveReportRow, type CompetitorRow, type CompetitorSetRow, type DesignSettingsRow, type DesignSystemRow, type HandleRow, type MediaJobRow, type PostRow, type ReportRow, type ScheduledPostRow, type ScheduleRow, type SetWithCompetitors, type SproutProfileRow, type TrendPostRow, type TrendRows, type TrendThemeRow, type TrendWeekRow } from "./serializers.ts";
 
 export interface Page { limit: number; cursor: Cursor | null }
-export interface ClientFilters { q?: string; company_slug?: string; include_archived?: boolean }
+export interface ClientFilters {
+  q?: string; company_slug?: string; include_archived?: boolean;
+  /** Also list Satellite clients (clients.satellite_site_id). Off, they are left out; routes-read turns it on for a key whose reach is not every company. */
+  satellite?: boolean;
+}
 export interface ReportFilters { client_id?: string; status?: string; from?: string; to?: string }
 export interface PostFilters { client_id?: string; report_id?: string; source?: string; approved?: boolean; include_archived?: boolean }
 export interface ClientExtras {
@@ -46,7 +50,7 @@ export interface Store {
   listDesignSystems(scope: ClientScope, f: { client_id?: string }, page: Page): Promise<DesignSystemRow[]>;
 }
 
-export const CLIENT_COLUMNS = "id, name, website_url, company_slug, primary_platforms, geo, language, timezone, content_pillars, social_keywords, brand_identity, brand_notes, brief_text, logo_url, design_style_synthesis, harvested_design_references, design_references, sprout_customer_id, hub_company_name, media_backend, archived_at, tl_only, created_at, updated_at, created_by, demo_job_id, pillars_source, pillars_derived_at";
+export const CLIENT_COLUMNS = "id, name, website_url, company_slug, primary_platforms, geo, language, timezone, content_pillars, social_keywords, brand_identity, brand_notes, brief_text, logo_url, design_style_synthesis, harvested_design_references, design_references, sprout_customer_id, hub_company_name, media_backend, archived_at, tl_only, satellite_site_id, created_at, updated_at, created_by, demo_job_id, pillars_source, pillars_derived_at";
 export const SPROUT_PROFILE_COLUMNS = "id, client_id, sprout_profile_id, profile_name, native_name, network_type, native_link, is_active";
 export const SET_COLUMNS = "id, client_id, status, notes, source, rivaliq_landscape_id, confirmed_by, confirmed_at, created_at, updated_at, demo_job_id";
 export const COMPETITOR_COLUMNS = "id, set_id, client_id, name, website_url, rationale, similarity_score, source, is_selected, selected_rank, rivaliq_company_id, profile_detection, created_at";
@@ -131,6 +135,7 @@ export function makeStore(db: SupabaseClient): Store {
       if (!f.include_archived) q = q.is("archived_at", null);
       if (f.q) q = q.ilike("name", `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
       if (f.company_slug) q = q.eq("company_slug", f.company_slug);
+      if (!f.satellite) q = q.is("satellite_site_id", null);
       return rows<ClientRow>(keyset(q, page, "id", scope));
     },
     async getClient(id, scope) {

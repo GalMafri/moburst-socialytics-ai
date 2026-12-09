@@ -149,14 +149,22 @@ const NO_ACTOR = "This key has no Socialytics user to act for. Ask an admin for 
 
 type Kind = "social" | "competitive";
 
+/** The refusal of a report or competitor action for a Satellite site. */
+export const satelliteRefusal = (name: string): string => `${name} is a Satellite site, so reports and competitor work do not run for it.`;
+/** The actions a Satellite site is refused: its reports and competitor work. Drafting, design and calendar actions run. */
+export const SATELLITE_REFUSED_ACTIONS: readonly string[] = ["start_social_report", "start_competitive_report", "identify_competitors", "refresh_competitor_feed"];
+
 export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
   const { store } = deps;
   const clientPath = async (_b: unknown, p: Record<string, string>) => (await store.getClient(p.id, scopeAll()))?.id ?? null;
-  const mustClient = async (ctx: ActionContext) => {
+  // `reportsOrCompetitors` is true for the report and competitor actions: a Satellite site has none of those, but its
+  // drafting, design and calendar actions pass (20261210090000_satellite_sites.sql).
+  const mustClient = async (ctx: ActionContext, reportsOrCompetitors = false) => {
     const c = await store.getClient(ctx.clientId, ctx.auth.clients);
     if (!c) throw notFound("Client");
     // A company that buys only thought leadership has no social work (20261203130000_tl_only_clients.sql).
     if (c.tl_only === true) throw new ApiError(409, "conflict", `${c.name} has thought leadership only, so its social work does not run.`);
+    if (reportsOrCompetitors && c.satellite_site_id != null) throw new ApiError(409, "conflict", satelliteRefusal(c.name));
     return c;
   };
   const actor = async (ctx: ActionContext): Promise<string> => {
@@ -173,7 +181,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
   /** run-report for a kind: it queues the run, or answers the run already open or running. */
   const startReport = (kind: Kind) => async (ctx: ActionContext, body: Record<string, unknown>) => {
     const { start, end } = reportInput(body);
-    const client = await mustClient(ctx);
+    const client = await mustClient(ctx, true);
     const actAs = await actor(ctx);
     const r = await deps.call("run-report", { client_id: client.id, kind, ...(start && end ? { date_range_start: start, date_range_end: end } : {}) }, actAs);
     if (!r.ok) throw failed(r, "The report could not be started");
@@ -271,7 +279,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       method: "POST", path: "/v1/clients/:id/competitor-proposals", body: "IdentifyCompetitorsInput", response: "CompetitorProposal",
       maps: ["identify-competitors"], clientOf: clientPath,
       run: async (ctx) => {
-        const client = await mustClient(ctx);
+        const client = await mustClient(ctx, true);
         const r = await deps.call("identify-competitors", { client_id: client.id }, await actor(ctx));
         if (!r.ok) throw failed(r, "Competitors could not be proposed");
         const d = obj(r.data);
@@ -292,7 +300,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
       maps: ["refresh-competitor-feed"], clientOf: clientPath,
       run: async (ctx, body) => {
         const { days } = feedInput(body);
-        const client = await mustClient(ctx);
+        const client = await mustClient(ctx, true);
         const r = await deps.call("refresh-competitor-feed", { client_id: client.id, ...(days ? { days } : {}) }, await actor(ctx));
         if (!r.ok) throw failed(r, "The competitor feed could not be refreshed");
         const d = obj(r.data);

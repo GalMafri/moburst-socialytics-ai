@@ -171,9 +171,9 @@ function checkedAgain(p: StoredProfile, all: StoredProfile[]): boolean {
  * and never read).
  */
 export async function roundClients(db: Db, clientId?: string | null): Promise<string[]> {
-  const active = (q: Db) => q.is("clients.archived_at", null).is("clients.demo_job_id", null).eq("clients.exclude_from_reporting", false).not("clients.tl_only", "is", true);
-  let sets = active(db.from("competitor_sets").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting, tl_only)").in("status", [...READABLE_SET_STATUSES]));
-  let own = active(db.from("client_public_profiles").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting, tl_only)").not("source", "in", "(removed)"));
+  const active = (q: Db) => q.is("clients.archived_at", null).is("clients.demo_job_id", null).eq("clients.exclude_from_reporting", false).not("clients.tl_only", "is", true).is("clients.satellite_site_id", null);
+  let sets = active(db.from("competitor_sets").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting, tl_only, satellite_site_id)").in("status", [...READABLE_SET_STATUSES]));
+  let own = active(db.from("client_public_profiles").select("client_id, clients!inner(id, archived_at, demo_job_id, exclude_from_reporting, tl_only, satellite_site_id)").not("source", "in", "(removed)"));
   if (clientId) {
     sets = sets.eq("client_id", clientId);
     own = own.eq("client_id", clientId);

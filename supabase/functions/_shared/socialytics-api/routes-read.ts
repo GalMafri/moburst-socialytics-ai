@@ -4,7 +4,7 @@
  */
 import { pageOf, parseLimit } from "../api/cursor.ts";
 import { ApiError, invalid, notFound } from "../api/errors.ts";
-import type { Route, RouteContext } from "../api/router.ts";
+import type { AuthContext, Route, RouteContext } from "../api/router.ts";
 import { alertOut, analyticsOut, clientOut, competitiveReportOut, competitorSetOut, designSystemOut, mediaJobOut, postOut, reportOut, scheduledPostOut, scheduleOut, type ClientRow } from "./serializers.ts";
 import { pageFrom, type Store } from "./store.ts";
 
@@ -19,6 +19,8 @@ export interface ReadDeps {
    * report read stays as it was, since Trends Task 12 (4514b7d) added the field to the API only.
    */
   industryTrends?: boolean;
+  /** Whether the key's reach is the Satellite clients (satellite/scope.ts satelliteReachOver); without it no key lists a Satellite client. */
+  satelliteReach?(auth: AuthContext): Promise<boolean>;
 }
 
 const q = (ctx: RouteContext, name: string): string | undefined => ctx.query.get(name)?.trim() || undefined;
@@ -71,7 +73,12 @@ export function readRoutes(deps: ReadDeps): Route[] {
       doc: { summary: "List clients", tag: "Clients", query: { q: { type: "string", description: "Part of the client name." }, company_slug: { type: "string" }, include_archived: { type: "boolean" } }, response: "ClientList", list: true },
       handler: async (ctx) => {
         const p = page(ctx);
-        const cut = pageOf(await store.listClients(ctx.auth.clients, { q: q(ctx, "q"), company_slug: q(ctx, "company_slug"), include_archived: flag(ctx, "include_archived") }, p), p.limit);
+        const cut = pageOf(await store.listClients(ctx.auth.clients, {
+          q: q(ctx, "q"), company_slug: q(ctx, "company_slug"), include_archived: flag(ctx, "include_archived"),
+          // Satellite clients are listed only to a key whose reach is the Satellite company (a key for every company, a
+          // personal key and the admin session never list one).
+          satellite: (await deps.satelliteReach?.(ctx.auth)) === true,
+        }, p), p.limit);
         return { status: 200, body: { data: await clientRows(cut.data, false), next_cursor: cut.next_cursor } };
       },
     },

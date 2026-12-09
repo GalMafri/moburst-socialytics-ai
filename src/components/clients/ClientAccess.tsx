@@ -16,6 +16,10 @@
  * already refuses their work. Any of those addresses, typed or bookmarked,
  * opens its Thought leadership page instead (8 Dec 2026).
  *
+ * A Satellite site (clients.satellite_site_id, 10 Dec 2026) has its calendar and nothing else of a client's pages:
+ * its reports, analytics, competitor work and setup do not run for it. Any other address of it opens its calendar
+ * instead. Staff can still open the calendar by its address.
+ *
  * A read that fails (no answer) closes nothing: the page is shown and keeps
  * its own way to try again.
  *
@@ -46,10 +50,19 @@ const NEW_CLIENT = "new";
 /** Postgres's answer to an id that is not a uuid: a definite "no such client", not a failed read. */
 const NOT_AN_ID = "22P02";
 
-type Access = "open" | "closed" | "tl_only";
+type Access = "open" | "closed" | "tl_only" | "satellite";
 
 /** The one part of a client's pages a TL-only company has. */
 const TL_PAGES = "thought-leadership";
+
+/** The one page of a client's pages a Satellite site has. */
+const CALENDAR_PAGE = "calendar";
+
+/** True when the address is the client's calendar. */
+export const isCalendarPage = (pathname: string, id: string): boolean => {
+  const rest = pathname.slice(`/clients/${id}`.length).replace(/^\/+/, "");
+  return rest === CALENDAR_PAGE || rest.startsWith(`${CALENDAR_PAGE}/`);
+};
 
 /** True when the address is one of the client's thought leadership pages. */
 export const isTlPage = (pathname: string, id: string): boolean => {
@@ -86,7 +99,7 @@ export function ClientAccessGate({ children }: { children?: ReactNode }) {
     enabled,
     retry: false,
     queryFn: async (): Promise<Access> => {
-      const { data, error } = await supabase.from("clients").select("id, archived_at, tl_only").eq("id", id!).maybeSingle();
+      const { data, error } = await supabase.from("clients").select("id, archived_at, tl_only, satellite_site_id").eq("id", id!).maybeSingle();
       if (error) {
         if ((error as { code?: string }).code === NOT_AN_ID) return "closed";
         throw error;
@@ -94,12 +107,14 @@ export function ClientAccessGate({ children }: { children?: ReactNode }) {
       if (!data) return "closed";
       if ((data as { archived_at?: string | null }).archived_at && !isMoburstStaff) return "closed";
       if ((data as { tl_only?: boolean | null }).tl_only === true) return "tl_only";
+      if ((data as { satellite_site_id?: number | null }).satellite_site_id != null) return "satellite";
       return "open";
     },
   });
 
   if (enabled && access.data === "closed") return <ClientNotAvailable />;
   if (enabled && access.data === "tl_only" && !isTlPage(pathname, id!)) return <Navigate to={`/clients/${id}/${TL_PAGES}`} replace />;
+  if (enabled && access.data === "satellite" && !isCalendarPage(pathname, id!)) return <Navigate to={`/clients/${id}/${CALENDAR_PAGE}`} replace />;
   // Nothing of the page is built until the answer is known: its reads start only for a page this person has.
   const waiting = signingIn || (enabled && access.isPending && !access.isError);
   if (waiting) {

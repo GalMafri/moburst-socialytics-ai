@@ -31,6 +31,8 @@ export interface ClientRow {
   archived_at: string | null; created_at: string; updated_at?: string | null; created_by?: string | null; demo_job_id: string | null; pillars_source?: string | null; pillars_derived_at?: string | null;
   /** Buys only thought leadership (20261203130000): no social work runs for it. */
   tl_only?: boolean | null;
+  /** The Satellites site this client is (20261210090000): only its calendar and Satellite work run. */
+  satellite_site_id?: number | null;
 }
 export interface SproutProfileRow { id: string; client_id: string; sprout_profile_id: number | string; profile_name: string | null; native_name: string | null; network_type: string | null; native_link: string | null; is_active: boolean | null }
 export interface CompetitorSetRow { id: string; client_id: string; status: string; notes: string | null; source: string | null; rivaliq_landscape_id: string | null; confirmed_by?: string | null; confirmed_at: string | null; created_at: string; updated_at?: string | null; demo_job_id: string | null }

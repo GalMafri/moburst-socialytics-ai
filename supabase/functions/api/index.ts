@@ -20,6 +20,7 @@ import { makeJobStore } from "./jobs-store.ts";
 import { makeKeyStore } from "./keys-store.ts";
 import { makeSessionChecks } from "./sessions.ts";
 import { makeStore } from "../_shared/socialytics-api/store.ts";
+import { clientsForScope, satelliteReachOver } from "../_shared/satellite/scope.ts";
 import { schemaCheck, TABLE_COLUMNS } from "./schema-check.ts";
 import { buildFindings, loadHealthRows } from "./health.ts";
 import { DEMO_STEPS, makeDemoCtx, refreshOutputs } from "./demo/steps.ts";
@@ -70,6 +71,7 @@ const routeDeps: Omit<AllDeps, "sessionToken"> = {
   },
   jobs, kickWorker: async () => { await callFunction("api/internal/worker", { kick: true }, env); }, discard: (job) => discardJob(job, { db, call: (name, body, actAs) => callFunction(name, body, { ...env, actAs }) }),
   capacity: 3, stepNames: DEMO_STEPS.map((s) => s.name), keys, serverUrl, costs: costStore(db), costCheck: { run: (opts) => runChecks(opts, socialyticsCheckDeps(db)) }, refresh: (job) => refreshOutputs(job, ctx),
+  satelliteReach: satelliteReachOver(db),
   actions: makeActionDeps(db, env),
   actionRuns: makeActionRunStore(db),
   extraRoutes: [workerRoute({ jobs, ctx, steps: DEMO_STEPS })],
@@ -90,10 +92,8 @@ const deps: Omit<CoreDeps, "routes"> = {
     const rowsIn = (data ?? []) as KeyRow[];
     return rowsIn[0] ?? null;
   },
-  clientsForScope: async () => {
-    const { data } = await db.from("clients").select("id, company_slug").is("archived_at", null);
-    return (data ?? []) as Array<{ id: string; company_slug: string | null }>;
-  },
+  // A Satellite client counts as a client of the company "satellites" (_shared/satellite/scope.ts).
+  clientsForScope: () => clientsForScope(db),
   verifyAdminJwt: sessions.admin,
   cronSecret: Deno.env.get("SOCIALYTICS_N8N_SECRET") ?? null,
   serviceKey: SERVICE_KEY,

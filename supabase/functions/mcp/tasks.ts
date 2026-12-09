@@ -33,7 +33,7 @@ import { matchRoute, type AuthContext, type Route, type RouteContext, type Scope
 import { PRICES } from "../_shared/cost/pricing.ts";
 import { costRoutes, type CostStore } from "../_shared/cost/routes.ts";
 import { reportFeatures } from "../_shared/pipelines/reportFeatures.ts";
-import { checkActionInput, socialyticsActions, type ActionAdapterDeps } from "../_shared/socialytics-api/actions.ts";
+import { checkActionInput, satelliteRefusal, SATELLITE_REFUSED_ACTIONS, socialyticsActions, type ActionAdapterDeps } from "../_shared/socialytics-api/actions.ts";
 import { readRoutes } from "../_shared/socialytics-api/routes-read.ts";
 import type { Store } from "../_shared/socialytics-api/store.ts";
 import type { Role } from "./access.ts";
@@ -265,6 +265,8 @@ export async function runWork(name: string, args: Record<string, unknown>, who: 
     // QA 8 Dec 2026, G8-01: every work tool's action refuses a thought-leadership-only client (mustClient in
     // socialytics-api/actions.ts); the person is told so before an estimate, not after they agreed.
     if (found.tl_only === true) return refused(409, "conflict", `${found.name} has thought leadership only, so its social work does not run.`);
+    // A Satellite site is refused the report and competitor tools only; drafting, design and calendar tools run.
+    if (found.satellite_site_id != null && SATELLITE_REFUSED_ACTIONS.includes(tool.action(args))) return refused(409, "conflict", satelliteRefusal(found.name));
     if (who.person) {
       const staff = who.person.role === "admin" || who.person.role === "moburst_user";
       if (!staff || !(await who.person.checks.isStaff()) || !(await who.person.checks.canWrite(client))) return refused(403, "forbidden", STAFF_ONLY);

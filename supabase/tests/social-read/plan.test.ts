@@ -199,6 +199,17 @@ describe("planReadRound", () => {
     expect(round.reads.map((r) => r.client_id)).not.toContain("tl");
   });
 
+  // A Satellite site (clients.satellite_site_id) has no social work either: never read, with a set or without.
+  it("never reads a Satellite client's profiles or its competitors'", async () => {
+    const m = db();
+    m.rows("clients").push({ id: "sat", name: "Faceless Gadgets", website_url: "https://gadgets.example/", archived_at: null, demo_job_id: null, exclude_from_reporting: false, tl_only: false, satellite_site_id: 42 });
+    m.rows("competitor_sets").push({ id: "set4", client_id: "sat", status: "confirmed" });
+    m.rows("client_public_profiles").push({ client_id: "sat", platform: "instagram", handle: "faceless-gadgets", url: null, source: "search" });
+    const round = await planReadRound(m.db, NOW, { dryRun: true });
+    expect(round.clients).toBe(1);
+    expect(round.reads.map((r) => r.client_id)).not.toContain("sat");
+  });
+
   it("isoWeek names the ISO week", () => {
     expect(isoWeek(new Date("2026-11-26T10:00:00Z"))).toBe("2026-W48");
     expect(isoWeek(new Date("2027-01-01T10:00:00Z"))).toBe("2026-W53");

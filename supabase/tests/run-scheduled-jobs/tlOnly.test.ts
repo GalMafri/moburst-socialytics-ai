@@ -67,8 +67,8 @@ describe("the worker", () => {
     const { functionsDir } = await import("../paths.ts");
     const src = readFileSync(join(functionsDir, "run-scheduled-jobs", "index.ts"), "utf8");
     expect(src).toContain('import { skipTlOnly } from "./tlOnly.ts";');
-    expect(src).toMatch(/run: skipTlOnly\(db, \(job\) => \{\s+switch \(job\.kind\) \{/);
-    expect(src).toContain("run: skipTlOnly(db, (job) => runPipelineJob(job, pipelineDeps)),");
+    expect(src).toMatch(/run: skipTlOnly\(db, skipSatellite\(db, \(job\) => \{\s+switch \(job\.kind\) \{/);
+    expect(src).toContain("run: skipTlOnly(db, skipSatellite(db, (job) => runPipelineJob(job, pipelineDeps))),");
     expect(src.match(/\brun: /g)).toHaveLength(2);
   });
 });

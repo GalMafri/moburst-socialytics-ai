@@ -121,6 +121,7 @@ import { runMomentFeedback, runMomentsList, runWeekMoments } from "./calendar/ru
 import { runLifecycle, runLifecycleStep, type LifecycleJob } from "../_shared/lifecycle/run.ts";
 import { isStrategyOnly } from "../_shared/sprout/strategyOnly.ts";
 import { skipTlOnly } from "./tlOnly.ts";
+import { skipSatellite } from "./satellite.ts";
 import { LEASE_SECONDS, PIPELINE_CONCURRENCY, repairsFor, summarize, workerTick, type TickResult } from "./worker.ts";
 import { readEngine } from "./pipelines/engine.ts";
 import { REGISTRY } from "../_shared/pipelines/registry.ts";
@@ -248,7 +249,7 @@ Deno.serve(async (req) => {
     const runQueue = (): Promise<TickResult> => workerTick({
       now: () => new Date(),
       lease: () => jobs.lease(LEASE_SECONDS),
-      run: skipTlOnly(db, (job) => {
+      run: skipTlOnly(db, skipSatellite(db, (job) => {
         switch (job.kind) {
           // One stored report's figures and text (run-scheduled-jobs/reports/correctText.ts).
           case "report_text": return runReportText(db, job, {
@@ -298,7 +299,7 @@ Deno.serve(async (req) => {
           case "tl_pref": return runElsewhere("thought-leadership-jobs", job);
           default: return Promise.resolve({ status: "failed" as const, reason: `Unknown job kind ${(job as ScheduledJob).kind}` });
         }
-      }),
+      })),
       finish: (job, outcome) => jobs.finish(job, outcome),
       // Reports that stopped, and decks whose worker died (each kept from stopping the other).
       closeAbandoned: () => closeAbandonedAll({
@@ -316,7 +317,7 @@ Deno.serve(async (req) => {
         : Promise.resolve(null)),
       pipelines: {
         lease: () => jobs.leasePipelines(LEASE_SECONDS, PIPELINE_CONCURRENCY),
-        run: skipTlOnly(db, (job) => runPipelineJob(job, pipelineDeps)),
+        run: skipTlOnly(db, skipSatellite(db, (job) => runPipelineJob(job, pipelineDeps))),
         finish: (job, outcome) => jobs.finish(job, outcome),
       },
     });
