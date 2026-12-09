@@ -22,6 +22,7 @@ import { callEnvFromDeno, type CallResult } from "../_shared/invoke.ts";
 import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { deliverOnce } from "../_shared/api/callback.ts";
 import { formatKind } from "../_shared/calendar/reasonText.ts";
+import { readPostFacts, satellitePostStatus } from "../_shared/satellite/status.ts";
 import { SPEND_OFF, spendOn } from "./spend.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -46,14 +47,6 @@ const WAIT_LIMIT_MS = 3 * 3_600_000;
 
 /** The design request state of a request still being worked on; every other state is closed. */
 const OPEN = "preparing";
-
-export type PackPostStatus = "ready" | "needs_review" | "no_design";
-
-/** A post's status in the week.ready callback, from whether it has a design and whether the site reviews posts. */
-export function packPostStatus(hasDesign: boolean, reviewRequired: boolean): PackPostStatus {
-  if (!hasDesign) return "no_design";
-  return reviewRequired ? "needs_review" : "ready";
-}
 
 /**
  * A post whose design would be a video (a paid clip, out of this release). The same rule as designKind in
@@ -83,7 +76,7 @@ interface SiteRow {
   site_id: number; paused: boolean; review_required: boolean; callback_url: string | null; callback_key_hash: string | null; linked_by: string;
   clients: { archived_at: string | null } | null;
 }
-interface PostRow { id: string; post_key: string; platform: string; format: string | null; copy: string | null }
+interface PostRow { id: string; post_key: string; platform: string; format: string | null; copy: string | null; updated_at: string }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const later = (now: Date, ms: number) => new Date(now.getTime() + ms).toISOString();
@@ -108,7 +101,7 @@ async function readWeek(db: Db, job: ScheduledJob): Promise<Week | JobOutcome> {
   // A week with no start date is treated as gone, so the callback never says null.
   if (!plan || plan.canceled_at || typeof plan.week_start !== "string" || !plan.week_start) return { status: "skipped", reason: NO_WEEK };
 
-  const { data: postRows, error: postErr } = await db.from("calendar_posts").select("id, post_key, platform, format, copy")
+  const { data: postRows, error: postErr } = await db.from("calendar_posts").select("id, post_key, platform, format, copy, updated_at")
     .eq("client_id", clientId).eq("plan_id", planId).order("post_date", { ascending: true }).order("post_key", { ascending: true });
   if (postErr) throw new Error(`Could not read the week's posts: ${postErr.message}`);
   return { clientId, site: site as SiteRow, weekStart: plan.week_start, posts: (postRows ?? []) as PostRow[] };
@@ -183,18 +176,13 @@ async function pack(db: Db, job: ScheduledJob, deps: PackDeps): Promise<JobOutco
 /** The week.ready callback, once, and the job's end. Each reason given is a sentence of the outcome's reason. */
 async function finish(db: Db, week: Week, deps: PackDeps, reasons: string[]): Promise<JobOutcome> {
   const { clientId, site, weekStart, posts } = week;
-  const designed = new Set<string>();
-  if (posts.length) {
-    // The design in use: the post's selected iteration that is not archived, with media.
-    const { data, error } = await db.from("post_iterations").select("calendar_post_key, media_urls")
-      .eq("client_id", clientId).in("calendar_post_key", posts.map((p) => p.post_key)).eq("is_selected", true).is("archived_at", null);
-    if (error) throw new Error(`Could not read the week's designs: ${error.message}`);
-    for (const i of (data ?? []) as Array<{ calendar_post_key: string; media_urls: string[] | null }>) {
-      if (Array.isArray(i.media_urls) && i.media_urls.length) designed.add(i.calendar_post_key);
-    }
-  }
-  const statuses = posts.map((p) => ({ id: p.id, status: packPostStatus(designed.has(p.post_key), site.review_required !== false) }));
-  const withDesign = posts.filter((p) => designed.has(p.post_key)).length;
+  // Each post's status as the API gives it (satellite/status.ts): its design in use, open request, review and result.
+  const facts = await readPostFacts(db, posts.map((p) => ({ id: p.id, client_id: clientId, post_key: p.post_key })), "the week's");
+  const statuses = posts.map((p) => {
+    const f = facts.get(p.id)!;
+    return { id: p.id, status: satellitePostStatus({ postUpdatedAt: p.updated_at, selected: f.selected, openRequest: f.openRequest, review: f.review, result: f.result, reviewRequired: site.review_required !== false }) };
+  });
+  const withDesign = posts.filter((p) => facts.get(p.id)!.selected).length;
   const result: Record<string, unknown> = { posts: posts.length, with_design: withDesign, without_design: posts.length - withDesign, notified: false };
   if (site.callback_url) {
     const sent = await deps.deliverOnce(site.callback_url, { event: "week.ready", site_id: site.site_id, week_start: weekStart, posts: statuses }, site.callback_key_hash ?? null);

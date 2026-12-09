@@ -3,7 +3,7 @@
 // through design-request's create, acting as the person who linked the site, at most 6 a run; then a check every
 // 10 minutes until no request is preparing (up to 3 hours after the job was queued); then one week.ready callback.
 import { describe, expect, it, vi } from "vitest";
-import { isVideoPost, NOT_SET_UP, packPostStatus, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
+import { isVideoPost, NOT_SET_UP, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
 import { designKind } from "../../functions/design-request/design/weekRules.ts";
 import { SPEND_OFF } from "../../functions/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
@@ -37,6 +37,8 @@ interface World {
   postsFail?: boolean;
   /** The week's designs cannot be read. */
   iterationsFail?: boolean;
+  reviews?: unknown[];
+  results?: unknown[];
 }
 
 function world(w: World = {}) {
@@ -51,8 +53,12 @@ function world(w: World = {}) {
     if (call.table === "satellite_sites") return { data: site };
     if (call.table === "calendar_plans") return { data: { id: PLAN, week_start: "2026-12-14", canceled_at: null, ...w.plan } };
     if (call.table === "calendar_posts") return w.postsFail ? { error: { message: "database away" } } : { data: posts };
-    if (call.table === "design_requests") return { data: requests.map((r) => ({ ...r })) };
-    if (call.table === "post_iterations") return w.iterationsFail ? { error: { message: "database away" } } : { data: w.iterations ?? [] };
+    if (call.table === "design_requests") return { data: requests.map((r) => ({ client_id: CLIENT, ...r })) };
+    if (call.table === "post_iterations") {
+      return w.iterationsFail ? { error: { message: "database away" } } : { data: (w.iterations ?? []).map((i) => ({ id: `it-${i.calendar_post_key}`, client_id: CLIENT, created_at: "2026-12-09T06:00:00Z", ...i })) };
+    }
+    if (call.table === "satellite_post_reviews") return { data: w.reviews ?? [] };
+    if (call.table === "satellite_post_results") return { data: w.results ?? [] };
     return { data: null };
   });
   let n = 0;
@@ -190,7 +196,7 @@ describe("runSatellitePack", () => {
     expect(paused.deps.deliverOnce).toHaveBeenCalledTimes(1);
   });
 
-  it("stops waiting after 3 hours and reports the posts with no design", async () => {
+  it("stops waiting after 3 hours and reports a post still being designed as designing", async () => {
     const keys = ["post:p-1", "post:p-2", "post:p-3"];
     const w = world({
       site: { review_required: false },
@@ -205,7 +211,7 @@ describe("runSatellitePack", () => {
     });
     expect(w.deps.deliverOnce).toHaveBeenCalledWith("https://satellites.example.com/hooks/socialytics", {
       event: "week.ready", site_id: 24, week_start: "2026-12-14",
-      posts: [{ id: "p-1", status: "ready" }, { id: "p-2", status: "no_design" }, { id: "p-3", status: "ready" }],
+      posts: [{ id: "p-1", status: "ready" }, { id: "p-2", status: "designing" }, { id: "p-3", status: "ready" }],
     }, "hash-abc");
     // A minute earlier it still waits.
     const early = world({ requests: [{ calendar_post_key: keys[0], status: "preparing" }, { calendar_post_key: keys[1], status: "ready" }, { calendar_post_key: keys[2], status: "ready" }] });
@@ -317,10 +323,23 @@ describe("runSatellitePack", () => {
     expect(w.deps.deliverOnce).not.toHaveBeenCalled();
   });
 
-  it("gives a post's status from its design and the site's review setting", () => {
-    expect(packPostStatus(true, true)).toBe("needs_review");
-    expect(packPostStatus(true, false)).toBe("ready");
-    expect(packPostStatus(false, true)).toBe("no_design");
-    expect(packPostStatus(false, false)).toBe("no_design");
+  it("gives each post the status the API gives it: its review and its result count", async () => {
+    const keys = ["post:p-1", "post:p-2", "post:p-3"];
+    const posts = [1, 2, 3].map((n) => ({ ...post(n), updated_at: "2026-12-09T07:00:00+00:00" }));
+    const w = world({
+      posts,
+      requests: keys.map((k) => ({ calendar_post_key: k, status: "ready" })),
+      iterations: keys.map((k) => ({ calendar_post_key: k, media_urls: [`https://cdn.example.com/${k}.png`] })),
+      reviews: [
+        { post_id: "p-1", decision: "approved", note: null, iteration_id: "it-post:p-1", copy_at: "2026-12-09T07:00:00+00:00", decided_at: "2026-12-09T07:10:00Z" },
+        // Approved on a copy that was edited since.
+        { post_id: "p-2", decision: "approved", note: null, iteration_id: "it-post:p-2", copy_at: "2026-12-09T06:00:00+00:00", decided_at: "2026-12-09T06:10:00Z" },
+      ],
+      results: [{ post_id: "p-3", status: "failed", post_url: null, posted_at: null, error: "Token expired.", reported_at: "2026-12-09T07:20:00Z" }],
+    });
+    expect(await runSatellitePack(w.db, job(), w.deps)).toEqual({ status: "done", result: { posts: 3, with_design: 3, without_design: 0, notified: true } });
+    expect((w.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
+      posts: [{ id: "p-1", status: "ready" }, { id: "p-2", status: "needs_review" }, { id: "p-3", status: "post_failed" }],
+    });
   });
 });

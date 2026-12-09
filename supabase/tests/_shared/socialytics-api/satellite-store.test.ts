@@ -1,0 +1,181 @@
+// @vitest-environment node
+// The Satellite API's reads and writes (spec 2026-12-09-satellite-publisher-design.md, sections 5 and 6): who
+// reaches the Satellite routes, posts listed with a status worked out from their design, request, review and
+// result, and the review and unlink writes.
+import { describe, expect, it } from "vitest";
+import { CANDIDATE_BATCH, makeSatelliteStore } from "../../../functions/_shared/socialytics-api/satellite-store";
+import type { AuthContext } from "../../../functions/_shared/api/router";
+import { eqs, fakeDb, op, type FakeAnswer, type FakeCall } from "../../support/dbFake";
+
+const CLIENT = "00000000-0000-4000-8000-0000000000aa";
+const KEY = "00000000-0000-4000-8000-0000000000kk";
+const NOW = new Date("2026-12-09T08:00:00Z");
+
+const auth = (over: Partial<AuthContext> = {}): AuthContext => ({
+  kind: "key", keyId: KEY, keyHash: "hash", scopes: ["read", "run"], clients: { all: false, ids: new Set<string>(), allows: () => false } as unknown as AuthContext["clients"], ...over,
+});
+
+const site = { client_id: CLIENT, site_id: 24, domain: "veteransnewsdaily.com", platforms: ["Facebook"], posts_per_week: 3, review_required: true, paused: false, callback_url: null, setup_status: "ready", setup_error: null, setup_at: null, linked_by: "u-1", linked_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", clients: { name: "Veterans News Daily", language: "en", timezone: "America/New_York", archived_at: null } };
+const post = (n: number, created_at = `2026-12-08T0${n}:00:00+00:00`) => ({
+  id: `00000000-0000-4000-8000-00000000000${n}`, client_id: CLIENT, plan_id: "plan-1", post_key: `post:p-${n}`, post_date: "2026-12-15", posting_time: "09:00", platform: "Facebook", format: "image",
+  copy: `Copy ${n}`, hashtags: [], cta: null, article: { article_id: n, title: `Article ${n}`, url: `https://veteransnewsdaily.com/a-${n}/` }, created_at, updated_at: `2026-12-08T1${n}:00:00+00:00`,
+});
+
+interface World { posts?: ReturnType<typeof post>[] | ((call: FakeCall) => ReturnType<typeof post>[]); iterations?: unknown[]; requests?: unknown[]; reviews?: unknown[]; results?: unknown[]; key?: unknown }
+function world(w: World = {}) {
+  return fakeDb((call: FakeCall): FakeAnswer => {
+    const writes = call.ops.some(([n]) => ["insert", "upsert", "update", "delete"].includes(n));
+    if (writes) return { data: null };
+    if (call.table === "api_keys") return { data: w.key ?? null };
+    if (call.table === "satellite_sites") return { data: op(call, "maybeSingle") ? site : [site] };
+    if (call.table === "calendar_posts") {
+      const rows = typeof w.posts === "function" ? w.posts(call) : w.posts ?? [];
+      return { data: op(call, "maybeSingle") ? rows[0] ?? null : rows };
+    }
+    if (call.table === "post_iterations") return { data: w.iterations ?? [] };
+    if (call.table === "design_requests") return { data: w.requests ?? [] };
+    if (call.table === "satellite_post_reviews") return { data: w.reviews ?? [] };
+    if (call.table === "satellite_post_results") return { data: w.results ?? [] };
+    return { data: null };
+  });
+}
+const store = (db: unknown) => makeSatelliteStore(db as never, () => NOW);
+
+describe("reachesSatellites", () => {
+  it("answers false reach for a key without the satellites company", async () => {
+    const { db, calls } = world({ key: { company_slugs: ["acme"], owner_user_id: null } });
+    expect(await store(db).reachesSatellites(auth())).toBe(false);
+    expect(eqs(calls.find((c) => c.table === "api_keys")!)).toEqual({ id: KEY });
+  });
+
+  it("answers true for the Satellites key and for the admin, and false for a personal key", async () => {
+    expect(await store(world({ key: { company_slugs: ["satellites"], owner_user_id: null } }).db).reachesSatellites(auth())).toBe(true);
+    const admin = world();
+    expect(await store(admin.db).reachesSatellites(auth({ kind: "admin", keyId: null }))).toBe(true);
+    expect(admin.calls).toEqual([]);
+    expect(await store(world({ key: { company_slugs: ["satellites"], owner_user_id: "u-9" } }).db).reachesSatellites(auth())).toBe(false);
+  });
+});
+
+describe("posts", () => {
+  // p1 approved as it stands (ready), p2 designed and not reviewed (needs_review), p3 being designed, p4 posted.
+  const posts = [1, 2, 3, 4].map((n) => post(n));
+  const facts = {
+    posts,
+    iterations: [
+      { id: "it-1", client_id: CLIENT, calendar_post_key: "post:p-1", media_urls: ["https://cdn.example.com/1.png"], created_at: "2026-12-08T12:00:00Z" },
+      { id: "it-2", client_id: CLIENT, calendar_post_key: "post:p-2", media_urls: ["https://cdn.example.com/2.png"], created_at: "2026-12-08T12:00:00Z" },
+    ],
+    requests: [{ client_id: CLIENT, calendar_post_key: "post:p-3", status: "preparing" }],
+    reviews: [{ post_id: posts[0].id, decision: "approved", note: null, iteration_id: "it-1", copy_at: posts[0].updated_at, decided_at: "2026-12-09T07:00:00Z" }],
+    results: [{ post_id: posts[3].id, status: "posted", post_url: "https://facebook.com/p/4", posted_at: "2026-12-09T07:30:00Z", error: null, reported_at: "2026-12-09T07:31:00Z" }],
+  };
+
+  it("filters posts by status after computing it", async () => {
+    const { db, calls } = world(facts);
+    const all = await store(db).posts({ siteId: 24 }, { limit: 10, cursor: null });
+    expect(all.map((p) => [p.id, p.status])).toEqual([[posts[0].id, "ready"], [posts[1].id, "needs_review"], [posts[2].id, "designing"], [posts[3].id, "posted"]]);
+    expect(all[0]).toMatchObject({ site_id: 24, timezone: "America/New_York", selected: { id: "it-1" }, review: { decision: "approved" }, article: { article_id: 1 } });
+
+    const ready = await store(db).posts({ siteId: 24, status: "ready", from: "2026-12-14", to: "2026-12-20" }, { limit: 10, cursor: null });
+    expect(ready.map((p) => p.id)).toEqual([posts[0].id]);
+    // The status is never a column: the candidates are the site's posts in the window, read in a batch.
+    const read = calls.filter((c) => c.table === "calendar_posts").at(-1)!;
+    expect(eqs(read)).toEqual({ client_id: CLIENT });
+    expect(op(read, "gte")).toEqual(["post_date", "2026-12-14"]);
+    expect(op(read, "lte")).toEqual(["post_date", "2026-12-20"]);
+    expect(op(read, "limit")).toEqual([CANDIDATE_BATCH]);
+  });
+
+  it("reads further candidates when a batch has too few matches, and stops at a full page", async () => {
+    const filler = Array.from({ length: CANDIDATE_BATCH }, (_, i) => ({ ...post(3), id: `filler-${i}`, post_key: `post:filler-${i}` }));
+    const { db, calls } = world({ ...facts, posts: (call) => (op(call, "or") ? posts : filler) });
+    const page = await store(db).posts({ status: "needs_review" }, { limit: 1, cursor: null });
+    // The fillers have no design (no_design); the second batch, read after the last filler, holds p2.
+    expect(page.map((p) => p.id)).toEqual([posts[1].id]);
+    const reads = calls.filter((c) => c.table === "calendar_posts");
+    expect(reads).toHaveLength(2);
+    expect(op(reads[1], "or")?.[0]).toContain(`id.lt.filler-${CANDIDATE_BATCH - 1}`);
+  });
+
+  it("lists nothing for a site that is not linked", async () => {
+    const { db, calls } = fakeDb((call) => ({ data: call.table === "satellite_sites" ? null : [post(1)] }));
+    expect(await store(db).posts({ siteId: 99 }, { limit: 10, cursor: null })).toEqual([]);
+    expect(calls.some((c) => c.table === "calendar_posts")).toBe(false);
+  });
+});
+
+describe("writes", () => {
+  it("records a review with the selected design and the copy's time it saw, then works the status out again", async () => {
+    const p = post(2);
+    const { db, calls } = world({ posts: [p], iterations: [{ id: "it-2", client_id: CLIENT, calendar_post_key: p.post_key, media_urls: ["https://cdn.example.com/2.png"], created_at: "2026-12-08T12:00:00Z" }] });
+    const out = await store(db).review(p.id, "approved", "Looks right.");
+    expect(out?.status).toBe("ready");
+    const write = calls.find((c) => c.table === "satellite_post_reviews" && op(c, "upsert"))!;
+    expect(op(write, "upsert")).toEqual([
+      { client_id: CLIENT, post_id: p.id, decision: "approved", note: "Looks right.", iteration_id: "it-2", copy_at: p.updated_at, decided_at: NOW.toISOString() },
+      { onConflict: "post_id" },
+    ]);
+  });
+
+  it("keeps a reported result, and answers null for a post that is not a Satellite post", async () => {
+    const p = post(1);
+    const { db, calls } = world({ posts: [p] });
+    const out = await store(db).result(p.id, { status: "failed", error: "Token expired." });
+    expect(out?.status).toBe("post_failed");
+    const write = calls.find((c) => c.table === "satellite_post_results" && op(c, "upsert"))!;
+    expect(op(write, "upsert")).toEqual([
+      { post_id: p.id, client_id: CLIENT, status: "failed", post_url: null, posted_at: null, error: "Token expired.", reported_at: NOW.toISOString() },
+      { onConflict: "post_id" },
+    ]);
+    const none = world({ posts: [] });
+    expect(await store(none.db).result("00000000-0000-4000-8000-000000000999", { status: "posted" })).toBeNull();
+    expect(none.calls.some((c) => op(c, "upsert"))).toBe(false);
+  });
+
+  const link = {
+    site_id: 24, domain: "veteransnewsdaily.com", platforms: ["Facebook"], callback_key_hash: "hash", linked_by: "u-1",
+    client: { name: "Veterans News Daily", website_url: "https://veteransnewsdaily.com", language: "en", timezone: "America/New_York", created_by: "u-1" },
+  };
+  const linking = (client: unknown) => fakeDb((call: FakeCall): FakeAnswer => {
+    if (call.table === "clients" && op(call, "insert")) return { data: { id: CLIENT } };
+    if (call.table === "clients") return { data: client };
+    if (call.table === "satellite_sites") return { data: site };
+    return { data: null };
+  });
+  const writesOf = (calls: FakeCall[]) => calls.filter((c) => c.ops.some(([n]) => ["insert", "upsert", "update", "delete"].includes(n)));
+
+  it("links a new site: makes the client with its site id, then the site row", async () => {
+    const { db, calls } = linking(null);
+    expect(await store(db).linkSite(link)).toMatchObject({ created: true, site: { site_id: 24, client_id: CLIENT } });
+    const [client, row] = writesOf(calls);
+    expect(op(client, "insert")).toEqual([{ ...link.client, satellite_site_id: 24 }]);
+    expect(op(row, "insert")).toEqual([{ client_id: CLIENT, site_id: 24, domain: "veteransnewsdaily.com", platforms: ["Facebook"], callback_key_hash: "hash", linked_by: "u-1" }]);
+  });
+
+  it("answers a linked site as it is, and links an unlinked one again on its kept history", async () => {
+    const already = linking({ id: CLIENT, archived_at: null });
+    expect(await store(already.db).linkSite(link)).toMatchObject({ created: false, site: { site_id: 24 } });
+    expect(writesOf(already.calls)).toEqual([]);
+
+    const again = linking({ id: CLIENT, archived_at: "2026-12-05T00:00:00Z" });
+    expect(await store(again.db).linkSite(link)).toMatchObject({ created: true });
+    const [row, client] = writesOf(again.calls);
+    expect(op(row, "upsert")).toEqual([
+      { client_id: CLIENT, site_id: 24, domain: "veteransnewsdaily.com", platforms: ["Facebook"], callback_key_hash: "hash", linked_by: "u-1", paused: false, linked_at: NOW.toISOString(), updated_at: NOW.toISOString() },
+      { onConflict: "client_id" },
+    ]);
+    expect(op(client, "update")).toEqual([{ archived_at: null }]);
+    expect(writesOf(again.calls).some((c) => op(c, "insert"))).toBe(false);
+  });
+
+  it("unlinks a site by archiving its client and keeps the site, its posts, reviews and results", async () => {
+    const { db, calls } = world();
+    expect(await store(db).unlinkSite(24)).toBe(true);
+    const writes = calls.filter((c) => c.ops.some(([n]) => ["insert", "upsert", "update", "delete"].includes(n)));
+    expect(writes.map((c) => c.table)).toEqual(["clients"]);
+    expect(op(writes[0], "update")).toEqual([{ archived_at: NOW.toISOString() }]);
+    expect(eqs(writes[0])).toEqual({ id: CLIENT });
+    expect(op(writes[0], "is")).toEqual(["archived_at", null]);
+  });
+});
