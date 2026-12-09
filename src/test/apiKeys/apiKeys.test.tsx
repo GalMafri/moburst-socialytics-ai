@@ -553,6 +553,38 @@ describe("an admin's Tokens tab", () => {
     expect(calls.filter((c) => c.method === "POST" && c.url.endsWith("/me/keys"))).toEqual([]);
   });
 
+  it("makes the Satellites key: a tool key for the company satellites, with read and run, before any site is linked", async () => {
+    f.role = "admin";
+    respond((method, url, body) => {
+      if (method === "POST" && url.endsWith("/admin/keys")) return { status: 201, body: { data: { ...tool, id: "t3", name: body.name, scopes: body.scopes, company_slugs: body.company_slugs, key: "soc_sat", warning: "" } } };
+      if (method === "GET") return list([]);
+      return undefined;
+    });
+    mountPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Create token" }));
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Satellites" } });
+    fireEvent.click(screen.getByLabelText("Tool key (not tied to a person)"));
+    fireEvent.click(screen.getByLabelText("run"));
+    fireEvent.click(screen.getByLabelText("All companies"));
+    fireEvent.click(await screen.findByLabelText("satellites"));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await within(await screen.findByRole("dialog")).findByText("soc_sat")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ url: expect.stringMatching(/\/admin\/keys$/), body: { name: "Satellites", scopes: ["read", "run"], company_slugs: ["satellites"] } });
+  });
+
+  it("offers the company satellites for a tool key only", async () => {
+    f.role = "admin";
+    respond(() => list([]));
+    mountPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Create token" }));
+    await screen.findByLabelText("Name");
+    fireEvent.click(screen.getByLabelText("All companies"));
+    await screen.findByLabelText("calm");
+    expect(screen.queryByLabelText("satellites")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Tool key (not tied to a person)"));
+    expect(await screen.findByLabelText("satellites")).toBeInTheDocument();
+  });
+
   it("revokes a tool key through the admin route", async () => {
     f.role = "admin";
     let revoked = false;
