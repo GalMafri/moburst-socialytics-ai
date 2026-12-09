@@ -323,6 +323,13 @@
       "when": 1796757351877,
       "tag": "0045_tl_people_slug_per_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796801214751,
+      "tag": "0046_sprout_left_pages",
+      "breakpoints": true
     }
   ]
 }

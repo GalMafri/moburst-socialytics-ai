@@ -4895,6 +4895,7 @@ export type Database = {
           client_live: boolean
           id: string
           is_active: boolean | null
+          left_sprout_at: string | null
           native_link: string | null
           native_name: string | null
           network_type: string
@@ -4910,6 +4911,7 @@ export type Database = {
           client_live?: boolean
           id?: string
           is_active?: boolean | null
+          left_sprout_at?: string | null
           native_link?: string | null
           native_name?: string | null
           network_type: string
@@ -4924,6 +4926,7 @@ export type Database = {
           client_live?: boolean
           id?: string
           is_active?: boolean | null
+          left_sprout_at?: string | null
           native_link?: string | null
           native_name?: string | null
           network_type?: string
