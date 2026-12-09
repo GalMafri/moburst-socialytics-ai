@@ -12,19 +12,20 @@
  * window), works out each one's status and keeps the matches: in batches of
  * CANDIDATE_BATCH, until the page is full, the posts run out or
  * CANDIDATE_LIMIT posts were looked at. Pages follow the API's keyset
- * (created_at desc, id desc; limit + 1 rows, the last one only saying a
- * next page exists).
+ * (created_at desc, id desc) and carry their own next_cursor: after the last
+ * post of a full page, or, when the candidate limit stopped the read, after
+ * the last candidate looked at, so the next call goes on from there.
  */
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import type { Cursor } from "../api/cursor.ts";
+import { encodeCursor, type Cursor } from "../api/cursor.ts";
 import type { AuthContext } from "../api/router.ts";
 import { satelliteReachOver } from "../satellite/scope.ts";
-import { readPostFacts, satellitePostStatus, type ResultRow, type ReviewRow, type SatellitePostStatus, type SelectedDesign } from "../satellite/status.ts";
+import { copyHash, readPostFacts, satellitePostStatus, type ResultRow, type ReviewRow, type SatellitePostStatus, type SelectedDesign } from "../satellite/status.ts";
 import { isId, type Page } from "./store.ts";
 
 /** Candidate posts read per query while filtering by status. */
 export const CANDIDATE_BATCH = 500;
-/** The most candidate posts one page looks at while filtering by status; past it the list ends. */
+/** The most candidate posts one page looks at while filtering by status; past it the page ends with a cursor to go on. */
 export const CANDIDATE_LIMIT = 2_000;
 
 export interface SatelliteSiteRow {
@@ -41,11 +42,15 @@ export interface SatellitePostRow {
   article: unknown;
   created_at: string; updated_at: string;
   site_id: number; timezone: string | null; review_required: boolean;
+  /** copyHash of the copy, hashtags and CTA as they are now: a review stands while it matches. */
+  copy_hash: string;
   selected: SelectedDesign | null; open_request: boolean; review: ReviewRow | null; result: ResultRow | null;
   status: SatellitePostStatus;
 }
 
 export interface SatellitePostFilters { siteId?: number; status?: SatellitePostStatus; from?: string; to?: string }
+/** One page of posts and the cursor of the next one (null: there is none). The route answers it as it is. */
+export interface SatellitePostPage { data: SatellitePostRow[]; next_cursor: string | null }
 
 /** A site to link: its settings and the client made for it. Validation and the callback key hash are the route's. */
 export interface SatelliteLink {
@@ -79,7 +84,7 @@ export interface SatelliteStore {
   updateSite(siteId: number, patch: SatelliteSitePatch): Promise<SatelliteSiteRow | null>;
   /** Archives the site's client; false when the site is not linked. */
   unlinkSite(siteId: number): Promise<boolean>;
-  posts(f: SatellitePostFilters, page: Page): Promise<SatellitePostRow[]>;
+  posts(f: SatellitePostFilters, page: Page): Promise<SatellitePostPage>;
   post(id: string): Promise<SatellitePostRow | null>;
   /** Records the decision on the post's current design and copy; null when it is not a linked site's post. */
   review(postId: string, decision: "approved" | "rejected", note: string | null): Promise<SatellitePostRow | null>;
@@ -90,7 +95,7 @@ export const SATELLITE_SITE_COLUMNS = "client_id, site_id, domain, platforms, po
 export const SATELLITE_POST_COLUMNS = "id, client_id, plan_id, post_key, post_date, posting_time, platform, format, copy, hashtags, cta, article:raw->article, created_at, updated_at";
 
 type SiteRead = Omit<SatelliteSiteRow, "client"> & { clients: SatelliteSiteRow["client"] & { archived_at: string | null } };
-type PostRead = Omit<SatellitePostRow, "site_id" | "timezone" | "review_required" | "selected" | "open_request" | "review" | "result" | "status">;
+type PostRead = Omit<SatellitePostRow, "site_id" | "timezone" | "review_required" | "copy_hash" | "selected" | "open_request" | "review" | "result" | "status">;
 type Result = PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>;
 
 async function rows<T>(p: Result, what: string): Promise<T[]> {
@@ -110,8 +115,9 @@ async function write(p: Result, what: string): Promise<void> {
 
 const siteOut = ({ clients, ...s }: SiteRead): SatelliteSiteRow => ({ ...s, client: { name: clients.name, language: clients.language, timezone: clients.timezone } });
 const statusOf = (p: Omit<SatellitePostRow, "status">): SatellitePostStatus =>
-  satellitePostStatus({ postUpdatedAt: p.updated_at, selected: p.selected, openRequest: p.open_request, review: p.review, result: p.result, reviewRequired: p.review_required });
+  satellitePostStatus({ copyHash: p.copy_hash, selected: p.selected, openRequest: p.open_request, review: p.review, result: p.result, reviewRequired: p.review_required });
 const keysetFilter = (c: Cursor) => `created_at.lt.${c.c},and(created_at.eq.${c.c},id.lt.${c.i})`;
+const cursorAfter = (p: { created_at: string; id: string }) => encodeCursor({ c: p.created_at, i: p.id });
 
 export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => new Date()): SatelliteStore {
   const reach = satelliteReachOver(db);
@@ -131,12 +137,12 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
 
   /** The posts with their facts and status, each by its site. */
   async function withStatus(posts: PostRead[], bySite: Map<string, SatelliteSiteRow>): Promise<SatellitePostRow[]> {
-    const facts = await readPostFacts(db, posts);
-    return posts.flatMap((p) => {
+    const [facts, hashes] = await Promise.all([readPostFacts(db, posts), Promise.all(posts.map(copyHash))]);
+    return posts.flatMap((p, n) => {
       const s = bySite.get(p.client_id);
       const f = facts.get(p.id);
       if (!s || !f) return [];
-      const row = { ...p, site_id: s.site_id, timezone: s.client.timezone, review_required: s.review_required, selected: f.selected, open_request: f.openRequest, review: f.review, result: f.result };
+      const row = { ...p, site_id: s.site_id, timezone: s.client.timezone, review_required: s.review_required, copy_hash: hashes[n], selected: f.selected, open_request: f.openRequest, review: f.review, result: f.result };
       return [{ ...row, status: statusOf(row) }];
     });
   }
@@ -181,7 +187,8 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
         // Unlinked before: its site row and history are kept, so the new settings go on them and the client comes back.
         const at = now().toISOString();
         await write(db.from("satellite_sites").upsert({ client_id: before.id, ...settings, paused: false, linked_at: at, updated_at: at }, { onConflict: "client_id" }), "the Satellite site");
-        await write(db.from("clients").update({ archived_at: null }).eq("id", before.id), "the site's client");
+        const { name, website_url, language, timezone } = client;
+        await write(db.from("clients").update({ name, website_url, language, timezone, archived_at: null }).eq("id", before.id), "the site's client");
         return { site: await linked(), created: true };
       }
 
@@ -196,7 +203,8 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
         await write(db.from("satellite_sites").insert({ client_id: clientId, ...settings }), "the Satellite site");
       } catch (e) {
         // The client was made a moment ago and holds nothing yet.
-        await db.from("clients").delete().eq("id", clientId);
+        const { error: undo } = await db.from("clients").delete().eq("id", clientId);
+        if (undo) console.error(`Satellite site ${link.site_id}: the client ${clientId} made for it was not removed after the site row failed: ${undo.message}`);
         throw e;
       }
       return { site: await linked(), created: true };
@@ -221,7 +229,7 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
 
     async posts(f, page) {
       const reached = f.siteId !== undefined ? [await site(f.siteId)].filter((s): s is SatelliteSiteRow => !!s) : await sites();
-      if (!reached.length) return [];
+      if (!reached.length) return { data: [], next_cursor: null };
       const bySite = new Map(reached.map((s) => [s.client_id, s]));
       const ids = [...bySite.keys()];
       const want = page.limit + 1;
@@ -240,10 +248,13 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
         for (const p of await withStatus(candidates, bySite)) {
           if (f.status && p.status !== f.status) continue;
           out.push(p);
-          if (out.length === want) return out;
+          // One more than the page: a next page exists, and it starts after the page's last post.
+          if (out.length === want) return { data: out.slice(0, page.limit), next_cursor: cursorAfter(out[page.limit - 1]) };
         }
         const last = candidates[candidates.length - 1];
-        if (candidates.length < batch || looked >= CANDIDATE_LIMIT || !last) return out;
+        if (candidates.length < batch || !last) return { data: out, next_cursor: null };
+        // Posts may remain past the candidate limit: the next call goes on after the last one looked at.
+        if (looked >= CANDIDATE_LIMIT) return { data: out, next_cursor: cursorAfter(last) };
         cursor = { c: last.created_at, i: last.id };
       }
     },
@@ -252,7 +263,7 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
     async review(postId, decision, note) {
       const p = await post(postId);
       if (!p) return null;
-      const review: ReviewRow = { decision, note, iteration_id: p.selected?.id ?? null, copy_at: p.updated_at, decided_at: now().toISOString() };
+      const review: ReviewRow = { decision, note, iteration_id: p.selected?.id ?? null, copy_hash: p.copy_hash, copy_at: p.updated_at, decided_at: now().toISOString() };
       await write(db.from("satellite_post_reviews").upsert({ client_id: p.client_id, post_id: p.id, ...review }, { onConflict: "post_id" }), "the review");
       const row = { ...p, review };
       return { ...row, status: statusOf(row) };

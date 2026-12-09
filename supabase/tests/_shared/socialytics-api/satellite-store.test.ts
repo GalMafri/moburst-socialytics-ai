@@ -3,8 +3,10 @@
 // reaches the Satellite routes, posts listed with a status worked out from their design, request, review and
 // result, and the review and unlink writes.
 import { describe, expect, it } from "vitest";
-import { CANDIDATE_BATCH, makeSatelliteStore } from "../../../functions/_shared/socialytics-api/satellite-store";
+import { CANDIDATE_BATCH, CANDIDATE_LIMIT, makeSatelliteStore } from "../../../functions/_shared/socialytics-api/satellite-store";
+import { copyHash } from "../../../functions/_shared/satellite/status";
 import type { AuthContext } from "../../../functions/_shared/api/router";
+import { decodeCursor } from "../../../functions/_shared/api/cursor";
 import { eqs, fakeDb, op, type FakeAnswer, type FakeCall } from "../../support/dbFake";
 
 const CLIENT = "00000000-0000-4000-8000-0000000000aa";
@@ -33,7 +35,8 @@ function world(w: World = {}) {
       return { data: op(call, "maybeSingle") ? rows[0] ?? null : rows };
     }
     if (call.table === "post_iterations") return { data: w.iterations ?? [] };
-    if (call.table === "design_requests") return { data: w.requests ?? [] };
+    // Like PostgREST, the status filter keeps the open requests only.
+    if (call.table === "design_requests") return { data: ((w.requests ?? []) as Array<{ status: string }>).filter((r) => !eqs(call).status || r.status === eqs(call).status) };
     if (call.table === "satellite_post_reviews") return { data: w.reviews ?? [] };
     if (call.table === "satellite_post_results") return { data: w.results ?? [] };
     return { data: null };
@@ -57,6 +60,8 @@ describe("reachesSatellites", () => {
   });
 });
 
+const HASH_1 = await copyHash(post(1));
+
 describe("posts", () => {
   // p1 approved as it stands (ready), p2 designed and not reviewed (needs_review), p3 being designed, p4 posted.
   const posts = [1, 2, 3, 4].map((n) => post(n));
@@ -66,19 +71,20 @@ describe("posts", () => {
       { id: "it-1", client_id: CLIENT, calendar_post_key: "post:p-1", media_urls: ["https://cdn.example.com/1.png"], created_at: "2026-12-08T12:00:00Z" },
       { id: "it-2", client_id: CLIENT, calendar_post_key: "post:p-2", media_urls: ["https://cdn.example.com/2.png"], created_at: "2026-12-08T12:00:00Z" },
     ],
-    requests: [{ client_id: CLIENT, calendar_post_key: "post:p-3", status: "preparing" }],
-    reviews: [{ post_id: posts[0].id, decision: "approved", note: null, iteration_id: "it-1", copy_at: posts[0].updated_at, decided_at: "2026-12-09T07:00:00Z" }],
+    requests: [{ client_id: CLIENT, calendar_post_key: "post:p-3", status: "preparing" }, { client_id: CLIENT, calendar_post_key: "post:p-2", status: "ready" }],
+    reviews: [{ post_id: posts[0].id, decision: "approved", note: null, iteration_id: "it-1", copy_hash: HASH_1, copy_at: posts[0].updated_at, decided_at: "2026-12-09T07:00:00Z" }],
     results: [{ post_id: posts[3].id, status: "posted", post_url: "https://facebook.com/p/4", posted_at: "2026-12-09T07:30:00Z", error: null, reported_at: "2026-12-09T07:31:00Z" }],
   };
 
   it("filters posts by status after computing it", async () => {
     const { db, calls } = world(facts);
-    const all = await store(db).posts({ siteId: 24 }, { limit: 10, cursor: null });
+    const { data: all, next_cursor } = await store(db).posts({ siteId: 24 }, { limit: 10, cursor: null });
+    expect(next_cursor).toBeNull();
     expect(all.map((p) => [p.id, p.status])).toEqual([[posts[0].id, "ready"], [posts[1].id, "needs_review"], [posts[2].id, "designing"], [posts[3].id, "posted"]]);
     expect(all[0]).toMatchObject({ site_id: 24, timezone: "America/New_York", selected: { id: "it-1" }, review: { decision: "approved" }, article: { article_id: 1 } });
 
     const ready = await store(db).posts({ siteId: 24, status: "ready", from: "2026-12-14", to: "2026-12-20" }, { limit: 10, cursor: null });
-    expect(ready.map((p) => p.id)).toEqual([posts[0].id]);
+    expect(ready).toEqual({ data: [expect.objectContaining({ id: posts[0].id })], next_cursor: null });
     // The status is never a column: the candidates are the site's posts in the window, read in a batch.
     const read = calls.filter((c) => c.table === "calendar_posts").at(-1)!;
     expect(eqs(read)).toEqual({ client_id: CLIENT });
@@ -92,30 +98,85 @@ describe("posts", () => {
     const { db, calls } = world({ ...facts, posts: (call) => (op(call, "or") ? posts : filler) });
     const page = await store(db).posts({ status: "needs_review" }, { limit: 1, cursor: null });
     // The fillers have no design (no_design); the second batch, read after the last filler, holds p2.
-    expect(page.map((p) => p.id)).toEqual([posts[1].id]);
+    expect(page.data.map((p) => p.id)).toEqual([posts[1].id]);
+    expect(page.next_cursor).toBeNull();
     const reads = calls.filter((c) => c.table === "calendar_posts");
     expect(reads).toHaveLength(2);
     expect(op(reads[1], "or")?.[0]).toContain(`id.lt.filler-${CANDIDATE_BATCH - 1}`);
   });
 
+  it("gives a full page the cursor of its last post", async () => {
+    const { db } = world(facts);
+    const page = await store(db).posts({ siteId: 24 }, { limit: 2, cursor: null });
+    expect(page.data.map((p) => p.id)).toEqual([posts[0].id, posts[1].id]);
+    expect(decodeCursor(page.next_cursor)).toEqual({ c: posts[1].created_at, i: posts[1].id });
+  });
+
+  it("ends a page at the candidate limit with a cursor after the last post looked at, and the next call goes on from there", async () => {
+    // Each read up to the limit is a batch of posts with no design (no_design); a read after the last of them holds the four posts.
+    let batch = 0;
+    const capBatch = `filler-${CANDIDATE_LIMIT / CANDIDATE_BATCH}-`;
+    const { db, calls } = world({
+      ...facts,
+      posts: (call) => {
+        if (String(op(call, "or")?.[0] ?? "").includes(capBatch)) return posts;
+        batch += 1;
+        return Array.from({ length: CANDIDATE_BATCH }, (_, i) => ({ ...post(3), id: `filler-${batch}-${i}`, post_key: `post:filler-${batch}-${i}` }));
+      },
+    });
+    const first = await store(db).posts({ status: "needs_review" }, { limit: 10, cursor: null });
+    expect(first.data).toEqual([]);
+    expect(calls.filter((c) => c.table === "calendar_posts")).toHaveLength(CANDIDATE_LIMIT / CANDIDATE_BATCH);
+    const last = `filler-${CANDIDATE_LIMIT / CANDIDATE_BATCH}-${CANDIDATE_BATCH - 1}`;
+    expect(decodeCursor(first.next_cursor)).toEqual({ c: post(3).created_at, i: last });
+
+    const next = await store(db).posts({ status: "needs_review" }, { limit: 10, cursor: decodeCursor(first.next_cursor) });
+    expect(next).toEqual({ data: [expect.objectContaining({ id: posts[1].id })], next_cursor: null });
+    expect(op(calls.filter((c) => c.table === "calendar_posts").at(-1)!, "or")?.[0]).toContain(`id.lt.${last}`);
+  });
+
   it("lists nothing for a site that is not linked", async () => {
     const { db, calls } = fakeDb((call) => ({ data: call.table === "satellite_sites" ? null : [post(1)] }));
-    expect(await store(db).posts({ siteId: 99 }, { limit: 10, cursor: null })).toEqual([]);
+    expect(await store(db).posts({ siteId: 99 }, { limit: 10, cursor: null })).toEqual({ data: [], next_cursor: null });
     expect(calls.some((c) => c.table === "calendar_posts")).toBe(false);
   });
 });
 
 describe("writes", () => {
-  it("records a review with the selected design and the copy's time it saw, then works the status out again", async () => {
+  it("records a review with the selected design and the copy it saw, then works the status out again", async () => {
     const p = post(2);
     const { db, calls } = world({ posts: [p], iterations: [{ id: "it-2", client_id: CLIENT, calendar_post_key: p.post_key, media_urls: ["https://cdn.example.com/2.png"], created_at: "2026-12-08T12:00:00Z" }] });
     const out = await store(db).review(p.id, "approved", "Looks right.");
     expect(out?.status).toBe("ready");
     const write = calls.find((c) => c.table === "satellite_post_reviews" && op(c, "upsert"))!;
     expect(op(write, "upsert")).toEqual([
-      { client_id: CLIENT, post_id: p.id, decision: "approved", note: "Looks right.", iteration_id: "it-2", copy_at: p.updated_at, decided_at: NOW.toISOString() },
+      { client_id: CLIENT, post_id: p.id, decision: "approved", note: "Looks right.", iteration_id: "it-2", copy_hash: await copyHash(p), copy_at: p.updated_at, decided_at: NOW.toISOString() },
       { onConflict: "post_id" },
     ]);
+  });
+
+  describe("an approval stands until the copy or the design changes (Review Focus 3)", () => {
+    const p = { ...post(2), hashtags: ["#veterans"], cta: "Read the article" };
+    const designed = (id: string) => [{ id, client_id: CLIENT, calendar_post_key: p.post_key, media_urls: [`https://cdn.example.com/${id}.png`], created_at: "2026-12-08T12:00:00Z" }];
+    const approvedWorld = async (now: typeof p, design = "it-2") => {
+      const approval = { post_id: p.id, decision: "approved", note: null, iteration_id: "it-2", copy_hash: await copyHash(p), copy_at: p.updated_at, decided_at: "2026-12-09T07:00:00Z" };
+      return world({ posts: [now], iterations: designed(design), reviews: [approval] });
+    };
+
+    it("keeps the approval through a move to another day and time", async () => {
+      const moved = { ...p, post_date: "2026-12-17", posting_time: "14:30", updated_at: "2026-12-09T09:00:00+00:00" };
+      expect((await store((await approvedWorld(moved)).db).post(p.id))?.status).toBe("ready");
+    });
+
+    it("sets the approval aside after a copy edit", async () => {
+      expect((await store((await approvedWorld({ ...p, copy: "Edited copy." })).db).post(p.id))?.status).toBe("needs_review");
+      expect((await store((await approvedWorld({ ...p, hashtags: [] })).db).post(p.id))?.status).toBe("needs_review");
+      expect((await store((await approvedWorld({ ...p, cta: "Learn more" })).db).post(p.id))?.status).toBe("needs_review");
+    });
+
+    it("sets the approval aside after a new design", async () => {
+      expect((await store((await approvedWorld(p, "it-3")).db).post(p.id))?.status).toBe("needs_review");
+    });
   });
 
   it("keeps a reported result, and answers null for a post that is not a Satellite post", async () => {
@@ -153,7 +214,7 @@ describe("writes", () => {
     expect(op(row, "insert")).toEqual([{ client_id: CLIENT, site_id: 24, domain: "veteransnewsdaily.com", platforms: ["Facebook"], callback_key_hash: "hash", linked_by: "u-1" }]);
   });
 
-  it("answers a linked site as it is, and links an unlinked one again on its kept history", async () => {
+  it("answers a linked site as it is, and links an unlinked one again on its kept history with the client's new details", async () => {
     const already = linking({ id: CLIENT, archived_at: null });
     expect(await store(already.db).linkSite(link)).toMatchObject({ created: false, site: { site_id: 24 } });
     expect(writesOf(already.calls)).toEqual([]);
@@ -165,7 +226,8 @@ describe("writes", () => {
       { client_id: CLIENT, site_id: 24, domain: "veteransnewsdaily.com", platforms: ["Facebook"], callback_key_hash: "hash", linked_by: "u-1", paused: false, linked_at: NOW.toISOString(), updated_at: NOW.toISOString() },
       { onConflict: "client_id" },
     ]);
-    expect(op(client, "update")).toEqual([{ archived_at: null }]);
+    expect(op(client, "update")).toEqual([{ name: "Veterans News Daily", website_url: "https://veteransnewsdaily.com", language: "en", timezone: "America/New_York", archived_at: null }]);
+    expect(eqs(client)).toEqual({ id: CLIENT });
     expect(writesOf(again.calls).some((c) => op(c, "insert"))).toBe(false);
   });
 

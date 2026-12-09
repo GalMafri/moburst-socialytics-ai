@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isVideoPost, NOT_SET_UP, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
 import { designKind } from "../../functions/design-request/design/weekRules.ts";
+import { copyHash } from "../../functions/_shared/satellite/status.ts";
 import { SPEND_OFF } from "../../functions/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
 import type { ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
@@ -53,7 +54,8 @@ function world(w: World = {}) {
     if (call.table === "satellite_sites") return { data: site };
     if (call.table === "calendar_plans") return { data: { id: PLAN, week_start: "2026-12-14", canceled_at: null, ...w.plan } };
     if (call.table === "calendar_posts") return w.postsFail ? { error: { message: "database away" } } : { data: posts };
-    if (call.table === "design_requests") return { data: requests.map((r) => ({ client_id: CLIENT, ...r })) };
+    // Like PostgREST, a status filter keeps the requests in that state only.
+    if (call.table === "design_requests") return { data: requests.filter((r) => !eqs(call).status || r.status === eqs(call).status).map((r) => ({ client_id: CLIENT, ...r })) };
     if (call.table === "post_iterations") {
       return w.iterationsFail ? { error: { message: "database away" } } : { data: (w.iterations ?? []).map((i) => ({ id: `it-${i.calendar_post_key}`, client_id: CLIENT, created_at: "2026-12-09T06:00:00Z", ...i })) };
     }
@@ -325,15 +327,15 @@ describe("runSatellitePack", () => {
 
   it("gives each post the status the API gives it: its review and its result count", async () => {
     const keys = ["post:p-1", "post:p-2", "post:p-3"];
-    const posts = [1, 2, 3].map((n) => ({ ...post(n), updated_at: "2026-12-09T07:00:00+00:00" }));
+    const posts = [1, 2, 3].map((n) => ({ ...post(n), hashtags: ["#veterans"], cta: "Read the article" }));
     const w = world({
       posts,
       requests: keys.map((k) => ({ calendar_post_key: k, status: "ready" })),
       iterations: keys.map((k) => ({ calendar_post_key: k, media_urls: [`https://cdn.example.com/${k}.png`] })),
       reviews: [
-        { post_id: "p-1", decision: "approved", note: null, iteration_id: "it-post:p-1", copy_at: "2026-12-09T07:00:00+00:00", decided_at: "2026-12-09T07:10:00Z" },
+        { post_id: "p-1", decision: "approved", note: null, iteration_id: "it-post:p-1", copy_hash: await copyHash(posts[0]), copy_at: "2026-12-09T07:00:00+00:00", decided_at: "2026-12-09T07:10:00Z" },
         // Approved on a copy that was edited since.
-        { post_id: "p-2", decision: "approved", note: null, iteration_id: "it-post:p-2", copy_at: "2026-12-09T06:00:00+00:00", decided_at: "2026-12-09T06:10:00Z" },
+        { post_id: "p-2", decision: "approved", note: null, iteration_id: "it-post:p-2", copy_hash: await copyHash({ ...posts[1], copy: "The copy before the edit." }), copy_at: "2026-12-09T06:00:00+00:00", decided_at: "2026-12-09T06:10:00Z" },
       ],
       results: [{ post_id: "p-3", status: "failed", post_url: null, posted_at: null, error: "Token expired.", reported_at: "2026-12-09T07:20:00Z" }],
     });

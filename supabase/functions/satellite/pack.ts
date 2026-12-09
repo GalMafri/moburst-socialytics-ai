@@ -22,7 +22,7 @@ import { callEnvFromDeno, type CallResult } from "../_shared/invoke.ts";
 import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { deliverOnce } from "../_shared/api/callback.ts";
 import { formatKind } from "../_shared/calendar/reasonText.ts";
-import { readPostFacts, satellitePostStatus } from "../_shared/satellite/status.ts";
+import { copyHash, OPEN_REQUEST, readPostFacts, satellitePostStatus } from "../_shared/satellite/status.ts";
 import { SPEND_OFF, spendOn } from "./spend.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -44,9 +44,6 @@ const NEXT_STARTS_MS = 60_000;
 const CHECK_MS = 10 * 60_000;
 /** How long after the job was queued the open requests are waited for. */
 const WAIT_LIMIT_MS = 3 * 3_600_000;
-
-/** The design request state of a request still being worked on; every other state is closed. */
-const OPEN = "preparing";
 
 /**
  * A post whose design would be a video (a paid clip, out of this release). The same rule as designKind in
@@ -76,7 +73,7 @@ interface SiteRow {
   site_id: number; paused: boolean; review_required: boolean; callback_url: string | null; callback_key_hash: string | null; linked_by: string;
   clients: { archived_at: string | null } | null;
 }
-interface PostRow { id: string; post_key: string; platform: string; format: string | null; copy: string | null; updated_at: string }
+interface PostRow { id: string; post_key: string; platform: string; format: string | null; copy: string | null; hashtags: string[] | null; cta: string | null }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const later = (now: Date, ms: number) => new Date(now.getTime() + ms).toISOString();
@@ -101,7 +98,7 @@ async function readWeek(db: Db, job: ScheduledJob): Promise<Week | JobOutcome> {
   // A week with no start date is treated as gone, so the callback never says null.
   if (!plan || plan.canceled_at || typeof plan.week_start !== "string" || !plan.week_start) return { status: "skipped", reason: NO_WEEK };
 
-  const { data: postRows, error: postErr } = await db.from("calendar_posts").select("id, post_key, platform, format, copy, updated_at")
+  const { data: postRows, error: postErr } = await db.from("calendar_posts").select("id, post_key, platform, format, copy, hashtags, cta")
     .eq("client_id", clientId).eq("plan_id", planId).order("post_date", { ascending: true }).order("post_key", { ascending: true });
   if (postErr) throw new Error(`Could not read the week's posts: ${postErr.message}`);
   return { clientId, site: site as SiteRow, weekStart: plan.week_start, posts: (postRows ?? []) as PostRow[] };
@@ -160,7 +157,7 @@ async function pack(db: Db, job: ScheduledJob, deps: PackDeps): Promise<JobOutco
   if (toStart.length > batch.length) {
     return { status: "queued", reason: `Started ${started.size + batch.length} of ${posts.length} designs.`, available_at: later(now, NEXT_STARTS_MS), deferred: true };
   }
-  const open = batch.length + requests.filter((r) => r.status === OPEN).length;
+  const open = batch.length + requests.filter((r) => r.status === OPEN_REQUEST).length;
   // A job whose queued time cannot be read stops waiting at once rather than waiting for ever.
   const waitedOut = !(now.getTime() - Date.parse(job.created_at) < WAIT_LIMIT_MS);
   if (open > 0 && !waitedOut) {
@@ -178,10 +175,10 @@ async function finish(db: Db, week: Week, deps: PackDeps, reasons: string[]): Pr
   const { clientId, site, weekStart, posts } = week;
   // Each post's status as the API gives it (satellite/status.ts): its design in use, open request, review and result.
   const facts = await readPostFacts(db, posts.map((p) => ({ id: p.id, client_id: clientId, post_key: p.post_key })), "the week's");
-  const statuses = posts.map((p) => {
+  const statuses = await Promise.all(posts.map(async (p) => {
     const f = facts.get(p.id)!;
-    return { id: p.id, status: satellitePostStatus({ postUpdatedAt: p.updated_at, selected: f.selected, openRequest: f.openRequest, review: f.review, result: f.result, reviewRequired: site.review_required !== false }) };
-  });
+    return { id: p.id, status: satellitePostStatus({ copyHash: await copyHash(p), selected: f.selected, openRequest: f.openRequest, review: f.review, result: f.result, reviewRequired: site.review_required !== false }) };
+  }));
   const withDesign = posts.filter((p) => facts.get(p.id)!.selected).length;
   const result: Record<string, unknown> = { posts: posts.length, with_design: withDesign, without_design: posts.length - withDesign, notified: false };
   if (site.callback_url) {

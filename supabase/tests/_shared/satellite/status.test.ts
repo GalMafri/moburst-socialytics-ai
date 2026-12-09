@@ -1,15 +1,16 @@
 // @vitest-environment node
 // A Satellite post's status (spec 2026-12-09-satellite-publisher-design.md, section 5): worked out from what is
 // stored, never stored. One case per row of the spec's table, in its order, then Review Focus 3: an approval is for
-// the design and copy it saw.
+// the design and copy it saw, and only a copy edit or a new design sets it aside.
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { satellitePostStatus, type StatusInput } from "../../../functions/_shared/satellite/status";
+import { copyHash, satellitePostStatus, type StatusInput } from "../../../functions/_shared/satellite/status";
 
-const EDITED = "2026-12-09T10:00:00.123456+00:00";
+const SEEN = "hash-of-the-copy-seen";
 const design = { id: "it-1", media_urls: ["https://cdn.example.com/1.png"] };
-const base: StatusInput = { postUpdatedAt: EDITED, selected: design, openRequest: false, review: null, result: null, reviewRequired: true };
-const approved = { decision: "approved" as const, iteration_id: "it-1", copy_at: EDITED };
-const rejected = { decision: "rejected" as const, iteration_id: "it-1", copy_at: EDITED };
+const base: StatusInput = { copyHash: SEEN, selected: design, openRequest: false, review: null, result: null, reviewRequired: true };
+const approved = { decision: "approved" as const, iteration_id: "it-1", copy_hash: SEEN };
+const rejected = { decision: "rejected" as const, iteration_id: "it-1", copy_hash: SEEN };
 const status = (over: Partial<StatusInput>) => satellitePostStatus({ ...base, ...over });
 
 describe("satellitePostStatus", () => {
@@ -47,7 +48,7 @@ describe("satellitePostStatus", () => {
   });
 
   it("puts an approved post back to needs_review after a copy edit", () => {
-    expect(status({ review: approved, postUpdatedAt: "2026-12-09T11:30:00+00:00" })).toBe("needs_review");
+    expect(status({ review: approved, copyHash: "hash-of-the-edited-copy" })).toBe("needs_review");
   });
 
   it("puts an approved post back to needs_review after a new design", () => {
@@ -55,12 +56,30 @@ describe("satellitePostStatus", () => {
   });
 
   it("drops a rejection once the copy or the design changed, and goes by the design and review rules", () => {
-    expect(status({ review: rejected, postUpdatedAt: "2026-12-09T11:30:00+00:00" })).toBe("needs_review");
+    expect(status({ review: rejected, copyHash: "hash-of-the-edited-copy" })).toBe("needs_review");
     expect(status({ review: rejected, selected: { id: "it-2", media_urls: ["https://cdn.example.com/2.png"] }, reviewRequired: false })).toBe("ready");
-    expect(status({ review: { ...rejected, iteration_id: null }, selected: null, openRequest: true, postUpdatedAt: "2026-12-10T08:00:00+00:00" })).toBe("designing");
+    expect(status({ review: { ...rejected, iteration_id: null }, selected: null, openRequest: true, copyHash: "hash-of-the-edited-copy" })).toBe("designing");
   });
 
-  it("reads the same moment written two ways as the same copy", () => {
-    expect(status({ review: { ...approved, copy_at: "2026-12-09T10:00:00.123Z" }, postUpdatedAt: "2026-12-09T10:00:00.123+00:00" })).toBe("ready");
+  it("counts a review made with no copy hash for nothing", () => {
+    expect(status({ review: { ...approved, copy_hash: null } })).toBe("needs_review");
+  });
+});
+
+describe("copyHash", () => {
+  const copy = { copy: "Five benefits veterans miss.", hashtags: ["#veterans"], cta: "Read the article" };
+
+  it("is the SHA-256 hex of the copy, hashtags and CTA", async () => {
+    const expected = createHash("sha256").update(JSON.stringify([copy.copy, copy.hashtags, copy.cta])).digest("hex");
+    expect(await copyHash(copy)).toBe(expected);
+    expect(await copyHash({ copy: null, hashtags: null, cta: null })).toBe(await copyHash({ copy: "", hashtags: [], cta: "" }));
+  });
+
+  it("changes with any of the three and nothing else", async () => {
+    const seen = await copyHash(copy);
+    expect(await copyHash({ ...copy })).toBe(seen);
+    expect(await copyHash({ ...copy, copy: "Six benefits veterans miss." })).not.toBe(seen);
+    expect(await copyHash({ ...copy, hashtags: ["#veterans", "#va"] })).not.toBe(seen);
+    expect(await copyHash({ ...copy, cta: null })).not.toBe(seen);
   });
 });

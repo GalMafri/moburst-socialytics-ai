@@ -4265,6 +4265,7 @@ export type Database = {
         Row: {
           client_id: string
           copy_at: string
+          copy_hash: string | null
           decided_at: string
           decision: string
           iteration_id: string | null
@@ -4275,6 +4276,7 @@ export type Database = {
         Insert: {
           client_id: string
           copy_at: string
+          copy_hash?: string | null
           decided_at?: string
           decision: string
           iteration_id?: string | null
@@ -4284,6 +4286,7 @@ export type Database = {
         Update: {
           client_id?: string
           copy_at?: string
+          copy_hash?: string | null
           decided_at?: string
           decision?: string
           iteration_id?: string | null
