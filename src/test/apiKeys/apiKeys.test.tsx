@@ -33,8 +33,13 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: { getSession: async () => ({ data: { session: { access_token: "jwt" } } }) },
-    // The companies the dialog offers: the active clients' slugs, as RLS answers them.
-    from: () => ({ select: () => ({ is: () => ({ order: async () => ({ data: [{ company_slug: "calm" }, { company_slug: "bader-law" }, { company_slug: "calm" }], error: null }) }) }) }),
+    // The companies the dialog offers: the active clients' slugs, as RLS answers them. The list's filters
+    // (archived_at, satellite_site_id) chain one `is` after another before the order.
+    from: () => {
+      const rows = { data: [{ company_slug: "calm" }, { company_slug: "bader-law" }, { company_slug: "calm" }], error: null };
+      const filtered: { is: () => typeof filtered; order: () => Promise<typeof rows> } = { is: () => filtered, order: async () => rows };
+      return { select: () => filtered };
+    },
   },
 }));
 vi.mock("@/lib/quietSend", async (original) => {
