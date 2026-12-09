@@ -14,6 +14,8 @@
 // through the note someone left on it, and the answer says what it learned,
 // so the post can show it with Undo (undo_note takes it back). A learning
 // step that does not finish answers nothing learned; the copy is saved.
+// A Satellite site learns nothing while Satellite spending is off
+// (CopyMemory.held): learning is a model call.
 //
 // A save from Claude carries the updated_at Claude read. When the post
 // changed since, it is refused with the copy as it is now, so Claude can
@@ -25,6 +27,7 @@
 import type { LearnedChange, MemorySignal } from "../voice/voice.ts";
 import { cleanNote } from "../notes/regenerateNote.ts";
 import { isStoryPost } from "../design/story.ts";
+import { satelliteSpendOff } from "../satellite/spend.ts";
 
 export type CopySource = "calendar" | "regeneration" | "claude";
 
@@ -76,7 +79,16 @@ export interface CopyMemory {
   learn(signal: MemorySignal): Promise<{ changes: LearnedChange[] }>;
   /** Work that goes on after the answer is sent. */
   background(work: Promise<unknown>, label: string): void;
+  /**
+   * True while the client's learning may not spend: a Satellite site while Satellite spending is off (learning is a
+   * model call; spec 2026-12-09-satellite-publisher-design.md, section 7). The copy is saved all the same. Asked only
+   * when there is something to learn; a memory without it always learns.
+   */
+  held?(): Promise<boolean>;
 }
+
+/** Whether the memory's learning waits this time (CopyMemory.held). */
+const learningHeld = async (memory: CopyMemory) => !!memory.held && await memory.held();
 
 export interface SaveCopy {
   clientId: string;
@@ -187,13 +199,14 @@ export async function saveCopy(w: CopyWrites, a: SaveCopy, memory?: CopyMemory):
     if (!memory) return saved;
     if (!regeneration) {
       // A person's edit says how they want copy written.
-      if (previous && previous !== copy) memory.background(memory.learn({ kind: "copy_edit", before: previous, after: copy, platform }), "memory");
+      if (previous && previous !== copy && !(await learningHeld(memory))) memory.background(memory.learn({ kind: "copy_edit", before: previous, after: copy, platform }), "memory");
       return saved;
     }
     // A regeneration teaches only through its note.
     const note = cleanNote(a.note);
     if (!note) return saved;
     try {
+      if (await learningHeld(memory)) return saved;
       const story = isStoryPost({ format, platform });
       // A report's own post has no calendar row: the screen sends the copy it rewrote.
       const rewritten = previous || String(a.previousCopy || "").trim();
@@ -237,7 +250,7 @@ export async function saveCopy(w: CopyWrites, a: SaveCopy, memory?: CopyMemory):
   }, post);
   // The approved copy teaches the memory as a person's edit in the app does.
   const previous = String(post.copy ?? "").trim();
-  if (memory && previous && previous !== copy) memory.background(memory.learn({ kind: "copy_edit", before: previous, after: copy, platform: post.platform }), "memory");
+  if (memory && previous && previous !== copy && !(await learningHeld(memory))) memory.background(memory.learn({ kind: "copy_edit", before: previous, after: copy, platform: post.platform }), "memory");
   return { ok: true, changed: true, updatedAt };
 }
 
@@ -315,7 +328,7 @@ export async function saveCopyAction(d: CopyDeps, body: Body): Promise<Answer> {
     clientId, key, copy, hashtags: body.hashtags, cta: body.cta, reportId: body.report_id, version: body.version, platform: body.platform,
     concept: body.concept, visualDirection: body.visual_direction, format: body.format, source: body.source === "regeneration" ? "regeneration" : "calendar",
     userId, now: new Date(), note: body.note, previousCopy: body.previous_copy,
-  }, { learn: (signal) => d.learn(clientId, signal), background: d.background });
+  }, { learn: (signal) => d.learn(clientId, signal), background: d.background, held: () => satelliteSpendOff(d.db, clientId) });
   if (!r.ok) return { status: r.status, body: { error: r.error } };
   return { body: r.learned ? { ok: true, learned: r.learned } : { ok: true } };
 }

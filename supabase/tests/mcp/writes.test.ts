@@ -201,6 +201,18 @@ describe("socialytics_post_copy_save", () => {
     expect(w.learned).toEqual([[BADER, { kind: "copy_edit", before: "Hurt in a crash? Call us.", after: args.copy, platform: "Instagram" }]]);
   });
 
+  it("saves a Satellite site's copy but teaches nothing while Satellite spending is off", async () => {
+    const { deps, w } = world();
+    const asked: string[] = [];
+    deps.writer.learningHeld = async (c) => { asked.push(c); return true; };
+    const r = await save("socialytics_post_copy_save", args, deps);
+    expect(body(r)).toMatchObject({ status: "saved", post_key: KEY });
+    expect(w.iterations[0]).toMatchObject({ post_copy: args.copy });
+    await new Promise((r2) => setTimeout(r2, 0));
+    expect(asked).toEqual([BADER]);
+    expect(w.learned).toEqual([]);
+  });
+
   it("refuses a stale based_on and gives the copy as it is now", async () => {
     const { deps, w } = world();
     const r = await save("socialytics_post_copy_save", { ...args, based_on: "2026-11-01T00:00:00Z" }, deps);

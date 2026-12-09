@@ -12,6 +12,7 @@ import type { EvidenceItem, RhythmLine } from "../calendar/evidence.ts";
 import { articleEvidence, articleMaterial, pickArticles, usedArticles } from "./articles.ts";
 import { recentArticles, sessionsByPath, type SatelliteArticle } from "./satellitesApi.ts";
 import { featuredImageUrl, readWpPost, type WpArticle } from "./wordpress.ts";
+import { capsOf } from "./spend.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -56,15 +57,19 @@ const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00
  * `avoid` holds the titles of the articles posted about in the last 60 days.
  * Nothing social is read: every other part is empty. No article read leaves
  * the evidence empty and each platform at 0 posts; a site with no platform
- * reads no article and has no rhythm line.
+ * reads no article and has no rhythm line. The caps as they are now
+ * (spend.ts satellite_caps) bound a site linked before they were lowered:
+ * at most caps.posts_per_week articles, on the first caps.platforms of its
+ * platforms.
  */
 export async function satelliteGather(admin: Db, client: Record<string, any>, now: Date, opts: { week: string }, deps: GatherDeps = LIVE): Promise<Gathered> {
   const { data: site, error } = await admin.from("satellite_sites").select("domain, platforms, posts_per_week").eq("client_id", client.id).maybeSingle();
   if (error) throw new Error(`Could not read the Satellite site: ${error.message}`);
   if (!site) throw new Error("The Satellite site's settings are missing.");
+  const caps = await capsOf(admin);
   const domain = String(site.domain);
-  const perWeek = Number(site.posts_per_week ?? DEFAULT_POSTS_PER_WEEK);
-  const platforms: string[] = (Array.isArray(site.platforms) ? site.platforms : []).map(String).filter(Boolean);
+  const perWeek = Math.min(Number(site.posts_per_week ?? DEFAULT_POSTS_PER_WEEK), caps.posts_per_week);
+  const platforms: string[] = (Array.isArray(site.platforms) ? site.platforms : []).map(String).filter(Boolean).slice(0, caps.platforms);
   if (!platforms.length) return gathered([], [], []);
   const today = now.toISOString().slice(0, 10);
   const [articles, sessions, used] = await Promise.all([

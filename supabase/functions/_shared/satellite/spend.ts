@@ -1,6 +1,6 @@
 // supabase/functions/_shared/satellite/spend.ts
 //
-// Read by the satellite function and by the public API's Satellite routes.
+// Read by the satellite function, the public API's Satellite routes, the week planner and the calendar's copy save.
 //
 // The switch that keeps every paid Satellite call off until a person turns it on (app_settings
 // satellite_spend_approved, 'false' at first), and the caps on what a Satellite site may ask for (app_settings
@@ -38,6 +38,25 @@ async function setting(db: Db, key: string): Promise<string | null> {
 /** True only when a person turned Satellite spending on. */
 export async function spendOn(db: Db): Promise<boolean> {
   return (await setting(db, SPEND_KEY))?.trim().toLowerCase() === "true";
+}
+
+/**
+ * True when the client is a Satellite site and Satellite spending is off, so its paid work waits (a copy save's
+ * learning, calendar/saveCopy.ts). A switch that cannot be read counts as off. False for every other client, and
+ * when the client cannot be read: that work goes on as it did before Satellite sites.
+ */
+export async function satelliteSpendOff(db: Db, clientId: string): Promise<boolean> {
+  try {
+    const { data, error } = await db.from("clients").select("satellite_site_id").eq("id", clientId).maybeSingle();
+    if (error || (data as { satellite_site_id?: number | null } | null)?.satellite_site_id == null) return false;
+  } catch {
+    return false;
+  }
+  try {
+    return !(await spendOn(db));
+  } catch {
+    return true;
+  }
 }
 
 /** The caps, each one that is missing or out of its range read as its default. */

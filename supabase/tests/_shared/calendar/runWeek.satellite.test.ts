@@ -27,6 +27,7 @@ vi.mock("../../../functions/_shared/satellite/wordpress.ts", () => ({ readWpPost
 import { runWeekPlan, type WeekJob } from "../../../functions/_shared/calendar/runWeek";
 import { NO_ARTICLES_REASON, NO_PLATFORMS_REASON } from "../../../functions/_shared/satellite/gather";
 import { SatellitesError } from "../../../functions/_shared/satellite/satellitesApi";
+import { SPEND_OFF } from "../../../functions/_shared/satellite/spend";
 
 vi.stubGlobal("Deno", { env: { get: (name: string) => (name === "ANTHROPIC_API_KEY" ? "test" : undefined) } });
 
@@ -40,18 +41,25 @@ const article = (id: number, day: string) => ({
   created_at: `${day}T10:00:00Z`, published_at: `${day}T11:00:00Z`, wp_post_id: id * 10,
 });
 
-/** The stand-in for the service client of runWeek.test.ts: each table answers with its rows, and every write is recorded. `fail` makes a "table:op" write, or a "table:select" read, answer an error. */
-function fakeDb(tables: Record<string, unknown[]>, fail: Record<string, { message: string; code?: string }> = {}) {
+/** Satellite spending turned on (app_settings satellite_spend_approved), as every week here has it unless a test says otherwise. */
+const SPEND_ON = { key: "satellite_spend_approved", value: "true" };
+
+/** The stand-in for the service client of runWeek.test.ts: each table answers with its rows, and every write is recorded. `fail` makes a "table:op" write, or a "table:select" read, answer an error. Spending is on unless the test gives app_settings. */
+function fakeDb(given: Record<string, unknown[]>, fail: Record<string, { message: string; code?: string }> = {}) {
+  const tables: Record<string, unknown[]> = { app_settings: [SPEND_ON], ...given };
   const writes: Array<{ table: string; op: string; value: unknown; options?: unknown }> = [];
+  const read: string[] = [];
   const db = {
     writes,
+    read,
     rpc: async () => ({ data: false, error: null }),
     from(table: string) {
+      read.push(table);
       let rows = tables[table] ?? [];
       // deno-lint-ignore no-explicit-any
       const q: any = {};
       let error: { message: string; code?: string } | null = null;
-      for (const name of ["neq", "in", "gte", "lte", "lt", "order", "limit", "not", "or", "range", "contains"]) q[name] = () => q;
+      for (const name of ["neq", "in", "gte", "lte", "lt", "order", "limit", "not", "or", "range", "contains", "like"]) q[name] = () => q;
       q.select = () => { error ??= fail[`${table}:select`] ?? null; return q; };
       q.eq = (column: string, value: unknown) => { rows = rows.filter((r) => !(column in (r as Record<string, unknown>)) || (r as Record<string, unknown>)[column] === value); return q; };
       q.is = (column: string, value: unknown) => { if (value === null) rows = rows.filter((r) => (r as Record<string, unknown>)[column] == null); return q; };
@@ -228,5 +236,61 @@ describe("runWeekPlan for a Satellite site", () => {
       expect.objectContaining({ platform: "Facebook", why: "does not cite exactly one of the site's articles" }),
       expect.objectContaining({ platform: "Facebook", why: "is not an image or a carousel" }),
     ]);
+  });
+  it("skips a Satellite week while Satellite spending is off, before any claim, read or model call, and leaves the plan as it is", async () => {
+    const db = fakeDb({ calendar_plans: [plan], clients: [CLIENT], satellite_sites: [SITE], app_settings: [] });
+    expect(await runWeekPlan(db, job(), NOW)).toEqual({ status: "skipped", reason: SPEND_OFF });
+    expect(m.anthropic).not.toHaveBeenCalled();
+    expect(m.recent).not.toHaveBeenCalled();
+    expect(m.sessions).not.toHaveBeenCalled();
+    // Not claimed, closed or failed: nothing is written at all.
+    expect(db.writes).toEqual([]);
+    // The plan, the client and the switch are all it read.
+    expect([...new Set(db.read)]).toEqual(["calendar_plans", "clients", "app_settings"]);
+
+    // The switch turned off with a value other than true reads as off too.
+    const other = fakeDb({ calendar_plans: [plan], clients: [CLIENT], satellite_sites: [SITE], app_settings: [{ key: "satellite_spend_approved", value: "false" }] });
+    expect(await runWeekPlan(other, job(), NOW)).toEqual({ status: "skipped", reason: SPEND_OFF });
+  });
+
+  it("leaves another client's week as it was while Satellite spending is off", async () => {
+    const social = { ...CLIENT, id: "soc", satellite_site_id: null };
+    const db = fakeDb({ calendar_plans: [{ ...plan, client_id: "soc" }], clients: [social], app_settings: [] });
+    const out = await runWeekPlan(db, job({ client_id: "soc" }), NOW);
+    expect(out.reason).not.toBe(SPEND_OFF);
+    expect(db.read).not.toContain("app_settings");
+  });
+
+  it("queues a fresh pack for a ready week whose earlier pack was skipped, and none while one is open or done", async () => {
+    const ready = { ...plan, status: "ready" };
+    const pack = (status: string, dedupe_key = "satellite_pack:plan-s") => ({ kind: "satellite_pack", client_id: "sat", dedupe_key, status, payload: { plan_id: "plan-s" } });
+    const upserts = (db: ReturnType<typeof fakeDb>) => db.writes.filter((w) => w.table === "scheduled_jobs" && w.op === "upsert");
+
+    const skipped = fakeDb({ calendar_plans: [ready], clients: [CLIENT], scheduled_jobs: [pack("skipped")] });
+    expect(await runWeekPlan(skipped, job(), NOW)).toEqual({ status: "done", result: { plan_id: "plan-s", already: true } });
+    expect(upserts(skipped)).toEqual([{
+      table: "scheduled_jobs", op: "upsert",
+      value: expect.objectContaining({ kind: "satellite_pack", client_id: "sat", payload: { plan_id: "plan-s" }, dedupe_key: "satellite_pack:plan-s:1", priority: 30 }),
+      options: { onConflict: "dedupe_key", ignoreDuplicates: true },
+    }]);
+
+    // Skipped twice: the third gets the next key.
+    const twice = fakeDb({ calendar_plans: [ready], clients: [CLIENT], scheduled_jobs: [pack("skipped"), pack("skipped", "satellite_pack:plan-s:1")] });
+    await runWeekPlan(twice, job(), NOW);
+    expect(upserts(twice).map((w) => (w.value as { dedupe_key: string }).dedupe_key)).toEqual(["satellite_pack:plan-s:2"]);
+
+    // A pack still open or done, the first or a later one, is left as it is.
+    for (const jobs of [[pack("queued")], [pack("running")], [pack("waiting")], [pack("done")], [pack("skipped"), pack("queued", "satellite_pack:plan-s:1")], [pack("skipped"), pack("done", "satellite_pack:plan-s:1")]]) {
+      const db = fakeDb({ calendar_plans: [ready], clients: [CLIENT], scheduled_jobs: jobs });
+      expect(await runWeekPlan(db, job(), NOW)).toEqual({ status: "done", result: { plan_id: "plan-s", already: true } });
+      expect(upserts(db), JSON.stringify(jobs)).toEqual([]);
+    }
+    expect(m.anthropic).not.toHaveBeenCalled();
+  });
+
+  it("tries the job again when the earlier packs cannot be read", async () => {
+    const db = fakeDb({ calendar_plans: [{ ...plan, status: "ready" }], clients: [CLIENT] }, { "scheduled_jobs:select": { message: "queue down" } });
+    expect(await runWeekPlan(db, job(), NOW)).toMatchObject({ status: "queued", reason: "The week is ready, but its designs could not be queued: queue down" });
+    expect(db.writes).toEqual([]);
   });
 });

@@ -55,6 +55,8 @@ import { plainNames, storedNames, type ListedName } from "../text/displayName.ts
 import { articleHosts, NO_ARTICLES_REASON, NO_PLATFORMS_REASON, satelliteGather } from "../satellite/gather.ts";
 import { satelliteWeekPrompt } from "../satellite/weekPrompt.ts";
 import { SatellitesError } from "../satellite/satellitesApi.ts";
+import { queueSatellitePack } from "../satellite/packJob.ts";
+import { SPEND_OFF, spendOn } from "../satellite/spend.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -670,7 +672,8 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     if (!plan) return { status: "skipped", reason: "The plan this job was for no longer exists." };
     if (plan.status === "canceled") return STOPPED;
     if (plan.status === "ready") {
-      // A Satellite week's pack is queued again (once per plan, by its key), so a run that could not queue it is made good here.
+      // A Satellite week's pack is queued again (satellite/packJob.ts: none while one is open or done, a new one after
+      // one that ended skipped), so a run that could not queue it is made good here.
       // A client that cannot be read leaves the week done, as it always was: the next run of the week tries the pack again.
       const { data: owner, error: ownerError } = await admin.from("clients").select("satellite_site_id").eq("id", job.client_id).maybeSingle();
       if (ownerError) console.warn("[calendar] could not read whether the client is a Satellite site:", ownerError.message);
@@ -687,6 +690,9 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     if (error || !client) throw new Error("Could not read the client.");
     // A Satellite site's week is planned from its own articles (satellite/gather.ts, satellite/weekPrompt.ts).
     const satellite = client.satellite_site_id != null;
+    // While Satellite spending is off the week is not claimed, nothing more is read and the model is not asked. The
+    // plan stays as it is, so asking for the week again once spending is back on plans it (spec section 7).
+    if (satellite && !(await spendOn(admin))) return { status: "skipped", reason: SPEND_OFF };
     const tz = String(client.timezone || "UTC");
     const tomorrow = addDays(todayIn(tz, now), 1);
     const firstDate = tomorrow > week ? tomorrow : week;
@@ -910,21 +916,6 @@ async function queueVoiceRebuild(admin: Db, clientId: string, now: Date): Promis
     kind: "voice_profile", client_id: clientId, dedupe_key: `voice_profile:${clientId}:${now.toISOString().slice(0, 10)}`, priority: 39, available_at: now.toISOString(),
   }, { onConflict: "dedupe_key", ignoreDuplicates: true });
   if (error) console.warn("[calendar] could not queue the voice profile:", error.message);
-}
-
-/**
- * A Satellite site's ready week gets its designs made (the satellite_pack
- * job), once per plan: a pack already queued for it is left as it is. Null
- * once queued; otherwise the reason, and the job is tried again (the plan
- * stays ready, and the run that finds it ready queues the pack).
- */
-async function queueSatellitePack(admin: Db, clientId: string, planId: string, now: Date): Promise<string | null> {
-  const { error } = await admin.from("scheduled_jobs").upsert({
-    kind: "satellite_pack", client_id: clientId, payload: { plan_id: planId }, dedupe_key: `satellite_pack:${planId}`, priority: 30, available_at: now.toISOString(),
-  }, { onConflict: "dedupe_key", ignoreDuplicates: true });
-  if (!error || error.code === "23505") return null;
-  console.warn("[calendar] could not queue the Satellite pack:", error.message);
-  return `The week is ready, but its designs could not be queued: ${error.message}`;
 }
 
 // ── Revise a week ───────────────────────────────────────────────────────────

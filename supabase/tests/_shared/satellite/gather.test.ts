@@ -10,10 +10,11 @@ const art = (id: number, createdDay: string): SatelliteArticle => ({
   created_at: `${createdDay}T10:00:00Z`, published_at: `${createdDay}T11:00:00Z`, wp_post_id: id * 10,
 });
 
-function db(site: Record<string, unknown>, used: unknown[] = []) {
+function db(site: Record<string, unknown>, used: unknown[] = [], caps: Record<string, number> | null = null) {
   return fakeDb((call) => {
     if (call.table === "satellite_sites") return { data: site };
     if (call.table === "calendar_posts") return { data: used };
+    if (call.table === "app_settings") return { data: caps ? { value: JSON.stringify(caps) } : null };
     return { data: null };
   });
 }
@@ -66,6 +67,21 @@ describe("satelliteGather", () => {
     const g = await satelliteGather(admin, CLIENT, NOW, { week: "2026-12-14" }, deps({ recentArticles: vi.fn(async () => []) }));
     expect(g.evidence).toEqual([]);
     expect(g.rhythm.map((r) => [r.platform, r.perWeek])).toEqual([["Instagram", 0]]);
+  });
+
+  it("holds a site linked before the caps were lowered to the caps as they are now", async () => {
+    // Linked at 3 posts a week on three platforms; the caps are now 2 posts a week and 2 platforms.
+    const { db: admin, calls } = db({ domain: "news.example.com", platforms: ["Instagram", "Facebook", "LinkedIn"], posts_per_week: 3 }, [], { sites: 10, posts_per_week: 2, platforms: 2 });
+    const d = deps();
+    const g = await satelliteGather(admin, CLIENT, NOW, { week: "2026-12-14" }, d);
+    expect(g.rhythm.map((r) => [r.platform, r.perWeek])).toEqual([["Instagram", 2], ["Facebook", 2]]);
+    expect(g.evidence).toHaveLength(2);
+    expect(calls.some((c) => c.table === "app_settings")).toBe(true);
+
+    // Caps above the site's own settings leave them as they are.
+    const { db: roomy } = db({ domain: "news.example.com", platforms: ["Instagram", "Facebook", "LinkedIn"], posts_per_week: 3 }, [], { sites: 10, posts_per_week: 5, platforms: 4 });
+    const wide = await satelliteGather(roomy, CLIENT, NOW, { week: "2026-12-14" }, deps());
+    expect(wide.rhythm.map((r) => [r.platform, r.perWeek])).toEqual([["Instagram", 3], ["Facebook", 3], ["LinkedIn", 3]]);
   });
 
   it("reads no article for a site with no platforms", async () => {
