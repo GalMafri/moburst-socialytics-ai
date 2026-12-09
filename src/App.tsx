@@ -91,9 +91,9 @@ const App = () => (
                   not exist, or, for a client's own user, an archived client); a read that fails closes nothing.
                   Staff pages are staff-only (StaffOnlyRoute). Open to Clients for their own mapped clients only
                   (RLS-scoped): reports, analytics, calendar and the finished competitive reports (status=complete).
-                  A strategy-only client's Analytics and monthly report pages show one sentence in their place
-                  (StrategyOnlyGate); its Calendar, Strategy, setup, competitor and competitive report pages are as
-                  for any client. */}
+                  A strategy-only client's monthly report pages show one sentence in their place (StrategyOnlyGate);
+                  its Analytics (from its own public page reads, 9 Dec 2026), Calendar, Strategy, setup, competitor
+                  and competitive report pages are as for any client. */}
               <Route path="/clients/:id" element={<ClientAccessGate />}>
                 <Route path="setup" element={<StaffOnlyRoute><ClientSetup /></StaffOnlyRoute>} />
                 <Route path="analyze" element={<StaffOnlyRoute><StrategyOnlyGate title="Reports"><RunAnalysis /></StrategyOnlyGate></StaffOnlyRoute>} />
@@ -105,7 +105,7 @@ const App = () => (
                 <Route path="strategy" element={<StaffOnlyRoute><ClientStrategy /></StaffOnlyRoute>} />
                 <Route path="reports/:reportId" element={<StrategyOnlyGate title="Reports"><ReportView /></StrategyOnlyGate>} />
                 <Route path="reports" element={<StrategyOnlyGate title="Reports"><ReportHistory /></StrategyOnlyGate>} />
-                <Route path="analytics" element={<StrategyOnlyGate title="Analytics"><Analytics /></StrategyOnlyGate>} />
+                <Route path="analytics" element={<Analytics />} />
                 <Route path="calendar" element={<ClientCalendar />} />
                 <Route path="thought-leadership" element={<ThoughtLeadershipGate><ClientThoughtLeadership /></ThoughtLeadershipGate>} />
                 <Route path="thought-leadership/:personId" element={<ThoughtLeadershipGate><ThoughtLeadershipPerson /></ThoughtLeadershipGate>} />

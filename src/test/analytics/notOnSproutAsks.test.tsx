@@ -1,14 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial query doubles. */
-// P17: the live 422s from sprout-analytics. StrategyOnlyGate mounts the Analytics page (hidden)
-// while it reads which clients are strategy-only; the page asks sprout-analytics at once, with
-// no check of its own, so a strategy-only client's analytics address always sends the call.
+// 9 Dec 2026 (Lital: "auto use sprout when it's connected ... if it's not, it should auto-scrape"): a client not on
+// Sprout (strategy-only) has Analytics from its own public page reads, so its analytics page asks sprout-analytics,
+// which answers from those reads, and a client none of whose pages has been read (422) sees "No figures yet".
 import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Analytics from "@/pages/Analytics";
-import { StrategyOnlyGate } from "@/components/clients/StrategyOnly";
 
 const f = vi.hoisted(() => ({ calls: [] as string[] }));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -37,17 +36,15 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
 } }));
 afterEach(() => cleanup());
 
-it("a strategy-only client's analytics address does not call sprout-analytics", async () => {
+it("a client not on Sprout has its analytics page, which asks for its figures", async () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={["/clients/c1/analytics"]}>
-        <Routes><Route path="/clients/:id/analytics" element={<StrategyOnlyGate title="Analytics"><Analytics /></StrategyOnlyGate>} /></Routes>
+        <Routes><Route path="/clients/:id/analytics" element={<Analytics />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  // The gate ends on the strategy-only sentence...
-  expect(await screen.findByText(/Strategy Co/)).toBeInTheDocument();
-  // ...and the hidden page should not have asked Sprout for figures it can never have.
-  expect(f.calls.filter((n) => n === "sprout-analytics")).toEqual([]);
+  expect(await screen.findByText("No figures yet")).toBeInTheDocument();
+  expect(f.calls).toContain("sprout-analytics");
 });

@@ -44,19 +44,19 @@ describe("strategyOnlyClients", () => {
 describe("what is said", () => {
   it("is one calm sentence with the client's name, in two halves a screen can set as heading and line", () => {
     expect(strategyOnlyLead("Harbor Lane")).toBe("Harbor Lane has no social accounts connected yet");
-    expect(STRATEGY_ONLY_OPENS).toBe("Its analytics and monthly social report open once its social accounts are connected.");
-    expect(strategyOnlySentence("Harbor Lane")).toBe("Harbor Lane has no social accounts connected yet. Its analytics and monthly social report open once its social accounts are connected.");
-    expect(strategyOnlySentence("  ")).toBe("This client has no social accounts connected yet. Its analytics and monthly social report open once its social accounts are connected.");
+    expect(STRATEGY_ONLY_OPENS).toBe("Its monthly social report opens once its social accounts are connected.");
+    expect(strategyOnlySentence("Harbor Lane")).toBe("Harbor Lane has no social accounts connected yet. Its monthly social report opens once its social accounts are connected.");
+    expect(strategyOnlySentence("  ")).toBe("This client has no social accounts connected yet. Its monthly social report opens once its social accounts are connected.");
     expect(strategyOnlySentence(null)).toMatch(/^This client has no social accounts connected yet/);
   });
 
   it("has a short form for a card or a row", () => {
-    expect(STRATEGY_ONLY_SHORT).toBe("Analytics and the monthly social report open once its social accounts are connected.");
+    expect(STRATEGY_ONLY_SHORT).toBe("The monthly social report opens once its social accounts are connected.");
   });
 
   it("names Sprout to staff only: every server answer and a client user's wording leave it out", () => {
-    expect(STRATEGY_ONLY_OPENS_STAFF).toBe("Its analytics and monthly social report open once its social accounts are connected in Sprout.");
-    expect(STRATEGY_ONLY_SHORT_STAFF).toBe("Analytics and the monthly social report open once its social accounts are connected in Sprout.");
+    expect(STRATEGY_ONLY_OPENS_STAFF).toBe("Its monthly social report opens once its social accounts are connected in Sprout.");
+    expect(STRATEGY_ONLY_SHORT_STAFF).toBe("The monthly social report opens once its social accounts are connected in Sprout.");
     expect(strategyOnlyOpens(true)).toBe(STRATEGY_ONLY_OPENS_STAFF);
     expect(strategyOnlyShort(true)).toBe(STRATEGY_ONLY_SHORT_STAFF);
     for (const text of [strategyOnlyOpens(false), strategyOnlyShort(false), strategyOnlySentence("Harbor Lane"), STRATEGY_ONLY_OPENS, STRATEGY_ONLY_SHORT]) expect(text).not.toMatch(/Sprout/);

@@ -48,7 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const LINE = "Its analytics and monthly social report open once its social accounts are connected in Sprout.";
+const LINE = "Its monthly social report opens once its social accounts are connected in Sprout.";
 const REPORT_NAMES = ["Run monthly report", "Monthly reports", "Analytics"];
 const COMPETITIVE_NAMES = ["Run competitive analysis", "Competitive analyses"];
 
@@ -110,7 +110,7 @@ describe("a client user's dashboard", () => {
     mount(<ClientDashboard />);
     expect(await screen.findByText("Harbor Lane has no social accounts connected yet")).toBeInTheDocument();
     expect(screen.getByText("No social accounts")).toBeInTheDocument();
-    expect(await tooltipOf(screen.getByTestId("no-accounts-badge"))).toBe("Its analytics and monthly social report open once its social accounts are connected.");
+    expect(await tooltipOf(screen.getByTestId("no-accounts-badge"))).toBe("Its monthly social report opens once its social accounts are connected.");
     expect(document.body.textContent).not.toMatch(/Sprout/);
     expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/clients/only/calendar"]);
     expect(screen.queryByText("Overview of only")).not.toBeInTheDocument();

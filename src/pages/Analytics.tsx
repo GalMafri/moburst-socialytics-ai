@@ -2,7 +2,6 @@ import { SPROUT_RATE_LABEL, SPROUT_RATE_NOTE } from "@/lib/rateLabels";
 import { chunkWindow, DateRange, isValidRange, localToday, PRESET_LABELS, presetRange, rangeDays, rangesOverlap, reportPeriod, toISODate, yesterdayIn } from "@/lib/dateRange";
 import { cleanText, countOf, countryNames, NO_DATA, firstRunSentence, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames } from "@/lib/display";
 import { useNextRun } from "@/lib/nextRun";
-import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import { sproutEngagementRate, sproutEngagements } from "@/lib/reportFigures";
 import { describeChange, StatCard } from "@/components/ui/stat-card";
 import { Section, SectionNav } from "@/components/ui/section";
@@ -133,8 +132,9 @@ export default function Analytics() {
   // while they decide, so Sprout is asked only once the client row has loaded
   // (a client the viewer cannot read has none) and it is known not to be
   // strategy-only. Asking before that drew a 422 or 403 on every such visit.
-  const strategyOnly = useStrategyOnlyClients();
-  const mayAskSprout = !!id && !!client && !strategyOnly.isLoading && !strategyOnly.has(id);
+  // 9 Dec 2026 (Lital: "auto use sprout when it's connected ... if it's not, it should auto-scrape"): a client with no
+  // Sprout page is asked too; its figures come from Socialytics' own reads of its public pages (source "public").
+  const mayAskSprout = !!id && !!client;
   const liveQuery = useQuery({
     queryKey: ["sprout-analytics", id, viewWindow?.start, viewWindow?.end],
     queryFn: () => fetchSproutWindow(id!, viewWindow!),
@@ -931,9 +931,12 @@ function mergeSproutChunks(chunks: any[], window: DateRange) {
     posts.push(...(c.top_posts || []));
     if (Array.isArray(c.daily)) daily.push(...c.daily);
   }
-  posts.sort((a, b) => postReach(b) - postReach(a));
+  const first = chunks.find((c) => c?.source) ?? null;
+  const engagement = (p: any) => Number(p?.reactions || 0) + Number(p?.comments || 0) + Number(p?.shares || 0);
+  posts.sort((a, b) => (first?.source === "public" ? engagement(b) - engagement(a) : postReach(b) - postReach(a)));
   return {
     client,
+    ...(first ? { source: first.source, missing_measures: first.missing_measures ?? [] } : {}),
     range: { start: window.start, end: window.end, days: rangeDays(window) },
     previous_range: null,
     profiles,
@@ -1029,20 +1032,24 @@ function LiveSproutSection({
   // A caption shows three lines, and the whole of it one press away.
   const [openCaption, setOpenCaption] = useState<number | null>(null);
   if (isLoading) return <Loading label={`Loading figures for ${rangeLabel}`} />;
-  if (error) return <LoadRetry context="live Sprout figures" error={error} label={`Loading figures for ${rangeLabel}`} onRetry={onRetry} />;
-  if (!data) return null;
+  if (error) return <LoadRetry context="live figures" error={error} label={`Loading figures for ${rangeLabel}`} onRetry={onRetry} />;
+  if (!data) return <EmptyState icon={BarChart3} title="No figures yet" />;
   const t = data.totals || {};
+  // A client not on Sprout is measured from its public pages, which show no impressions or link clicks (missing_measures).
+  const missing = new Set<string>(Array.isArray(data.missing_measures) ? data.missing_measures : []);
+  const fromPublicReads = data.source === "public";
   const ch = data.changes || {};
   // The networks the client has, so a total that leaves one out can say which it covers.
   const networks: string[] = (Array.isArray(data.by_profile) && data.by_profile.length ? data.by_profile : data.profiles || []).map((p: any) => p.network).filter(Boolean);
   const measureFor = (key: string) => (key === "post_link_clicks" ? "link_clicks" : key);
   const metric = (key: string) => {
     const measure = measureFor(key);
+    if (missing.has(key) || missing.has(measure)) return NO_DATA;
     // A measure none of the client's networks report has no figure to show.
     if (networks.length > 0 && !networks.some((n) => reportsMeasure(n, measure))) return NO_DATA;
     return fmtVal(Number(t[key] || 0));
   };
-  const note = (key: string) => coverageLine(networks, measureFor(key)) ?? undefined;
+  const note = (key: string) => (missing.has(key) || missing.has(measureFor(key)) ? undefined : coverageLine(networks, measureFor(key)) ?? undefined);
   const change = (key: string) => ch[key] as MetricChange;
   return (
     <div className="space-y-section">
@@ -1072,11 +1079,19 @@ function LiveSproutSection({
                     {p.network && <PlatformBadge platform={p.network} size="sm" />}
                     <span className="t-h4 min-w-0 break-words">{p.name}</span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {reportsMeasure(p.network, "impressions") && <div><p className="t-h3 tabular-nums">{fmtVal(p.impressions || 0)}</p><p className="t-label">Impressions</p></div>}
-                    <div><p className="t-h3 tabular-nums">{fmtVal(p.reactions || 0)}</p><p className="t-label">Reactions</p></div>
-                    <div><p className="t-h3 tabular-nums">{fmtVal(p.video_views || 0)}</p><p className="t-label">Video views</p></div>
-                  </div>
+                  {fromPublicReads ? (
+                    <div className="grid grid-cols-3 gap-2">
+                      <div><p className="t-h3 tabular-nums">{fmtVal(p.reactions || 0)}</p><p className="t-label">Reactions</p></div>
+                      <div><p className="t-h3 tabular-nums">{fmtVal(p.comments || 0)}</p><p className="t-label">Comments</p></div>
+                      <div><p className="t-h3 tabular-nums">{fmtVal(p.shares || 0)}</p><p className="t-label">Shares</p></div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
+                      {reportsMeasure(p.network, "impressions") && <div><p className="t-h3 tabular-nums">{fmtVal(p.impressions || 0)}</p><p className="t-label">Impressions</p></div>}
+                      <div><p className="t-h3 tabular-nums">{fmtVal(p.reactions || 0)}</p><p className="t-label">Reactions</p></div>
+                      <div><p className="t-h3 tabular-nums">{fmtVal(p.video_views || 0)}</p><p className="t-label">Video views</p></div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1084,7 +1099,7 @@ function LiveSproutSection({
       )}
 
       {posts.length > 0 && (
-        <Section layout="card" id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by reach`}>
+        <Section layout="card" id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by ${fromPublicReads ? "engagement" : "reach"}`}>
             <div className="grid gap-inner md:grid-cols-2">
               {posts.slice(0, 6).map((p: any, i: number) => (
                 <div key={i} className="flex gap-4 glass-inner p-inner">
@@ -1115,7 +1130,7 @@ function LiveSproutSection({
                       {(() => {
                         // Views on YouTube, impressions where the network reports them.
                         const reach = postReach(p);
-                        return (reportsMeasure(p.network_type, "impressions") || reach > 0) ? <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{fmtVal(reach)}</span> : null;
+                        return ((!missing.has("impressions") && reportsMeasure(p.network_type, "impressions")) || reach > 0) ? <span className="flex items-center gap-1"><Eye className="h-3 w-3" />{fmtVal(reach)}</span> : null;
                       })()}
                       <span className="flex items-center gap-1"><Heart className="h-3 w-3" />{fmtVal(p.reactions || 0)}</span>
                       <span className="flex items-center gap-1"><MessageCircle className="h-3 w-3" />{fmtVal(p.comments || 0)}</span>

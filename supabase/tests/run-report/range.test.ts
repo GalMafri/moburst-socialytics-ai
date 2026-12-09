@@ -126,7 +126,7 @@ describe("run-report period", () => {
     const h = await load();
     const res = await ask(h, { client_id: "c1", kind: "social", date_range_start: "2026-10-01", date_range_end: "2026-10-31" });
     expect(res.status).toBe(422);
-    expect((await res.json()).error).toBe("Harbor Lane has no social accounts connected yet. Its analytics and monthly social report open once its social accounts are connected.");
+    expect((await res.json()).error).toBe("Harbor Lane has no social accounts connected yet. Its monthly social report opens once its social accounts are connected.");
     expect(db.inserts).toEqual([]);
   });
 

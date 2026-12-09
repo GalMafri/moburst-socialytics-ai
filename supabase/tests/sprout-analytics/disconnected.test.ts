@@ -18,7 +18,7 @@ vi.mock("../../functions/_shared/supabase", () => ({
   createClient: () => ({
     from: (table: string) => {
       const q: Any = {
-        select: () => q, eq: () => q,
+        select: () => q, eq: () => q, is: () => q,
         maybeSingle: async () => ({ data: { id: "c1", name: "Brand", sprout_customer_id: "42" }, error: null }),
         then: (res: Any, rej: Any) => Promise.resolve({ data: table === "sprout_profiles" ? profileRows : [], error: null }).then(res, rej),
       };

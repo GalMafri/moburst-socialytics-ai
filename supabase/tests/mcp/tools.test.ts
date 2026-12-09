@@ -174,7 +174,7 @@ describe("scoping by person", () => {
 describe("errors", () => {
   it("are plain sentences, never raw errors", async () => {
     const none = await call("socialytics_client_analytics", { client_id: "c-calm" }, ADMIN, { analytics: async () => ({ ok: false, status: 422, data: { error: "No Sprout profiles are assigned to this client." } }) });
-    expect(none).toEqual({ ok: false, status: 422, code: "unprocessable", text: "This client has no Sprout Social profile, so Socialytics has no performance analytics for it." });
+    expect(none).toEqual({ ok: false, status: 422, code: "unprocessable", text: "This client has no Sprout Social profile and none of its own social pages has been read yet, so Socialytics has no performance figures for it." });
     const down = await call("socialytics_client_analytics", { client_id: "c-bader" }, ADMIN, { analytics: async () => ({ ok: false, status: 500, data: { error: "Sprout token expired at https://identity.sproutsocial.com" } }) });
     expect(down).toEqual({ ok: false, status: 502, code: "upstream_failed", text: "Sprout Social did not answer for this client just now." });
     expect(await call("socialytics_client_analytics", { client_id: "c-bader", start: "1/2/2026" })).toEqual({ ok: false, status: 400, code: "invalid_request", text: "Start and end must be yyyy-mm-dd." });

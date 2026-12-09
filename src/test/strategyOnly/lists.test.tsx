@@ -80,7 +80,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-const SHORT = "Analytics and the monthly social report open once its social accounts are connected in Sprout.";
+const SHORT = "The monthly social report opens once its social accounts are connected in Sprout.";
 
 describe("the all-clients Calendar", () => {
   it("shows a strategy-only client's posts on the week like any client's, with no line about it", async () => {
@@ -99,22 +99,22 @@ describe("the all-clients Calendar", () => {
   });
 });
 
+// 9 Dec 2026 (Lital: "auto use sprout when it's connected ... if it's not, it should auto-scrape"): a client not on
+// Sprout has Analytics from its own public page reads, so its card opens its analytics like any other.
 describe("the all-clients Analytics", () => {
-  it("says strategy only on that client's card in place of View analytics, and leaves the other card as it was", async () => {
+  it("opens every client's analytics, on Sprout or not", async () => {
     mount(<AnalyticsIndex />);
-    const closed = await screen.findByRole("button", { name: "Harbor Lane: no social accounts connected yet" });
-    expect(closed).toHaveTextContent(SHORT);
-    expect(closed).not.toHaveTextContent("View analytics");
+    expect(await screen.findByRole("button", { name: "View analytics for Harbor Lane" })).toHaveTextContent("View analytics");
     expect(screen.getByRole("button", { name: "View analytics for Pine Street Labs" })).toHaveTextContent("View analytics");
+    expect(screen.queryByText(SHORT)).toBeNull();
   });
 });
 
 describe("the Analytics tab for a client's own user", () => {
-  it("says strategy only on that client's card without the word Sprout", async () => {
+  it("opens the client's analytics without the word Sprout", async () => {
     who.client = true;
     mount(<AnalyticsIndex />);
-    const closed = await screen.findByRole("button", { name: "Harbor Lane: no social accounts connected yet" });
-    expect(closed).toHaveTextContent("Analytics and the monthly social report open once its social accounts are connected.");
+    expect(await screen.findByRole("button", { name: "View analytics for Harbor Lane" })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Sprout/);
   });
 });

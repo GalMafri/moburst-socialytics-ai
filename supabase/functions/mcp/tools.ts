@@ -148,8 +148,8 @@ export const TOOLS: ToolSpec[] = [
     },
   },
   {
-    name: "socialytics_client_analytics", title: "Get a client's Sprout Social performance",
-    description: `Sprout Social performance for a client over a window (default the last 30 days): totals, the previous window, changes, per profile and top posts. ${FIND_CLIENT}`,
+    name: "socialytics_client_analytics", title: "Get a client's social performance",
+    description: `Social performance for a client over a window (default the last 30 days): totals, the previous window, changes, per profile and top posts. From Sprout Social when the client is connected there; otherwise from Socialytics' own reads of its public pages (source "public": no impressions or link clicks, listed in missing_measures). ${FIND_CLIENT}`,
     inputSchema: z.object({ client_id: id("The client id."), start: day("First day"), end: day("Last day") }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (a, at) => get(at, "/v1/clients/:id/analytics", { id: String(a.client_id) }, { start: a.start, end: a.end }).catch(notFoundAs(NOT_FOUND.client)),
@@ -181,7 +181,7 @@ export function failure(e: unknown, tool: string, requestId: string): ToolResult
   if (e instanceof ApiError) {
     if (e.status === 404) return { ok: false, status: 404, code: "not_found", text: sentence(e.message) };
     if (e.status === 400) return { ok: false, status: 400, code: "invalid_request", text: sentence(e.message) };
-    if (e.status === 422) return { ok: false, status: 422, code: "unprocessable", text: "This client has no Sprout Social profile, so Socialytics has no performance analytics for it." };
+    if (e.status === 422) return { ok: false, status: 422, code: "unprocessable", text: "This client has no Sprout Social profile and none of its own social pages has been read yet, so Socialytics has no performance figures for it." };
     if (e.status === 502) return { ok: false, status: 502, code: "upstream_failed", text: "Sprout Social did not answer for this client just now." };
   }
   console.error(`mcp ${tool} failed (request ${requestId}):`, e instanceof Error ? e.message : String(e));

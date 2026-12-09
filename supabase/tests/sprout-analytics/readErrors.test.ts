@@ -16,7 +16,7 @@ vi.mock("../../functions/_shared/supabase", () => ({
   createClient: () => ({
     from: (table: string) => {
       const q: Any = {
-        select: () => q, eq: () => q,
+        select: () => q, eq: () => q, is: () => q,
         maybeSingle: async () => (fail.clients ? { data: null, error: { message: "connection reset" } } : { data: { id: "c1", name: "Brand", sprout_customer_id: "42" }, error: null }),
         then: (res: Any, rej: Any) => Promise.resolve(table === "sprout_profiles" && fail.profiles ? { data: null, error: { message: "connection reset" } } : { data: table === "sprout_profiles" ? profileRows : [], error: null }).then(res, rej),
       };

@@ -18,12 +18,17 @@
 // and every read that named it was refused, so one page failed them all). The
 // read leaves those out and reads the rest; with none left it answers 422, the
 // answer for a client with no live figures.
+// A client with no Sprout page (or none Sprout still has) is answered from Socialytics' own reads of its public pages
+// (public/publicAnalytics.ts; Lital, 9 Dec 2026: "auto use sprout when it's connected ... if it's not, it should
+// auto-scrape"), in the same shape, with source "public" and the measures a public page cannot show in
+// missing_measures. 422 is left for a client none of whose own pages has been read either.
 
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
 import { readLeavingOutRefused, refusedProfiles } from "../_shared/sprout/refused.ts";
 import { readTopPosts } from "./sprout/topPosts.ts";
+import { publicAnalytics } from "./public/publicAnalytics.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -161,13 +166,25 @@ Deno.serve(async (req) => {
       .eq("is_active", true);
     if (profilesError) return json({ error: `The client's Sprout profiles could not be read: ${profilesError.message}` }, 500);
     const allIds = (profiles || []).map((p: any) => Number(p.sprout_profile_id)).filter((n: number) => Number.isFinite(n));
-    if (allIds.length === 0) return json({ error: "No Sprout profiles are assigned to this client." }, 422);
-
-    const customerId = String(visible.sprout_customer_id || DEFAULT_CUSTOMER_ID);
     const prevEnd = new Date(startD.getTime() - DAY);
     const prevStart = new Date(prevEnd.getTime() - (days - 1) * DAY);
-    const token = await sproutToken();
     const compare = body.compare !== false;
+    const fromPublicReads = async (disconnected: unknown[]) => {
+      const out = await publicAnalytics(admin, clientId, { start, end }, compare ? { start: iso(prevStart), end: iso(prevEnd) } : null);
+      if (!out) return null;
+      return json({
+        client: { id: visible!.id, name: visible!.name },
+        range: { start, end, days },
+        previous_range: compare ? { start: iso(prevStart), end: iso(prevEnd), days } : null,
+        ...out,
+        disconnected_profiles: disconnected,
+        fetched_at: new Date().toISOString(),
+      });
+    };
+    if (allIds.length === 0) return (await fromPublicReads([])) ?? json({ error: "This client has no Sprout page and none of its own pages has been read yet." }, 422);
+
+    const customerId = String(visible.sprout_customer_id || DEFAULT_CUSTOMER_ID);
+    const token = await sproutToken();
     // The window's own read first: a page Sprout refuses is left out and the rest read again.
     const read = await readLeavingOutRefused(allIds, (ids) => profileAnalytics(token, customerId, ids.map(Number), start, end));
     const refused = new Set(read.refused.map(Number));
@@ -175,7 +192,7 @@ Deno.serve(async (req) => {
     const disconnected = (profiles || []).filter((p: any) => refused.has(Number(p.sprout_profile_id)))
       .map((p: any) => ({ id: String(p.sprout_profile_id), name: p.native_name || p.profile_name, network: p.network_type }));
     if (refused.size) console.warn(`[sprout-analytics] ${clientId}: Sprout no longer has page(s) ${[...refused].join(", ")}; left out`);
-    if (!current) return json({ error: "Sprout no longer has this client's pages.", disconnected_profiles: disconnected }, 422);
+    if (!current) return (await fromPublicReads(disconnected)) ?? json({ error: "Sprout no longer has this client's pages.", disconnected_profiles: disconnected }, 422);
     const connected = (profiles || []).filter((p: any) => !refused.has(Number(p.sprout_profile_id)));
     const profileIds = allIds.filter((n: number) => !refused.has(n));
     const [previous, topRead] = await Promise.all([
