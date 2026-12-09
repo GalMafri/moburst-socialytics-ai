@@ -47,14 +47,14 @@ Every error has one shape. Switch on `code`; `message` is for a person reading a
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `invalid_request` | A field is missing or wrong; `details.field` names it. Also a platform list or `posts_per_week` above the caps. |
+| 400 | `invalid_request` | A field is missing or wrong; `details.field` names it. Also a platform list or `posts_per_week` above the caps, and a `week` outside the weeks that can be planned. |
 | 401 | `unauthorized` | No key, or a key that is not valid. |
 | 403 | `forbidden` | Not the Satellites key, or the scope is missing. |
 | 404 | `not_found` | The site is not linked, or the post is not a linked site's post. |
 | 409 | `spend_off` | Satellite spending is off in Socialytics (section 7). |
 | 409 | `conflict` | The action cannot happen now: the message says why (site paused, design already being made, no design to approve, sites cap reached, and so on). |
 | 429 | `rate_limited` | Too many requests this minute. |
-| 502 | `upstream_failed` | Socialytics could not reach a service it needs (the Satellites API, or one of its own functions). Try again in a few minutes. |
+| 502 | `upstream_failed` | Socialytics could not reach a service it needs (the Satellites API, or one of its own functions). A Satellites API that does not answer within 20 seconds counts as not reached. Try again in a few minutes. |
 
 ### Pages
 
@@ -86,7 +86,7 @@ A page of posts can hold fewer items than `limit`, or none, and still have a `ne
 | `needs_attention` | The last brand setup failed. `setup_error` says why. |
 | `paused` | The site is paused (`PATCH` with `"paused": true`). It gets no new weeks until it is resumed. |
 
-`last_week` is `{ "week_start": "yyyy-mm-dd", "status": "..." }` for the newest week plan in the last 12 weeks or ahead, or `null` when there is none. A failed week is shown too. Its `status` is one of `queued`, `planning`, `ready`, `failed`, `expired` or `canceled`.
+`last_week` is `{ "week_start": "yyyy-mm-dd", "status": "...", "reason": "..." }` for the newest week plan in the last 12 weeks or ahead, or `null` when there is none. A failed week is shown too. Its `status` is one of `queued`, `planning`, `ready`, `failed`, `expired` or `canceled`. `reason` says why a week failed or is waiting to be tried again, for example "No new articles to post about this week." or the Satellites API's own error; it is `null` when there is nothing to say, as for a `ready` week.
 
 ### A setup that seems stuck
 
@@ -102,13 +102,28 @@ Every Monday at 07:30 UTC, while Satellite spending is on, Socialytics plans the
 
 `POST /v1/satellite/sites/{site_id}/weeks` plans a week now. It answers 202 at once, and the posts appear in the posts list once the plan is written.
 
-- With no `week`, it plans the earliest week without a plan, from this week up to four weeks ahead.
-- With `week` (a Monday, `yyyy-mm-dd`) inside that window, it plans that week. Asking again for a week that is already queued or planned returns the same plan; the week is planned once.
-- With a `week` outside that window (in the past, or more than four weeks ahead), it plans the earliest open week instead. The answer's `week` says which week was planned. Always read `week` from the answer.
+The weeks that can be planned are this week, while a day of it is left after today, and the four weeks after it. "Today" is the date in the site's `timezone`.
+
+- With `week` (a Monday, `yyyy-mm-dd`) among those weeks, it plans that week. Asking again for a week that is already queued or planned returns the same plan; the week is planned once.
+- With a `week` outside them (in the past, or more than four weeks ahead), it answers 400 `invalid_request` with `details.field` `week`, and the message names the first and last Monday that can be planned. Nothing is planned.
+- With no `week`, it plans the earliest week without a plan among them.
 - When the next four weeks are all planned, it answers 409 `conflict` "The next four weeks are already planned."
 - A paused site answers 409 `conflict` "The site is paused. Resume it to plan a week."
 
-How a week is planned: each of the site's platforms gets `posts_per_week` posts. Socialytics takes the site's published articles created in the last 30 days that no post of the site used in the last 60 days, ranks them by sessions in the last 14 days plus a bonus for new articles, and writes one post per article per platform. Each post is about one article, uses facts from that article only, links to it, and is written in the site's language. When there are no new articles, the week ends with "No new articles to post about this week." and no posts.
+Always send `week`. A request sent again after a lost answer then plans the same week once. Without `week`, a second request finds that week taken and plans the week after it as well.
+
+How a week is planned: each of the site's platforms gets `posts_per_week` posts, within the caps as they are when the week is planned (section 7). Socialytics takes the site's published articles created in the last 30 days that no post of the site used in the last 60 days, ranks them by sessions in the last 14 days plus a bonus for new articles, and writes one post per article per platform. Each post is about one article, uses facts from that article only, links to it, and is written in the site's language. When there are no new articles, the week ends with "No new articles to post about this week." and no posts.
+
+### A week whose designs were skipped
+
+A week's designs start when its posts are written. If Satellite spending was off, or the site was paused, at that moment, no design starts: the week's posts stay `no_design` and no `week.ready` arrives for it. A week that was waiting to be planned when spending was turned off stays `queued` in `last_week` and has no posts yet.
+
+To recover such a week:
+
+1. Ask a Socialytics admin to turn spending back on, or resume the site with `PATCH /v1/satellite/sites/{site_id}` and `"paused": false`.
+2. Send `POST /v1/satellite/sites/{site_id}/weeks` with that week's `week`.
+
+The answer names the same plan. A week with posts keeps them, and its designs start; a week without posts is planned. `week.ready` follows as usual. Sending this for a week whose designs are already under way or done changes nothing.
 
 ## 5. Posts
 
@@ -150,7 +165,7 @@ Report one result per post. Reporting again replaces the earlier result (for exa
 
 ## 6. The `week.ready` callback
 
-When a site has a `callback_url`, Socialytics posts to it once per week, when the week's designs are done, or 3 hours after the week's posts were written if some are still being made. It is also sent when a week ends early after its designs started (for example, when the site's designs are not set up). It is not sent for a week where no design was started because spending was off or the site was paused.
+When a site has a `callback_url`, Socialytics posts to it once per week, when the week's designs are done, or 3 hours after the week's posts were written if some are still being made. It is also sent when a week ends early after its designs started (for example, when the site's designs are not set up). It is not sent for a week where no design was started because spending was off or the site was paused; section 4 ("A week whose designs were skipped") says how to get that week's designs made.
 
 ```http
 POST <callback_url>
@@ -216,7 +231,7 @@ While spending is off, these routes answer 409 with code `spend_off` and the mes
 { "error": { "code": "spend_off", "message": "Satellite publishing is off in Socialytics." } }
 ```
 
-Copy edits, approve, reject and results always work, as do reading and site settings. While spending is off, the Monday run plans nothing and no Satellite design starts.
+Copy edits, approve, reject and results always work, as do reading and site settings. While spending is off, nothing that costs money runs for a Satellite site: the Monday run plans nothing, a week already waiting to be planned is not planned (it stays `queued`), and no design starts. Section 4 says how to recover such a week once spending is back on.
 
 The caps, set by a Socialytics admin:
 
@@ -227,6 +242,8 @@ The caps, set by a Socialytics admin:
 | Platforms per site | 4 | `platforms` answers 400 `invalid_request`. |
 
 A site linked without `posts_per_week` gets 3, or the cap when it is lower.
+
+Lowering a cap also holds the sites already linked to it, from the next week planned. A site set to more posts per week than the cap gets the cap's number of posts on each platform. A site with more platforms than the cap posts only to the first ones in its `platforms` list, in the order the list gives them. The site's own settings are not changed: `GET` still shows them, and they apply again in full if the cap is raised.
 
 ## 8. Routes
 
@@ -249,7 +266,7 @@ GET /v1/satellite/sites
       "site_id": 123, "client_id": "<client id>", "domain": "example.com", "name": "Example Site", "language": "en",
       "status": "ready", "setup_error": null, "platforms": ["Instagram", "LinkedIn"], "posts_per_week": 3, "review_required": true,
       "timezone": "America/New_York", "callback_url": "https://satellites.example/hooks/socialytics", "linked_at": "2026-12-10T09:00:00.000Z",
-      "last_week": { "week_start": "2026-12-14", "status": "ready" }
+      "last_week": { "week_start": "2026-12-14", "status": "ready", "reason": null }
     }
   ],
   "next_cursor": null
@@ -362,7 +379,7 @@ Content-Type: application/json
 
 #### `POST /v1/satellite/sites/{site_id}/weeks` (run)
 
-Plans a week now (section 4). Optional `week`: a Monday, `yyyy-mm-dd`. Answers 202. `week` in the answer is the week being planned; `plan_id` is its plan.
+Plans a week now (section 4). `week`: a Monday, `yyyy-mm-dd`, among the weeks that can be planned; optional, but send it every time. Answers 202. `week` in the answer is the week being planned; `plan_id` is its plan. 400 `invalid_request` for a `week` outside the weeks that can be planned. Named again for a ready week whose designs were skipped, it starts them (section 4). 409 `spend_off` while spending is off.
 
 ```http
 POST /v1/satellite/sites/123/weeks
