@@ -247,14 +247,18 @@ describe("what the site routes read and write", () => {
     const other = "00000000-0000-4000-8000-0000000000bb";
     const { db, calls } = fakeDb((call: FakeCall): FakeAnswer => ({
       data: call.table !== "calendar_plans" ? null : [
-        { client_id: CLIENT, week_start: "2026-12-14", status: "queued" },
-        { client_id: other, week_start: "2026-12-07", status: "failed" },
-        { client_id: CLIENT, week_start: "2026-12-07", status: "ready" },
+        { client_id: CLIENT, week_start: "2026-12-14", status: "queued", error: null },
+        { client_id: other, week_start: "2026-12-07", status: "failed", error: "No new articles to post about this week." },
+        { client_id: CLIENT, week_start: "2026-12-07", status: "ready", error: null },
       ],
     }));
     const weeks = await store(db).lastWeeks([CLIENT, other]);
-    expect([...weeks]).toEqual([[CLIENT, { week_start: "2026-12-14", status: "queued" }], [other, { week_start: "2026-12-07", status: "failed" }]]);
+    expect([...weeks]).toEqual([
+      [CLIENT, { week_start: "2026-12-14", status: "queued", reason: null }],
+      [other, { week_start: "2026-12-07", status: "failed", reason: "No new articles to post about this week." }],
+    ]);
     expect(calls).toHaveLength(1);
+    expect(op(calls[0], "select")).toEqual(["client_id, week_start, status, error"]);
     expect(op(calls[0], "in")).toEqual(["client_id", [CLIENT, other]]);
     expect(op(calls[0], "gte")).toEqual(["week_start", "2026-09-16"]);
     expect(op(calls[0], "order")).toEqual(["week_start", { ascending: false }]);

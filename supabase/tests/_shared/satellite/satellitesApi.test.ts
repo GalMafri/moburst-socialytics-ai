@@ -51,6 +51,25 @@ describe("Satellites API reader", () => {
     await expect(getSite(24, (async () => json({}, 503)) as unknown as typeof fetch)).rejects.toMatchObject({ code: "refused", status: 503 });
   });
 
+  it("gives each request 20 seconds, and names an answer that does not come in time unreachable", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const f = vi.fn(async () => json({ data: [] }));
+    await getSite(24, f as unknown as typeof fetch);
+    expect(timeout).toHaveBeenCalledWith(20_000);
+    expect((f.mock.calls[0][1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
+    timeout.mockRestore();
+
+    const late = () => new DOMException("The operation timed out.", "TimeoutError");
+    await expect(getSite(24, (async () => { throw late(); }) as unknown as typeof fetch))
+      .rejects.toMatchObject({ code: "unreachable", message: "The Satellites API did not answer within 20 seconds." });
+    // The time runs out while the answer is being read.
+    const slowBody = { ok: true, status: 200, json: async () => { throw late(); } } as unknown as Response;
+    await expect(getSite(24, (async () => slowBody) as unknown as typeof fetch))
+      .rejects.toMatchObject({ code: "unreachable", message: "The Satellites API did not answer within 20 seconds." });
+    // A request stopped another way is unreachable too.
+    await expect(getSite(24, (async () => { throw new DOMException("stopped", "AbortError"); }) as unknown as typeof fetch)).rejects.toMatchObject({ code: "unreachable" });
+  });
+
   it("pages through articles until has_more is false", async () => {
     const f = vi.fn(async (url: string) => {
       const offset = new URL(url).searchParams.get("offset");

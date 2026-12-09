@@ -32,6 +32,7 @@
 import { parseLimit } from "../_shared/api/cursor.ts";
 import { ApiError, forbidden, invalid, notFound, type ErrorCode } from "../_shared/api/errors.ts";
 import type { AuthContext, Method, Route, RouteContext } from "../_shared/api/router.ts";
+import { plannableWeeks } from "../_shared/calendar/planState.ts";
 import { COPY_MAX, CTA_MAX, HASHTAGS_MAX } from "../_shared/calendar/saveCopy.ts";
 import type { CallResult } from "../_shared/invoke.ts";
 import { DEFAULT_TIMEZONE, SATELLITE_PLATFORMS } from "../_shared/satellite/constants.ts";
@@ -61,6 +62,13 @@ export interface SatelliteRouteDeps {
   actingUser(auth: AuthContext): Promise<string | null>;
   /** A calendar post's planning fields (pillar, idea, visual, report) for a redesign or a rewrite. */
   calendarPost(clientId: string, postKey: string): Promise<CalendarPostRow | null>;
+  /**
+   * Asks again for a ready week's designs (_shared/satellite/packJob.ts queueSatellitePack): a new pack when the
+   * earlier one ended skipped, nothing while one is open or done. Null when done; otherwise why not.
+   */
+  requeuePack(clientId: string, planId: string): Promise<string | null>;
+  /** The time now; the clock in tests. */
+  now?(): Date;
 }
 
 const PATCH = "PATCH" as Method;
@@ -470,17 +478,32 @@ export function satelliteRoutes(deps: SatelliteRouteDeps): Route[] {
     },
     {
       method: "POST", path: "/v1/satellite/sites/:site_id/weeks", auth: "key", scope: "run",
-      doc: { summary: "Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (409 spend_off while Satellite spending is off)", tag: TAG, body: "PlanSatelliteWeekInput", response: "SatelliteWeekPlanned", status: 202 },
+      doc: {
+        summary: "Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (400 for a week outside them; 409 spend_off while Satellite spending is off). A ready week named again keeps its posts, and gets its designs made again when they were skipped",
+        tag: TAG, body: "PlanSatelliteWeekInput", response: "SatelliteWeekPlanned", status: 202,
+      },
       handler: async (ctx) => {
         await guard(ctx);
         const week = weekOf(obj(ctx.body).week);
         const s = await linkedSite(ctx);
+        // The weeks calendar-posts plan_next_week takes, in the site's time zone. A week outside them is refused,
+        // never swapped for another week, so a request sent again never plans an extra week.
+        if (week) {
+          const open = plannableWeeks(String(s.client.timezone || "UTC"), deps.now?.() ?? new Date());
+          if (!open.includes(week)) throw invalid(`week must be one of the weeks that can be planned now: a Monday from ${open[0]} to ${open[open.length - 1]}.`, { field: "week" });
+        }
         if (s.paused) throw conflict(PAUSED_SITE);
         if (!(await deps.spendOn())) throw spendOff();
         const r = await deps.call("calendar-posts", { action: "plan_next_week", client_id: s.client_id, ...(week ? { week } : {}) }, await actor(ctx));
         if (!r.ok) throw failed(r, "The week could not be planned");
         const d = obj(r.data);
         const plan = obj(d.plan);
+        // A week already planned is answered as it is. Its designs are asked for again, which queues a new pack only
+        // when the last one ended skipped (spending was off or the site paused when it ran).
+        if (plan.status === "ready" && typeof plan.id === "string" && plan.id) {
+          const why = await deps.requeuePack(s.client_id, plan.id);
+          if (why) throw new Error(why);
+        }
         return { status: 202, body: { data: { plan_id: textIn(plan.id), week: textIn(d.week) ?? textIn(plan.week_start) } } };
       },
     },

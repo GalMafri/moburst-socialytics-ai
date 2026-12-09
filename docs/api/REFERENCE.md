@@ -516,7 +516,7 @@ Returns: [SatelliteSite](#satellitesite)
 
 #### `POST /v1/satellite/sites/{site_id}/weeks`
 
-Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (409 spend_off while Satellite spending is off). Scope: `run`.
+Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (400 for a week outside them; 409 spend_off while Satellite spending is off). A ready week named again keeps its posts, and gets its designs made again when they were skipped. Scope: `run`.
 
 Body: [PlanSatelliteWeekInput](#plansatelliteweekinput)
 

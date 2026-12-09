@@ -73,8 +73,8 @@ export interface SatelliteSitePatch {
   /** Written to clients.timezone. */
   timezone?: string;
 }
-/** The newest calendar week plan of a site's client: its Monday and its status as stored (failed included). */
-export interface SatelliteLastWeek { week_start: string; status: string }
+/** The newest calendar week plan of a site's client: its Monday, its status as stored (failed included) and why (calendar_plans.error). */
+export interface SatelliteLastWeek { week_start: string; status: string; reason: string | null }
 /** A site's brand as the client holds it; reference_images are addresses that work for an hour. */
 export interface SatelliteBrandRow { logo_url: string | null; brand_identity: Record<string, unknown> | null; content_pillars: unknown; reference_images: string[] }
 export interface SatelliteBrandChange {
@@ -280,10 +280,10 @@ export function makeSatelliteStore(db: SupabaseClient, now: () => Date = () => n
       const out = new Map<string, SatelliteLastWeek>();
       if (!clientIds.length) return out;
       const since = new Date(now().getTime() - LAST_WEEK_DAYS * 86_400_000).toISOString().slice(0, 10);
-      const plans = await rows<SatelliteLastWeek & { client_id: string }>(
-        db.from("calendar_plans").select("client_id, week_start, status").in("client_id", clientIds).gte("week_start", since)
+      const plans = await rows<{ client_id: string; week_start: string; status: string; error: string | null }>(
+        db.from("calendar_plans").select("client_id, week_start, status, error").in("client_id", clientIds).gte("week_start", since)
           .order("week_start", { ascending: false }).limit(clientIds.length * LAST_WEEK_ROWS), "the sites' week plans");
-      for (const p of plans) if (!out.has(p.client_id)) out.set(p.client_id, { week_start: p.week_start, status: p.status });
+      for (const p of plans) if (!out.has(p.client_id)) out.set(p.client_id, { week_start: p.week_start, status: p.status, reason: p.error ?? null });
       return out;
     },
 

@@ -382,7 +382,7 @@ export function satelliteSiteOut(row: SatelliteSiteRow, lastWeek: SatelliteLastW
   return {
     site_id: row.site_id, client_id: row.client_id, domain: row.domain, name: row.client.name, language: row.client.language, status: satelliteSiteStatus(row),
     setup_error: row.setup_status === "failed" ? row.setup_error : null, platforms: row.platforms, posts_per_week: row.posts_per_week, review_required: row.review_required,
-    timezone: row.client.timezone, callback_url: row.callback_url, linked_at: row.linked_at, last_week: lastWeek ? { week_start: lastWeek.week_start, status: lastWeek.status } : null,
+    timezone: row.client.timezone, callback_url: row.callback_url, linked_at: row.linked_at, last_week: lastWeek ? { week_start: lastWeek.week_start, status: lastWeek.status, reason: lastWeek.reason ?? null } : null,
   };
 }
 

@@ -33,6 +33,7 @@ import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { makeSatelliteStore } from "../_shared/socialytics-api/satellite-store.ts";
 import { getSite } from "../_shared/satellite/satellitesApi.ts";
 import { capsOf, spendOn } from "../_shared/satellite/spend.ts";
+import { queueSatellitePack } from "../_shared/satellite/packJob.ts";
 import type { SatelliteRouteDeps } from "./routes-satellite.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
@@ -85,6 +86,7 @@ const satellite: SatelliteRouteDeps = {
   call: actions.call,
   actingUser: actions.actingUser,
   calendarPost: actions.calendarPost,
+  requeuePack: (clientId, planId) => queueSatellitePack(db, clientId, planId, new Date()),
 };
 const routeDeps: Omit<AllDeps, "sessionToken"> = {
   store, health,

@@ -20,3 +20,29 @@ export function plannable(status: string | null | undefined): boolean {
 export function planInFlight(status: string | null | undefined): boolean {
   return status === "queued" || status === "planning";
 }
+
+/** How far ahead "Plan next week" goes: a month. */
+export const WEEKS_AHEAD = 4;
+
+const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
+/** The day it is in the time zone (yyyy-mm-dd); UTC's when the runtime does not know the zone. */
+function dayIn(timeZone: string, now: Date): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * The Mondays "Plan next week" may plan, in the client's time zone (calendar-posts plan_next_week, and the
+ * Satellite week route, which refuses any other): this week while a day of it is left after today, and the
+ * WEEKS_AHEAD weeks after it.
+ */
+export function plannableWeeks(timeZone: string, now: Date): string[] {
+  const today = dayIn(timeZone, now);
+  const tomorrow = addDays(today, 1);
+  const thisWeek = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  return Array.from({ length: WEEKS_AHEAD + 1 }, (_, i) => addDays(thisWeek, i * 7)).filter((w) => addDays(w, 6) >= tomorrow);
+}

@@ -3184,7 +3184,7 @@
       "PlanSatelliteWeekInput": {
         "properties": {
           "week": {
-            "description": "Optional: the Monday of the week to plan, from this week up to four weeks ahead. Default: the earliest week without a plan.",
+            "description": "Optional: the Monday of the week to plan, from this week (while a day of it is left, in the site's time zone) up to four weeks ahead; any other Monday is refused with 400. Default: the earliest week without a plan. Send it every time, so a request sent again plans the same week.",
             "format": "date",
             "type": "string"
           }
@@ -4368,6 +4368,13 @@
             "oneOf": [
               {
                 "properties": {
+                  "reason": {
+                    "description": "Why the week failed or is waiting to be tried again, such as \"No new articles to post about this week.\"; null when there is nothing to say.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "status": {
                     "description": "queued, planning, ready, failed, expired or canceled, as the week plan holds it.",
                     "type": "string"
@@ -4379,7 +4386,8 @@
                 },
                 "required": [
                   "week_start",
-                  "status"
+                  "status",
+                  "reason"
                 ],
                 "type": "object"
               },
@@ -8341,7 +8349,7 @@
             "ApiKey": []
           }
         ],
-        "summary": "Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (409 spend_off while Satellite spending is off)",
+        "summary": "Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (400 for a week outside them; 409 spend_off while Satellite spending is off). A ready week named again keeps its posts, and gets its designs made again when they were skipped",
         "tags": [
           "Satellite"
         ],

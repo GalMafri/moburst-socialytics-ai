@@ -98,6 +98,7 @@ async function app(o: { store?: SatelliteStore; spend?: boolean; caps?: Partial<
     call: async () => { throw new Error("no function is called by the site routes"); },
     calendarPost: async () => { throw new Error("no calendar post is read by the site routes"); },
     actingUser: async () => (o.actor === undefined ? OWNER : o.actor),
+    requeuePack: async () => { throw new Error("no week is planned by the site routes"); },
   };
   const keys: Record<string, { id: string; scopes: string[] }> = {
     [await hashKey(SAT_KEY)]: { id: "k-sat", scopes: ["read", "run"] },
@@ -256,7 +257,7 @@ describe("linking a site", () => {
 
 describe("a linked site", () => {
   it("lists the linked sites with their status and last week", async () => {
-    const mem = memoryStore({ weeks: { "c-1": { week_start: "2026-12-07", status: "failed" } } });
+    const mem = memoryStore({ weeks: { "c-1": { week_start: "2026-12-07", status: "failed", reason: "No new articles to post about this week." } } });
     const { send } = await app({ store: mem.store });
     await send("POST", "/v1/satellite/sites", LINK);
     await send("POST", "/v1/satellite/sites", { ...LINK, site_id: 25 });
@@ -266,7 +267,7 @@ describe("a linked site", () => {
     expect(r.status).toBe(200);
     expect(r.body.next_cursor).toBeNull();
     expect(r.body.data.map((s: Record<string, unknown>) => [s.site_id, s.status, s.setup_error, s.last_week])).toEqual([
-      [24, "needs_attention", "The site has fewer than 3 article images to design from.", { week_start: "2026-12-07", status: "failed" }],
+      [24, "needs_attention", "The site has fewer than 3 article images to design from.", { week_start: "2026-12-07", status: "failed", reason: "No new articles to post about this week." }],
       [25, "ready", null, null],
     ]);
     expect((await send("GET", "/v1/satellite/sites/25")).body.data).toMatchObject({ site_id: 25, status: "ready" });

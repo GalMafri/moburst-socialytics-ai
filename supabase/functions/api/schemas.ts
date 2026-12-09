@@ -165,7 +165,13 @@ const SatelliteSite = obj({
   status: { type: "string", enum: ["setting_up", "ready", "needs_attention", "paused"], description: "paused: the site is paused. Otherwise its brand setup: setting_up while it is queued or running, needs_attention when it failed (setup_error says why), ready when it is done." },
   setup_error: { ...str, description: "Why the last brand setup failed; null unless status is needs_attention (or the site is paused after a failed setup)." },
   platforms: arr({ type: "string" }), posts_per_week: { type: "integer" }, review_required: bool, timezone: str, callback_url: str, linked_at: { type: "string", format: "date-time" },
-  last_week: { oneOf: [obj({ week_start: { type: "string", format: "date" }, status: { type: "string", description: "queued, planning, ready, failed, expired or canceled, as the week plan holds it." } }, ["week_start", "status"]), { type: "null" }], description: "The newest week plan of the last 12 weeks or ahead; null when there is none." },
+  last_week: {
+    oneOf: [obj({
+      week_start: { type: "string", format: "date" }, status: { type: "string", description: "queued, planning, ready, failed, expired or canceled, as the week plan holds it." },
+      reason: { ...str, description: "Why the week failed or is waiting to be tried again, such as \"No new articles to post about this week.\"; null when there is nothing to say." },
+    }, ["week_start", "status", "reason"]), { type: "null" }],
+    description: "The newest week plan of the last 12 weeks or ahead; null when there is none.",
+  },
 }, ["site_id", "client_id", "domain", "name", "status", "platforms", "posts_per_week", "review_required", "linked_at", "last_week"]);
 const satelliteCaps = "Within the caps a Socialytics admin sets (satellite caps: sites linked, platforms per site, posts per week).";
 const LinkSatelliteSiteInput = obj({
@@ -192,7 +198,7 @@ const UpdateSatelliteBrandInput = obj({
 });
 
 // ── Satellite weeks and posts (routes-satellite.ts) ──
-const PlanSatelliteWeekInput = obj({ week: { type: "string", format: "date", description: "Optional: the Monday of the week to plan, from this week up to four weeks ahead. Default: the earliest week without a plan." } });
+const PlanSatelliteWeekInput = obj({ week: { type: "string", format: "date", description: "Optional: the Monday of the week to plan, from this week (while a day of it is left, in the site's time zone) up to four weeks ahead; any other Monday is refused with 400. Default: the earliest week without a plan. Send it every time, so a request sent again plans the same week." } });
 const SatelliteWeekPlanned = obj({
   plan_id: { ...str, description: "The week plan; its posts appear in /v1/satellite/posts once it is written." },
   week: { type: ["string", "null"], format: "date", description: "The Monday of the week being planned." },

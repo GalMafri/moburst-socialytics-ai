@@ -80,9 +80,10 @@ function memoryStore(posts: SatellitePostRow[], sites: SatelliteSiteRow[] = [sit
 
 const answer = (status: number, data: unknown): CallResult => ({ ok: status >= 200 && status < 300, status, data, text: JSON.stringify(data) });
 
-async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; spend?: boolean; answers?: Record<string, CallResult>; actor?: string | null } = {}) {
+async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; spend?: boolean; answers?: Record<string, CallResult>; actor?: string | null; requeue?: string | null; now?: string } = {}) {
   const mem = memoryStore(o.posts ?? [post(P1)], o.sites);
   const calls: Array<{ name: string; body: Record<string, unknown>; actAs: string }> = [];
+  const requeued: Array<{ clientId: string; planId: string }> = [];
   const cal: CalendarPostRow = {
     client_id: "c-24", post_key: `post:${P1}`, report_id: null, platform: "Facebook", format: "image", pillar: "Money", copy: "Rent is the biggest bill most people pay.",
     cta: "Read it: https://site24.example.com/rent", visual_direction: "A key on a kitchen table.", rationale: "The article's first tip, as a question.",
@@ -101,6 +102,8 @@ async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; 
     },
     actingUser: async () => (o.actor === undefined ? OWNER : o.actor),
     calendarPost: async (clientId, postKey) => (clientId === cal.client_id && postKey === cal.post_key ? cal : null),
+    requeuePack: async (clientId, planId) => { requeued.push({ clientId, planId }); return o.requeue ?? null; },
+    now: () => new Date(o.now ?? NOW),
   };
   const keys: Record<string, { id: string; scopes: string[] }> = {
     [await hashKey(SAT_KEY)]: { id: "k-sat", scopes: ["read", "run"] },
@@ -119,7 +122,7 @@ async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; 
     const res = await handleRequest(new Request(`https://x.supabase.co/functions/v1/api${path}`, { method, headers: { Authorization: `Bearer ${key}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), deps);
     return { status: res.status, body: await res.json() };
   };
-  return { send, calls, mem };
+  return { send, calls, mem, requeued };
 }
 
 const WRITES: Array<[string, string, unknown]> = [
@@ -389,6 +392,46 @@ describe("planning a week", () => {
     expect(r.status).toBe(409);
     expect(r.body.error).toEqual({ code: "conflict", message: "The next four weeks are already planned." });
     expect(full.calls[0].body).toEqual({ action: "plan_next_week", client_id: "c-24" });
+  });
+
+  it("refuses a week outside the weeks that can be planned, and plans no other week in its place", async () => {
+    // 9 Dec 2026 in New York: the weeks of 7 Dec to 4 Jan can be planned.
+    const { send, calls } = await app();
+    for (const week of ["2026-11-30", "2027-01-11", "2027-06-07"]) {
+      const r = await send("POST", "/v1/satellite/sites/24/weeks", { week });
+      expect(r.status, week).toBe(400);
+      expect(r.body.error).toEqual({ code: "invalid_request", message: "week must be one of the weeks that can be planned now: a Monday from 2026-12-07 to 2027-01-04.", details: { field: "week" } });
+    }
+    expect(calls).toEqual([]);
+    for (const week of ["2026-12-07", "2027-01-04"]) expect((await send("POST", "/v1/satellite/sites/24/weeks", { week })).status, week).toBe(202);
+  });
+
+  it("counts the weeks in the site's own time zone", async () => {
+    // 10:00 on Sunday 13 Dec in New York is already Monday 14 Dec in Tokyo, so Tokyo's four weeks ahead reach 11 Jan.
+    const now = "2026-12-13T15:00:00.000Z";
+    const ny = await app({ now });
+    const tokyo = await app({ now, sites: [site(24, { client: { name: "Site 24", language: "en", timezone: "Asia/Tokyo" } })] });
+    expect((await ny.send("POST", "/v1/satellite/sites/24/weeks", { week: "2027-01-11" })).status).toBe(400);
+    expect((await tokyo.send("POST", "/v1/satellite/sites/24/weeks", { week: "2027-01-11" })).status).toBe(202);
+    // The week of 7 Dec has no day left after today in either.
+    expect((await ny.send("POST", "/v1/satellite/sites/24/weeks", { week: "2026-12-07" })).body.error.message).toBe("week must be one of the weeks that can be planned now: a Monday from 2026-12-14 to 2027-01-04.");
+  });
+
+  it("asks for a ready week's designs again when the week is planned again", async () => {
+    const ready = await app({ answers: { "calendar-posts plan_next_week": answer(202, { plan: { id: "plan-9", week_start: "2026-12-21", status: "ready" }, week: "2026-12-21" }) } });
+    const r = await ready.send("POST", "/v1/satellite/sites/24/weeks", { week: "2026-12-21" });
+    expect(r.status).toBe(202);
+    expect(r.body.data).toEqual({ plan_id: "plan-9", week: "2026-12-21" });
+    expect(ready.requeued).toEqual([{ clientId: "c-24", planId: "plan-9" }]);
+
+    // A week on its way has its pack queued when it is ready, by the planner.
+    const queued = await app({ answers: { "calendar-posts plan_next_week": answer(202, { plan: { id: "plan-9", week_start: "2026-12-21", status: "queued" }, week: "2026-12-21" }) } });
+    await queued.send("POST", "/v1/satellite/sites/24/weeks", { week: "2026-12-21" });
+    expect(queued.requeued).toEqual([]);
+
+    // A pack that cannot be queued is an error the caller can retry.
+    const down = await app({ requeue: "The week is ready, but its designs could not be queued: queue down", answers: { "calendar-posts plan_next_week": answer(202, { plan: { id: "plan-9", week_start: "2026-12-21", status: "ready" }, week: "2026-12-21" }) } });
+    expect((await down.send("POST", "/v1/satellite/sites/24/weeks", { week: "2026-12-21" })).status).toBe(500);
   });
 
   it("refuses a week that is not a Monday, a site not linked and a paused site", async () => {

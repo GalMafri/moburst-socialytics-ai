@@ -23,6 +23,15 @@ export class SatellitesError extends Error {
 
 /** Most pages one read follows, so a bad answer can never loop. */
 const MAX_PAGES = 20;
+/** How long one request may take, answer read included, before it is given up as unreachable. */
+const TIMEOUT_MS = 20_000;
+const TOO_SLOW = `The Satellites API did not answer within ${TIMEOUT_MS / 1000} seconds.`;
+
+/** A request the time limit stopped (TimeoutError), or one stopped another way (AbortError). */
+const stopped = (e: unknown) => {
+  const name = (e as { name?: unknown } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+};
 
 interface Envelope { data?: unknown[]; meta?: { has_more?: boolean; next_offset?: number | null } }
 
@@ -33,8 +42,9 @@ async function getPage(path: string, params: Record<string, string | number>, f:
   const url = `${base}${path}?${new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]))}`;
   let res: Response;
   try {
-    res = await f(url, { headers: { ...SATELLITES_AUTH(token), Accept: "application/json" } });
+    res = await f(url, { headers: { ...SATELLITES_AUTH(token), Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
+    if (stopped(e)) throw new SatellitesError("unreachable", TOO_SLOW);
     throw new SatellitesError("unreachable", `The Satellites API could not be reached: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!res.ok) {
@@ -43,7 +53,8 @@ async function getPage(path: string, params: Record<string, string | number>, f:
   }
   try {
     return (await res.json()) as Envelope;
-  } catch {
+  } catch (e) {
+    if (stopped(e)) throw new SatellitesError("unreachable", TOO_SLOW);
     throw new SatellitesError("refused", `The Satellites API answered with something unreadable (status ${res.status}).`, res.status);
   }
 }
