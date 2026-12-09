@@ -39,6 +39,8 @@ export const NOT_PAID_SECRETS: Record<string, string> = {
   SUPABASE_ANON_KEY: "our own database, public key",
   SOCIALYTICS_N8N_SECRET: "internal cron and function-to-function secret",
   SOCIALYTICS_AGENT_KEY: "internal agent key",
+  SATELLITES_API_URL: "Moburst's Satellites API address, not a paid provider",
+  SATELLITES_API_TOKEN: "Moburst's own Satellites API token, not metered",
   SPROUT_CLIENT_ID: "Sprout Social is a flat subscription",
   SPROUT_CLIENT_SECRET: "Sprout Social is a flat subscription",
   CANVA_CLIENT_ID: "Canva Connect is not billed per call",
