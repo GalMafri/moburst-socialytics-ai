@@ -8,6 +8,7 @@ import { Navigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import { HubCompanySync } from "@/components/HubCompanySync";
 import { HiggsfieldConnection } from "@/components/settings/HiggsfieldConnection";
+import { SatelliteSpendCard } from "@/components/settings/SatelliteSpendCard";
 import { GoogleSlidesConnection, type SignInResult } from "@/components/settings/GoogleSlidesConnection";
 
 export default function Settings() {
@@ -68,6 +69,8 @@ export default function Settings() {
       <HiggsfieldConnection />
 
       <GoogleSlidesConnection signInResult={googleFailure} />
+
+      {isAdmin && <SatelliteSpendCard />}
 
       <Section layout="split" eyebrow="Data" title="Sprout Social" description="Connected once for the whole workspace.">
         <div className="glass-inner p-inner flex items-start gap-3">
