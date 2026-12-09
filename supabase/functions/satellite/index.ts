@@ -14,6 +14,7 @@ import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { capsInput, setSpend, spendState } from "./spend.ts";
 import { runSatelliteSetup } from "./setup.ts";
+import { runSatellitePack } from "./pack.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -21,12 +22,9 @@ type Db = any;
 type SatelliteJobKind = "satellite_setup" | "satellite_pack";
 export type JobHandler = (db: Db, job: ScheduledJob) => Promise<JobOutcome>;
 
-/** A pack job before the designs are built (Task 8 replaces this with satellite/pack.ts). */
-export const PACK_NOT_BUILT = "Designs are not built yet.";
-
 export const JOBS: Record<SatelliteJobKind, JobHandler> = {
   satellite_setup: (db, job) => runSatelliteSetup(db, job),
-  satellite_pack: () => Promise.resolve({ status: "skipped", reason: PACK_NOT_BUILT }),
+  satellite_pack: (db, job) => runSatellitePack(db, job),
 };
 
 const corsHeaders = {

@@ -12,7 +12,8 @@ import type { DoorDeps } from "../../functions/satellite/index.ts";
 vi.mock("../../functions/_shared/supabase.ts", () => ({ createClient: () => { throw new Error("not in tests"); } }));
 vi.mock("../../functions/_shared/auth/requireStaff.ts", async () => ({ AuthzError: (await import("../../functions/_shared/auth/authz.ts")).AuthzError, requireStaff: () => { throw new Error("not in tests"); } }));
 vi.stubGlobal("Deno", { env: { get: () => undefined }, serve: () => undefined });
-const { handle, JOBS, PACK_NOT_BUILT } = await import("../../functions/satellite/index.ts");
+const { handle, JOBS } = await import("../../functions/satellite/index.ts");
+const { SPEND_OFF } = await import("../../functions/satellite/spend.ts");
 
 const SECRET = "op-secret";
 const job = (kind: string) => ({ id: "job-1", kind, client_id: "00000000-0000-4000-8000-0000000000aa" }) as unknown as ScheduledJob;
@@ -49,9 +50,10 @@ describe("the satellite function", () => {
     expect((await fromWorker(d, { action: "run_job", job: job("satellite_setup") })).data).toEqual({ status: "done", result: { ok: true } });
   });
 
-  it("answers a pack job as skipped until the designs are built", async () => {
-    const { d } = deps();
-    expect((await fromWorker(d, { mode: "job", job: job("satellite_pack") })).data).toEqual({ status: "skipped", reason: PACK_NOT_BUILT });
+  it("hands a pack job to the pack runner, which reads the spend switch first", async () => {
+    const { d, calls } = deps();
+    expect((await fromWorker(d, { mode: "job", job: job("satellite_pack") })).data).toEqual({ status: "skipped", reason: SPEND_OFF });
+    expect(calls.map((c) => c.table)).toEqual(["app_settings"]);
   });
 
   it("refuses a job without the secret, and a kind that is not a Satellite job", async () => {
