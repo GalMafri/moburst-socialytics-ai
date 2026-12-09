@@ -2,7 +2,7 @@
 
 <!-- Generated from the route table by `npm run api:gen`. Do not edit by hand: change the routes and regenerate. -->
 
-Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), the Satellite publisher's routes for the Satellites key (/v1/satellite: link sites, their settings and brand), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.
+Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), the Satellite publisher's routes for the Satellites key (/v1/satellite: link sites, their settings and brand, plan a week, review the posts, ask for a new design or new copy, and report what was posted), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.
 
 Version 1. The live copy of this document is `GET /v1/openapi.json` on the deployed API.
 
@@ -399,6 +399,27 @@ Unlink a Satellite site (its client is archived; linking it again picks its hist
 
 Returns: [Empty](#empty)
 
+#### `GET /v1/satellite/posts`
+
+List the linked Satellite sites' posts, newest first, filtered by site, status and post date. Scope: `read`.
+
+| Query | Type | Description |
+|---|---|---|
+| `site_id` | integer | One site's posts. |
+| `status` | "designing" \| "no_design" \| "needs_review" \| "ready" \| "rejected" \| "posted" \| "post_failed" \| "skipped" | Posts with this status only. |
+| `from` | string | Posts on or after this day (yyyy-mm-dd). |
+| `to` | string | Posts on or before this day (yyyy-mm-dd). |
+| `limit` | integer |  |
+| `cursor` | string | The next_cursor of the previous page. |
+
+Returns: [SatellitePostList](#satellitepostlist)
+
+#### `GET /v1/satellite/posts/{id}`
+
+One Satellite post with its design, review and result. Scope: `read`.
+
+Returns: [SatellitePost](#satellitepost)
+
 #### `GET /v1/satellite/sites`
 
 List the linked Satellite sites with their status and settings. Scope: `read`.
@@ -417,6 +438,14 @@ A Satellite site's logo, colors, font, tone, pillars and reference images. Scope
 
 Returns: [SatelliteBrand](#satellitebrand)
 
+#### `PATCH /v1/satellite/posts/{id}`
+
+Edit a Satellite post's copy, hashtags or call to action (an approval is for the copy it saw, so the post needs review again). Scope: `run`.
+
+Body: [UpdateSatellitePostInput](#updatesatellitepostinput)
+
+Returns: [SatellitePost](#satellitepost)
+
 #### `PATCH /v1/satellite/sites/{site_id}`
 
 Change a Satellite site's settings, or pause it. Scope: `run`.
@@ -433,6 +462,44 @@ Body: [UpdateSatelliteBrandInput](#updatesatellitebrandinput)
 
 Returns: [SatelliteBrand](#satellitebrand)
 
+#### `POST /v1/satellite/posts/{id}/approve`
+
+Approve a Satellite post's current design and copy. Scope: `run`.
+
+Returns: [SatellitePost](#satellitepost)
+
+#### `POST /v1/satellite/posts/{id}/redesign`
+
+Ask for a new design of a Satellite post, with an optional note (409 spend_off while Satellite spending is off). Scope: `run`.
+
+Body: [RedesignSatellitePostInput](#redesignsatellitepostinput)
+
+Returns: [SatellitePost](#satellitepost)
+
+#### `POST /v1/satellite/posts/{id}/reject`
+
+Reject a Satellite post's current design and copy, with a note. Scope: `run`.
+
+Body: [RejectSatellitePostInput](#rejectsatellitepostinput)
+
+Returns: [SatellitePost](#satellitepost)
+
+#### `POST /v1/satellite/posts/{id}/results`
+
+Report what happened to a Satellite post: posted with its live address, failed with the error, or skipped. Scope: `run`.
+
+Body: [SatellitePostResultInput](#satellitepostresultinput)
+
+Returns: [SatellitePost](#satellitepost)
+
+#### `POST /v1/satellite/posts/{id}/rewrite`
+
+Write a Satellite post's copy again from a note and save it (409 spend_off while Satellite spending is off). Scope: `run`.
+
+Body: [RewriteSatellitePostInput](#rewritesatellitepostinput)
+
+Returns: [SatellitePost](#satellitepost)
+
 #### `POST /v1/satellite/sites`
 
 Link a Satellite site and start its brand setup (409 spend_off while Satellite spending is off). Scope: `run`.
@@ -446,6 +513,14 @@ Returns: [SatelliteSite](#satellitesite)
 Run a Satellite site's brand setup again (409 spend_off while Satellite spending is off). Scope: `run`.
 
 Returns: [SatelliteSite](#satellitesite)
+
+#### `POST /v1/satellite/sites/{site_id}/weeks`
+
+Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (409 spend_off while Satellite spending is off). Scope: `run`.
+
+Body: [PlanSatelliteWeekInput](#plansatelliteweekinput)
+
+Returns: [SatelliteWeekPlanned](#satelliteweekplanned)
 
 ### Schedules
 
@@ -1824,6 +1899,12 @@ Returns: [Status](#status)
 | `id` | yes |  |
 | `revoked_at` | yes |  |
 
+### PlanSatelliteWeekInput
+
+| Field | Required | Values |
+|---|---|---|
+| `week` |  |  |
+
 ### PlanWeekInput
 
 | Field | Required | Values |
@@ -1930,12 +2011,24 @@ Returns: [Status](#status)
 | `version` |  |  |
 | `visual_direction` |  |  |
 
+### RedesignSatellitePostInput
+
+| Field | Required | Values |
+|---|---|---|
+| `note` |  |  |
+
 ### RefreshFeedInput
 
 | Field | Required | Values |
 |---|---|---|
 | `days` |  |  |
 | `idempotency_key` |  |  |
+
+### RejectSatellitePostInput
+
+| Field | Required | Values |
+|---|---|---|
+| `note` |  |  |
 
 ### Report
 
@@ -2095,6 +2188,12 @@ Returns: [Status](#status)
 | `platform` |  |  |
 | `post_key` |  |  |
 
+### RewriteSatellitePostInput
+
+| Field | Required | Values |
+|---|---|---|
+| `note` | yes |  |
+
 ### RewrittenCopy
 
 | Field | Required | Values |
@@ -2150,6 +2249,90 @@ Returns: [Status](#status)
 | `pillars[].name` |  |  |
 | `reference_images` |  |  |
 | `tone_of_voice` |  |  |
+
+### SatellitePost
+
+| Field | Required | Values |
+|---|---|---|
+| `data` | yes |  |
+| `data.article` | yes |  |
+| `data.client_id` | yes |  |
+| `data.copy` | yes |  |
+| `data.cta` |  |  |
+| `data.format` |  |  |
+| `data.hashtags` | yes |  |
+| `data.id` | yes |  |
+| `data.link` |  |  |
+| `data.media_urls` | yes |  |
+| `data.platform` | yes |  |
+| `data.post_date` | yes |  |
+| `data.posting_time` |  |  |
+| `data.result` | yes |  |
+| `data.review` | yes |  |
+| `data.site_id` | yes |  |
+| `data.status` | yes | `designing`, `no_design`, `needs_review`, `ready`, `rejected`, `posted`, `post_failed`, `skipped` |
+| `data.timezone` |  |  |
+| `data.updated_at` | yes |  |
+| `data.week_start` | yes |  |
+
+### SatellitePostList
+
+| Field | Required | Values |
+|---|---|---|
+| `data` | yes |  |
+| `data[].article` | yes |  |
+| `data[].client_id` | yes |  |
+| `data[].copy` | yes |  |
+| `data[].cta` |  |  |
+| `data[].format` |  |  |
+| `data[].hashtags` | yes |  |
+| `data[].id` | yes |  |
+| `data[].link` |  |  |
+| `data[].media_urls` | yes |  |
+| `data[].platform` | yes |  |
+| `data[].post_date` | yes |  |
+| `data[].posting_time` |  |  |
+| `data[].result` | yes |  |
+| `data[].review` | yes |  |
+| `data[].site_id` | yes |  |
+| `data[].status` | yes | `designing`, `no_design`, `needs_review`, `ready`, `rejected`, `posted`, `post_failed`, `skipped` |
+| `data[].timezone` |  |  |
+| `data[].updated_at` | yes |  |
+| `data[].week_start` | yes |  |
+| `next_cursor` | yes |  |
+
+### SatellitePostObject
+
+| Field | Required | Values |
+|---|---|---|
+| `article` | yes |  |
+| `client_id` | yes |  |
+| `copy` | yes |  |
+| `cta` |  |  |
+| `format` |  |  |
+| `hashtags` | yes |  |
+| `id` | yes |  |
+| `link` |  |  |
+| `media_urls` | yes |  |
+| `platform` | yes |  |
+| `post_date` | yes |  |
+| `posting_time` |  |  |
+| `result` | yes |  |
+| `review` | yes |  |
+| `site_id` | yes |  |
+| `status` | yes | `designing`, `no_design`, `needs_review`, `ready`, `rejected`, `posted`, `post_failed`, `skipped` |
+| `timezone` |  |  |
+| `updated_at` | yes |  |
+| `week_start` | yes |  |
+
+### SatellitePostResultInput
+
+| Field | Required | Values |
+|---|---|---|
+| `error` |  |  |
+| `post_url` |  |  |
+| `posted_at` |  |  |
+| `status` | yes | `posted`, `failed`, `skipped` |
 
 ### SatelliteSite
 
@@ -2210,6 +2393,21 @@ Returns: [Status](#status)
 | `site_id` | yes |  |
 | `status` | yes | `setting_up`, `ready`, `needs_attention`, `paused` |
 | `timezone` |  |  |
+
+### SatelliteWeekPlanned
+
+| Field | Required | Values |
+|---|---|---|
+| `data` | yes |  |
+| `data.plan_id` | yes |  |
+| `data.week` | yes |  |
+
+### SatelliteWeekPlannedObject
+
+| Field | Required | Values |
+|---|---|---|
+| `plan_id` | yes |  |
+| `week` | yes |  |
 
 ### ScheduledPostList
 
@@ -2367,6 +2565,14 @@ Returns: [Status](#status)
 | `pillars[].description` |  |  |
 | `pillars[].name` | yes |  |
 | `tone_of_voice` |  |  |
+
+### UpdateSatellitePostInput
+
+| Field | Required | Values |
+|---|---|---|
+| `copy` |  |  |
+| `cta` |  |  |
+| `hashtags` |  |  |
 
 ### UpdateSatelliteSiteInput
 

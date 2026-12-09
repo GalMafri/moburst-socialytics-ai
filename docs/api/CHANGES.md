@@ -4,6 +4,18 @@
 
 ## 2026-12-09
 
+- Added `GET /v1/satellite/posts`
+- Added `GET /v1/satellite/posts/{id}`
+- Added `PATCH /v1/satellite/posts/{id}`
+- Added `POST /v1/satellite/posts/{id}/approve`
+- Added `POST /v1/satellite/posts/{id}/redesign`
+- Added `POST /v1/satellite/posts/{id}/reject`
+- Added `POST /v1/satellite/posts/{id}/results`
+- Added `POST /v1/satellite/posts/{id}/rewrite`
+- Added `POST /v1/satellite/sites/{site_id}/weeks`
+
+## 2026-12-09
+
 - Added `DELETE /v1/satellite/sites/{site_id}`
 - Added `GET /v1/satellite/sites`
 - Added `GET /v1/satellite/sites/{site_id}`

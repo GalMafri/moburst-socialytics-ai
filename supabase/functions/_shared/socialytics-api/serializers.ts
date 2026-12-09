@@ -8,7 +8,8 @@ import { shownWarnings } from "../reports/shownWarnings.ts";
 import { reportCompanyNames, shownCompetitive, shownSocial, type ShownInsightsRow } from "../reports/shownFields.ts";
 import { FINISHED_TREND_WEEKS } from "../trends/reportWeeks.ts";
 import { designWaitingFor, designWaitingLine, type DesignStepRow, type DesignWaitingFor } from "../design/setup.ts";
-import type { SatelliteBrandRow, SatelliteLastWeek, SatelliteSiteRow } from "./satellite-store.ts";
+import type { SatelliteBrandRow, SatelliteLastWeek, SatellitePostRow, SatelliteSiteRow } from "./satellite-store.ts";
+import type { SatellitePostStatus } from "../satellite/status.ts";
 declare const Deno: { env: { get(k: string): string | undefined } } | undefined;
 /**
  * The host the API puts in `links.app`. gOS users reach the tool through its branded
@@ -390,5 +391,44 @@ export function satelliteBrandOut(b: SatelliteBrandRow): SatelliteBrandOut {
   return {
     logo_url: str(b.logo_url), colors: { primary: str(id.primary_color), secondary: str(id.secondary_color), accent: str(id.accent_color) }, font: str(id.font_family),
     tone_of_voice: str(id.tone_of_voice), pillars: pillarsOut(b.content_pillars), reference_images: b.reference_images,
+  };
+}
+
+// ── Satellite posts (/v1/satellite/posts) ──
+export interface SatelliteArticleOut { article_id: number; title: string | null; url: string | null }
+export interface SatellitePostOut {
+  id: string; site_id: number; client_id: string; week_start: string; post_date: string; posting_time: string | null; timezone: string | null;
+  platform: string; format: string | null; copy: string; hashtags: string[]; cta: string | null; link: string | null; media_urls: string[]; status: SatellitePostStatus;
+  article: SatelliteArticleOut | null;
+  review: { decision: "approved" | "rejected"; note: string | null; decided_at: string } | null;
+  result: { status: "posted" | "failed" | "skipped"; post_url: string | null; posted_at: string | null; error: string | null } | null;
+  updated_at: string;
+}
+
+/** The Monday of a post's day: the week it is planned in. */
+function mondayOf(day: string): string {
+  const d = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return day;
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+/** The article the planner stored on the post (raw.article); null when it names none. */
+function articleOut(v: unknown): SatelliteArticleOut | null {
+  const a = obj(v);
+  const id = typeof a.article_id === "number" ? a.article_id : typeof a.article_id === "string" && /^\d+$/.test(a.article_id) ? Number(a.article_id) : null;
+  return id === null ? null : { article_id: id, title: str(a.title), url: str(a.url) };
+}
+
+/** A post as the API gives it: its link is its article's, its media the design in use; review and result as recorded. */
+export function satellitePostOut(p: SatellitePostRow): SatellitePostOut {
+  const article = articleOut(p.article);
+  return {
+    id: p.id, site_id: p.site_id, client_id: p.client_id, week_start: mondayOf(p.post_date), post_date: p.post_date, posting_time: p.posting_time, timezone: p.timezone,
+    platform: p.platform, format: p.format, copy: p.copy, hashtags: strs(p.hashtags), cta: p.cta, link: article?.url ?? null, media_urls: p.selected?.media_urls ?? [], status: p.status,
+    article,
+    review: p.review ? { decision: p.review.decision, note: p.review.note, decided_at: p.review.decided_at } : null,
+    result: p.result ? { status: p.result.status, post_url: p.result.post_url, posted_at: p.result.posted_at, error: p.result.error } : null,
+    updated_at: p.updated_at,
   };
 }

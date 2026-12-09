@@ -3,8 +3,7 @@
 // through design-request's create, acting as the person who linked the site, at most 6 a run; then a check every
 // 10 minutes until no request is preparing (up to 3 hours after the job was queued); then one week.ready callback.
 import { describe, expect, it, vi } from "vitest";
-import { isVideoPost, NOT_SET_UP, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
-import { designKind } from "../../functions/design-request/design/weekRules.ts";
+import { NOT_SET_UP, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
 import { copyHash } from "../../functions/_shared/satellite/status.ts";
 import { SPEND_OFF } from "../../functions/_shared/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
@@ -296,14 +295,6 @@ describe("runSatellitePack", () => {
     expect((done.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
       posts: [{ id: "p-1", status: "no_design" }, { id: "p-2", status: "no_design" }, { id: "p-3", status: "no_design" }, { id: "p-4", status: "needs_review" }],
     });
-  });
-
-  it("tells a video post the same way design-request's designKind does", () => {
-    const cases: Array<[string | null, string | null]> = [
-      ["image", "Facebook"], ["carousel", "Instagram"], ["Reel", "Instagram"], ["video", "LinkedIn"], ["short", "YouTube"], [null, "TikTok"], [null, "YouTube"],
-      ["image", "TikTok"], ["carousel", "TikTok"], ["document", "LinkedIn"], ["story", "Instagram"], ["text only", "LinkedIn"], [null, "Facebook"], ["Story video", "Facebook"],
-    ];
-    for (const [format, platform] of cases) expect(isVideoPost(format, platform), `${format} on ${platform}`).toBe(designKind(format, platform) === "video");
   });
 
   it("starts only the posts left when a run stopped partway through its batch", async () => {

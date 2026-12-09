@@ -96,6 +96,7 @@ async function app(o: { store?: SatelliteStore; spend?: boolean; caps?: Partial<
       return true;
     },
     call: async () => { throw new Error("no function is called by the site routes"); },
+    calendarPost: async () => { throw new Error("no calendar post is read by the site routes"); },
     actingUser: async () => (o.actor === undefined ? OWNER : o.actor),
   };
   const keys: Record<string, { id: string; scopes: string[] }> = {

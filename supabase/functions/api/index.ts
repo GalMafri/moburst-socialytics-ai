@@ -84,6 +84,7 @@ const satellite: SatelliteRouteDeps = {
   },
   call: actions.call,
   actingUser: actions.actingUser,
+  calendarPost: actions.calendarPost,
 };
 const routeDeps: Omit<AllDeps, "sessionToken"> = {
   store, health,

@@ -21,9 +21,9 @@ import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.t
 import { callEnvFromDeno, type CallResult } from "../_shared/invoke.ts";
 import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { deliverOnce } from "../_shared/api/callback.ts";
-import { formatKind } from "../_shared/calendar/reasonText.ts";
 import { copyHash, OPEN_REQUEST, readPostFacts, satellitePostStatus } from "../_shared/satellite/status.ts";
 import { SPEND_OFF, spendOn } from "../_shared/satellite/spend.ts";
+import { isVideoPost } from "../_shared/satellite/video.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -44,17 +44,6 @@ const NEXT_STARTS_MS = 60_000;
 const CHECK_MS = 10 * 60_000;
 /** How long after the job was queued the open requests are waited for. */
 const WAIT_LIMIT_MS = 3 * 3_600_000;
-
-/**
- * A post whose design would be a video (a paid clip, out of this release). The same rule as designKind in
- * design-request/design/weekRules.ts, which this function cannot import (packaging.test.ts): a Reel, short, video
- * or any TikTok post is a video; a carousel or a document never is.
- */
-export function isVideoPost(format: string | null | undefined, platform: string | null | undefined): boolean {
-  const kind = formatKind(format, platform);
-  if (kind === "carousel" || kind === "document") return false;
-  return kind === "video" || kind === "short video" || /tiktok/i.test(String(platform || ""));
-}
 
 /** Everything the pack calls outside the database, so the tests can stand in for it. */
 export interface PackDeps {
