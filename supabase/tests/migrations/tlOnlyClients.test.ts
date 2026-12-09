@@ -103,8 +103,11 @@ describe(`${FILE}, as text`, () => {
 
   it("is the latest definition of each function it restates", () => {
     const files = (name: string) => readdirSync(migrations).filter((f) => f.endsWith(".sql") && new RegExp(`create (or replace )?function +(public\\.)?${name} *\\(`, "i").test(read(f))).sort();
+    // 20261210090100 restates each of them again to leave Satellite sites out
+    // (supabase/tests/migrations/satelliteExclusions.test.ts holds it to that).
+    const SATELLITE = "20261210090100_satellite_exclusions.sql";
     for (const name of [...RESTATED.map(([n]) => n), "create_default_report_schedules", "lifecycle_on_client_change", "calendar_request_week", "clients_archive_schedules"]) {
-      expect(files(name).at(-1)).toBe(FILE);
+      expect(files(name).slice(-2)).toEqual([FILE, SATELLITE]);
     }
   });
 });
