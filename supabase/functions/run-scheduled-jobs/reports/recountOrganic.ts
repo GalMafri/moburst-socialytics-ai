@@ -53,8 +53,8 @@ export function storedSetup(rd: Any): Any | null {
   };
 }
 
-/** A stored report's period figures counted again from Sprout's answers, as a report counts them now. */
-export async function recountReport(rd: Any, reader: SproutReader): Promise<{ report_data: Any; changes: Change[] }> {
+/** A stored report's own period and pages read again from Sprout and counted as a report counts them now. */
+async function readAggregate(rd: Any, reader: SproutReader): Promise<Any> {
   const setup = storedSetup(rd);
   if (!setup) throw new Error("The report stores no period or no Sprout pages to count again.");
   const combined = { timezone: rd?.context?.timezone || "UTC" };
@@ -63,7 +63,12 @@ export async function recountReport(rd: Any, reader: SproutReader): Promise<{ re
   for (const read of SPROUT_READS) pages[read] = await readSprout(reader, requests[read]);
   if (!pages.current.length && !pages.posts.length) throw new Error("Sprout has none of the report's pages any more.");
   const config = { current_month_start: setup.current_month_start, current_month_end: setup.current_month_end, previous_month_start: setup.previous_month_start, previous_month_end: setup.previous_month_end };
-  const aggregate = aggregateSprout({ pages: pages as never, combined, config, setup });
+  return aggregateSprout({ pages: pages as never, combined, config, setup });
+}
+
+/** A stored report's period figures counted again from Sprout's answers, as a report counts them now. */
+export async function recountReport(rd: Any, reader: SproutReader): Promise<{ report_data: Any; changes: Change[] }> {
+  const aggregate = await readAggregate(rd, reader);
   const sp = rd.sprout_performance || {};
   const nextSp: Any = { ...sp };
   for (const k of RECOUNTED) if (aggregate[k] !== undefined) nextSp[k] = aggregate[k];
@@ -87,7 +92,7 @@ export interface RecountEntry {
   report_id: string;
   client: string | null;
   created_at: string;
-  status: "would recount" | "recounted" | "not recounted" | "already organic";
+  status: "would recount" | "recounted" | "not recounted" | "already organic" | "would fill" | "filled" | "not filled" | "already filled";
   /** The headline totals before and after, for a person to check at a glance. */
   totals?: { before: Any; after: Any };
   changes?: number;
@@ -104,10 +109,11 @@ export const RECOUNT_LIMIT = 20;
  * Checks the finished social reports of active clients (or the ones named) that do not count organic figures yet,
  * in created_at order after `after`, at most `limit` of them, and with apply writes the recount.
  */
-export async function recountOrganicReports(db: Db, opts: { apply?: boolean; reword?: boolean; reportIds?: string[]; after?: string; limit?: number; now?: () => Date; reader?: (customerId: string) => SproutReader; customerId?: string } = {}): Promise<RecountResult> {
+export async function recountOrganicReports(db: Db, opts: { fill?: "top_posts_by_impressions"; apply?: boolean; reword?: boolean; reportIds?: string[]; after?: string; limit?: number; now?: () => Date; reader?: (customerId: string) => SproutReader; customerId?: string } = {}): Promise<RecountResult> {
   const apply = opts.apply === true;
   const reword = opts.reword === true;
   if (reword && !apply) throw new Error("reword needs apply: the text is reworded against the recounted figures.");
+  if (reword && opts.fill) throw new Error("reword does not apply to a fill: it adds a ranking and changes no figure the text quotes.");
   const now = opts.now ?? (() => new Date());
   const limit = Math.max(1, Math.floor(opts.limit ?? RECOUNT_LIMIT));
   const reader = (opts.reader ?? ((customerId: string) => sproutReader({ customerId })))(opts.customerId ?? defaultSproutCustomerId());
@@ -129,13 +135,13 @@ export async function recountOrganicReports(db: Db, opts: { apply?: boolean; rew
       const rd = dataOf(row);
       if (!isObj(rd.sprout_performance)) continue;
       checked++;
-      out.push(await recountOne(db, row, rd, { apply, reword, now, reader }));
+      out.push(opts.fill ? await fillOne(db, row, rd, { apply, now, reader }) : await recountOne(db, row, rd, { apply, reword, now, reader }));
     }
     if (!rows || rows.length < PAGE) break;
   }
   return {
     dry_run: !apply,
-    cost: reword
+    cost: opts.fill ? "Sprout reads only: no provider or model cost." : reword
       ? "Recount: Sprout reads only, no provider or model cost. Rewording: per report queued (reword \"queued\"), one Sonnet call when a sentence quotes a recounted figure, and the insights worded again (one call)."
       : "Sprout reads only: no provider or model cost.",
     checked,
@@ -167,6 +173,36 @@ async function recountOne(db: Db, row: Any, rd: Any, o: { apply: boolean; reword
   } catch (e) {
     entry.error = e instanceof Error ? e.message : String(e);
     entry.status = "not recounted";
+  }
+  return entry;
+}
+
+/**
+ * The fill (Pay The Pyper, Nov 2026): a report stored before 26 Nov 2026 keeps no top 5 per network by impressions
+ * (top_posts_by_platform_impressions), so a network's best post by reach with few engagements (a Facebook video,
+ * 266 impressions, none) could not be ranked on the report page. Its posts are read again from Sprout for its own
+ * period and pages and only that list is added: figures, the other lists and the text stay as stored, so nothing is
+ * reworded. A report that already has the list is left as it is.
+ */
+async function fillOne(db: Db, row: Any, rd: Any, o: { apply: boolean; now: () => Date; reader: SproutReader }): Promise<RecountEntry> {
+  const entry: RecountEntry = { report_id: row.id, client: typeof row.clients?.name === "string" ? row.clients.name : null, created_at: String(row.created_at), status: "would fill", stale_sentences: [] };
+  if (isObj(rd.sprout_performance.top_posts_by_platform_impressions)) return { ...entry, status: "already filled" };
+  try {
+    const aggregate = await readAggregate(rd, o.reader);
+    const lists = aggregate.top_posts_by_platform_impressions;
+    if (!isObj(lists)) throw new Error("Sprout returned no posts to rank for the report's period.");
+    const next: Any = { ...rd, sprout_performance: { ...rd.sprout_performance, top_posts_by_platform_impressions: lists } };
+    const changes = diff(undefined, lists, "sprout_performance.top_posts_by_platform_impressions");
+    entry.changes = changes.length;
+    if (!o.apply) return entry;
+    const audit = isObj(row.correction_audit) ? row.correction_audit : {};
+    const corrections = [...(((audit as Any).corrections as Any[]) || []), { at: o.now().toISOString(), what: "top_posts_by_impressions", from: "sprout_posts", changes }];
+    const { error } = await db.from("reports").update({ report_data: withData(row, next), correction_audit: { ...audit, corrections } }).eq("id", row.id).in("status", COMPLETE);
+    if (error) throw new Error(`Could not save report ${row.id}: ${error.message}`);
+    entry.status = "filled";
+  } catch (e) {
+    entry.error = e instanceof Error ? e.message : String(e);
+    entry.status = "not filled";
   }
   return entry;
 }

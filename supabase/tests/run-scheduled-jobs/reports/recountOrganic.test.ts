@@ -108,4 +108,34 @@ describe("recountOrganicReports", () => {
     expect(res.reports[1].error).toMatch(/no period or no Sprout pages/);
     expect(d.updates).toEqual([]);
   });
+
+  // Pay The Pyper, Nov 2026: reports stored before 26 Nov keep no top 5 per network by impressions, so a network's
+  // best post by reach (a Facebook video, 266 impressions, no engagements) could not be ranked. The fill reads the
+  // report's posts from Sprout again and adds only that list; figures, other lists and text stay as stored.
+  it("fills a missing impressions ranking and changes nothing else", async () => {
+    const organic = (over: Any = {}) => ({ ...stored(), sprout_performance: { ...stored().sprout_performance, metric_scope: "posts_published_organic", ...over } });
+    const missing = row({ id: "r4", report_data: organic() });
+    const has = row({ id: "r5", created_at: "2026-12-08T00:00:00Z", report_data: organic({ top_posts_by_platform_impressions: { Instagram: [] } }) });
+    const dry = fakeDb([missing, has]);
+    const res = await recountOrganicReports(dry.db, { fill: "top_posts_by_impressions", reader, now });
+    expect(res.reports.map((r) => [r.report_id, r.status])).toEqual([["r4", "would fill"], ["r5", "already filled"]]);
+    expect(dry.updates).toEqual([]);
+
+    const d = fakeDb([missing]);
+    const applied = await recountOrganicReports(d.db, { fill: "top_posts_by_impressions", apply: true, reword: false, reader, now });
+    expect(applied.reports[0].status).toBe("filled");
+    const { report_data: rd, correction_audit: audit } = d.updates[0].patch;
+    const lists = rd.sprout_performance.top_posts_by_platform_impressions;
+    expect(Object.keys(lists).length).toBeGreaterThan(0);
+    for (const posts of Object.values(lists) as Any[][]) {
+      const imps = posts.map((p) => p.impressions);
+      expect(imps).toEqual([...imps].sort((a, b) => b - a));
+    }
+    const { top_posts_by_platform_impressions: _added, ...rest } = rd.sprout_performance;
+    expect(rest).toEqual(organic().sprout_performance);
+    expect({ ...rd, sprout_performance: undefined }).toEqual({ ...stored(), sprout_performance: undefined });
+    expect(audit.corrections[0]).toMatchObject({ what: "top_posts_by_impressions", from: "sprout_posts" });
+    expect(d.rpcs).toEqual([]);
+    await expect(recountOrganicReports(d.db, { fill: "top_posts_by_impressions", apply: true, reword: true, reader })).rejects.toThrow(/reword/);
+  });
 });

@@ -29,6 +29,7 @@ import { sproutEngagements } from "./socialFigures.ts";
 import { median } from "../calendar/evidence.ts";
 import { mediaKind, mediaLabel, postType } from "./mediaKind.ts";
 import { SPROUT_RATE_LABEL } from "./rateNames.ts";
+import { reportTopPosts } from "./topPosts.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -267,7 +268,7 @@ export function socialFacts(reportData: Any, opts: FactOptions = {}): Fact[] {
 
   // Outliers: a top post against its platform's engagements per post in the period.
   const sp = rd?.sprout_performance || {};
-  const posts: Any[] = [...(Array.isArray(sp.top_posts) ? sp.top_posts : []), ...Object.values(sp.top_posts_by_platform || {}).flat() as Any[]];
+  const posts: Any[] = reportTopPosts(sp);
   const seen = new Set<string>();
   const outliers: Draft[] = [];
   for (const p of posts) {
