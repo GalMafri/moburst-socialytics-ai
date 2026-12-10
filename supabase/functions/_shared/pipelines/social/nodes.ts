@@ -36,7 +36,7 @@
 import { REPORT_TREND_THEMES, strongestThemes, themeKey, trendsForModel, type IndustryTrends, type ReportTrendPost, type ReportTrendTheme } from "./storedTrends.ts";
 import { isWholeMonth, periodWords } from "../../reports/facts.ts";
 import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING, DECK_INCOMPLETE_WARNING, DECK_TIMED_OUT_WARNING } from "../../reports/shownWarnings.ts";
-import { publishedPosts } from "../../sprout/postTypes.ts";
+import { POST_COUNT_RULE, publishedPosts } from "../../sprout/postTypes.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -671,6 +671,7 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
     platform_breakdown: platformBreakdown,
     overall_totals: currentTotals,
     metric_scope: "posts_published_organic",
+    count_rule: POST_COUNT_RULE,
     top_post_metric_scope: "lifetime",
     // The page's own totals from the profiles endpoint, ads included: kept for reference, never shown as organic.
     page_totals: { current: aggregateMetrics(currentMonthData), previous: aggregateMetrics(previousMonthData) },
@@ -1354,6 +1355,7 @@ export function generateRunSummary(a: SummaryInput): Any {
       // What the figures count (aggregateSprout): a report since 10 Dec 2026 counts the organic figures of the posts
       // published in the period; the page totals, ads included, are kept apart and never shown as organic.
       metric_scope: sproutData.metric_scope || "reporting_period",
+      ...(sproutData.count_rule ? { count_rule: sproutData.count_rule } : {}),
       ...(sproutData.page_totals ? { page_totals: sproutData.page_totals } : {}),
       top_post_metric_scope: "lifetime",
       collected_at: endTime,

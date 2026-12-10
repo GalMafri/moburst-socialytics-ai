@@ -206,7 +206,7 @@ describe("Sprout", () => {
     // in it, not n8n's page totals (ads included). n8n's totals are kept, unchanged, as page_totals.
     expect(page.current).toEqual(n8n[0].overall_totals);
     expect(page.previous).toEqual(n8n[0].month_comparison.previous_month);
-    const organic = ["overall_totals", "platform_metrics", "platform_breakdown", "month_comparison", "metric_scope"];
+    const organic = ["overall_totals", "platform_metrics", "platform_breakdown", "month_comparison", "metric_scope", "count_rule"];
     const strip = (o: Any) => {
       const rest = Object.fromEntries(Object.entries(o).filter(([k]) => !organic.includes(k)));
       const noOrganic = (posts: Any[]) => posts.map(({ impressions_organic: _, ...p }: Any) => p);

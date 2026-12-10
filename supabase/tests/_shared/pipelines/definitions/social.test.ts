@@ -50,7 +50,7 @@ const PERIOD_FIGURE = /^[^|]+\|(current|previous)\||_change(_count)?$/;
 const PERIOD_NUMBER = /^(metrics_summary\.[a-z_]+_change|sprout_performance\.(overall_totals|month_comparison|platform_breakdown|platform_metrics)\.)/;
 // The period's summary lines quote its figures, and the scope names what they count.
 const PERIOD_TEXT = /^sprout_performance\.(month_comparison\.summary\.\d+|metric_scope)$/;
-const ORGANIC_ADDED = /^sprout_performance\.(page_totals|metric_scope)\b|^sprout_performance\.platform_breakdown\..*\.followers\b|\.impressions_organic$/;
+const ORGANIC_ADDED = /^sprout_performance\.(page_totals|metric_scope|count_rule)\b|^sprout_performance\.platform_breakdown\..*\.followers\b|\.impressions_organic$/;
 function onlyPeriodFiguresDiffer(c: Any, real: Any, made: Any) {
   expect(c.figures.differences.length).toBeGreaterThan(0);
   expect(c.figures.differences.filter((d: Any) => !PERIOD_FIGURE.test(d.key))).toEqual([]);
