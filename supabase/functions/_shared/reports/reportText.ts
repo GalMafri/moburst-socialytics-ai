@@ -446,9 +446,12 @@ export function staleReportText(kind: ReportKind, reportData: Any, stored: Figur
         // A sentence about one company (or platform) quotes that company's figures; otherwise any.
         const own = (f: Figure) => !subject || subjectOf(f.key) === subject;
         const was = stored.filter((f) => f.kind === claim.kind && own(f) && sameSort(claim, f) && matches(claim, f));
-        if (!was.length) continue;
+        // A change written the wrong way round is stale whatever the text was written from: after a repair its
+        // figure is not one of those (Bader Law, 10 Dec 2026: "rose 12.9%" where the repaired figure fell 12.9%).
+        const flipped = claim.trend ? shown.filter((f) => f.kind === claim.kind && own(f) && sameSort(claim, f) && !agrees(claim, f) && matches(claim, f)) : [];
+        if (!was.length && !flipped.length) continue;
         if (shown.some((f) => f.kind === claim.kind && own(f) && sameSort(claim, f) && agrees(claim, f) && matches(claim, f))) continue;
-        const keys = new Set(was.map((f) => f.key));
+        const keys = new Set([...was, ...flipped].map((f) => f.key));
         numbers.push({ text: claim.text, kind: claim.kind, was, now: shown.filter((f) => keys.has(f.key)) });
       }
       // Rates from different networks set side by side: right numbers, a comparison that does not hold.

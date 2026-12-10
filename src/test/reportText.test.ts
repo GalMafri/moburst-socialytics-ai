@@ -615,3 +615,29 @@ describe("a cited rate in the Twos sentence", () => {
     expect(checkCorrection(stale, answer({ s1: fixed }, { s1: [["7.0", rate("TalkLife", "linkedin")], ["4.0", rate("Twos", "linkedin")]] }), shown)).toBeNull();
   });
 });
+
+// QA 10 Dec 2026 (Bader Law, November, live): the report was repaired after its text was written (Facebook
+// impressions +8.8% became -12.9%), and today's rewrite wrote "rose 12.9%". That figure is not one of the figures
+// the text was first written from, so the sentence was never found. A change written the wrong way round is
+// stale whatever the report showed when its text was written.
+describe("a change written the wrong way round after a repair", () => {
+  const breakdown = (percent: number, absolute: number) => ({ sprout_performance: { platform_breakdown: [
+    { network: "Facebook", post_count: 36, previous_post_count: 33, current: { impressions: 3294 + absolute }, previous: { impressions: 3294 },
+      changes: { impressions: { current: 3294 + absolute, previous: 3294, percent, absolute } } },
+  ] } });
+  const sentence = "Reach keeps growing: Impressions rose 12.9% to 2,868.";
+  const rd = { ...breakdown(-12.9, -426), ai_analysis: { sprout_performance_analysis: { platform_breakdown: [{ platform: "Facebook", insights: [sentence] }] } } };
+  const asWritten = socialFigures(breakdown(8.8, 290));
+  const shown = socialFigures(rd);
+
+  it("is found, with the figure as the report shows it now", () => {
+    const stale = staleReportText("social", rd, asWritten, shown);
+    expect(stale.map((s) => s.sentence)).toEqual([sentence]);
+    expect(stale[0].numbers[0].now.map((f) => f.key)).toEqual(["Facebook|impressions_change"]);
+  });
+
+  it("and a sentence that has it the right way is left alone", () => {
+    const right = { ...rd, ai_analysis: { sprout_performance_analysis: { platform_breakdown: [{ platform: "Facebook", insights: ["Reach shrank: Impressions fell 12.9% to 2,868."] }] } } };
+    expect(staleReportText("social", right, asWritten, shown)).toEqual([]);
+  });
+});
