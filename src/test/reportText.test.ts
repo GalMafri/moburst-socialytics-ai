@@ -313,6 +313,14 @@ describe("a followers-basis rate a monthly report wrote as a percent", () => {
     expect(checkCorrection(s, same, [...socialFigures(rd), ...beside.shown])).toMatch(/4\.8%|0\.1%/);
   });
 
+  it("takes the rate back written per 1,000 followers: the 1,000 is its unit, never a figure", () => {
+    const s = found();
+    const good = new Map([["s1", "Engagement rate already beats Wysa by a wide margin: Instagram posts earn 47.8 per 1,000 followers."]]);
+    expect(checkCorrection(s, good, [...socialFigures(rd), ...beside.shown])).toBeNull();
+    const made = new Map([["s1", "Instagram posts earn 52 per 1,000 followers."]]);
+    expect(checkCorrection(s, made, [...socialFigures(rd), ...beside.shown])).toMatch(/52/);
+  });
+
   it("is reworded under rules that compare rates on one network only and name the monthly figures as organic", () => {
     expect(CORRECTION_SYSTEM).toMatch(/same network/i);
     const prompt = correctionPrompt({ client: "BetterBee", kind: "social" }, found(), [...socialFigures(rd), ...beside.shown]);
