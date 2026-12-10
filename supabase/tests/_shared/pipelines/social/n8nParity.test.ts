@@ -179,7 +179,9 @@ describe("Sprout", () => {
       // The one field the port adds (26 Nov 2026): Sprout's boosted flag on the month's posts, so boosted posts are marked.
       // And the profiles' follower count (10 Dec 2026), so the report shows followers.
       const body = ports[read].body as { fields?: string[]; metrics?: string[] };
-      const withoutFollowers = Array.isArray(body.metrics) ? { ...body, metrics: body.metrics.filter((m) => m !== FOLLOWERS_METRIC) } : body;
+      // And the month before's organic share (10 Dec 2026), so its change compares organic with organic.
+      const added = (m: string) => m === FOLLOWERS_METRIC || (read === "previous_posts" && m === "lifetime.impressions_organic");
+      const withoutFollowers = Array.isArray(body.metrics) ? { ...body, metrics: body.metrics.filter((m) => !added(m)) } : body;
       const asN8n = Array.isArray(body.fields) ? { ...withoutFollowers, fields: body.fields.filter((f) => f !== BOOSTED_FIELD) } : withoutFollowers;
       expect(body.metrics?.includes(FOLLOWERS_METRIC) ?? false).toBe(read === "current" || read === "previous");
       expect(JSON.parse(template(p.jsonBody, setup, nodes)), node).toEqual(asN8n);
