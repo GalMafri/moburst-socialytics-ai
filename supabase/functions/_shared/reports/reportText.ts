@@ -36,8 +36,10 @@ export type ReportKind = "competitive" | "social";
 /** "change": the count by which a figure changed, as a summary line writes it after the percent ("↓ 13817% (+829)"). */
 export type FigureKind = "percent" | "per_thousand" | "posts" | "cadence" | "audience" | "engagement" | "impressions" | "change";
 /** A rate also says whose it is and on which network ("all" for one across networks), so two set side by side can be told apart. */
-export type Figure = { key: string; label: string; kind: FigureKind; value: number; company?: string; network?: string; client?: boolean };
-type About = { company: string; network: string; client?: boolean };
+/** trend: which way a change went (1 up, -1 down); a change is kept by its size, its direction beside it. */
+export type Figure = { key: string; label: string; kind: FigureKind; value: number; company?: string; network?: string; client?: boolean; trend?: 1 | -1 };
+type About = { company?: string; network?: string; client?: boolean; trend?: 1 | -1 };
+const trendOf = (n: number | null) => (n == null || n === 0 ? undefined : n > 0 ? 1 as const : -1 as const);
 /** The network a rate across networks stands for: the one network that feeds it, or "all". */
 const acrossNetworks = (networks: unknown) => (Array.isArray(networks) && networks.length === 1 ? networkKey(networks[0]) : "all");
 const networkKey = (n: unknown) => { const k = String(n ?? "").toLowerCase(); return k === "x" ? "twitter" : k; };
@@ -181,8 +183,8 @@ export function socialFigures(reportData: Any): Figure[] {
     for (const [metric, v] of Object.entries(ch || {}) as [string, Any][]) {
       const pct = num(v?.percent);
       const count = num(v?.absolute);
-      h.add(`${key}|${metric}_change`, `${label}, ${metric.replace(/_/g, " ")} change`, "percent", pct == null ? null : Math.abs(pct));
-      h.add(`${key}|${metric}_change_count`, `${label}, ${metric.replace(/_/g, " ")} change in count`, "change", count == null ? null : Math.abs(count));
+      h.add(`${key}|${metric}_change`, `${label}, ${metric.replace(/_/g, " ")} change`, "percent", pct == null ? null : Math.abs(pct), 1, { trend: trendOf(pct) ?? trendOf(count) });
+      h.add(`${key}|${metric}_change_count`, `${label}, ${metric.replace(/_/g, " ")} change in count`, "change", count == null ? null : Math.abs(count), 1, { trend: trendOf(count) ?? trendOf(pct) });
     }
   };
   for (const p of Array.isArray(sp.platform_breakdown) ? sp.platform_breakdown : []) {
@@ -213,7 +215,32 @@ function num(v: unknown): number | null {
 
 // ── Numbers in text ──────────────────────────────────────────────────────
 
-export type Claim = { text: string; value: number; tolerance: number; kind: FigureKind; start: number; end: number };
+export type Claim = { text: string; value: number; tolerance: number; kind: FigureKind; start: number; end: number; trend?: 1 | -1 };
+
+// QA 10 Dec 2026: which way a sentence says a change went. "rose 12.9%", "were down 12.9%", "(-426)". A level is
+// not a change ("rose to 2.3%", "from 15 to 11"), and a word that belongs to an earlier number is not this one's.
+const UP_WORD = /\b(?:rose|rising|grew|growing|climbed|climbing|jumped|gained|increased|increasing|up|lifted|surged)\b/gi;
+const DOWN_WORD = /\b(?:fell|falling|dropped|dropping|declined|declining|decreased|decreasing|slipped|slid|lost|down|shrank|dipped)\b/gi;
+function claimTrend(text: string, start: number, kind: FigureKind): 1 | -1 | undefined {
+  if (kind === "change") {
+    const sign = text.slice(Math.max(0, start - 1), start);
+    return sign === "+" ? 1 : sign === "-" || sign === "\u2212" ? -1 : undefined;
+  }
+  if (kind !== "percent") return undefined;
+  const before = text.slice(Math.max(0, start - 50), start);
+  const word = (trend: 1 | -1) => (m: RegExpMatchArray): { at: number; end: number; trend: 1 | -1 } => ({ at: m.index!, end: m.index! + m[0].length, trend });
+  const words = [...before.matchAll(UP_WORD)].map(word(1)).concat([...before.matchAll(DOWN_WORD)].map(word(-1)))
+    .sort((a, b) => b.at - a.at);
+  const last = words[0];
+  if (!last) return undefined;
+  const gap = before.slice(last.end);
+  if (/\d/.test(gap) || /\b(?:to|from|than|at)\b/i.test(gap) || gap.trim().split(/\s+/).filter(Boolean).length > 4) return undefined;
+  return last.trend;
+}
+/** A figure the claim may be: a change with a direction is only a change that went the same way. */
+const agrees = (claim: { trend?: 1 | -1 }, f: Figure) => !claim.trend || f.trend === claim.trend;
+/** A figure the claim's value could be read as: a change with a direction is only ever a change. */
+const sameSort = (claim: { trend?: 1 | -1 }, f: Figure) => !claim.trend || f.trend !== undefined;
 
 /** Every number in a text, with the tolerance its written precision allows. */
 export function numbersIn(text: string): Array<{ text: string; value: number; tolerance: number; start: number; end: number; percent: boolean }> {
@@ -260,7 +287,7 @@ export function quotedFigures(text: string): Claim[] {
     const changeCount = !n.percent && CHANGE_COUNT_BEFORE.test(text.slice(Math.max(0, n.start - 12), n.start)) && /^\s*\)/.test(after);
     const kind: FigureKind | undefined = n.percent ? "percent" : PER_THOUSAND_AFTER.test(text.slice(n.end, n.end + 70)) ? "per_thousand" : changeCount ? "change" : UNIT_AFTER.find(([, re]) => re.test(after))?.[0];
     if (!kind) continue;
-    claims.push({ text: n.text, value: n.value, tolerance: n.tolerance, kind, start: n.start, end: n.end });
+    claims.push({ text: n.text, value: n.value, tolerance: n.tolerance, kind, start: n.start, end: n.end, trend: claimTrend(text, n.start, kind) });
   }
   return claims;
 }
@@ -418,9 +445,9 @@ export function staleReportText(kind: ReportKind, reportData: Any, stored: Figur
       for (const claim of quotedFigures(s.text)) {
         // A sentence about one company (or platform) quotes that company's figures; otherwise any.
         const own = (f: Figure) => !subject || subjectOf(f.key) === subject;
-        const was = stored.filter((f) => f.kind === claim.kind && own(f) && matches(claim, f));
+        const was = stored.filter((f) => f.kind === claim.kind && own(f) && sameSort(claim, f) && matches(claim, f));
         if (!was.length) continue;
-        if (shown.some((f) => f.kind === claim.kind && own(f) && matches(claim, f))) continue;
+        if (shown.some((f) => f.kind === claim.kind && own(f) && sameSort(claim, f) && agrees(claim, f) && matches(claim, f))) continue;
         const keys = new Set(was.map((f) => f.key));
         numbers.push({ text: claim.text, kind: claim.kind, was, now: shown.filter((f) => keys.has(f.key)) });
       }
@@ -444,7 +471,9 @@ export function staleReportText(kind: ReportKind, reportData: Any, stored: Figur
 
 const display = (f: Figure) => {
   // A whole number is written whole ("0%", not "0.00%", which the model copies).
-  if (f.kind === "percent") return `${Number.isInteger(f.value) ? f.value : f.value < 10 ? f.value.toFixed(2) : f.value < 100 ? f.value.toFixed(1) : Math.round(f.value)}%`;
+  // A change says which way it went ("fell 12.9%"); trailing zeros are dropped ("7.3%", not "7.30%", which the model copies).
+  if (f.kind === "percent") return `${f.trend ? (f.trend > 0 ? "rose " : "fell ") : ""}${Number.isInteger(f.value) ? f.value : f.value < 10 ? +f.value.toFixed(2) : f.value < 100 ? +f.value.toFixed(1) : Math.round(f.value)}%`;
+  if (f.kind === "change" && f.trend) return `${f.trend > 0 ? "+" : "-"}${Math.round(f.value).toLocaleString("en-US")}`;
   if (f.kind === "per_thousand") return `${f.value < 10 ? f.value.toFixed(1) : Math.round(f.value)} per 1,000`;
   if (f.kind === "cadence") return `${Math.round(f.value * 10) / 10} a week`;
   return Math.round(f.value).toLocaleString("en-US");
@@ -790,6 +819,9 @@ export function checkCorrection(stale: StaleSentence[], answer: Map<string, stri
     // QA 10 Dec 2026 (Twos): a flagged figure that comes back as the same kind of figure is still stale, even
     // when another figure the report shows has the same value ("2.3%" against 2.3 posts a week).
     for (const c of quotedFigures(text)) {
+      // A change written the wrong way round: figures of its size exist, and every one went the other way.
+      const changes = shown.filter((f) => f.kind === c.kind && sameSort(c, f) && matches(c, f));
+      if (c.trend && changes.length && !changes.some((f) => agrees(c, f))) return `${s.id} has ${c.text} going the wrong way: that figure ${c.trend > 0 ? "fell" : "rose"}.`;
       const still = (s.numbers ?? []).find((x) => x.kind === c.kind && x.was.some((f) => matches(c, f)) && !x.now.some((f) => matches(c, f)));
       if (still) return `${s.id} still quotes ${c.text}, a figure the report no longer shows.`;
     }

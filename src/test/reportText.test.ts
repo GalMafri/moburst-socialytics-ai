@@ -283,7 +283,7 @@ describe("a monthly report whose figures were repaired after its text was writte
     expect(sentence.numbers.map((n) => n.text)).toEqual(["13817%", "829"]);
     expect(sentence.numbers[1].now.map((f) => f.value)).toEqual([823]);
     const prompt = correctionPrompt({ client: "Bench Law", kind: "social" }, check.stale, check.shown);
-    expect(prompt).toContain('"829" was All platforms, reactions change in count. Now: All platforms, reactions change in count 823.');
+    expect(prompt).toContain('"829" was All platforms, reactions change in count. Now: All platforms, reactions change in count +823.');
     const answer = new Map([["s1", "Reactions rose by 823 against a previous period with no reactions."]]);
     expect(checkCorrection(check.stale, answer, check.shown)).toBeNull();
     // A count the report does not show is still refused.
@@ -474,5 +474,41 @@ describe("a flagged rate that comes back unchanged", () => {
     expect(checkCorrection(stale, new Map([["s1", across]]), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
     const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
     expect(checkCorrection(stale, new Map([["s1", fixed]]), shown)).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November, and 38 more reports): the rewrites turned falls into rises ("Impressions
+// rose 12.9% to 2,868" where Facebook's impressions fell 12.9%). A change figure was kept by its size alone, and
+// the model was shown "impressions change 12.9%" with no direction. A change keeps its direction now.
+describe("the direction of a change", () => {
+  const rd = { sprout_performance: { platform_breakdown: [
+    { network: "Facebook", post_count: 36, previous_post_count: 33, current: { impressions: 2868 }, previous: { impressions: 3294 },
+      changes: { impressions: { current: 2868, previous: 3294, percent: -12.9, absolute: -426 }, comments: { current: 7, previous: 2, percent: 250, absolute: 5 } } },
+    { network: "LinkedIn", post_count: 11, previous_post_count: 10, current: { impressions: 2325, link_clicks: 291 }, previous: { impressions: 2698, link_clicks: 314 },
+      changes: { link_clicks: { current: 291, previous: 314, percent: -7.3, absolute: -23 } } },
+  ] }, ai_analysis: { sprout_performance_analysis: { platform_breakdown: [{ platform: "Facebook", insights: ["Reach keeps growing: Impressions rose 12.9% to 2,868."] }] } } };
+  const figures = socialFigures(rd);
+
+  it("finds a sentence that writes a fall as a rise", () => {
+    expect(staleReportText("social", rd, figures, figures).map((s) => s.sentence)).toEqual(["Reach keeps growing: Impressions rose 12.9% to 2,868."]);
+  });
+
+  it("leaves one that writes it the right way, in any of its words", () => {
+    for (const ok of ["Impressions fell 12.9% to 2,868.", "Impressions were down 12.9% (-426).", "Comments rose 250% (+5).", "Link clicks slipped 7.3%."]) {
+      const right = { ...rd, ai_analysis: { summary: ok } };
+      expect(staleReportText("social", right, figures, figures)).toEqual([]);
+    }
+  });
+
+  it("shows the model which way each change went", () => {
+    const stale = staleReportText("social", rd, figures, figures);
+    expect(correctionPrompt({ client: "Bader Law", kind: "social" }, stale, figures)).toMatch(/impressions change fell 12\.9%/);
+    expect(correctionPrompt({ client: "Bader Law", kind: "social" }, stale, figures)).not.toMatch(/7\.30%/);
+  });
+
+  it("refuses an answer that still has it the wrong way, and takes the right one", () => {
+    const stale = staleReportText("social", rd, figures, figures);
+    expect(checkCorrection(stale, new Map([["s1", "Reach held up: Impressions rose 12.9% to 2,868."]]), figures)).toMatch(/12\.9%/);
+    expect(checkCorrection(stale, new Map([["s1", "Reach shrank: Impressions fell 12.9% to 2,868."]]), figures)).toBeNull();
   });
 });
