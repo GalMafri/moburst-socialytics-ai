@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { aggregateSprout, generateRunSummary } from "../../../../functions/_shared/pipelines/social/nodes";
+import { sproutRequests } from "../../../../functions/_shared/pipelines/social/providers";
 
 const fx = JSON.parse(readFileSync("supabase/tests/_shared/pipelines/social/fixtures/betterbee-sprout-nov-2026.json", "utf8"));
 const page = (data: unknown[]) => ({ data, paging: { current_page: 1, total_pages: 1 } });
@@ -30,6 +31,16 @@ describe("the monthly report's totals are the organic figures of the period's po
     const boosted = { network: "FACEBOOK", created_time: "2026-11-10T10:00:00Z", perma_link: "https://www.facebook.com/p/boosted", is_boosted: true,
       metrics: { "lifetime.impressions": 5000, "lifetime.impressions_organic": 400, "lifetime.impressions_paid": 4600, "lifetime.engagements": 12, "lifetime.reactions": 10, "lifetime.comments_count": 2, "lifetime.shares_count": 0 } };
     expect(run([...fx.posts, boosted]).overall_totals.impressions).toBe(1079 + 400);
+  });
+
+  // QA 10 Dec 2026: the month before was read without the organic share, so a boosted post there counted its paid
+  // impressions and the change against it compared organic with paid.
+  it("counts the month before the same way: the period's change compares organic with organic", () => {
+    expect(sproutRequests({ profile_ids: [1], ...config }, null).previous_posts.body.metrics).toContain("lifetime.impressions_organic");
+    const boostedBefore = { network: "FACEBOOK", created_time: "2026-10-10T10:00:00Z", perma_link: "https://www.facebook.com/p/before", is_boosted: true,
+      metrics: { "lifetime.impressions": 5000, "lifetime.impressions_organic": 400, "lifetime.engagements": 12, "lifetime.reactions": 10, "lifetime.comments_count": 2, "lifetime.shares_count": 0 } };
+    const out = aggregateSprout({ pages: { current: [page(fx.days)], previous: [page([])], posts: [page(fx.posts)], previous_posts: [page([boostedBefore])] } as never, combined: null, config, setup }) as any;
+    expect(out.month_comparison.previous_month.impressions).toBe(400);
   });
 
   it("keeps the page's own totals, ads included, apart from the organic figures", () => {

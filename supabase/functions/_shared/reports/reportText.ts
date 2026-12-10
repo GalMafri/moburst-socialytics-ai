@@ -74,11 +74,22 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
   const RK: FigureKind = followers ? "per_thousand" : "percent";
   const RS = followers ? 1000 : RATE;
   const total = companies.reduce((n, c) => n + (valid(c?.post_count) ? c.post_count : 0), 0);
+  // QA 10 Dec 2026: monthly reports written before the fix were handed this rate as a bare fraction and wrote it as
+  // a percent (47.8 per 1,000 followers as "4.8%"). As written, the rate also stands for that misreading, which no
+  // screen shows, so a sentence quoting it is found and reworded to the rate per 1,000 followers.
+  const rate = (key: string, label: string, value: unknown) => {
+    h.add(key, label, RK, value, RS);
+    if (followers && mode === "stored") h.add(key, label, "percent", value, RATE);
+  };
+  const rates = (key: string, label: string, v: Any) => {
+    rate(`${key}|current`, label, v?.current);
+    rate(`${key}|previous`, `${label}, previous period`, v?.previous);
+  };
   const post = (company: string, channel: string, p: Any, i: number) => {
     const id = `${prefix}${company}|${channel}|post:${p?.url || i}`;
     const label = `${prefix ? "Competitive report: " : ""}${company}, a top ${platformName(p?.channel || channel)} post`;
     h.add(`${id}|engagements`, `${label}, engagements`, "engagement", p?.engagement);
-    h.add(`${id}|engagement_rate`, `${label}, compared engagement rate`, RK, p?.engagement_rate, RS);
+    rate(`${id}|engagement_rate`, `${label}, compared engagement rate`, p?.engagement_rate);
     h.add(`${id}|views`, `${label}, views`, "impressions", p?.views);
     h.add(`${id}|impressions`, `${label}, impressions`, "impressions", p?.actual_impressions ?? p?.est_impressions);
   };
@@ -88,7 +99,7 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
     h.add(`${key}|posts|current`, `${label}, posts`, "posts", b?.post_count);
     h.add(`${key}|observed_posts`, `${label}, posts in the sample`, "posts", b?.observed_post_count);
     h.add(`${key}|cadence`, `${label}, posts a week`, "cadence", b?.cadence_per_week);
-    h.add(`${key}|engagement_rate|current`, `${label}, compared engagement rate`, RK, b?.engagement_rate_avg, RS);
+    rate(`${key}|engagement_rate|current`, `${label}, compared engagement rate`, b?.engagement_rate_avg);
     h.add(`${key}|engagements_per_post`, `${label}, engagements per post`, "engagement", b?.engagement_avg);
     h.add(`${key}|impressions_per_post`, `${label}, impressions per post`, "impressions", b?.impressions_avg);
     h.add(`${key}|impressions|current`, `${label}, impressions`, "impressions", b?.impressions_total);
@@ -106,11 +117,11 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
     h.both(`${key}|impressions`, `${label}, impressions`, "impressions", channel === "all" ? (m.impressions ?? m.estimated_impressions) : m.impressions);
     if (channel === "all" && m.impressions && m.estimated_impressions) h.both(`${key}|estimated_impressions`, `${label}, estimated impressions`, "impressions", m.estimated_impressions);
     h.both(`${key}|views`, `${label}, views`, "impressions", m.views);
-    h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, RK, m.engagement_rate, RS);
+    rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.engagement_rate);
     // Rates stored by older workflows (per follower, averaged per post): the text may quote them.
     if (mode === "stored") {
-      h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, RK, m.rate, RS);
-      h.both(`${key}|engagement_rate`, `${label}, compared engagement rate`, RK, m.engagement_rate_per_post, RS);
+      rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.rate);
+      rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.engagement_rate_per_post);
     }
     for (const [network, n] of Object.entries(m.by_network || {})) metrics(company, network, n);
   };
@@ -363,7 +374,8 @@ export function staleReportText(kind: ReportKind, reportData: Any, stored: Figur
 // ── The model's correction ───────────────────────────────────────────────
 
 const display = (f: Figure) => {
-  if (f.kind === "percent") return `${f.value < 10 ? f.value.toFixed(2) : f.value < 100 ? f.value.toFixed(1) : Math.round(f.value)}%`;
+  // A whole number is written whole ("0%", not "0.00%", which the model copies).
+  if (f.kind === "percent") return `${Number.isInteger(f.value) ? f.value : f.value < 10 ? f.value.toFixed(2) : f.value < 100 ? f.value.toFixed(1) : Math.round(f.value)}%`;
   if (f.kind === "per_thousand") return `${f.value < 10 ? f.value.toFixed(1) : Math.round(f.value)} per 1,000`;
   if (f.kind === "cadence") return `${Math.round(f.value * 10) / 10} a week`;
   return Math.round(f.value).toLocaleString("en-US");
@@ -392,6 +404,7 @@ export const CORRECTION_SYSTEM = [
   "Where a sentence names how a rate was worked out (\"per post\", \"per follower\"), name it as the figure list does instead.",
   "Use only the figures listed. Do not add a number, a comparison, a cause or any claim that is not already in the sentence or the list.",
   "If a claim no longer holds and the list has no figure for it, drop just that clause and keep the rest of the sentence.",
+  "Compare rates only on the same network: where a sentence sets one company's figure on one network against another's on a different network, drop that comparison.",
   "Write numbers the way the sentence already does (1.08%, 12.6 a week, 683K). American English. Never add an em dash or an en dash.",
   'Return only JSON: {"sentences":[{"id":"s1","text":"..."}]} with one entry for every sentence id you were given.',
 ].join("\n");
@@ -400,7 +413,7 @@ export const CORRECTION_SYSTEM = [
 export function correctionPrompt(context: { client: string; kind: ReportKind; period?: string | null }, stale: StaleSentence[], shown: Figure[]): string {
   const lines = [
     `Report: ${context.kind === "competitive" ? "competitive analysis" : "monthly social report"} for ${context.client}${context.period ? `, ${context.period}` : ""}.`,
-    `Comparisons with competitors count the same actions for every company: likes, comments and shares (not on Instagram or YouTube), divided by impressions, with views on TikTok and YouTube. That is the engagement rate compared on likes, comments and shares. The client's comparison figures come from its Sprout posts with ads left out; competitors' from RivalIQ. The client's own monthly figures are Sprout's as Sprout reports them, and the ${SPROUT_RATE_LABEL.toLowerCase()} is Sprout's engagements over Sprout's impressions.`,
+    `Comparisons with competitors count the same actions for every company: likes, comments and shares (not on Instagram or YouTube), divided by impressions, with views on TikTok and YouTube. That is the engagement rate compared on likes, comments and shares. The client's comparison figures come from its Sprout posts with ads left out; competitors' from their public posts. The client's own monthly figures are the organic figures of the posts it published in the period, ads left out, and the ${SPROUT_RATE_LABEL.toLowerCase()} is Sprout's engagements over Sprout's impressions.`,
     "",
     "Figures the report shows now:",
     ...figureList(stale, shown).map((l) => `- ${l}`),
@@ -703,8 +716,12 @@ export function checkCorrection(stale: StaleSentence[], answer: Map<string, stri
     const british = britishSpelling(text);
     if (british && !britishSpelling(s.sentence)) return `${s.id} came back with the British spelling "${british}".`;
     const before = numbersIn(s.sentence);
+    // QA 10 Dec 2026: the number a sentence was flagged for is not "kept" when it comes back unchanged: it is the
+    // figure the report no longer shows, so it must be replaced or its clause dropped.
+    const flagged = numbersIn((s.numbers ?? []).map((x) => x.text).join(" "));
     for (const n of numbersIn(text)) {
-      const kept = before.some((b) => Math.abs(b.value - n.value) <= Math.max(b.tolerance, n.tolerance));
+      const same = (b: { value: number; tolerance: number }) => Math.abs(b.value - n.value) <= Math.max(b.tolerance, n.tolerance);
+      const kept = before.some(same) && !flagged.some(same);
       const shownNow = shown.some((f) => Math.abs(f.value - n.value) <= n.tolerance);
       if (!kept && !shownNow) return `${s.id} came back with ${n.text}, a number the report does not show.`;
     }

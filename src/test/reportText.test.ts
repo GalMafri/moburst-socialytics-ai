@@ -283,3 +283,41 @@ describe("the count of a change a summary line quotes", () => {
     expect(quotedFigures("shares: ↑ 100% (-12) and 47 shares (12)").map((c) => [c.text, c.kind])).toEqual([["100%", "percent"], ["12", "change"]]);
   });
 });
+
+// QA 10 Dec 2026 (BetterBee, November, and every monthly report written before the fix): the writer was handed a
+// followers-basis rate as a bare fraction and wrote it as a percent ("Instagram posts earn 4.8% against Wysa's
+// 0.1%", for 47.8 and 0.99 per 1,000 followers). The text check never saw 4.8% as that rate, and took "0.1%" back
+// unchanged though it was the number the sentence was flagged for.
+describe("a followers-basis rate a monthly report wrote as a percent", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "BetterBee", post_count: 9, by_channel: { instagram: { post_count: 9, engagement_rate_avg: 0.0478 } } },
+    { name: "Wysa", post_count: 2, by_channel: { linkedin: { post_count: 2, engagement_rate_avg: 0.00099 } } },
+  ] } };
+  const rd = { sprout_performance: { overall_totals: { impressions: 1086, engagements: 40 } }, ai_analysis: {
+    sprout_performance_analysis: { key_insights: ["Engagement rate already beats Wysa by a wide margin: Instagram posts earn 4.8% against Wysa's 0.1%."] },
+  } };
+  // As the screens show it: the rate per 1,000 followers (this sample is too small for the normalization to keep it).
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const beside = { stored, shown: stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")) };
+  const found = () => staleReportText("social", rd, [...socialFigures(rd), ...beside.stored], [...socialFigures(rd), ...beside.shown]);
+
+  it("is found, with the rate per 1,000 followers it stands for", () => {
+    const s = found();
+    expect(s.map((x) => x.numbers.map((n) => n.text))).toEqual([["4.8%", "0.1%"]]);
+    expect(s[0].numbers[0].now.map((f) => f.kind)).toContain("per_thousand");
+  });
+
+  it("is refused when the rewrite hands back the number it was flagged for", () => {
+    const s = found();
+    const same = new Map([["s1", s[0].sentence]]);
+    expect(checkCorrection(s, same, [...socialFigures(rd), ...beside.shown])).toMatch(/4\.8%|0\.1%/);
+  });
+
+  it("is reworded under rules that compare rates on one network only and name the monthly figures as organic", () => {
+    expect(CORRECTION_SYSTEM).toMatch(/same network/i);
+    const prompt = correctionPrompt({ client: "BetterBee", kind: "social" }, found(), [...socialFigures(rd), ...beside.shown]);
+    expect(prompt).toMatch(/organic/i);
+    expect(prompt).not.toMatch(/RivalIQ/);
+    expect(prompt).not.toMatch(/0\.00%/);
+  });
+});

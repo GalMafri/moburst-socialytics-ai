@@ -40,7 +40,7 @@ const POST_METRICS = [
   "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views", "lifetime.video_view_time",
   "lifetime.sentiment_comments_positive_count", "lifetime.sentiment_comments_negative_count", "lifetime.sentiment_comments_neutral_count",
 ];
-const PREVIOUS_POST_METRICS = ["lifetime.impressions", "lifetime.engagements", "lifetime.reactions", "lifetime.likes", "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views"];
+const PREVIOUS_POST_METRICS = ["lifetime.impressions", "lifetime.impressions_organic", "lifetime.engagements", "lifetime.reactions", "lifetime.likes", "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views"];
 /**
  * Sprout's flag on a post the brand paid to promote (Facebook and TikTok; Sprout API docs, Message Fields, "is_boosted",
  * posts endpoint only). The brand or the client may boost a post from its own ad account (26 Nov 2026), so the report
