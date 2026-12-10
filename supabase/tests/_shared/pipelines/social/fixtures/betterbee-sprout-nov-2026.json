@@ -4,6 +4,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-23T19:39:04Z",
    "perma_link": "https://www.facebook.com/reel/1788258489067917/",
+   "post_type": "FACEBOOK_REEL",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -23,6 +24,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-27T15:02:34Z",
    "perma_link": "https://www.instagram.com/reel/DgP9IO8O1b5/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 5,
@@ -40,6 +42,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-23T19:40:04Z",
    "perma_link": "https://www.instagram.com/reel/DgGJsPVgvXb/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 4,
@@ -57,6 +60,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-19T15:12:50Z",
    "perma_link": "https://www.instagram.com/p/Df7X_dkl2Kp/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 4,
@@ -72,6 +76,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-29T18:13:33Z",
    "perma_link": "https://www.instagram.com/reel/DgVclIwB_Vp/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 4,
@@ -89,6 +94,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-24T16:08:38Z",
    "perma_link": "https://www.instagram.com/p/DgIWWoVl7E2/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 5,
@@ -104,6 +110,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-28T08:14:13Z",
    "perma_link": "https://www.instagram.com/p/DgRzOhVDeMc/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 3,
@@ -119,6 +126,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-25T15:30:14Z",
    "perma_link": "https://www.instagram.com/p/DgK2wDKl876/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 3,
@@ -134,6 +142,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-26T19:05:09Z",
    "perma_link": "https://www.instagram.com/p/DgN0I9UF-_F/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 5,
@@ -149,6 +158,7 @@
    "network": "INSTAGRAM",
    "created_time": "2026-11-30T20:05:24Z",
    "perma_link": "https://www.instagram.com/p/DgYON_VjPNy/",
+   "post_type": "INSTAGRAM_MEDIA",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 4,
@@ -164,6 +174,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-29T19:37:27Z",
    "perma_link": "https://www.facebook.com/reel/2268245037077623/",
+   "post_type": "FACEBOOK_REEL",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -183,6 +194,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-26T11:15:01Z",
    "perma_link": "https://www.facebook.com/122144803113386403/posts/122149627851386403",
+   "post_type": "FACEBOOK_POST",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -200,6 +212,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-19T15:12:09Z",
    "perma_link": "https://www.facebook.com/122144803113386403/posts/122147931921386403",
+   "post_type": "FACEBOOK_POST",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -217,6 +230,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-27T14:44:09Z",
    "perma_link": "https://www.facebook.com/reel/1608895317593241/",
+   "post_type": "FACEBOOK_REEL",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -236,6 +250,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-25T13:52:01Z",
    "perma_link": "https://www.facebook.com/122144803113386403/posts/122149427001386403",
+   "post_type": "FACEBOOK_POST",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -253,6 +268,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-30T20:05:07Z",
    "perma_link": "https://www.facebook.com/122144803113386403/posts/122150748027386403",
+   "post_type": "FACEBOOK_POST",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -270,6 +286,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-28T08:14:00Z",
    "perma_link": "https://www.facebook.com/122144803113386403/posts/122150092269386403",
+   "post_type": "FACEBOOK_POST",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -287,6 +304,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-26T18:58:38Z",
    "perma_link": "https://www.facebook.com/reel/1401440298521609/",
+   "post_type": "FACEBOOK_AD",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -306,6 +324,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-26T18:58:38Z",
    "perma_link": "https://www.facebook.com/reel/1481029577479574/",
+   "post_type": "FACEBOOK_AD",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -325,6 +344,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-26T18:58:37Z",
    "perma_link": "https://www.facebook.com/reel/1880408383309342/",
+   "post_type": "FACEBOOK_AD",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -344,6 +364,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-24T21:04:05Z",
    "perma_link": "https://www.facebook.com/122144803113386403/posts/122149282701386403",
+   "post_type": "FACEBOOK_POST",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -361,6 +382,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-04T12:00:34Z",
    "perma_link": "https://www.facebook.com/reel/1153208617284355/",
+   "post_type": "FACEBOOK_AD",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -380,6 +402,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-03T08:28:33Z",
    "perma_link": "https://www.facebook.com/reel/1164079622639938/",
+   "post_type": "FACEBOOK_AD",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
@@ -399,6 +422,7 @@
    "network": "FACEBOOK",
    "created_time": "2026-11-03T08:28:33Z",
    "perma_link": "https://www.facebook.com/reel/1114637498034951/",
+   "post_type": "FACEBOOK_AD",
    "is_boosted": false,
    "metrics": {
     "lifetime.likes": 0,
