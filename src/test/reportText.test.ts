@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   mixedNetworks, describeMixed, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
 } from "../../supabase/functions/_shared/reports/reportText";
+import type { Figure } from "../../supabase/functions/_shared/reports/reportText";
 import { reportTextCheck, runReportText } from "../../supabase/functions/run-scheduled-jobs/reports/correctText";
 import { floorStoredFigures } from "../../supabase/functions/run-scheduled-jobs/reports/repairStored";
 import { clientFiguresFromStoredPosts } from "../../supabase/functions/_shared/competitive/storedFigures";
@@ -442,5 +443,36 @@ describe("two companies' rates across networks", () => {
       { name: "Wysa", comparison_metrics: { engagement_rate: { current: 0.00099 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00099 } } } } },
     ] } }, "stored", "competitive|");
     expect(mixedNetworks("The 48 per 1,000 engagement rate far exceeds Wysa's 1.0 per 1,000.", one)).not.toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Twos, November): the rewrite gave back "Twos averaged about 2.3% against 0.7% for TalkLife"
+// unchanged, and it was taken: 2.3 matched another figure the report shows (of another kind), so the
+// followers-basis rate written as a percent stayed. A flagged number may not come back as the same kind of figure.
+describe("a flagged rate that comes back unchanged", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 2.3% against 0.7% for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const other: Figure = { key: "instagram|posts_per_week", label: "Instagram, posts a week", kind: "cadence", value: 2.3 };
+  // As the screens show it: the rate per 1,000 followers, never as a percent.
+  const shown = [...stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")), other];
+  const stale = staleReportText("social", rd, stored, shown);
+
+  it("is refused though another figure the report shows has the same value", () => {
+    expect(stale.map((s) => s.sentence)).toEqual([sentence]);
+    expect(checkCorrection(stale, new Map([["s1", sentence]]), shown)).toMatch(/2\.3%/);
+  });
+
+  it("and taken once written as the report shows it", () => {
+    // Twos across its networks against TalkLife on LinkedIn alone does not hold (on LinkedIn TalkLife leads).
+    const across = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+    expect(checkCorrection(stale, new Map([["s1", across]]), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
+    expect(checkCorrection(stale, new Map([["s1", fixed]]), shown)).toBeNull();
   });
 });

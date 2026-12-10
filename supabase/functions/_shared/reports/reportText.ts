@@ -787,6 +787,12 @@ export function checkCorrection(stale: StaleSentence[], answer: Map<string, stri
     if (dashes(text) > dashes(s.sentence)) return `${s.id} came back with a dash.`;
     const british = britishSpelling(text);
     if (british && !britishSpelling(s.sentence)) return `${s.id} came back with the British spelling "${british}".`;
+    // QA 10 Dec 2026 (Twos): a flagged figure that comes back as the same kind of figure is still stale, even
+    // when another figure the report shows has the same value ("2.3%" against 2.3 posts a week).
+    for (const c of quotedFigures(text)) {
+      const still = (s.numbers ?? []).find((x) => x.kind === c.kind && x.was.some((f) => matches(c, f)) && !x.now.some((f) => matches(c, f)));
+      if (still) return `${s.id} still quotes ${c.text}, a figure the report no longer shows.`;
+    }
     const before = numbersIn(s.sentence);
     // QA 10 Dec 2026: the number a sentence was flagged for is not "kept" when it comes back unchanged: it is the
     // figure the report no longer shows, so it must be replaced or its clause dropped.
