@@ -86,7 +86,7 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
   // screen shows, so a sentence quoting it is found and reworded to the rate per 1,000 followers.
   const clients = new Set(companies.filter((c) => c?.is_client).map((c) => String(c?.name || "")));
   const rate = (key: string, label: string, value: unknown, about: About) => {
-    const who = { ...about, client: clients.has(about.company) };
+    const who = { ...about, client: clients.has(about.company ?? "") };
     h.add(key, label, RK, value, RS, who);
     if (followers && mode === "stored") h.add(key, label, "percent", value, RATE, who);
   };
