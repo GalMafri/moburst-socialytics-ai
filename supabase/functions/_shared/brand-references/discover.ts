@@ -120,7 +120,7 @@ async function readPosts(args: { profileIds: string[]; customer: string; since: 
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           filters: [`customer_profile_id.eq(${live.join(",")})`, `created_time.in(${day(args.since)}T00:00:00...${day(args.until)}T23:59:59)`],
-          fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "content_category", "visual_media", "is_boosted", "text"],
+          fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "post_type", "content_category", "visual_media", "is_boosted", "text"],
           sort: ["created_time:desc"], timezone: "UTC", page, limit: PAGE_SIZE,
         }),
         signal: AbortSignal.timeout(20000),

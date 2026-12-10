@@ -36,6 +36,7 @@
 import { REPORT_TREND_THEMES, strongestThemes, themeKey, trendsForModel, type IndustryTrends, type ReportTrendPost, type ReportTrendTheme } from "./storedTrends.ts";
 import { isWholeMonth, periodWords } from "../../reports/facts.ts";
 import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING, DECK_INCOMPLETE_WARNING, DECK_TIMED_OUT_WARNING } from "../../reports/shownWarnings.ts";
+import { publishedPosts } from "../../sprout/postTypes.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -428,8 +429,9 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
   };
   const currentMonthData = readRows("Get Sprout Social Analytics Data", a.pages.current, config.current_month_start, config.current_month_end);
   const previousMonthData = readRows("Get Previous Month Sprout Analytics", a.pages.previous, config.previous_month_start, config.previous_month_end);
-  const postAnalyticsData = readRows("Get Sprout Social Post Analytics", a.pages.posts, config.current_month_start, config.current_month_end, true);
-  const prevPostAnalyticsData = readRows("Get Previous Month Post Analytics", a.pages.previous_posts, config.previous_month_start, config.previous_month_end, true);
+  // Ad creatives Sprout lists beside the posts are not posts the brand published (sprout/postTypes.ts).
+  const postAnalyticsData = publishedPosts(readRows("Get Sprout Social Post Analytics", a.pages.posts, config.current_month_start, config.current_month_end, true));
+  const prevPostAnalyticsData = publishedPosts(readRows("Get Previous Month Post Analytics", a.pages.previous_posts, config.previous_month_start, config.previous_month_end, true));
 
   const profileIdToNetwork: Record<string, string> = {};
   for (const p of profileMetadata) {

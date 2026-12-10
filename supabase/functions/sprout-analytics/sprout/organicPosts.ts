@@ -3,6 +3,8 @@
 // share where Sprout gives one. Sprout's page totals (the profiles endpoint) carry ad activity, so they are not the
 // organic figures: November's Facebook page had 195,094 impressions where its posts had 306.
 
+import { publishedPosts } from "../../_shared/sprout/postTypes.ts";
+
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Sprout answers untyped JSON.
 type Any = any;
@@ -22,7 +24,7 @@ export function windowPostsRequest(profileIds: Array<number | string>, start: st
     timezone: "UTC",
     filters: [`customer_profile_id.eq(${profileIds.join(", ")})`, `created_time.in(${start}T00:00:00...${end}T23:59:59)`],
     metrics: ["lifetime.impressions", "lifetime.impressions_organic", "lifetime.reactions", "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.video_views"],
-    fields: ["created_time", "perma_link", "customer_profile_id"],
+    fields: ["created_time", "perma_link", "customer_profile_id", "post_type"],
     page,
     limit: PAGE_SIZE,
   };
@@ -57,7 +59,7 @@ export async function organicWindow(call: SproutPostCall, profileIds: Array<numb
   const daily = new Map<string, OrganicTotals>();
   const byProfile = new Map<string, OrganicTotals>();
   const seen = new Set<string>();
-  for (const row of rows) {
+  for (const row of publishedPosts(rows)) {
     const key = String(row.perma_link || row.guid || "");
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);

@@ -20,6 +20,7 @@
 import { defaultSproutCustomerId } from "./customer.ts";
 import { sproutAccessToken } from "./profiles.ts";
 import { readLeavingOutRefused, refusedProfiles } from "./refused.ts";
+import { publishedPosts } from "./postTypes.ts";
 
 const API_BASE = "https://api.sproutsocial.com/v1";
 
@@ -105,7 +106,8 @@ async function readPostPages(profileIds: string[], o: ReadOptions, ask: Record<s
     return rows;
   });
   if (read.refused.length) o.onRefused?.(read.refused);
-  return read.result ?? [];
+  // Ad creatives Sprout lists beside the posts are not posts the brand published (postTypes.ts).
+  return publishedPosts(read.result ?? []);
 }
 
 /** The posts the profiles published between since and until (whole days, UTC), newest-first by Sprout's own sort. */
@@ -114,7 +116,7 @@ const toPost = (p: any): SproutPost => {
   const profile = p.customer_profile_id ?? p.dimensions?.customer_profile_id;
   return { text: String(p.text ?? ""), created_time: p.created_time ? String(p.created_time) : null, perma_link: p.perma_link ? String(p.perma_link) : null, profile_id: profile != null ? String(profile) : null };
 };
-const POST_FIELDS = ["created_time", "perma_link", "text", "customer_profile_id", "network"];
+const POST_FIELDS = ["created_time", "perma_link", "text", "customer_profile_id", "network", "post_type"];
 
 export async function listBrandPosts(profileIds: string[], o: ReadOptions): Promise<SproutPost[]> {
   return (await readPostPages(profileIds, o, { fields: POST_FIELDS, metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"] })).map(toPost);

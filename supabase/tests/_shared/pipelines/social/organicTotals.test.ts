@@ -23,7 +23,9 @@ describe("the monthly report's totals are the organic figures of the period's po
 
   it("splits by platform the same way, counting the posts published", () => {
     const byNet = Object.fromEntries(run().platform_breakdown.map((p: any) => [p.network, { ...p.current, posts: p.post_count }]));
-    expect(byNet.Facebook).toEqual({ impressions: 306, reactions: 0, link_clicks: 0, video_views: 20, comments: 0, shares: 0, engagements: 0, posts: 15 });
+    // Sprout lists 15 Facebook rows for November; 6 are post_type FACEBOOK_AD (ad creatives, no organic reach), which
+    // Sprout's own export leaves out: 9 posts published (Sprout API read, 10 Dec 2026).
+    expect(byNet.Facebook).toEqual({ impressions: 306, reactions: 0, link_clicks: 0, video_views: 20, comments: 0, shares: 0, engagements: 0, posts: 9 });
     expect(byNet.Instagram).toEqual({ impressions: 773, reactions: 37, link_clicks: 0, video_views: 450, comments: 0, shares: 1, engagements: 40, posts: 9 });
   });
 
