@@ -443,6 +443,46 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
   }
   const networkOf = (item: Any) => profileIdToNetwork[String(item.dimensions?.customer_profile_id || item.customer_profile_id || "")];
 
+  const mapPost = (post: Any) => {
+    // A post's lifetime figures are one reading each, not a sum of days: a count below zero reads as zero.
+    const lifetime = (...keys: string[]) => floorAtZero(getMetric(post.metrics || {}, ...keys));
+    // A post the brand or the client paid to promote (Sprout's is_boosted, Facebook and TikTok): its counts may hold the paid
+    // reach, so it is marked. Its figures stay Sprout's totals: organic impressions beside engagements that include the boost
+    // would overstate its engagement rate.
+    const boosted = post.is_boosted === true || post.is_boosted === "true";
+    const impressions = lifetime("lifetime.impressions", "impressions");
+    // Sprout's organic share of the post's impressions (Facebook gives it with the paid share; Instagram gives it equal to the total).
+    const organicRaw = (post.metrics || {})["lifetime.impressions_organic"];
+    const impressionsOrganic = organicRaw === undefined || organicRaw === null ? null : floorAtZero(Number(organicRaw) || 0);
+    const reactions = lifetime("lifetime.reactions", "reactions", "likes");
+    const comments = lifetime("lifetime.comments_count", "comments_count", "comments", "lifetime.comments");
+    const shares = lifetime("lifetime.shares_count", "shares_count", "shares", "lifetime.shares");
+    const linkClicks = lifetime("lifetime.post_link_clicks", "post_link_clicks", "link_clicks");
+    const videoViews = lifetime("lifetime.video_views", "video_views");
+    const engagements = lifetime("lifetime.engagements", "engagements");
+    const likes = lifetime("lifetime.likes", "likes");
+    const pid = String((post.dimensions || {}).customer_profile_id || post.customer_profile_id || "");
+    const networkFromPost = post.network_type || post.network || "";
+    const dn = networkFromPost ? displayNetwork(networkFromPost) : (profileIdToNetwork[pid] || "Unknown");
+    return {
+      permalink: post.perma_link || post.url || "",
+      url: post.perma_link || post.url || "",
+      text: post.text || post.caption || post.message || "",
+      content: post.text || post.caption || post.message || "",
+      network_type: dn.toUpperCase(),
+      platform: dn.toUpperCase(),
+      platform_display: dn,
+      post_type: post.post_type || "",
+      content_category: post.content_category || "",
+      impressions, ...(impressionsOrganic !== null ? { impressions_organic: impressionsOrganic } : {}), reactions, likes, comments, shares,
+      link_clicks: linkClicks, video_views: videoViews, engagements,
+      engagement: lifetime("lifetime.engagements") || (reactions + comments + shares + linkClicks),
+      metric_scope: "lifetime",
+      posted_at: post.created_time || "",
+      ...(boosted ? { boosted: true } : {}),
+    };
+  };
+
   const extractProfileMetrics = (metrics: Any, network: string | undefined) => {
     const reactions = getMetric(metrics, "reactions", "likes");
     const comments = getMetric(metrics, "comments_count", "comments");
@@ -472,10 +512,28 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
     for (const k of METRIC_KEYS) totals[k] = floorAtZero(totals[k]);
     return totals;
   };
-  const currentTotals = aggregateMetrics(currentMonthData);
-  const previousTotals = aggregateMetrics(previousMonthData);
+  // QA 10 Dec 2026 (BetterBee, November): the report is the organic report ("Paid ad campaigns are not
+  // included"), but the profiles endpoint's page totals carry the ads: 237,430 impressions where the posts had
+  // 1,079, Instagram "likes" of 221 where the posts had 37. The period's figures are therefore the posts
+  // published in it, at their lifetime figures, impressions at Sprout's organic share; they add up to Sprout's
+  // own organic figures. The page totals are kept apart (page_totals) and never shown as organic.
+  const currentMapped = postAnalyticsData.map(mapPost);
+  const previousMapped = prevPostAnalyticsData.map(mapPost);
+  const postFigures = (post: Any): Record<(typeof METRIC_KEYS)[number], number> => ({
+    impressions: post.impressions_organic ?? post.impressions,
+    reactions: post.reactions, link_clicks: post.link_clicks, video_views: post.video_views,
+    comments: post.comments, shares: post.shares, engagements: post.engagement,
+  });
+  const sumPosts = (posts: Any[]) => {
+    const totals = Object.fromEntries(METRIC_KEYS.map((key) => [key, 0])) as Record<string, number>;
+    for (const post of posts) { const f = postFigures(post); for (const k of METRIC_KEYS) totals[k] += f[k]; }
+    for (const k of METRIC_KEYS) totals[k] = floorAtZero(totals[k]);
+    return totals;
+  };
+  const currentTotals = sumPosts(currentMapped);
+  const previousTotals = sumPosts(previousMapped);
 
-  const buildPlatformMetrics = (profileRecords: Any[], postRecords: Any[]) => {
+  const buildPlatformMetrics = (postRecords: Any[]) => {
     const pm: Record<string, Any> = {};
     const ensure = (dn: string) => {
       if (!pm[dn]) pm[dn] = { impressions: 0, reactions: 0, link_clicks: 0, video_views: 0, comments: 0, shares: 0, engagements: 0, post_count: 0, profile_names: [], profile_ids: [] };
@@ -488,33 +546,42 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
       if (nm && !entry.profile_names.includes(nm)) entry.profile_names.push(nm);
       if (pid !== "" && pid !== undefined && pid !== null && !entry.profile_ids.includes(pid)) entry.profile_ids.push(pid);
     }
-    for (const item of profileRecords) {
-      const dn = networkOf(item) || null;
-      if (!dn) continue;
-      const entry = ensure(dn);
-      const m = extractProfileMetrics(item.metrics || item || {}, networkOf(item));
-      entry.impressions += m.impressions;
-      entry.reactions += m.reactions;
-      entry.link_clicks += m.link_clicks;
-      entry.video_views += m.video_views;
-      entry.engagements += m.engagements;
-      entry.post_count += getMetric(item.metrics, "posts_sent_count");
-      entry.comments += m.comments;
-      entry.shares += m.shares;
-    }
-    // A network seen only in the posts still gets its (empty) platform entry, as in n8n.
     for (const post of postRecords) {
-      const pid = String((post.dimensions || {}).customer_profile_id || post.customer_profile_id || "");
-      const netFromPost = post.network_type || post.network || "";
-      const dn = netFromPost ? displayNetwork(netFromPost) : (profileIdToNetwork[pid] || null);
-      if (!dn) continue;
-      ensure(dn);
+      const dn = post.platform_display || "Unknown";
+      const entry = ensure(dn);
+      const f = postFigures(post);
+      for (const k of METRIC_KEYS) entry[k] += f[k];
+      entry.post_count += 1;
     }
     for (const entry of Object.values(pm)) for (const k of [...METRIC_KEYS, "post_count"]) entry[k] = floorAtZero(entry[k]);
     return pm;
   };
-  const currentPlatform = buildPlatformMetrics(currentMonthData, postAnalyticsData);
-  const previousPlatform = buildPlatformMetrics(previousMonthData, prevPostAnalyticsData);
+  // Each network's followers (Sprout's lifetime_snapshot.followers_count): every profile's newest reading in the
+  // period, added up across the network's profiles; none when a profile of it has no reading (a total over fewer
+  // profiles would understate it), as competitive/ownedSource.ts newestFollowers reads them.
+  const followersByNetwork = (rows: Any[]): Record<string, number | null> => {
+    const newest = new Map<string, { date: string; followers: number }>();
+    for (const row of rows) {
+      const raw = (row.metrics || {})["lifetime_snapshot.followers_count"];
+      if (raw === undefined || raw === null || !Number.isFinite(Number(raw))) continue;
+      const id = String(row.dimensions?.customer_profile_id || "");
+      const field = Object.keys(row.dimensions || {}).find((key) => key.startsWith("reporting_period"));
+      const date = String(row.dimensions?.[field as string] || "");
+      const seen = newest.get(id);
+      if (!seen || date > seen.date) newest.set(id, { date, followers: Number(raw) });
+    }
+    const out: Record<string, number | null> = {};
+    for (const p of profileMetadata) {
+      const dn = displayNetwork(p.network || p.network_type || "");
+      const reading = newest.get(String(p.id || p.customer_profile_id || ""));
+      out[dn] = dn in out && out[dn] === null ? null : reading ? (out[dn] ?? 0) + reading.followers : null;
+    }
+    return out;
+  };
+  const currentFollowers = followersByNetwork(currentMonthData);
+  const previousFollowers = followersByNetwork(previousMonthData);
+  const currentPlatform = buildPlatformMetrics(currentMapped);
+  const previousPlatform = buildPlatformMetrics(previousMapped);
 
   const platformMetrics: Record<string, Any> = {};
   for (const dn of Object.keys(currentPlatform)) {
@@ -554,6 +621,7 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
       changes,
       post_count: cur.post_count || 0,
       previous_post_count: prev.post_count || 0,
+      followers: { current: currentFollowers[dn] ?? null, previous: previousFollowers[dn] ?? null },
       has_previous: Object.keys(prev).length > 0 && previousMonthData.length > 0,
     });
   }
@@ -572,43 +640,7 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
     monthComparison.summary.push(changeSummaryLine(metric, change));
   }
 
-  const mapPost = (post: Any) => {
-    // A post's lifetime figures are one reading each, not a sum of days: a count below zero reads as zero.
-    const lifetime = (...keys: string[]) => floorAtZero(getMetric(post.metrics || {}, ...keys));
-    // A post the brand or the client paid to promote (Sprout's is_boosted, Facebook and TikTok): its counts may hold the paid
-    // reach, so it is marked. Its figures stay Sprout's totals: organic impressions beside engagements that include the boost
-    // would overstate its engagement rate.
-    const boosted = post.is_boosted === true || post.is_boosted === "true";
-    const impressions = lifetime("lifetime.impressions", "impressions");
-    const reactions = lifetime("lifetime.reactions", "reactions", "likes");
-    const comments = lifetime("lifetime.comments_count", "comments_count", "comments", "lifetime.comments");
-    const shares = lifetime("lifetime.shares_count", "shares_count", "shares", "lifetime.shares");
-    const linkClicks = lifetime("lifetime.post_link_clicks", "post_link_clicks", "link_clicks");
-    const videoViews = lifetime("lifetime.video_views", "video_views");
-    const engagements = lifetime("lifetime.engagements", "engagements");
-    const likes = lifetime("lifetime.likes", "likes");
-    const pid = String((post.dimensions || {}).customer_profile_id || post.customer_profile_id || "");
-    const networkFromPost = post.network_type || post.network || "";
-    const dn = networkFromPost ? displayNetwork(networkFromPost) : (profileIdToNetwork[pid] || "Unknown");
-    return {
-      permalink: post.perma_link || post.url || "",
-      url: post.perma_link || post.url || "",
-      text: post.text || post.caption || post.message || "",
-      content: post.text || post.caption || post.message || "",
-      network_type: dn.toUpperCase(),
-      platform: dn.toUpperCase(),
-      platform_display: dn,
-      post_type: post.post_type || "",
-      content_category: post.content_category || "",
-      impressions, reactions, likes, comments, shares,
-      link_clicks: linkClicks, video_views: videoViews, engagements,
-      engagement: lifetime("lifetime.engagements") || (reactions + comments + shares + linkClicks),
-      metric_scope: "lifetime",
-      posted_at: post.created_time || "",
-      ...(boosted ? { boosted: true } : {}),
-    };
-  };
-  const allMappedPosts = postAnalyticsData.map(mapPost).filter((post) => post.url);
+  const allMappedPosts = currentMapped.filter((post) => post.url);
   const topPosts = [...allMappedPosts].sort((x, y) => y.engagement - x.engagement).slice(0, 10);
   const TOP_N_PER_PLATFORM = 5;
   const grouped: Record<string, Any[]> = {};
@@ -636,8 +668,10 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
     platform_metrics: platformMetrics,
     platform_breakdown: platformBreakdown,
     overall_totals: currentTotals,
-    metric_scope: "reporting_period",
+    metric_scope: "posts_published_organic",
     top_post_metric_scope: "lifetime",
+    // The page's own totals from the profiles endpoint, ads included: kept for reference, never shown as organic.
+    page_totals: { current: aggregateMetrics(currentMonthData), previous: aggregateMetrics(previousMonthData) },
     top_posts: topPosts,
     top_posts_by_platform: topPostsByPlatform,
     top_posts_by_platform_impressions: topPostsByPlatformImpressions,

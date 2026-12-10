@@ -937,6 +937,8 @@ function mergeSproutChunks(chunks: any[], window: DateRange) {
   return {
     client,
     ...(first ? { source: first.source, missing_measures: first.missing_measures ?? [] } : {}),
+    // Every window of a long span is counted the same way (sprout-analytics metric_scope).
+    ...(chunks.some((c) => c?.metric_scope) ? { metric_scope: chunks.find((c) => c?.metric_scope)!.metric_scope } : {}),
     range: { start: window.start, end: window.end, days: rangeDays(window) },
     previous_range: null,
     profiles,
@@ -1060,6 +1062,9 @@ function LiveSproutSection({
             ? <>{rangeLabel} · compared with the {data.previous_range.days} days before ({formatRange(data.previous_range)})</>
             : <>{rangeLabel}</>}
         </p>
+        {/* QA 10 Dec 2026 (BetterBee): Sprout's page totals carry ad activity; these are the organic figures of the
+            posts published in the window, as the monthly report counts them (sprout-analytics/sprout/organicPosts.ts). */}
+        {data.metric_scope === "posts_published_organic" && <p className="t-label">Organic: the posts published in this window, at their figures so far. Paid ad campaigns are not included.</p>}
         <StatGrid>
           <SummaryCard icon={<Eye className="h-3.5 w-3.5" />} label={metricLabel("impressions")} value={metric("impressions")} change={change("impressions")} sub={note("impressions")} />
           <SummaryCard icon={<Heart className="h-3.5 w-3.5" />} label={metricLabel("reactions")} value={metric("reactions")} change={change("reactions")} sub={note("reactions")} />

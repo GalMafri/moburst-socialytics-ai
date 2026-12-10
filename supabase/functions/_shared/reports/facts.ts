@@ -34,8 +34,11 @@ import { SPROUT_RATE_LABEL } from "./rateNames.ts";
 type Any = any;
 
 export type FactKind = "change" | "ranking" | "outlier" | "share";
-/** How a fact's numbers are written: a count, a percentage (a rate or a share), or posts a week. */
-export type FactUnit = "count" | "percent" | "per_week";
+/**
+ * How a fact's numbers are written: a count, a percentage (a rate or a share), posts a week, or a rate per
+ * 1,000 followers (a competitive report on the followers basis, written as rateFormat.ts writes it on the screens).
+ */
+export type FactUnit = "count" | "percent" | "per_week" | "per_thousand_followers";
 /** Where a fact's figures come from: the client's own connected profiles, the competitor tracking, or both. Never in its words. */
 export type FactSource = "sprout" | "rivaliq";
 
@@ -112,6 +115,7 @@ export function percentChange(current: number, previous: number): number | null 
 export function fmt(n: number, unit: FactUnit): string {
   if (unit === "percent") return `${Math.abs(n) < 10 ? round2(n) : round1(n)}%`;
   if (unit === "per_week") return `${round1(n)} a week`;
+  if (unit === "per_thousand_followers") return `${Math.abs(n) < 10 ? round1(n) : Math.round(n).toLocaleString("en-US")} per 1,000 followers`;
   return Math.round(n).toLocaleString("en-US");
 }
 const fmtPct = (n: number) => `${round1(Math.abs(n))}%`;
@@ -300,9 +304,11 @@ export function socialFacts(reportData: Any, opts: FactOptions = {}): Fact[] {
 
 // ── The competitive report ──────────────────────────────────────────────────
 
-const RANKED: Array<{ metric: string; field: (company: string, channel: string) => string; unit: FactUnit; channels: boolean }> = [
+// QA 10 Dec 2026 (BetterBee): the compared rate is ranked per platform only. Across "all" it set one company's
+// Instagram rate against another's LinkedIn rate, whose audiences are not comparable.
+const RANKED: Array<{ metric: string; field: (company: string, channel: string) => string; unit: FactUnit; channels: boolean; perPlatformOnly?: boolean }> = [
   { metric: "cadence", field: (c, ch) => `${c}|${ch}|cadence`, unit: "per_week", channels: true },
-  { metric: "compared_rate", field: (c, ch) => `${c}|${ch}|engagement_rate|current`, unit: "percent", channels: true },
+  { metric: "compared_rate", field: (c, ch) => `${c}|${ch}|engagement_rate|current`, unit: "percent", channels: true, perPlatformOnly: true },
   { metric: "engagements_per_post", field: (c, ch) => `${c}|${ch}|engagements_per_post`, unit: "count", channels: false },
   { metric: "impressions_per_post", field: (c, ch) => `${c}|${ch}|impressions_per_post`, unit: "count", channels: false },
   { metric: "share_of_voice", field: (c, ch) => `${c}|${ch}|share_of_voice`, unit: "percent", channels: false },
@@ -341,8 +347,12 @@ export function competitiveFacts(reportData: Any, opts: FactOptions = {}): Fact[
   const channels = [...new Set([...fig.keys()].filter((k) => k.startsWith(`${client}|`)).map((k) => k.split("|")[1]).filter((ch) => ch && ch !== "all"))].sort();
 
   // Rankings: the client's place on each comparison metric, overall and on each of its platforms.
+  // A followers-basis report's rate is engagements per post per follower, harvested per 1,000 (reportText.ts):
+  // written "per 1,000 followers", never as a percent (QA 10 Dec 2026: "47.8%").
+  const followersBasis = rd?.aggregates?.metric_basis === "followers";
   for (const r of RANKED) {
-    for (const ch of ["all", ...(r.channels ? channels : [])]) {
+    const unit: FactUnit = r.metric === "compared_rate" && followersBasis ? "per_thousand_followers" : r.unit;
+    for (const ch of [...(r.perPlatformOnly ? [] : ["all"]), ...(r.channels ? channels : [])]) {
       const values = companies.map((c) => ({ name: c.name, v: fig.get(r.field(c.name, ch)) })).filter((x): x is { name: string; v: number } => valid(x.v));
       const mine = values.find((x) => x.name === client);
       if (!mine || values.length < 2) continue;
@@ -353,13 +363,13 @@ export function competitiveFacts(reportData: Any, opts: FactOptions = {}): Fact[
       const where = ch === "all" ? "" : ` on ${platformName(ch)}`;
       const words = METRIC_WORDS[r.metric];
       drafts.push({
-        key: `ranking|${ch}|${r.metric}|${client}`, kind: "ranking", platform: ch, metric: r.metric, company: client, unit: r.unit, value: mine.v, rank, of: values.length,
+        key: `ranking|${ch}|${r.metric}|${client}`, kind: "ranking", platform: ch, metric: r.metric, company: client, unit: unit, value: mine.v, rank, of: values.length,
         leader: leader.name, leaderValue: leader.v, median: mid, score: 1 + Math.min(Math.abs(mine.v - mid) / Math.max(Math.abs(mid), 1e-9), 4),
         numbers: [mine.v, leader.v, mid, rank, values.length], sources: ["sprout", "rivaliq"],
         sentence: rank === 1
-          ? `${client} leads on ${words}${where} with ${fmt(mine.v, r.unit)}; the median is ${fmt(mid, r.unit)}.`
-          : `${client} ranks ${ordinal(rank)} of ${values.length} on ${words}${where} with ${fmt(mine.v, r.unit)}, against ${leader.name}'s ${fmt(leader.v, r.unit)}.`,
-        basis: `${cap(words)}${where}: ${client} ${fmt(mine.v, r.unit)}, ${leader.name} ${fmt(leader.v, r.unit)} (highest), median ${fmt(mid, r.unit)} across ${values.length} companies`,
+          ? `${client} leads on ${words}${where} with ${fmt(mine.v, unit)}; the median is ${fmt(mid, unit)}.`
+          : `${client} ranks ${ordinal(rank)} of ${values.length} on ${words}${where} with ${fmt(mine.v, unit)}, against ${leader.name}'s ${fmt(leader.v, unit)}.`,
+        basis: `${cap(words)}${where}: ${client} ${fmt(mine.v, unit)}, ${leader.name} ${fmt(leader.v, unit)} (highest), median ${fmt(mid, unit)} across ${values.length} companies`,
       });
     }
   }

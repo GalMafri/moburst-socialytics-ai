@@ -142,11 +142,13 @@ describe("competitiveFacts", () => {
     expect(competitiveFacts(competitive("b"))).toEqual(facts);
     // The figures the screens show (competitiveFigures "shown"): the facts carry exactly those.
     const shown = new Map(competitiveFigures(competitive(), "shown").map((f) => [f.key, f.value]));
-    const rateOf = (c: string) => shown.get(`${c}|all|engagement_rate|current`)!;
+    // QA 10 Dec 2026: the compared rate is ranked per platform only, never across "all".
+    const rateOf = (c: string) => shown.get(`${c}|instagram|engagement_rate|current`)!;
     expect(rateOf("Moburst")).toBeLessThan(rateOf("Other App"));
-    const rate = facts.find((f) => f.key === "ranking|all|compared_rate|Moburst")!;
+    expect(facts.find((f) => f.key === "ranking|all|compared_rate|Moburst")).toBeUndefined();
+    const rate = facts.find((f) => f.key === "ranking|instagram|compared_rate|Moburst")!;
     expect(rate).toMatchObject({ rank: 3, of: 3, leader: "Rival Co", value: rateOf("Moburst"), leaderValue: rateOf("Rival Co"), median: rateOf("Other App") });
-    expect(rate.sentence).toMatch(/^Moburst ranks 3rd of 3 on engagement rate compared on likes, comments and shares with [\d.]+%, against Rival Co's [\d.]+%\.$/);
+    expect(rate.sentence).toMatch(/^Moburst ranks 3rd of 3 on engagement rate compared on likes, comments and shares on Instagram with [\d.]+%, against Rival Co's [\d.]+%\.$/);
     expect(rate.basis).not.toMatch(/Sprout|Rival ?IQ/);
     expect(rate.sources).toEqual(["sprout", "rivaliq"]);
     expect(facts.find((f) => f.key === "ranking|all|followers|Moburst")).toMatchObject({ rank: 3, leader: "Rival Co", value: 14900, leaderValue: 680000, median: 32000 });
