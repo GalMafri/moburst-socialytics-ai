@@ -852,11 +852,16 @@ export const DECK_TREND_EDITS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^• Hashtags Searched: .*\n/gm, ""],
 ];
 
+// Half of an emoji (a lone UTF-16 surrogate) makes Gamma fail the whole deck (USIMS, 10 Dec 2026).
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const wellFormed = (t: string) => t.replace(LONE_SURROGATE, "");
+
+/** A caption cut at maxLen, as n8n cut it, but never inside an emoji: a half left at the cut is dropped. */
 function truncate(text: unknown, maxLen = 200): string {
   if (!text) return "";
-  const clean = String(text).replace(/\n/g, " ").replace(/\s+/g, " ").trim();
+  const clean = wellFormed(String(text)).replace(/\n/g, " ").replace(/\s+/g, " ").trim();
   if (clean.length <= maxLen) return clean;
-  return clean.substring(0, maxLen) + "...";
+  return wellFormed(clean.substring(0, maxLen)) + "...";
 }
 const n = (v: unknown) => Number(v || 0).toLocaleString("en-US");
 
@@ -1202,7 +1207,7 @@ END OF PRESENTATION
 `;
 
   return {
-    presentation_content: prompt,
+    presentation_content: wellFormed(prompt),
     client_name: clientName,
     report_date: now.toISOString().split("T")[0],
     total_recommendations: 0,

@@ -30,6 +30,16 @@ describe("a report's deck", () => {
     expect(deckPresentation(reportData(15), null, new Date("2026-12-10")).presentation_content).toContain("FACEBOOK: 15 posts");
   });
 
+  it("never cuts a caption inside an emoji: Gamma fails a prompt holding half a character (USIMS, 10 Dec 2026)", () => {
+    const rd = reportData(9);
+    // 249 letters, then an emoji whose two halves sit at positions 249 and 250 of a 250-character cut.
+    const text = "a".repeat(249) + "\u{1F30F} and more";
+    rd.sprout_performance.top_posts_by_platform = { Instagram: [{ text, impressions: 10, permalink: "https://instagram.com/p/x" }] };
+    const prompt = String(deckPresentation(rd, null, new Date("2026-12-10")).presentation_content);
+    expect(prompt).toContain("a".repeat(249));
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(prompt)).toBe(false);
+  });
+
   it("has a fingerprint that changes with what it says, never with the day it is made", async () => {
     expect(await deckSource(reportData(9), null)).toBe(await deckSource(reportData(9), null));
     expect(await deckSource(reportData(9), null)).not.toBe(await deckSource(reportData(15), null));
