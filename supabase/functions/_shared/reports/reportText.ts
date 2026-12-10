@@ -262,6 +262,14 @@ const matches = (claim: { value: number; tolerance: number }, f: Figure) => Math
 /** "48 per 1,000" (followers, views, or the unit left unsaid): a followers-basis rate. */
 const PER_THOUSAND_UNIT = /^\s?(?:engagements?\s+)?(?:a\s+post\s+|per\s+post\s+)?per\s+1,?000\b(?!\s+impressions)/i;
 
+/** A move written as a percent ("rose 8.8%", "down 12%", "by 5%"): a change, never a rate. */
+const CHANGE_BEFORE = /\b(?:rose|rising|fell|falling|grew|growing|dropped|dropping|declined|increased|decreased|climbed|jumped|slipped|slid|gained|lost|up|down|by|plus|minus)\s+(?:only\s+|just\s+|about\s+|nearly\s+|almost\s+)?$/i;
+/** A percent is a rate only where the sentence calls it one, close by, and it is not a change. */
+function percentIsRate(text: string, start: number, end: number): boolean {
+  if (CHANGE_BEFORE.test(text.slice(Math.max(0, start - 30), start))) return false;
+  return /\brates?\b/i.test(text.slice(Math.max(0, start - 50), Math.min(text.length, end + 30)));
+}
+
 export type MixedRates = { texts: [string, string]; a: Figure; b: Figure };
 export const describeMixed = (m: MixedRates) => `${m.a.company} on ${platformName(m.a.network!)} against ${m.b.company} on ${platformName(m.b.network!)}`;
 
@@ -277,7 +285,7 @@ export function mixedNetworks(text: string, figures: Figure[]): MixedRates | nul
   for (const n of numbersIn(text)) {
     if (n.value === 1000 && /\bper\s+$/i.test(text.slice(Math.max(0, n.start - 10), n.start))) continue;
     const perThousand = PER_THOUSAND_UNIT.test(text.slice(n.end, n.end + 60));
-    if (!perThousand && !n.percent) continue;
+    if (!perThousand && !(n.percent && percentIsRate(text, n.start, n.end))) continue;
     const kind: FigureKind = perThousand ? "per_thousand" : "percent";
     const hits = figures.filter((f) => f.kind === kind && f.company && f.network && f.network !== "all" && matches(n, f));
     if (hits.length) claims.push({ text: n.text, hits });
@@ -459,7 +467,7 @@ export const CORRECTION_SYSTEM = [
 ].join("\n");
 
 /** The one message the model gets for a report. */
-export function correctionPrompt(context: { client: string; kind: ReportKind; period?: string | null }, stale: StaleSentence[], shown: Figure[]): string {
+export function correctionPrompt(context: { client: string; kind: ReportKind; period?: string | null; refused?: string | null }, stale: StaleSentence[], shown: Figure[]): string {
   const lines = [
     `Report: ${context.kind === "competitive" ? "competitive analysis" : "monthly social report"} for ${context.client}${context.period ? `, ${context.period}` : ""}.`,
     `Comparisons with competitors count the same actions for every company: likes, comments and shares (not on Instagram or YouTube), divided by impressions, with views on TikTok and YouTube. That is the engagement rate compared on likes, comments and shares. The client's comparison figures come from its Sprout posts with ads left out; competitors' from their public posts. The client's own monthly figures are the organic figures of the posts it published in the period, ads left out, and the ${SPROUT_RATE_LABEL.toLowerCase()} is Sprout's engagements over Sprout's impressions.`,
@@ -473,11 +481,13 @@ export function correctionPrompt(context: { client: string; kind: ReportKind; pe
     lines.push(`${s.id} (${s.field}): ${s.sentence}`);
     for (const n of s.numbers) {
       const was = [...new Set((n.was.length ? n.was : n.now).map((f) => f.label))].slice(0, 3).join("; ");
-      const now = n.now.length ? [...new Set(n.now.map((f) => `${f.label} ${display(f)}`))].slice(0, 3).join("; ") : "no figure for this now";
+      const now = n.now.length ? [...new Set(n.now.map((f) => `${f.label} ${display(f)}`))].slice(0, 3).join("; ") : "no figure for this now: drop the clause that quotes it";
       lines.push(`  "${n.text}" was ${was}. Now: ${now}.`);
     }
     if (s.mixes) lines.push(`  It sets ${s.mixes}: rates on different networks cannot be compared. Drop that comparison and keep the rest of the sentence.`);
   }
+  // A retry says why the last answer was refused (checkCorrection), so the same answer is not given again.
+  if (context.refused) lines.push("", `Your last answer was refused: ${context.refused} Answer again without that.`);
   return lines.join("\n");
 }
 
