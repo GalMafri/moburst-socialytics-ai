@@ -6694,6 +6694,11 @@ export type Database = {
         Args: { p_holder: string; p_name: string }
         Returns: undefined
       }
+      report_deck_queue: { Args: { p_report: string }; Returns: undefined }
+      report_deck_write: {
+        Args: { p_gamma_url?: string; p_patch: Json; p_report: string }
+        Returns: undefined
+      }
       report_insights_live_from: {
         Args: Record<PropertyKey, never>
         Returns: string
