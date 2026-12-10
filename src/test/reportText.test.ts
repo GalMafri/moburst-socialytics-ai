@@ -5,7 +5,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
-  applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
+  mixedNetworks, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
 } from "../../supabase/functions/_shared/reports/reportText";
 import { reportTextCheck, runReportText } from "../../supabase/functions/run-scheduled-jobs/reports/correctText";
 import { floorStoredFigures } from "../../supabase/functions/run-scheduled-jobs/reports/repairStored";
@@ -366,5 +366,24 @@ describe("two companies' rates from different networks set side by side", () => 
     expect(checkCorrection(s, new Map([["s1", across]]), [...socialFigures(rd), ...shown])).toMatch(/different networks/);
     const kept = new Map([["s1", "The 48 per 1,000 engagement rate is BetterBee's Instagram rate, so comment-driving formats stay."]]);
     expect(checkCorrection(s, kept, [...socialFigures(rd), ...shown])).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November): the rewrite was refused for setting "reyeslaw.com on TikTok against Bader
+// Law on LinkedIn", though the sentence quoted only changes ("Impressions rose 8.8% ... link clicks rose 31.1%")
+// that happened to equal those two rates. A percent is a rate only where the sentence calls it one.
+describe("a percent change that happens to equal two companies' rates", () => {
+  const competitive = { aggregates: { companies: [
+    { name: "Bader Law", post_count: 11, by_channel: { linkedin: { post_count: 11, engagement_rate_avg: 0.311 } } },
+    { name: "reyeslaw.com", post_count: 5, by_channel: { tiktok: { post_count: 5, engagement_rate_avg: 0.088 } } },
+  ] } };
+  const figures = competitiveFigures(competitive, "stored", "competitive|");
+
+  it("is not a comparison of rates", () => {
+    expect(mixedNetworks("Reach keeps growing: Impressions rose 8.8% to 1.11 million, and link clicks rose 31.1%.", figures)).toBeNull();
+  });
+
+  it("while the same numbers called rates still are", () => {
+    expect(mixedNetworks("Bader Law's 31.1% engagement rate is well above reyeslaw.com's 8.8% rate.", figures)).not.toBeNull();
   });
 });

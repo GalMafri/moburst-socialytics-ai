@@ -43,6 +43,7 @@
 import { changeSummaryLine, metricChange, metricsSummaryChanges, SUMMARY_CHANGE_METRICS } from "../../_shared/pipelines/social/nodes.ts";
 import { SHOWN_TEXT_FIELDS } from "../../_shared/pipelines/social/analysis.ts";
 import { americanSpelling, britishSpelling, exemptPattern, socialFigures, staleReportText } from "../../_shared/reports/reportText.ts";
+import { competitiveBeside } from "./correctText.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -317,7 +318,11 @@ async function repairOne(db: Db, row: Any, o: { apply: boolean; reword: boolean;
     const written = original?.sprout_performance !== undefined || original?.metrics_summary !== undefined
       ? { ...rd, ...(original.sprout_performance !== undefined ? { sprout_performance: original.sprout_performance } : {}), ...(original.metrics_summary !== undefined ? { metrics_summary: original.metrics_summary } : {}) }
       : rd;
-    if (floored.changes.length || written !== rd) entry.stale_sentences = staleReportText("social", next, socialFigures(written), socialFigures(next)).map((s) => s.sentence);
+    if (floored.changes.length || written !== rd) {
+      // As the rewording job reads it (correctText.ts): with the competitive report shown beside the monthly figures.
+      const beside = row.client_id ? await competitiveBeside(db, String(row.client_id), String(row.created_at)) : { stored: [], shown: [] };
+      entry.stale_sentences = staleReportText("social", next, [...socialFigures(written), ...beside.stored], [...socialFigures(next), ...beside.shown]).map((s) => s.sentence);
+    }
     const spelled = spellingFixes(next, client);
     next = spelled.report_data;
     entry.spelling = spelled.changes;

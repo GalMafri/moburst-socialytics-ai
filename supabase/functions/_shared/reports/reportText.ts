@@ -262,6 +262,14 @@ const matches = (claim: { value: number; tolerance: number }, f: Figure) => Math
 /** "48 per 1,000" (followers, views, or the unit left unsaid): a followers-basis rate. */
 const PER_THOUSAND_UNIT = /^\s?(?:engagements?\s+)?(?:a\s+post\s+|per\s+post\s+)?per\s+1,?000\b(?!\s+impressions)/i;
 
+/** A move written as a percent ("rose 8.8%", "down 12%", "by 5%"): a change, never a rate. */
+const CHANGE_BEFORE = /\b(?:rose|rising|fell|falling|grew|growing|dropped|dropping|declined|increased|decreased|climbed|jumped|slipped|slid|gained|lost|up|down|by|plus|minus)\s+(?:only\s+|just\s+|about\s+|nearly\s+|almost\s+)?$/i;
+/** A percent is a rate only where the sentence calls it one, close by, and it is not a change. */
+function percentIsRate(text: string, start: number, end: number): boolean {
+  if (CHANGE_BEFORE.test(text.slice(Math.max(0, start - 30), start))) return false;
+  return /\brates?\b/i.test(text.slice(Math.max(0, start - 50), Math.min(text.length, end + 30)));
+}
+
 export type MixedRates = { texts: [string, string]; a: Figure; b: Figure };
 export const describeMixed = (m: MixedRates) => `${m.a.company} on ${platformName(m.a.network!)} against ${m.b.company} on ${platformName(m.b.network!)}`;
 
@@ -277,7 +285,7 @@ export function mixedNetworks(text: string, figures: Figure[]): MixedRates | nul
   for (const n of numbersIn(text)) {
     if (n.value === 1000 && /\bper\s+$/i.test(text.slice(Math.max(0, n.start - 10), n.start))) continue;
     const perThousand = PER_THOUSAND_UNIT.test(text.slice(n.end, n.end + 60));
-    if (!perThousand && !n.percent) continue;
+    if (!perThousand && !(n.percent && percentIsRate(text, n.start, n.end))) continue;
     const kind: FigureKind = perThousand ? "per_thousand" : "percent";
     const hits = figures.filter((f) => f.kind === kind && f.company && f.network && f.network !== "all" && matches(n, f));
     if (hits.length) claims.push({ text: n.text, hits });

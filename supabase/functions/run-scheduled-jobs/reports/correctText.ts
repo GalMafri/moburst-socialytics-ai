@@ -111,7 +111,7 @@ function socialAsWritten(reportData: Any, audit: Any): Any {
  * payload (payloads.ts) and the report page take it; a held one is never
  * shown, so its figures are not the ones the monthly text is checked against.
  */
-async function competitiveBeside(db: Db, clientId: string, before: string): Promise<{ stored: Figure[]; shown: Figure[] }> {
+export async function competitiveBeside(db: Db, clientId: string, before: string): Promise<{ stored: Figure[]; shown: Figure[] }> {
   const rows = await read<Any[]>(db.from("competitive_reports").select("report_data, correction_audit").eq("client_id", clientId)
     .eq("status", "complete").lte("created_at", before).order("created_at", { ascending: false }).limit(12), "the competitive report");
   const row = (rows ?? []).find((r) => r?.report_data && competitiveReportQuality(r.report_data).ready);
