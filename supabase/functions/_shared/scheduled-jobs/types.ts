@@ -1,6 +1,6 @@
 // Shapes shared by the scheduled-jobs worker, its store and its tests.
 
-export type JobKind = "feed_refresh" | "dispatch" | "week_plan" | "week_revise" | "voice_profile" | "lifecycle" | "lifecycle_step" | "report_text" | "trend_refresh" | "sprout_onboarding" | "notes_read"
+export type JobKind = "feed_refresh" | "dispatch" | "week_plan" | "week_revise" | "voice_profile" | "lifecycle" | "lifecycle_step" | "report_text" | "report_deck" | "trend_refresh" | "sprout_onboarding" | "notes_read"
   | "moments_list" | "week_moments" | "moment_feedback" | "strategy_deck" | "platform_sizes" | "social_read"
   | "tl_read" | "tl_learn" | "tl_proof" | "tl_plan" | "tl_draft" | "tl_image" | "tl_pref";
 export type JobStatus = "queued" | "running" | "waiting" | "blocked" | "done" | "skipped" | "failed";
