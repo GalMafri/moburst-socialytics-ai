@@ -99,8 +99,16 @@ describe("recountOrganicReports", () => {
     await expect(recountOrganicReports(d.db, { reword: true, reader })).rejects.toThrow(/apply/);
   });
 
+  // BetterBee, 10 Dec 2026: reports recounted that morning counted Sprout's ad creatives as posts (Facebook 15, Sprout 9).
+  // A report counted under an older rule is counted again; one counted under today's is left.
+  it("counts again a report counted organic under an older rule", async () => {
+    const older = row({ id: "r6", report_data: { ...stored(), sprout_performance: { ...stored().sprout_performance, metric_scope: "posts_published_organic" } } });
+    const res = await recountOrganicReports(fakeDb([older]).db, { reader, now });
+    expect(res.reports.map((r) => [r.report_id, r.status])).toEqual([["r6", "would recount"]]);
+  });
+
   it("leaves a report that already counts organic figures, and lists one Sprout cannot read with its error", async () => {
-    const organic = row({ id: "r2", report_data: { ...stored(), sprout_performance: { ...stored().sprout_performance, metric_scope: "posts_published_organic" } } });
+    const organic = row({ id: "r2", report_data: { ...stored(), sprout_performance: { ...stored().sprout_performance, metric_scope: "posts_published_organic", count_rule: "sprout_ads_excluded" } } });
     const noPages = row({ id: "r3", created_at: "2026-12-08T00:00:00Z", report_data: { ...stored(), sprout_performance: { ...stored().sprout_performance, profiles: [] } } });
     const d = fakeDb([organic, noPages]);
     const res = await recountOrganicReports(d.db, { apply: true, reader, now });

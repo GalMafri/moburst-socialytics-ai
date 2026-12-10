@@ -36,7 +36,7 @@
 import { REPORT_TREND_THEMES, strongestThemes, themeKey, trendsForModel, type IndustryTrends, type ReportTrendPost, type ReportTrendTheme } from "./storedTrends.ts";
 import { isWholeMonth, periodWords } from "../../reports/facts.ts";
 import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING, DECK_INCOMPLETE_WARNING, DECK_TIMED_OUT_WARNING } from "../../reports/shownWarnings.ts";
-import { publishedPosts } from "../../sprout/postTypes.ts";
+import { POST_COUNT_RULE, publishedPosts } from "../../sprout/postTypes.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -671,6 +671,7 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
     platform_breakdown: platformBreakdown,
     overall_totals: currentTotals,
     metric_scope: "posts_published_organic",
+    count_rule: POST_COUNT_RULE,
     top_post_metric_scope: "lifetime",
     // The page's own totals from the profiles endpoint, ads included: kept for reference, never shown as organic.
     page_totals: { current: aggregateMetrics(currentMonthData), previous: aggregateMetrics(previousMonthData) },
@@ -1271,6 +1272,20 @@ function pillarAlignmentOf(p: Any): { well_represented: string[]; underrepresent
   return { ...obj, well_represented: list(obj.well_represented), underrepresented: list(obj.underrepresented), recommendations: list(obj.recommendations) };
 }
 
+/** A finished Gamma generation's deck link, or null while it is not finished or has no https link. */
+export function gammaDeckUrl(result: Any): string | null {
+  const gammaResult = result || {};
+  const candidateUrl = gammaResult.gammaUrl || gammaResult.url || gammaResult.shareUrl || gammaResult.shareLink || gammaResult.share_url || gammaResult.share_link
+    || gammaResult.exportUrl || gammaResult.export_url || gammaResult.viewUrl || gammaResult.view_url
+    || gammaResult.data?.gammaUrl || gammaResult.data?.url || gammaResult.data?.shareUrl || gammaResult.data?.shareLink
+    || gammaResult.result?.url || gammaResult.result?.shareUrl || gammaResult.link || gammaResult.generatedContentUrl
+    || gammaResult.data?.link || gammaResult.data?.generatedContentUrl || gammaResult.generation?.url || gammaResult.generation?.shareUrl
+    || gammaResult.generation?.link || gammaResult.output?.url || gammaResult.output?.shareUrl || null;
+  const gammaState = String(gammaResult.status || gammaResult.data?.status || "").toLowerCase();
+  const validUrl = typeof candidateUrl === "string" && /^https:\/\/[^\s]+$/i.test(candidateUrl);
+  return gammaState === "completed" && validUrl ? candidateUrl : null;
+}
+
 export function generateRunSummary(a: SummaryInput): Any {
   const gammaResult = a.gamma || {};
   const presentationData = a.presentation || {};
@@ -1291,16 +1306,8 @@ export function generateRunSummary(a: SummaryInput): Any {
   const startTime = a.startedAt.toISOString();
   const durationMins = Math.round((a.now.getTime() - a.startedAt.getTime()) / 60000);
 
-  const candidateUrl = gammaResult.gammaUrl || gammaResult.url || gammaResult.shareUrl || gammaResult.shareLink || gammaResult.share_url || gammaResult.share_link
-    || gammaResult.exportUrl || gammaResult.export_url || gammaResult.viewUrl || gammaResult.view_url
-    || gammaResult.data?.gammaUrl || gammaResult.data?.url || gammaResult.data?.shareUrl || gammaResult.data?.shareLink
-    || gammaResult.result?.url || gammaResult.result?.shareUrl || gammaResult.link || gammaResult.generatedContentUrl
-    || gammaResult.data?.link || gammaResult.data?.generatedContentUrl || gammaResult.generation?.url || gammaResult.generation?.shareUrl
-    || gammaResult.generation?.link || gammaResult.output?.url || gammaResult.output?.shareUrl || null;
-  const gammaState = String(gammaResult.status || gammaResult.data?.status || "").toLowerCase();
-  const validUrl = typeof candidateUrl === "string" && /^https:\/\/[^\s]+$/i.test(candidateUrl);
-  const gammaSuccess = gammaState === "completed" && validUrl;
-  const presentationUrl = gammaSuccess ? candidateUrl : null;
+  const presentationUrl = gammaDeckUrl(gammaResult);
+  const gammaSuccess = presentationUrl !== null;
   const isSuccess = !!aiAnalysis && typeof aiAnalysis === "object" && !aiAnalysis.error && ["content_calendar", "sprout_performance_analysis", "executive_summary"].some((key) => aiAnalysis[key] != null);
 
   const warnings: string[] = [];
@@ -1348,6 +1355,7 @@ export function generateRunSummary(a: SummaryInput): Any {
       // What the figures count (aggregateSprout): a report since 10 Dec 2026 counts the organic figures of the posts
       // published in the period; the page totals, ads included, are kept apart and never shown as organic.
       metric_scope: sproutData.metric_scope || "reporting_period",
+      ...(sproutData.count_rule ? { count_rule: sproutData.count_rule } : {}),
       ...(sproutData.page_totals ? { page_totals: sproutData.page_totals } : {}),
       top_post_metric_scope: "lifetime",
       collected_at: endTime,
@@ -1380,6 +1388,8 @@ export function generateRunSummary(a: SummaryInput): Any {
     report_sections: presentationData.sections || presentationData.report_sections || [],
     gamma_url: presentationUrl,
     gamma_status: gammaSuccess ? "success" : gammaResult._gamma_timeout ? "timed_out" : "failed",
+    // The fingerprint of what the deck says (reports/deck.ts deckSource): the report_deck job makes the deck again only when it changed.
+    ...(gammaSuccess && typeof presentationData.deck_source === "string" ? { deck_source: presentationData.deck_source } : {}),
     warnings,
     data_counts: {
       total_recommendations: calendar.reduce((sum, day) => sum + (day.posts || []).length, 0) || presentationData.total_recommendations || 0,

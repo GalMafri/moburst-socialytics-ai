@@ -50,7 +50,7 @@ const PERIOD_FIGURE = /^[^|]+\|(current|previous)\||_change(_count)?$/;
 const PERIOD_NUMBER = /^(metrics_summary\.[a-z_]+_change|sprout_performance\.(overall_totals|month_comparison|platform_breakdown|platform_metrics)\.)/;
 // The period's summary lines quote its figures, and the scope names what they count.
 const PERIOD_TEXT = /^sprout_performance\.(month_comparison\.summary\.\d+|metric_scope)$/;
-const ORGANIC_ADDED = /^sprout_performance\.(page_totals|metric_scope)\b|^sprout_performance\.platform_breakdown\..*\.followers\b|\.impressions_organic$/;
+const ORGANIC_ADDED = /^sprout_performance\.(page_totals|metric_scope|count_rule)\b|^sprout_performance\.platform_breakdown\..*\.followers\b|\.impressions_organic$/;
 function onlyPeriodFiguresDiffer(c: Any, real: Any, made: Any) {
   expect(c.figures.differences.length).toBeGreaterThan(0);
   expect(c.figures.differences.filter((d: Any) => !PERIOD_FIGURE.test(d.key))).toEqual([]);
@@ -269,7 +269,7 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     expect(c.comparison.typeMismatches.filter((d: Any) => !PERIOD_NUMBER.test(d.path))).toEqual([]);
     expect(c.comparison).toMatchObject({ otherDifferences: [], onlyReal: [] });
     expect(c.comparison.onlyShadow.length).toBeGreaterThan(0);
-    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$/.test(k) || ORGANIC_ADDED.test(k))).toBe(true);
+    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$|^deck_source$/.test(k) || ORGANIC_ADDED.test(k))).toBe(true);
     // The providers were asked what n8n asked them.
     expect(calls.sprout).toEqual(["current", "posts", "previous", "previous_posts"]);
     expect(calls.gamma.filter((c) => c.startsWith("create"))).toHaveLength(1);
@@ -327,7 +327,8 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     const pipeline = socialPipeline(deps({ calls }));
     const saved = new Map<string, unknown>([
       ["normalized", MOBURST.normalized], [KEPT.analysis, MOBURST.ai.output],
-      // The try before put this, then was cut off before Gamma's answer came back.
+      // The try before put these (the deck's prompt is kept before the request), then was cut off before Gamma's answer came back.
+      ["presentation", { presentation_content: "The deck.", deck_source: "f" }],
       ["gamma.posting", { at: "2026-10-16T21:01:00.000Z" }],
     ]);
     const ctx: Any = {

@@ -27,12 +27,13 @@ import { readSprout, SPROUT_READS, sproutReader, sproutRequests, type SproutRead
 import { defaultSproutCustomerId } from "../../_shared/sprout/customer.ts";
 import { socialFigures, staleReportText } from "../../_shared/reports/reportText.ts";
 import { diff, queueReword, type Change } from "./repairStored.ts";
+import { POST_COUNT_RULE } from "../../_shared/sprout/postTypes.ts";
 
 type Any = any;
 type Db = any;
 
 /** What the recount writes: the period's figures, as aggregateSprout counts them now. */
-const RECOUNTED = ["overall_totals", "month_comparison", "platform_breakdown", "platform_metrics", "metric_scope", "page_totals"] as const;
+const RECOUNTED = ["overall_totals", "month_comparison", "platform_breakdown", "platform_metrics", "metric_scope", "count_rule", "page_totals"] as const;
 export const ORGANIC_SCOPE = "posts_published_organic";
 const COMPLETE = ["complete", "completed"];
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
@@ -152,7 +153,8 @@ export async function recountOrganicReports(db: Db, opts: { fill?: "top_posts_by
 
 async function recountOne(db: Db, row: Any, rd: Any, o: { apply: boolean; reword: boolean; now: () => Date; reader: SproutReader }): Promise<RecountEntry> {
   const entry: RecountEntry = { report_id: row.id, client: typeof row.clients?.name === "string" ? row.clients.name : null, created_at: String(row.created_at), status: "would recount", stale_sentences: [] };
-  if (rd.sprout_performance.metric_scope === ORGANIC_SCOPE) return { ...entry, status: "already organic" };
+  // Organic and counted under today's rule (ad creatives are not posts, 10 Dec 2026): nothing to recount.
+  if (rd.sprout_performance.metric_scope === ORGANIC_SCOPE && rd.sprout_performance.count_rule === POST_COUNT_RULE) return { ...entry, status: "already organic" };
   try {
     const { report_data: next, changes } = await recountReport(rd, o.reader);
     entry.totals = { before: rd.sprout_performance.overall_totals ?? null, after: next.sprout_performance.overall_totals ?? null };

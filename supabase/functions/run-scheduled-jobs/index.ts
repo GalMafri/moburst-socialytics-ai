@@ -145,6 +145,10 @@ import { runReportText, sonnetCompletion } from "./reports/correctText.ts";
 import { runReportInsights } from "../_shared/reports/insights.ts";
 import { repairStoredReports } from "./reports/repairStored.ts";
 import { recountOrganicReports } from "./reports/recountOrganic.ts";
+import { deckStore, queueReportDeck, runReportDeck, staleReportDecks } from "./reports/rebuildDeck.ts";
+import { readShownInsights } from "../_shared/reports/shownFields.ts";
+import { gammaClient } from "../_shared/pipelines/social/providers.ts";
+import { SOCIAL_REPORT_FEATURES } from "../_shared/pipelines/reportFeatures.ts";
 import { anthropicMessages } from "../_shared/anthropic.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
@@ -166,6 +170,7 @@ const corsHeaders = {
 const JOB_LABELS: Partial<Record<ScheduledJob["kind"], string>> = {
   report_text: "report figures and text",
   report_insights: "report insights",
+  report_deck: "report deck",
   feed_refresh: "feed refresh",
   week_plan: "week plan",
   week_revise: "week revision",
@@ -266,6 +271,17 @@ Deno.serve(async (req) => {
               if (!(await hasKey("anthropic"))) throw new Error("ANTHROPIC_API_KEY is not configured.");
               return anthropicMessages({ cost: jobCost(job, "report.insights"), body });
             },
+          }).then(async (outcome) => {
+            // The last step of a monthly report's corrections: its deck follows what it now shows (reports/rebuildDeck.ts).
+            if (outcome.status !== "queued" && job.payload?.table === "reports" && job.payload?.report_id) await queueReportDeck(db, String(job.payload.report_id));
+            return outcome;
+          });
+          // One monthly report's deck made again when what it shows changed (run-scheduled-jobs/reports/rebuildDeck.ts).
+          case "report_deck": return runReportDeck(job, {
+            now: () => new Date(),
+            ...deckStore(db),
+            readInsights: (id) => readShownInsights(db, "reports", id),
+            gamma: gammaClient({ cost: jobCost(job, SOCIAL_REPORT_FEATURES.deck) }),
           });
           case "dispatch": return runDispatch(job, dispatchDeps(job, false));
           case "feed_refresh": return runFeedJob(job, { now: () => new Date(), refreshFeed });
@@ -436,6 +452,19 @@ Deno.serve(async (req) => {
       try {
         const fill = body.fill === "top_posts_by_impressions" ? "top_posts_by_impressions" as const : undefined;
         return json(await recountOrganicReports(db, { fill, apply: body.apply === true, reword: body.reword === true, reportIds, after, limit }));
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 422);
+      }
+    }
+
+    // POST {"mode":"rebuild_report_decks"[,"apply":true][,"report_ids":["<id>"]][,"limit":500]}: the finished monthly
+    // reports whose deck no longer says what the report shows (QA 10 Dec 2026). Without "apply" nothing is queued;
+    // with it a report_deck job (one Gamma generation) is queued for each (run-scheduled-jobs/reports/rebuildDeck.ts).
+    if (mode === "rebuild_report_decks") {
+      const reportIds = Array.isArray(body.report_ids) ? body.report_ids.map(String) : undefined;
+      const limit = typeof body.limit === "number" && body.limit > 0 ? body.limit : undefined;
+      try {
+        return json(await staleReportDecks(db, { apply: body.apply === true, reportIds, limit, readInsights: (id) => readShownInsights(db, "reports", id) }));
       } catch (e) {
         return json({ error: e instanceof Error ? e.message : String(e) }, 422);
       }
