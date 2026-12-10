@@ -86,7 +86,7 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
   // screen shows, so a sentence quoting it is found and reworded to the rate per 1,000 followers.
   const clients = new Set(companies.filter((c) => c?.is_client).map((c) => String(c?.name || "")));
   const rate = (key: string, label: string, value: unknown, about: About) => {
-    const who = { ...about, client: clients.has(about.company) };
+    const who = { ...about, client: clients.has(about.company ?? "") };
     h.add(key, label, RK, value, RS, who);
     if (followers && mode === "stored") h.add(key, label, "percent", value, RATE, who);
   };
@@ -480,18 +480,26 @@ const display = (f: Figure) => {
 };
 
 /** The figures the report shows that a correction may use: those of the flagged numbers, then the period figures. */
-function figureList(stale: StaleSentence[], shown: Figure[]): string[] {
+const listLine = (f: Figure) => `${f.label}: ${display(f)}`;
+
+/**
+ * The figures a correction may use, each with the id the model names it by
+ * ("f3"): those of the flagged numbers first, then the period figures. The
+ * same list is built for the prompt and for the check of the answer.
+ */
+export function figureIds(stale: StaleSentence[], shown: Figure[]): Array<{ id: string; figure: Figure }> {
   const seen = new Set<string>();
-  const lines: string[] = [];
+  const out: Array<{ id: string; figure: Figure }> = [];
   const add = (f: Figure) => {
-    const line = `${f.label}: ${display(f)}`;
-    if (!seen.has(line)) { seen.add(line); lines.push(line); }
+    const line = listLine(f);
+    if (!seen.has(line)) { seen.add(line); out.push({ id: `f${out.length + 1}`, figure: f }); }
   };
-  for (const s of stale) for (const n of s.numbers) n.now.forEach(add);
+  for (const s of stale) for (const n of s.numbers ?? []) n.now.forEach(add);
+  // A change is listed when a flagged number is one (above); otherwise the period's levels.
   const period = shown.filter((f) => !f.key.includes("|post:") && !f.key.includes("previous") && !f.key.endsWith("_change"));
   period.filter((f) => f.key.includes("|all|") || f.key.startsWith("all|") || f.key.startsWith("dimension|")).forEach(add);
   period.forEach(add);
-  return lines.slice(0, 140);
+  return out.slice(0, 140);
 }
 
 export const CORRECTION_SYSTEM = [
@@ -504,17 +512,20 @@ export const CORRECTION_SYSTEM = [
   "If a claim no longer holds and the list has no figure for it, drop just that clause and keep the rest of the sentence.",
   "Compare rates only on the same network: where a sentence sets one company's figure on one network against another's on a different network, drop that comparison.",
   "Write numbers the way the sentence already does (1.08%, 12.6 a week, 683K). American English. Never add an em dash or an en dash.",
-  'Return only JSON: {"sentences":[{"id":"s1","text":"..."}]} with one entry for every sentence id you were given.',
+  'Return only JSON: {"sentences":[{"id":"s1","text":"...","figures":[{"number":"12.9%","figure":"f3"}]}]} with one entry for every sentence id you were given.',
+  'In "figures", name every number you write that quotes a figure, with the id of that figure in the list. A number you keep exactly as the sentence wrote it, and that was not flagged, needs no id.',
 ].join("\n");
 
 /** The one message the model gets for a report. */
 export function correctionPrompt(context: { client: string; kind: ReportKind; period?: string | null; refused?: string | null }, stale: StaleSentence[], shown: Figure[]): string {
+  const ids = figureIds(stale, shown);
+  const idOf = (f: Figure) => ids.find((x) => listLine(x.figure) === listLine(f))?.id;
   const lines = [
     `Report: ${context.kind === "competitive" ? "competitive analysis" : "monthly social report"} for ${context.client}${context.period ? `, ${context.period}` : ""}.`,
     `Comparisons with competitors count the same actions for every company: likes, comments and shares (not on Instagram or YouTube), divided by impressions, with views on TikTok and YouTube. That is the engagement rate compared on likes, comments and shares. The client's comparison figures come from its Sprout posts with ads left out; competitors' from their public posts. The client's own monthly figures are the organic figures of the posts it published in the period, ads left out, and the ${SPROUT_RATE_LABEL.toLowerCase()} is Sprout's engagements over Sprout's impressions.`,
     "",
     "Figures the report shows now:",
-    ...figureList(stale, shown).map((l) => `- ${l}`),
+    ...ids.map(({ id, figure }) => `- ${id} ${listLine(figure)}`),
     "",
     "Sentences to correct:",
   ];
@@ -522,7 +533,7 @@ export function correctionPrompt(context: { client: string; kind: ReportKind; pe
     lines.push(`${s.id} (${s.field}): ${s.sentence}`);
     for (const n of s.numbers) {
       const was = [...new Set((n.was.length ? n.was : n.now).map((f) => f.label))].slice(0, 3).join("; ");
-      const now = n.now.length ? [...new Set(n.now.map((f) => `${f.label} ${display(f)}`))].slice(0, 3).join("; ") : "no figure for this now: drop the clause that quotes it";
+      const now = n.now.length ? [...new Set(n.now.map((f) => `${idOf(f) ?? ""} ${f.label} ${display(f)}`.trim()))].slice(0, 3).join("; ") : "no figure for this now: drop the clause that quotes it";
       lines.push(`  "${n.text}" was ${was}. Now: ${now}.`);
     }
     if (s.mixes) lines.push(`  It sets ${s.mixes}: rates on different networks cannot be compared. Drop that comparison and keep the rest of the sentence.`);
@@ -532,15 +543,25 @@ export function correctionPrompt(context: { client: string; kind: ReportKind; pe
   return lines.join("\n");
 }
 
+/** A number of a corrected sentence and the id of the figure it quotes (figureIds). */
+export type Cite = { number: string; figure: string };
+/** The model's sentences by id, with the figures each one's numbers quote. */
+export type Answer = Map<string, string> & { cites?: Map<string, Cite[]> };
+
 /** The model's sentences by id, or null when the answer cannot be read. */
-export function parseCorrection(text: string): Map<string, string> | null {
+export function parseCorrection(text: string): Answer | null {
   const start = text.indexOf("{"), end = text.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
   try {
     const parsed = JSON.parse(text.slice(start, end + 1));
     if (!Array.isArray(parsed?.sentences)) return null;
-    const out = new Map<string, string>();
-    for (const s of parsed.sentences) if (typeof s?.id === "string" && typeof s?.text === "string") out.set(s.id, s.text.trim());
+    const out: Answer = Object.assign(new Map<string, string>(), { cites: new Map<string, Cite[]>() });
+    for (const s of parsed.sentences) {
+      if (typeof s?.id !== "string" || typeof s?.text !== "string") continue;
+      out.set(s.id, s.text.trim());
+      const cites = (Array.isArray(s.figures) ? s.figures : []).filter((c: Any) => typeof c?.number === "string" && typeof c?.figure === "string");
+      out.cites!.set(s.id, cites.map((c: Any) => ({ number: c.number, figure: c.figure })));
+    }
     return out;
   } catch {
     return null;
@@ -805,8 +826,9 @@ export function americanSpelling(text: string, exempt: SpellingExempt = null): s
  * dash or British spelling, and every number in it must be one the sentence already had or one
  * the report shows now (nothing invented).
  */
-export function checkCorrection(stale: StaleSentence[], answer: Map<string, string> | null, shown: Figure[]): string | null {
+export function checkCorrection(stale: StaleSentence[], answer: Answer | null, shown: Figure[]): string | null {
   if (!answer) return "The answer could not be read.";
+  const byId = new Map(figureIds(stale, shown).map((x) => [x.id, x.figure]));
   for (const s of stale) {
     const text = answer.get(s.id);
     if (!text) return `No sentence came back for ${s.id}.`;
@@ -816,29 +838,35 @@ export function checkCorrection(stale: StaleSentence[], answer: Map<string, stri
     if (dashes(text) > dashes(s.sentence)) return `${s.id} came back with a dash.`;
     const british = britishSpelling(text);
     if (british && !britishSpelling(s.sentence)) return `${s.id} came back with the British spelling "${british}".`;
-    // QA 10 Dec 2026 (Twos): a flagged figure that comes back as the same kind of figure is still stale, even
-    // when another figure the report shows has the same value ("2.3%" against 2.3 posts a week).
-    for (const c of quotedFigures(text)) {
-      // A change written the wrong way round: figures of its size exist, and every one went the other way.
-      const changes = shown.filter((f) => f.kind === c.kind && sameSort(c, f) && matches(c, f));
-      if (c.trend && changes.length && !changes.some((f) => agrees(c, f))) return `${s.id} has ${c.text} going the wrong way: that figure ${c.trend > 0 ? "fell" : "rose"}.`;
-      const still = (s.numbers ?? []).find((x) => x.kind === c.kind && x.was.some((f) => matches(c, f)) && !x.now.some((f) => matches(c, f)));
-      if (still) return `${s.id} still quotes ${c.text}, a figure the report no longer shows.`;
-    }
+    // QA 10 Dec 2026 (rebuild): a number is checked against the figure the model says it quotes, never guessed
+    // from its value. One the sentence already had, and that was not flagged, is kept as it was.
     const before = numbersIn(s.sentence);
-    // QA 10 Dec 2026: the number a sentence was flagged for is not "kept" when it comes back unchanged: it is the
-    // figure the report no longer shows, so it must be replaced or its clause dropped.
     const flagged = numbersIn((s.numbers ?? []).map((x) => x.text).join(" "));
+    const claims = new Map(quotedFigures(text).map((c) => [c.start, c]));
+    const cites = answer.cites?.get(s.id) ?? [];
+    const cited: Array<{ text: string; figure: Figure }> = [];
     for (const n of numbersIn(text)) {
       // "per 1,000 followers": the 1,000 is the rate's unit (rateFormat.ts), not a figure.
       if (/\bper\s+$/i.test(text.slice(0, n.start)) && n.value === 1000) continue;
       const same = (b: { value: number; tolerance: number }) => Math.abs(b.value - n.value) <= Math.max(b.tolerance, n.tolerance);
-      const kept = before.some(same) && !flagged.some(same);
-      const shownNow = shown.some((f) => Math.abs(f.value - n.value) <= n.tolerance);
-      if (!kept && !shownNow) return `${s.id} came back with ${n.text}, a number the report does not show.`;
+      if (before.some(same) && !flagged.some(same)) continue;
+      const cite = cites.find((c) => numbersIn(c.number).some(same));
+      if (!cite) return `${s.id} came back with ${n.text} without the figure it quotes.`;
+      const f = byId.get(cite.figure);
+      if (!f) return `${s.id} names ${cite.figure} for ${n.text}, a figure the list does not have.`;
+      if (!matches(n, f)) return `${s.id} came back with ${n.text} for ${f.label}, which is ${display(f)}.`;
+      const claim = claims.get(n.start);
+      if (claim && claim.kind !== f.kind) return `${s.id} came back with ${n.text} for ${f.label}, a figure of another kind (${display(f)}).`;
+      if (claim?.trend && f.trend && claim.trend !== f.trend) return `${s.id} has ${n.text} going the wrong way: ${f.label} ${display(f)}.`;
+      cited.push({ text: n.text, figure: f });
     }
-    const mixed = mixedNetworks(text, shown);
-    if (mixed) return `${s.id} still sets ${describeMixed(mixed)}: rates from different networks.`;
+    // Two companies' rates the answer quotes, on different networks.
+    const rates = cited.filter((c) => (c.figure.kind === "percent" || c.figure.kind === "per_thousand") && c.figure.company && c.figure.network);
+    for (const a of rates) for (const b of rates) {
+      if (a.figure.company !== b.figure.company && a.figure.network !== b.figure.network) {
+        return `${s.id} still sets ${describeMixed({ texts: [a.text, b.text], a: a.figure, b: b.figure })}: rates from different networks.`;
+      }
+    }
   }
   return null;
 }

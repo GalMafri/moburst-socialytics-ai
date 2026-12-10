@@ -5,14 +5,41 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
-  mixedNetworks, describeMixed, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
+  mixedNetworks, describeMixed, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, figureIds, numbersIn, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
 } from "../../supabase/functions/_shared/reports/reportText";
-import type { Figure } from "../../supabase/functions/_shared/reports/reportText";
+import type { Answer, Figure, StaleSentence } from "../../supabase/functions/_shared/reports/reportText";
 import { reportTextCheck, runReportText } from "../../supabase/functions/run-scheduled-jobs/reports/correctText";
 import { floorStoredFigures } from "../../supabase/functions/run-scheduled-jobs/reports/repairStored";
 import { clientFiguresFromStoredPosts } from "../../supabase/functions/_shared/competitive/storedFigures";
 import { SPROUT_RATE_LABEL } from "@/lib/rateLabels";
 import { BADER_POSTS, BADER_REPORT } from "./competitive/fixtures/bader20260930";
+
+/**
+ * As a model that names its figures: each number of an answer that the sentence did not have cites the listed
+ * figure with its value, kind and direction (the ids of correctionPrompt).
+ */
+function citing(stale: StaleSentence[], shown: Figure[], texts: Map<string, string>): Answer {
+  const ids = figureIds(stale, shown);
+  const cites = new Map([...texts].map(([id, text]) => {
+    const claims = new Map(quotedFigures(text).map((c) => [c.start, c]));
+    return [id, numbersIn(text).flatMap((n) => {
+      const c = claims.get(n.start);
+      const hit = ids.find((x) => Math.abs(x.figure.value - n.value) <= n.tolerance && (!c || c.kind === x.figure.kind) && (!c?.trend || x.figure.trend === c.trend));
+      return hit ? [{ number: n.text, figure: hit.id }] : [];
+    })];
+  }));
+  return Object.assign(new Map(texts), { cites });
+}
+/** The same for a model that only has the prompt: the figures are its "- f3 label: value" lines. */
+/** Bader Law's stale sentences with the figures the report shows now. */
+const fix = (t: string) => t.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%");
+function citesFromPrompt(message: string, text: string): Array<{ number: string; figure: string }> {
+  const listed = [...message.matchAll(/^- (f\d+) .*: (.+)$/gm)].map((m) => ({ id: m[1], values: numbersIn(m[2]).map((n) => n.value) }));
+  return numbersIn(text).flatMap((n) => {
+    const hit = listed.find((l) => l.values.some((v) => Math.abs(v - n.value) <= n.tolerance));
+    return hit ? [{ number: n.text, figure: hit.id }] : [];
+  });
+}
 
 const repaired = clientFiguresFromStoredPosts(BADER_REPORT, { socialPosts: BADER_POSTS }).report_data;
 const stale = () => staleReportText("competitive", repaired, competitiveFigures(BADER_REPORT, "stored"), competitiveFigures(repaired, "shown"));
@@ -55,7 +82,7 @@ describe("Bader Law's competitive report, September 2026", () => {
 
   it("puts the corrected sentences back and refuses an answer that invents a number or adds a dash", () => {
     const found = stale();
-    const good = new Map(found.map((s) => [s.id, s.sentence.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%")]));
+    const good = citing(found, competitiveFigures(repaired, "shown"), new Map(found.map((s) => [s.id, s.sentence.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%")])));
     expect(checkCorrection(found, good, competitiveFigures(repaired, "shown"))).toBeNull();
     expect(checkCorrection(found, new Map([...good, ["s1", "Engagement rate per post at 7.5% is high."]]), competitiveFigures(repaired, "shown"))).toMatch(/7\.5%/);
     expect(checkCorrection(found, new Map([...good, ["s1", "Engagement rate is 0.12% — low."]]), competitiveFigures(repaired, "shown"))).toMatch(/dash/);
@@ -171,7 +198,7 @@ describe("the report_text job", () => {
     const { db, writes, row: stored } = fakeDb("competitive_reports", row(), { socialPosts: BADER_POSTS });
     const complete = vi.fn(async (_system: string, message: string) => {
       const ids = [...message.matchAll(/^(s\d+) \(.*?\): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
-      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: s.text.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%") })) });
+      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: fix(s.text), figures: citesFromPrompt(message, fix(s.text)) })) });
     });
     const outcome = await runReportText(db, job(), { now, complete });
     expect(outcome).toMatchObject({ status: "done", result: { stale_sentences: 7, fields: 7 } });
@@ -192,7 +219,7 @@ describe("the report_text job", () => {
     const rpc = vi.fn(async () => ({ data: null, error: null }));
     const complete = vi.fn(async (_system: string, message: string) => {
       const ids = [...message.matchAll(/^(s\d+) \(.*?\): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
-      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: s.text.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%") })) });
+      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: fix(s.text), figures: citesFromPrompt(message, fix(s.text)) })) });
     });
     expect((await runReportText({ ...db, rpc }, job(), { now, complete })).status).toBe("done");
     expect(rpc).toHaveBeenCalledWith("report_insights_queue", { p_table: "competitive_reports", p_report: "1c4f4805" });
@@ -283,8 +310,8 @@ describe("a monthly report whose figures were repaired after its text was writte
     expect(sentence.numbers.map((n) => n.text)).toEqual(["13817%", "829"]);
     expect(sentence.numbers[1].now.map((f) => f.value)).toEqual([823]);
     const prompt = correctionPrompt({ client: "Bench Law", kind: "social" }, check.stale, check.shown);
-    expect(prompt).toContain('"829" was All platforms, reactions change in count. Now: All platforms, reactions change in count +823.');
-    const answer = new Map([["s1", "Reactions rose by 823 against a previous period with no reactions."]]);
+    expect(prompt).toMatch(/"829" was All platforms, reactions change in count\. Now: f\d+ All platforms, reactions change in count \+823\./);
+    const answer = citing(check.stale, check.shown, new Map([["s1", "Reactions rose by 823 against a previous period with no reactions."]]));
     expect(checkCorrection(check.stale, answer, check.shown)).toBeNull();
     // A count the report does not show is still refused.
     expect(checkCorrection(check.stale, new Map([["s1", "Reactions rose by 900 against a previous period with no reactions."]]), check.shown)).toMatch(/900/);
@@ -329,7 +356,7 @@ describe("a followers-basis rate a monthly report wrote as a percent", () => {
 
   it("takes the rate back written per 1,000 followers: the 1,000 is its unit, never a figure", () => {
     const s = found();
-    const good = new Map([["s1", "Engagement rate already beats Wysa by a wide margin: Instagram posts earn 47.8 per 1,000 followers."]]);
+    const good = citing(s, [...socialFigures(rd), ...beside.shown], new Map([["s1", "Engagement rate already beats Wysa by a wide margin: Instagram posts earn 47.8 per 1,000 followers."]]));
     expect(checkCorrection(s, good, [...socialFigures(rd), ...beside.shown])).toBeNull();
     const made = new Map([["s1", "Instagram posts earn 52 per 1,000 followers."]]);
     expect(checkCorrection(s, made, [...socialFigures(rd), ...beside.shown])).toMatch(/52/);
@@ -377,8 +404,8 @@ describe("two companies' rates from different networks set side by side", () => 
 
   it("is refused while it still compares the two networks, and taken once it does not", () => {
     const s = found();
-    expect(checkCorrection(s, new Map([["s1", across]]), [...socialFigures(rd), ...shown])).toMatch(/different networks/);
-    const kept = new Map([["s1", "The 48 per 1,000 engagement rate is BetterBee's Instagram rate, so comment-driving formats stay."]]);
+    expect(checkCorrection(s, citing(s, [...socialFigures(rd), ...shown], new Map([["s1", across]])), [...socialFigures(rd), ...shown])).toMatch(/different networks/);
+    const kept = citing(s, [...socialFigures(rd), ...shown], new Map([["s1", "The 48 per 1,000 engagement rate is BetterBee's Instagram rate, so comment-driving formats stay."]]));
     expect(checkCorrection(s, kept, [...socialFigures(rd), ...shown])).toBeNull();
   });
 });
@@ -471,9 +498,9 @@ describe("a flagged rate that comes back unchanged", () => {
   it("and taken once written as the report shows it", () => {
     // Twos across its networks against TalkLife on LinkedIn alone does not hold (on LinkedIn TalkLife leads).
     const across = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
-    expect(checkCorrection(stale, new Map([["s1", across]]), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    expect(checkCorrection(stale, citing(stale, shown, new Map([["s1", across]])), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
     const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
-    expect(checkCorrection(stale, new Map([["s1", fixed]]), shown)).toBeNull();
+    expect(checkCorrection(stale, citing(stale, shown, new Map([["s1", fixed]])), shown)).toBeNull();
   });
 });
 
@@ -509,6 +536,82 @@ describe("the direction of a change", () => {
   it("refuses an answer that still has it the wrong way, and takes the right one", () => {
     const stale = staleReportText("social", rd, figures, figures);
     expect(checkCorrection(stale, new Map([["s1", "Reach held up: Impressions rose 12.9% to 2,868."]]), figures)).toMatch(/12\.9%/);
-    expect(checkCorrection(stale, new Map([["s1", "Reach shrank: Impressions fell 12.9% to 2,868."]]), figures)).toBeNull();
+    expect(checkCorrection(stale, citing(stale, figures, new Map([["s1", "Reach shrank: Impressions fell 12.9% to 2,868."]])), figures)).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (rebuild, Lital "yes ship"): the check guessed which figure a number quotes from its value, so a
+// value two figures share ("2.3%" and 2.3 posts a week) or a change of the same size that went the other way was
+// taken. The model now names, for each number it writes, the figure it quotes (an id from the list it was given),
+// and the answer is checked against that figure: it exists, has that value, is that kind, went that way.
+const idOf = (stale: StaleSentence[], shown: Figure[], key: string) => figureIds(stale, shown).find((x) => x.figure.key === key)?.id;
+const answer = (texts: Record<string, string>, cites: Record<string, Array<[string, string | undefined]>> = {}): Answer =>
+  Object.assign(new Map(Object.entries(texts)), { cites: new Map(Object.entries(cites).map(([id, cs]) => [id, cs.map(([number, figure]) => ({ number, figure: figure ?? "" }))])) });
+
+describe("a corrected number names the figure it quotes", () => {
+  const rd = { sprout_performance: { platform_breakdown: [
+    { network: "Facebook", post_count: 36, previous_post_count: 33, current: { impressions: 2868 }, previous: { impressions: 3294 },
+      changes: { impressions: { current: 2868, previous: 3294, percent: -12.9, absolute: -426 } } },
+    { network: "LinkedIn", post_count: 11, previous_post_count: 10, current: { link_clicks: 291 }, previous: { link_clicks: 314 },
+      changes: { link_clicks: { current: 291, previous: 314, percent: -7.3, absolute: -23 } } },
+  ] }, ai_analysis: { summary: "Reach keeps growing: Impressions rose 12.9% to 2,868." } };
+  const figures = socialFigures(rd);
+  const stale = staleReportText("social", rd, figures, figures);
+  const fell = idOf(stale, figures, "Facebook|impressions_change");
+  const count = idOf(stale, figures, "Facebook|impressions_change_count");
+
+  it("lists every figure with an id, and asks for the ids back", () => {
+    expect(fell).toMatch(/^f\d+$/);
+    const prompt = correctionPrompt({ client: "Bader Law", kind: "social" }, stale, figures);
+    expect(prompt).toContain(`- ${fell} Facebook, impressions change: fell 12.9%`);
+    expect(prompt).toMatch(new RegExp(`Now: ${fell} Facebook, impressions change fell 12\\.9%`));
+    expect(CORRECTION_SYSTEM).toMatch(/"figures":\[\{"number":"12\.9%","figure":"f3"\}\]/);
+  });
+
+  it("reads the ids the model names", () => {
+    const parsed = parseCorrection(`{"sentences":[{"id":"s1","text":"Impressions fell 12.9%.","figures":[{"number":"12.9%","figure":"${fell}"}]}]}`)!;
+    expect(parsed.get("s1")).toBe("Impressions fell 12.9%.");
+    expect(parsed.cites?.get("s1")).toEqual([{ number: "12.9%", figure: fell }]);
+  });
+
+  it("takes a number that names its figure, with that figure's value and direction", () => {
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }, { s1: [["12.9%", fell]] }), figures)).toBeNull();
+  });
+
+  it("refuses a new number that names no figure, or one that is not on the list", () => {
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }), figures)).toMatch(/s1 came back with 12\.9% without the figure it quotes/);
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }, { s1: [["12.9%", "f999"]] }), figures)).toMatch(/f999/);
+  });
+
+  it("refuses a number whose figure has another value, kind or direction", () => {
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }, { s1: [["12.9%", count]] }), figures)).toMatch(/12\.9%.*impressions change in count/);
+    expect(checkCorrection(stale, answer({ s1: "Reach held: Impressions rose 12.9% to 2,868." }, { s1: [["12.9%", fell]] }), figures)).toMatch(/12\.9% going the wrong way/);
+  });
+});
+
+describe("a cited rate in the Twos sentence", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 2.3% against 0.7% for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const cadence: Figure = { key: "instagram|posts_per_week", label: "Instagram, posts a week", kind: "cadence", value: 2.3 };
+  const shown = [...stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")), cadence];
+  const stale = staleReportText("social", rd, stored, shown);
+  const rate = (company: string, network: string) => figureIds(stale, shown).find((x) => x.figure.company === company && x.figure.network === network && x.figure.kind === "per_thousand")?.id;
+
+  it("refuses 2.3% named as the posts a week of the same value", () => {
+    const id = figureIds(stale, shown).find((x) => x.figure.kind === "cadence")!.id;
+    expect(checkCorrection(stale, answer({ s1: sentence }, { s1: [["2.3%", id], ["0.7%", rate("TalkLife", "linkedin")]] }), shown)).toMatch(/2\.3%.*posts a week/);
+  });
+
+  it("refuses rates named from different networks for two companies, and takes them on one network", () => {
+    const across = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+    expect(checkCorrection(stale, answer({ s1: across }, { s1: [["23", rate("Twos", "all")], ["7.0", rate("TalkLife", "linkedin")]] }), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
+    expect(checkCorrection(stale, answer({ s1: fixed }, { s1: [["7.0", rate("TalkLife", "linkedin")], ["4.0", rate("Twos", "linkedin")]] }), shown)).toBeNull();
   });
 });
