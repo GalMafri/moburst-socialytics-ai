@@ -498,6 +498,13 @@ export function figureIds(stale: StaleSentence[], shown: Figure[]): Array<{ id: 
     if (!seen.has(line)) { seen.add(line); out.push({ id: `f${out.length + 1}`, figure: f }); }
   };
   for (const s of stale) for (const n of s.numbers ?? []) n.now.forEach(add);
+  // A sentence that sets rates from different networks side by side gets both companies' rates on every network,
+  // so it can be written on one network (Twos, 10 Dec 2026: its LinkedIn rate fell past the end of the list).
+  for (const s of stale) {
+    if (!s.mixes) continue;
+    const companies = new Set((s.numbers ?? []).flatMap((n) => [...n.now, ...n.was]).map((f) => f.company).filter(Boolean));
+    shown.filter((f) => (f.kind === "per_thousand" || f.kind === "percent") && f.network && companies.has(f.company)).forEach(add);
+  }
   // A change is listed when a flagged number is one (above); otherwise the period's levels.
   const period = shown.filter((f) => !f.key.includes("|post:") && !f.key.includes("previous") && !f.key.endsWith("_change"));
   period.filter((f) => f.key.includes("|all|") || f.key.startsWith("all|") || f.key.startsWith("dimension|")).forEach(add);
