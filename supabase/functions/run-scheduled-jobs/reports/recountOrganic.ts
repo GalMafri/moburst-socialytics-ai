@@ -15,8 +15,9 @@
 // Each recounted report keeps what it held before in correction_audit (original.sprout_performance,
 // original.metrics_summary, once) with a record of the change, as the stored-report repair keeps its own
 // (repairStored.ts). Sentences that quote a figure the recount changed are listed (stale_sentences) and left as
-// written; "reword": true next to "apply": true queues the report_text job (one Sonnet call per report) that rewords
-// them against the recounted figures.
+// written; "reword": true next to "apply": true queues the report_text job for each recounted report: one Sonnet call
+// that rewords them against the recounted figures (none when no sentence is stale), then the report's insights worded
+// again from the recounted figures.
 //
 // One request checks at most `limit` reports in created_at order and returns next_after to continue. A report Sprout
 // cannot be read for (none of its pages left) is listed with its error and the request goes on.
@@ -135,7 +136,7 @@ export async function recountOrganicReports(db: Db, opts: { apply?: boolean; rew
   return {
     dry_run: !apply,
     cost: reword
-      ? "Recount: Sprout reads only, no provider or model cost. Rewording: one Sonnet call per report queued (reword \"queued\")."
+      ? "Recount: Sprout reads only, no provider or model cost. Rewording: per report queued (reword \"queued\"), one Sonnet call when a sentence quotes a recounted figure, and the insights worded again (one call)."
       : "Sprout reads only: no provider or model cost.",
     checked,
     next_after: more ? last : null,
@@ -160,7 +161,9 @@ async function recountOne(db: Db, row: Any, rd: Any, o: { apply: boolean; reword
     const { error } = await db.from("reports").update({ report_data: withData(row, next), correction_audit: { ...audit, original, corrections } }).eq("id", row.id).in("status", COMPLETE);
     if (error) throw new Error(`Could not save report ${row.id}: ${error.message}`);
     entry.status = "recounted";
-    if (o.reword && entry.stale_sentences.length) entry.reword = await queueReword(db, row.id, o.now());
+    // Every recounted report: the job rewords the stale sentences (none: no model call) and then words the report's
+    // insights again from the recounted figures (correctText.ts step 5), which quote the old ones too.
+    if (o.reword) entry.reword = await queueReword(db, row.id, o.now());
   } catch (e) {
     entry.error = e instanceof Error ? e.message : String(e);
     entry.status = "not recounted";

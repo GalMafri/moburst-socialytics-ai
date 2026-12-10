@@ -91,7 +91,7 @@ describe("recountOrganicReports", () => {
     expect(d.rpcs).toEqual([]);
   });
 
-  it("with reword queues the one rewording job for a report whose text quotes a recounted figure", async () => {
+  it("with reword queues the rewording job (stale sentences, then the insights) for each recounted report", async () => {
     const d = fakeDb([row()]);
     const res = await recountOrganicReports(d.db, { apply: true, reword: true, reader, now });
     expect(res.reports[0].reword).toBe("queued");
