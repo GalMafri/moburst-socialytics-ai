@@ -5,8 +5,9 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
-  mixedNetworks, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
+  mixedNetworks, describeMixed, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
 } from "../../supabase/functions/_shared/reports/reportText";
+import type { Figure } from "../../supabase/functions/_shared/reports/reportText";
 import { reportTextCheck, runReportText } from "../../supabase/functions/run-scheduled-jobs/reports/correctText";
 import { floorStoredFigures } from "../../supabase/functions/run-scheduled-jobs/reports/repairStored";
 import { clientFiguresFromStoredPosts } from "../../supabase/functions/_shared/competitive/storedFigures";
@@ -349,7 +350,7 @@ describe("a followers-basis rate a monthly report wrote as a percent", () => {
 // asked of the model. Any report, monthly or competitive, can carry such a sentence.
 describe("two companies' rates from different networks set side by side", () => {
   const competitive = { aggregates: { metric_basis: "followers", companies: [
-    { name: "BetterBee", post_count: 12, by_channel: { instagram: { post_count: 9, engagement_rate_avg: 0.0478 }, linkedin: { post_count: 3, engagement_rate_avg: 0.003 } } },
+    { name: "BetterBee", is_client: true, post_count: 12, by_channel: { instagram: { post_count: 9, engagement_rate_avg: 0.0478 }, linkedin: { post_count: 3, engagement_rate_avg: 0.003 } } },
     { name: "Wysa", post_count: 2, by_channel: { linkedin: { post_count: 2, engagement_rate_avg: 0.00099 } } },
     { name: "Calm", post_count: 6, by_channel: { instagram: { post_count: 6, engagement_rate_avg: 0.012 } } },
   ] } };
@@ -406,5 +407,72 @@ describe("a flagged number the report has no figure for now", () => {
     const stale = [{ id: "s1", path: ["x"], field: "key insights", sentence: "Rival runs near 0.36% against roughly 0.13% here.",
       numbers: [{ text: "0.13%", kind: "percent" as const, was: [{ key: "k", label: "Kitcaster, LinkedIn, compared engagement rate", kind: "percent" as const, value: 0.13 }], now: [] }] }];
     expect(correctionPrompt({ client: "Kitcaster", kind: "social" }, stale, [])).toMatch(/"0\.13%".*no figure for this now: drop the clause that quotes it/);
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November): "an engagement rate of 2.4 per 1,000 versus 0.8 per 1,000 for TopDog Law"
+// compares the two firms' rates across networks, the benchmark every report shows. The check left the
+// across-networks figures out and matched 2.4 to reyeslaw.com's TikTok rate (2.39), so it refused a fair sentence.
+describe("two companies' rates across networks", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Bader Law", is_client: true, post_count: 40, comparison_metrics: { engagement_rate: { current: 0.002376528 }, engagement_rate_networks: ["facebook", "instagram", "linkedin", "tiktok"],
+      by_network: { facebook: { engagement_rate: { current: 0.0111684 } }, instagram: { engagement_rate: { current: 0.0106609 } }, linkedin: { engagement_rate: { current: 0.0010866 } }, tiktok: { engagement_rate: { current: 0.0068840 } } } } },
+    { name: "TopDog Law", post_count: 20, comparison_metrics: { engagement_rate: { current: 0.000824651 }, engagement_rate_networks: ["facebook", "instagram"],
+      by_network: { facebook: { engagement_rate: { current: 0.0013940 } }, instagram: { engagement_rate: { current: 0.0017255 } } } } },
+    { name: "reyeslaw.com", post_count: 10, comparison_metrics: { engagement_rate: { current: 0.000254 }, engagement_rate_networks: ["facebook", "instagram", "tiktok"],
+      by_network: { facebook: { engagement_rate: { current: 0.000305 } }, instagram: { engagement_rate: { current: 0.002112 } }, tiktok: { engagement_rate: { current: 0.0023912 } } } } },
+  ] } };
+  const figures = competitiveFigures(competitive, "stored", "competitive|");
+
+  it("is a fair comparison", () => {
+    expect(mixedNetworks("With an engagement rate of 2.4 per 1,000 versus 0.8 per 1,000 for TopDog Law, the plan scales depth rather than volume.", figures)).toBeNull();
+  });
+
+  it("and a number is never read as a rate of a company the sentence does not name (the refusal Bader Law got)", () => {
+    expect(mixedNetworks("With an engagement rate of 2.4 per 1,000 versus 1.1 per 1,000 for TopDog Law, the plan scales depth rather than volume.", figures)).toBeNull();
+  });
+
+  it("while one firm's rate across networks against another's on one network is not", () => {
+    const m = mixedNetworks("Bader Law's 2.4 per 1,000 is well above TopDog Law's 1.7 per 1,000 on Instagram.", figures);
+    expect(m && describeMixed(m)).toMatch(/^Bader Law on all platforms against TopDog Law on Instagram$/);
+  });
+
+  it("and a rate across networks that only one network feeds counts as that network (BetterBee against Wysa)", () => {
+    const one = competitiveFigures({ aggregates: { metric_basis: "followers", companies: [
+      { name: "BetterBee", is_client: true, comparison_metrics: { engagement_rate: { current: 0.0478 }, engagement_rate_networks: ["instagram"], by_network: { instagram: { engagement_rate: { current: 0.0478 } } } } },
+      { name: "Wysa", comparison_metrics: { engagement_rate: { current: 0.00099 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00099 } } } } },
+    ] } }, "stored", "competitive|");
+    expect(mixedNetworks("The 48 per 1,000 engagement rate far exceeds Wysa's 1.0 per 1,000.", one)).not.toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Twos, November): the rewrite gave back "Twos averaged about 2.3% against 0.7% for TalkLife"
+// unchanged, and it was taken: 2.3 matched another figure the report shows (of another kind), so the
+// followers-basis rate written as a percent stayed. A flagged number may not come back as the same kind of figure.
+describe("a flagged rate that comes back unchanged", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 2.3% against 0.7% for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const other: Figure = { key: "instagram|posts_per_week", label: "Instagram, posts a week", kind: "cadence", value: 2.3 };
+  // As the screens show it: the rate per 1,000 followers, never as a percent.
+  const shown = [...stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")), other];
+  const stale = staleReportText("social", rd, stored, shown);
+
+  it("is refused though another figure the report shows has the same value", () => {
+    expect(stale.map((s) => s.sentence)).toEqual([sentence]);
+    expect(checkCorrection(stale, new Map([["s1", sentence]]), shown)).toMatch(/2\.3%/);
+  });
+
+  it("and taken once written as the report shows it", () => {
+    // Twos across its networks against TalkLife on LinkedIn alone does not hold (on LinkedIn TalkLife leads).
+    const across = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+    expect(checkCorrection(stale, new Map([["s1", across]]), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
+    expect(checkCorrection(stale, new Map([["s1", fixed]]), shown)).toBeNull();
   });
 });
