@@ -329,3 +329,42 @@ describe("a followers-basis rate a monthly report wrote as a percent", () => {
     expect(prompt).not.toMatch(/0\.00%/);
   });
 });
+
+// QA 10 Dec 2026 (BetterBee, November): after the rewrite a takeaway still read "the 48 per 1,000 engagement
+// rate far exceeds Wysa's 1.0 per 1,000": BetterBee's Instagram rate against Wysa's LinkedIn rate. Every number
+// was right, so the check never looked at the sentence, and the rule to compare one network at a time was only
+// asked of the model. Any report, monthly or competitive, can carry such a sentence.
+describe("two companies' rates from different networks set side by side", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "BetterBee", post_count: 12, by_channel: { instagram: { post_count: 9, engagement_rate_avg: 0.0478 }, linkedin: { post_count: 3, engagement_rate_avg: 0.003 } } },
+    { name: "Wysa", post_count: 2, by_channel: { linkedin: { post_count: 2, engagement_rate_avg: 0.00099 } } },
+    { name: "Calm", post_count: 6, by_channel: { instagram: { post_count: 6, engagement_rate_avg: 0.012 } } },
+  ] } };
+  const across = "The 48 per 1,000 engagement rate far exceeds Wysa's 1.0 per 1,000, so comment-driving formats stay.";
+  const sameNetwork = "Instagram posts earn 47.8 per 1,000 followers against Calm's 12 per 1,000 followers.";
+  const sameCompany = "BetterBee's Instagram rate of 47.8 per 1,000 followers is far above its LinkedIn rate of 3.0 per 1,000 followers.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 1086, engagements: 40 } }, ai_analysis: { competitive_takeaways: [across, sameNetwork, sameCompany] } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const shown = stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate"));
+  const found = () => staleReportText("social", rd, [...socialFigures(rd), ...stored], [...socialFigures(rd), ...shown]);
+
+  it("is found though every number in it is right, and only that sentence", () => {
+    const s = found();
+    expect(s.map((x) => x.sentence)).toEqual([across]);
+    expect(s[0].mixes).toMatch(/Instagram/);
+    expect(s[0].mixes).toMatch(/LinkedIn/);
+  });
+
+  it("is reworded with the comparison named, to be dropped", () => {
+    const prompt = correctionPrompt({ client: "BetterBee", kind: "social" }, found(), [...socialFigures(rd), ...shown]);
+    expect(prompt).toMatch(/Wysa on LinkedIn/);
+    expect(prompt).toMatch(/drop that comparison/i);
+  });
+
+  it("is refused while it still compares the two networks, and taken once it does not", () => {
+    const s = found();
+    expect(checkCorrection(s, new Map([["s1", across]]), [...socialFigures(rd), ...shown])).toMatch(/different networks/);
+    const kept = new Map([["s1", "The 48 per 1,000 engagement rate is BetterBee's Instagram rate, so comment-driving formats stay."]]);
+    expect(checkCorrection(s, kept, [...socialFigures(rd), ...shown])).toBeNull();
+  });
+});

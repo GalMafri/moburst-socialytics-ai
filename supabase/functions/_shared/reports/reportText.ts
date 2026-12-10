@@ -35,7 +35,10 @@ type Any = any;
 export type ReportKind = "competitive" | "social";
 /** "change": the count by which a figure changed, as a summary line writes it after the percent ("↓ 13817% (+829)"). */
 export type FigureKind = "percent" | "per_thousand" | "posts" | "cadence" | "audience" | "engagement" | "impressions" | "change";
-export type Figure = { key: string; label: string; kind: FigureKind; value: number };
+/** A rate also says whose it is and on which network ("all" for one across networks), so two set side by side can be told apart. */
+export type Figure = { key: string; label: string; kind: FigureKind; value: number; company?: string; network?: string };
+type About = { company: string; network: string };
+const networkKey = (n: unknown) => { const k = String(n ?? "").toLowerCase(); return k === "x" ? "twitter" : k; };
 
 const valid = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
 const PLATFORM: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", twitter: "X", x: "X", all: "all platforms" };
@@ -45,9 +48,9 @@ const platformName = (key: string) => PLATFORM[String(key).toLowerCase()] || Str
 
 class Harvest {
   figures: Figure[] = [];
-  add(key: string, label: string, kind: FigureKind, value: unknown, scale = 1) {
+  add(key: string, label: string, kind: FigureKind, value: unknown, scale = 1, about?: About) {
     if (!valid(value)) return;
-    this.figures.push({ key, label, kind, value: value * scale });
+    this.figures.push({ key, label, kind, value: value * scale, ...about });
   }
   both(key: string, label: string, kind: FigureKind, v: Any, scale = 1) {
     this.add(`${key}|current`, label, kind, v?.current, scale);
@@ -77,19 +80,19 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
   // QA 10 Dec 2026: monthly reports written before the fix were handed this rate as a bare fraction and wrote it as
   // a percent (47.8 per 1,000 followers as "4.8%"). As written, the rate also stands for that misreading, which no
   // screen shows, so a sentence quoting it is found and reworded to the rate per 1,000 followers.
-  const rate = (key: string, label: string, value: unknown) => {
-    h.add(key, label, RK, value, RS);
-    if (followers && mode === "stored") h.add(key, label, "percent", value, RATE);
+  const rate = (key: string, label: string, value: unknown, about: About) => {
+    h.add(key, label, RK, value, RS, about);
+    if (followers && mode === "stored") h.add(key, label, "percent", value, RATE, about);
   };
-  const rates = (key: string, label: string, v: Any) => {
-    rate(`${key}|current`, label, v?.current);
-    rate(`${key}|previous`, `${label}, previous period`, v?.previous);
+  const rates = (key: string, label: string, v: Any, about: About) => {
+    rate(`${key}|current`, label, v?.current, about);
+    rate(`${key}|previous`, `${label}, previous period`, v?.previous, about);
   };
   const post = (company: string, channel: string, p: Any, i: number) => {
     const id = `${prefix}${company}|${channel}|post:${p?.url || i}`;
     const label = `${prefix ? "Competitive report: " : ""}${company}, a top ${platformName(p?.channel || channel)} post`;
     h.add(`${id}|engagements`, `${label}, engagements`, "engagement", p?.engagement);
-    rate(`${id}|engagement_rate`, `${label}, compared engagement rate`, p?.engagement_rate);
+    rate(`${id}|engagement_rate`, `${label}, compared engagement rate`, p?.engagement_rate, { company, network: networkKey(p?.channel || channel) });
     h.add(`${id}|views`, `${label}, views`, "impressions", p?.views);
     h.add(`${id}|impressions`, `${label}, impressions`, "impressions", p?.actual_impressions ?? p?.est_impressions);
   };
@@ -99,7 +102,7 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
     h.add(`${key}|posts|current`, `${label}, posts`, "posts", b?.post_count);
     h.add(`${key}|observed_posts`, `${label}, posts in the sample`, "posts", b?.observed_post_count);
     h.add(`${key}|cadence`, `${label}, posts a week`, "cadence", b?.cadence_per_week);
-    rate(`${key}|engagement_rate|current`, `${label}, compared engagement rate`, b?.engagement_rate_avg);
+    rate(`${key}|engagement_rate|current`, `${label}, compared engagement rate`, b?.engagement_rate_avg, { company, network: networkKey(channel) });
     h.add(`${key}|engagements_per_post`, `${label}, engagements per post`, "engagement", b?.engagement_avg);
     h.add(`${key}|impressions_per_post`, `${label}, impressions per post`, "impressions", b?.impressions_avg);
     h.add(`${key}|impressions|current`, `${label}, impressions`, "impressions", b?.impressions_total);
@@ -117,11 +120,12 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
     h.both(`${key}|impressions`, `${label}, impressions`, "impressions", channel === "all" ? (m.impressions ?? m.estimated_impressions) : m.impressions);
     if (channel === "all" && m.impressions && m.estimated_impressions) h.both(`${key}|estimated_impressions`, `${label}, estimated impressions`, "impressions", m.estimated_impressions);
     h.both(`${key}|views`, `${label}, views`, "impressions", m.views);
-    rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.engagement_rate);
+    const about = { company, network: networkKey(channel) };
+    rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.engagement_rate, about);
     // Rates stored by older workflows (per follower, averaged per post): the text may quote them.
     if (mode === "stored") {
-      rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.rate);
-      rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.engagement_rate_per_post);
+      rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.rate, about);
+      rates(`${key}|engagement_rate`, `${label}, compared engagement rate`, m.engagement_rate_per_post, about);
     }
     for (const [network, n] of Object.entries(m.by_network || {})) metrics(company, network, n);
   };
@@ -156,12 +160,12 @@ export function socialFigures(reportData: Any): Figure[] {
   const h = new Harvest();
   const rd = (Array.isArray(reportData) ? reportData[0] : reportData) || {};
   const sp = rd?.sprout_performance || {};
-  const set = (key: string, label: string, m: Any) => {
+  const set = (key: string, label: string, m: Any, network = "all") => {
     if (!m || typeof m !== "object") return;
     h.add(`${key}|engagements`, `${label}, engagements`, "engagement", sproutEngagements(m));
     h.add(`${key}|impressions`, `${label}, impressions`, "impressions", sproutImpressions(m));
     h.add(`${key}|views`, `${label}, video views`, "impressions", num(m.video_views));
-    h.add(`${key}|engagement_rate`, `${label}, ${SPROUT_RATE_LABEL}`, "percent", sproutEngagementRate(m), RATE);
+    h.add(`${key}|engagement_rate`, `${label}, ${SPROUT_RATE_LABEL}`, "percent", sproutEngagementRate(m), RATE, { company: "the client (Sprout)", network: networkKey(network) });
   };
   const changes = (key: string, label: string, ch: Any) => {
     // Text writes a fall as "down 28%": a change is matched by its size.
@@ -175,21 +179,21 @@ export function socialFigures(reportData: Any): Figure[] {
   };
   for (const p of Array.isArray(sp.platform_breakdown) ? sp.platform_breakdown : []) {
     const net = String(p?.network || "");
-    set(`${net}|current`, platformName(net), p?.current);
-    set(`${net}|previous`, `${platformName(net)}, previous period`, p?.previous);
+    set(`${net}|current`, platformName(net), p?.current, net);
+    set(`${net}|previous`, `${platformName(net)}, previous period`, p?.previous, net);
     h.add(`${net}|posts`, `${platformName(net)}, posts`, "posts", num(p?.post_count));
     h.add(`${net}|posts_previous`, `${platformName(net)}, posts, previous period`, "posts", num(p?.previous_post_count));
     changes(net, platformName(net), p?.changes);
   }
   for (const [net, m] of Object.entries(sp.platform_metrics || {}) as [string, Any][]) {
-    set(`${net}|current`, platformName(net), m);
+    set(`${net}|current`, platformName(net), m, net);
     h.add(`${net}|posts`, `${platformName(net)}, posts`, "posts", num(m?.post_count));
   }
   set("all|current", "All platforms", sp.overall_totals || sp.month_comparison?.current_month);
   set("all|previous", "All platforms, previous period", sp.month_comparison?.previous_month);
   changes("all", "All platforms", sp.month_comparison?.changes);
   const posts: Any[] = [...(Array.isArray(sp.top_posts) ? sp.top_posts : []), ...Object.values(sp.top_posts_by_platform || {}).flat() as Any[]];
-  posts.forEach((p, i) => set(`post:${p?.url || p?.permalink || i}`, `A top ${platformName(String(p?.platform_display || p?.platform || "").toLowerCase())} post`, p));
+  posts.forEach((p, i) => set(`post:${p?.url || p?.permalink || i}`, `A top ${platformName(String(p?.platform_display || p?.platform || "").toLowerCase())} post`, p, String(p?.platform_display || p?.platform || "all")));
   return h.figures;
 }
 
@@ -254,13 +258,48 @@ export function quotedFigures(text: string): Claim[] {
 }
 
 const matches = (claim: { value: number; tolerance: number }, f: Figure) => Math.abs(f.value - claim.value) <= claim.tolerance;
+
+/** "48 per 1,000" (followers, views, or the unit left unsaid): a followers-basis rate. */
+const PER_THOUSAND_UNIT = /^\s?(?:engagements?\s+)?(?:a\s+post\s+|per\s+post\s+)?per\s+1,?000\b(?!\s+impressions)/i;
+
+export type MixedRates = { texts: [string, string]; a: Figure; b: Figure };
+export const describeMixed = (m: MixedRates) => `${m.a.company} on ${platformName(m.a.network!)} against ${m.b.company} on ${platformName(m.b.network!)}`;
+
+/**
+ * Two companies' rates from different networks set side by side in one
+ * sentence ("48 per 1,000 against Wysa's 1.0 per 1,000", Instagram against
+ * LinkedIn), or null. A rate is placed by the figures it matches on one
+ * network; one that could be either company's, or on a shared network, is
+ * never counted as mixed.
+ */
+export function mixedNetworks(text: string, figures: Figure[]): MixedRates | null {
+  const claims: Array<{ text: string; hits: Figure[] }> = [];
+  for (const n of numbersIn(text)) {
+    if (n.value === 1000 && /\bper\s+$/i.test(text.slice(Math.max(0, n.start - 10), n.start))) continue;
+    const perThousand = PER_THOUSAND_UNIT.test(text.slice(n.end, n.end + 60));
+    if (!perThousand && !n.percent) continue;
+    const kind: FigureKind = perThousand ? "per_thousand" : "percent";
+    const hits = figures.filter((f) => f.kind === kind && f.company && f.network && f.network !== "all" && matches(n, f));
+    if (hits.length) claims.push({ text: n.text, hits });
+  }
+  for (let i = 0; i < claims.length; i++) {
+    for (let j = i + 1; j < claims.length; j++) {
+      const [a, b] = [claims[i], claims[j]];
+      if (b.hits.some((f) => a.hits.some((g) => g.company === f.company))) continue;
+      if (b.hits.some((f) => a.hits.some((g) => g.network === f.network))) continue;
+      return { texts: [a.text, b.text], a: a.hits[0], b: b.hits[0] };
+    }
+  }
+  return null;
+}
 /** Whose figure it is: the company (or, in a monthly report, the platform or post) a figure belongs to. */
 const subjectOf = (key: string) => (key.startsWith("competitive|") ? key.split("|").slice(0, 2).join("|") : key.split("|")[0]);
 
 // ── Stale sentences ──────────────────────────────────────────────────────
 
 export type StaleNumber = { text: string; kind: FigureKind; was: Figure[]; now: Figure[] };
-export type StaleSentence = { id: string; path: Array<string | number>; field: string; sentence: string; numbers: StaleNumber[] };
+/** `mixes`: the sentence sets two companies' rates from different networks side by side (describeMixed). */
+export type StaleSentence = { id: string; path: Array<string | number>; field: string; sentence: string; numbers: StaleNumber[]; mixes?: string };
 
 /**
  * The sentences of a text, each an exact substring of it. A decimal point
@@ -365,7 +404,17 @@ export function staleReportText(kind: ReportKind, reportData: Any, stored: Figur
         const keys = new Set(was.map((f) => f.key));
         numbers.push({ text: claim.text, kind: claim.kind, was, now: shown.filter((f) => keys.has(f.key)) });
       }
-      if (numbers.length) out.push({ id: `s${out.length + 1}`, path: field.path, field: fieldName(ai, field.path), sentence: s.text.trim(), numbers });
+      // Rates from different networks set side by side: right numbers, a comparison that does not hold.
+      const mixed = mixedNetworks(s.text, [...stored, ...shown]);
+      if (mixed) {
+        for (const text of mixed.texts) {
+          if (numbers.some((n) => n.text === text)) continue;
+          const claim = numbersIn(text)[0];
+          const hits = [...stored, ...shown].filter((f) => (f.kind === "per_thousand" || f.kind === "percent") && f.network && f.network !== "all" && matches(claim, f));
+          numbers.push({ text, kind: hits[0].kind, was: hits.filter((f) => stored.includes(f)), now: hits.filter((f) => shown.includes(f)) });
+        }
+      }
+      if (numbers.length) out.push({ id: `s${out.length + 1}`, path: field.path, field: fieldName(ai, field.path), sentence: s.text.trim(), numbers, ...(mixed ? { mixes: describeMixed(mixed) } : {}) });
     }
   }
   return out;
@@ -423,10 +472,11 @@ export function correctionPrompt(context: { client: string; kind: ReportKind; pe
   for (const s of stale) {
     lines.push(`${s.id} (${s.field}): ${s.sentence}`);
     for (const n of s.numbers) {
-      const was = [...new Set(n.was.map((f) => f.label))].slice(0, 3).join("; ");
+      const was = [...new Set((n.was.length ? n.was : n.now).map((f) => f.label))].slice(0, 3).join("; ");
       const now = n.now.length ? [...new Set(n.now.map((f) => `${f.label} ${display(f)}`))].slice(0, 3).join("; ") : "no figure for this now";
       lines.push(`  "${n.text}" was ${was}. Now: ${now}.`);
     }
+    if (s.mixes) lines.push(`  It sets ${s.mixes}: rates on different networks cannot be compared. Drop that comparison and keep the rest of the sentence.`);
   }
   return lines.join("\n");
 }
@@ -727,6 +777,8 @@ export function checkCorrection(stale: StaleSentence[], answer: Map<string, stri
       const shownNow = shown.some((f) => Math.abs(f.value - n.value) <= n.tolerance);
       if (!kept && !shownNow) return `${s.id} came back with ${n.text}, a number the report does not show.`;
     }
+    const mixed = mixedNetworks(text, shown);
+    if (mixed) return `${s.id} still sets ${describeMixed(mixed)}: rates from different networks.`;
   }
   return null;
 }
