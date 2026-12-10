@@ -205,6 +205,9 @@ export interface ClientRow {
   id: string;
   name: string;
   archived_at: string | null;
+  /** Read by profilesNeverRead: a demo or test client's profiles are never read. */
+  demo_job_id?: string | null;
+  exclude_from_reporting?: boolean | null;
   [key: string]: unknown;
 }
 
