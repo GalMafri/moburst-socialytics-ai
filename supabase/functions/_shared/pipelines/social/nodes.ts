@@ -1343,7 +1343,10 @@ export function generateRunSummary(a: SummaryInput): Any {
       previous_month: { start: String(config.previous_month_start || "").trim(), end: String(config.previous_month_end || "").trim() },
     },
     sprout_performance: {
-      metric_scope: "reporting_period",
+      // What the figures count (aggregateSprout): a report since 10 Dec 2026 counts the organic figures of the posts
+      // published in the period; the page totals, ads included, are kept apart and never shown as organic.
+      metric_scope: sproutData.metric_scope || "reporting_period",
+      ...(sproutData.page_totals ? { page_totals: sproutData.page_totals } : {}),
       top_post_metric_scope: "lifetime",
       collected_at: endTime,
       profiles: sproutData.profiles || [],

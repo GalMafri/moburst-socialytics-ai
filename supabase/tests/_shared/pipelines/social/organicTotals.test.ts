@@ -6,7 +6,7 @@
 // Fixture: BetterBee's Sprout answers for the run of 7 Dec (posts verbatim, two page days verbatim).
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { aggregateSprout } from "../../../../functions/_shared/pipelines/social/nodes";
+import { aggregateSprout, generateRunSummary } from "../../../../functions/_shared/pipelines/social/nodes";
 
 const fx = JSON.parse(readFileSync("supabase/tests/_shared/pipelines/social/fixtures/betterbee-sprout-nov-2026.json", "utf8"));
 const page = (data: unknown[]) => ({ data, paging: { current_page: 1, total_pages: 1 } });
@@ -60,5 +60,19 @@ describe("followers from Sprout", () => {
   it("has no count for a platform Sprout gave none for", () => {
     const res = aggregateSprout({ pages: { current: [page(fx.days)], previous: [page([])], posts: [page(fx.posts)], previous_posts: [page([])] } as never, combined: null, config, setup }) as any;
     for (const p of res.platform_breakdown) expect(p.followers).toEqual({ current: null, previous: null });
+  });
+});
+
+describe("the stored report", () => {
+  it("keeps the organic scope, the page totals and each platform's followers the aggregate gives", () => {
+    const sprout = run();
+    const stored = generateRunSummary({
+      gamma: {}, presentation: {}, clientData: {}, combined: {}, config: {}, sprout, ai: { sprout_performance_analysis: {} }, prepared: {},
+      industryTrends: null, startedAt: new Date("2026-12-07T00:00:00.000Z"), now: new Date("2026-12-07T00:05:00.000Z"),
+    } as never) as any;
+    expect(stored.sprout_performance.metric_scope).toBe("posts_published_organic");
+    expect(stored.sprout_performance.overall_totals.impressions).toBe(1079);
+    expect(stored.sprout_performance.page_totals).toEqual(sprout.page_totals);
+    expect(stored.sprout_performance.platform_breakdown[0]).toHaveProperty("followers");
   });
 });
