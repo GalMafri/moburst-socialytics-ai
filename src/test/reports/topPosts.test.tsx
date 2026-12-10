@@ -125,4 +125,20 @@ describe("report top posts per network", () => {
     mount(); await settle();
     expect(screen.getAllByText("Facebook post 1").length).toBeGreaterThan(0);
   });
+
+  // Pay The Pyper, Nov 2026: Facebook's best post by impressions (a video, 266 impressions, no engagements) was stored
+  // only in the per-network impressions list, so "Top posts by impressions" led with a 217-impression Instagram post.
+  it("ranks by impressions with the per-network impressions lists too", async () => {
+    const video = mkPost({ permalink: "https://www.facebook.com/p/video", url: "https://www.facebook.com/p/video", text: "Facebook video", network_type: "FACEBOOK", platform: "FACEBOOK", platform_display: "Facebook", impressions: 266, reactions: 0, comments: 0, shares: 0, engagements: 0 });
+    const ig = mkPost({ permalink: "https://www.instagram.com/p/sub", url: "https://www.instagram.com/p/sub", text: "Instagram sub post", network_type: "INSTAGRAM", platform: "INSTAGRAM", platform_display: "Instagram", impressions: 217, reactions: 3, engagements: 3 });
+    const small = mkPost({ permalink: "https://www.facebook.com/p/small", url: "https://www.facebook.com/p/small", text: "Facebook small post", network_type: "FACEBOOK", platform: "FACEBOOK", platform_display: "Facebook", impressions: 11, reactions: 2, engagements: 2 });
+    f.report = reportRow(baseData({
+      sprout_performance: { top_posts: [ig, small], top_posts_by_platform: { Instagram: [ig], Facebook: [small] }, top_posts_by_platform_impressions: { Instagram: [ig], Facebook: [video, small] } },
+    }));
+    mount(); await settle();
+    expect(document.body.textContent).toContain("The best post reached 266 impressions on Facebook");
+    const heading = screen.getByText("Top posts by impressions");
+    const block = heading.closest("div")!.parentElement!;
+    expect(within(block).getAllByText(/Facebook video|Instagram sub post/)[0]).toHaveTextContent("Facebook video");
+  });
 });

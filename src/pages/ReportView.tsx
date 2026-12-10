@@ -79,6 +79,7 @@ import {
   type ClientContext,
   type ContentPillar,
 } from "@/lib/clientContext";
+import { reportTopPosts } from "../../supabase/functions/_shared/reports/topPosts";
 
 const REPORT_PAGE_TITLE = "Monthly report";
 
@@ -107,23 +108,6 @@ function trendParts(platformLabel: string, clientName: string) {
 
 /** A pillar entry up to this long is a name and sits in a chip; a longer one is a sentence and gets a row. */
 const PILLAR_CHIP_MAX = 40;
-
-/**
- * The report's top posts: its overall list and its per-network lists together, each post once. A network whose
- * posts were all outranked in the overall list still has its own, so its filter shows. Stored reports with only the flat list read as before.
- */
-function reportTopPosts(sprout: any): any[] {
-  const seen = new Set<string>();
-  const out: any[] = [];
-  const lists: any[][] = [Array.isArray(sprout?.top_posts) ? sprout.top_posts : [], ...Object.values<any>(sprout?.top_posts_by_platform || {}).map((l) => (Array.isArray(l) ? l : []))];
-  for (const post of lists.flat()) {
-    if (!post) continue;
-    const key = post.permalink || post.url;
-    if (key) { if (seen.has(key)) continue; seen.add(key); }
-    out.push(post);
-  }
-  return out;
-}
 
 function PillarEntries({ entries, variant }: { entries: string[]; variant: "secondary" | "outline" }) {
   const names = entries.filter((e) => e.length <= PILLAR_CHIP_MAX);

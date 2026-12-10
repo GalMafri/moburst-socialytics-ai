@@ -28,6 +28,7 @@ import { normalizedCompetitiveMetrics } from "../competitive/reportMetrics.ts";
 import { sourceCompetitiveSummary, withCompetitiveEvidenceLimits } from "../competitive/reportEvidence.ts";
 import { SPROUT_RATE_LABEL } from "./rateNames.ts";
 import { sproutEngagementRate, sproutEngagements, sproutImpressions } from "./socialFigures.ts";
+import { reportTopPosts } from "./topPosts.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -202,7 +203,7 @@ export function socialFigures(reportData: Any): Figure[] {
   set("all|current", "All platforms", sp.overall_totals || sp.month_comparison?.current_month);
   set("all|previous", "All platforms, previous period", sp.month_comparison?.previous_month);
   changes("all", "All platforms", sp.month_comparison?.changes);
-  const posts: Any[] = [...(Array.isArray(sp.top_posts) ? sp.top_posts : []), ...Object.values(sp.top_posts_by_platform || {}).flat() as Any[]];
+  const posts: Any[] = reportTopPosts(sp);
   posts.forEach((p, i) => set(`post:${p?.url || p?.permalink || i}`, `A top ${platformName(String(p?.platform_display || p?.platform || "").toLowerCase())} post`, p, String(p?.platform_display || p?.platform || "all")));
   return h.figures;
 }
