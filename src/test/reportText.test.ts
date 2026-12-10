@@ -228,6 +228,19 @@ describe("the report_text job", () => {
     expect(last.status).toBe("failed");
   });
 
+  // QA 10 Dec 2026 (Kitcaster, Parure, Yangra): a retry asked the model the same question, and it gave the same
+  // refused answer each time ("s2 came back with 0.13%"). The retry now says why the last answer was refused.
+  it("tells the model on a retry why its last answer was refused", async () => {
+    const { db } = fakeDb("competitive_reports", row(), { socialPosts: BADER_POSTS });
+    const complete = vi.fn(async (_system: string, _message: string) => "{}");
+    const refused = "s1 came back with 7.5%, a number the report does not show.";
+    await runReportText(db, { ...job(2), reason: refused }, { now, complete });
+    expect(complete.mock.calls[0][1]).toContain(`Your last answer was refused: ${refused}`);
+    complete.mockClear();
+    await runReportText(db, job(1), { now, complete });
+    expect(complete.mock.calls[0][1]).not.toMatch(/last answer was refused/);
+  });
+
   it("skips an archived client's report and an unfinished one", async () => {
     const archived = fakeDb("competitive_reports", { ...row(), clients: { name: "LegaBot", archived_at: "2026-10-12" } });
     expect((await runReportText(archived.db, job(), { now, complete: async () => "" })).status).toBe("skipped");
@@ -385,5 +398,13 @@ describe("a percent change that happens to equal two companies' rates", () => {
 
   it("while the same numbers called rates still are", () => {
     expect(mixedNetworks("Bader Law's 31.1% engagement rate is well above reyeslaw.com's 8.8% rate.", figures)).not.toBeNull();
+  });
+});
+
+describe("a flagged number the report has no figure for now", () => {
+  it("is to be dropped with its clause, as the prompt says next to it", () => {
+    const stale = [{ id: "s1", path: ["x"], field: "key insights", sentence: "Rival runs near 0.36% against roughly 0.13% here.",
+      numbers: [{ text: "0.13%", kind: "percent" as const, was: [{ key: "k", label: "Kitcaster, LinkedIn, compared engagement rate", kind: "percent" as const, value: 0.13 }], now: [] }] }];
+    expect(correctionPrompt({ client: "Kitcaster", kind: "social" }, stale, [])).toMatch(/"0\.13%".*no figure for this now: drop the clause that quotes it/);
   });
 });

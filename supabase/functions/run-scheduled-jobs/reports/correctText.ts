@@ -51,6 +51,8 @@ export interface ReportTextJob {
   attempts: number;
   max_attempts: number;
   payload?: Record<string, unknown> | null;
+  /** Why the last attempt was not used (checkCorrection), told to the model on the retry. */
+  reason?: string | null;
 }
 
 export interface ReportTextOutcome {
@@ -189,7 +191,7 @@ async function reportTextOutcome(db: Db, job: ReportTextJob, deps: ReportTextDep
     // 3. One model call for the report's sentences, checked before anything is written.
     const rd = Array.isArray(check.row.report_data) ? check.row.report_data[0] : check.row.report_data;
     const period = check.row.date_range_start && check.row.date_range_end ? `${check.row.date_range_start} to ${check.row.date_range_end}` : null;
-    const reply = await deps.complete(CORRECTION_SYSTEM, correctionPrompt({ client: String(check.row.clients?.name || "the client"), kind: check.kind, period }, check.stale, check.shown));
+    const reply = await deps.complete(CORRECTION_SYSTEM, correctionPrompt({ client: String(check.row.clients?.name || "the client"), kind: check.kind, period, refused: job.attempts > 1 ? job.reason : null }, check.stale, check.shown));
     const answer = parseCorrection(reply);
     const refused = checkCorrection(check.stale, answer, check.shown);
     if (refused) return retry(refused);

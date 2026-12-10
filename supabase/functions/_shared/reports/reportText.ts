@@ -467,7 +467,7 @@ export const CORRECTION_SYSTEM = [
 ].join("\n");
 
 /** The one message the model gets for a report. */
-export function correctionPrompt(context: { client: string; kind: ReportKind; period?: string | null }, stale: StaleSentence[], shown: Figure[]): string {
+export function correctionPrompt(context: { client: string; kind: ReportKind; period?: string | null; refused?: string | null }, stale: StaleSentence[], shown: Figure[]): string {
   const lines = [
     `Report: ${context.kind === "competitive" ? "competitive analysis" : "monthly social report"} for ${context.client}${context.period ? `, ${context.period}` : ""}.`,
     `Comparisons with competitors count the same actions for every company: likes, comments and shares (not on Instagram or YouTube), divided by impressions, with views on TikTok and YouTube. That is the engagement rate compared on likes, comments and shares. The client's comparison figures come from its Sprout posts with ads left out; competitors' from their public posts. The client's own monthly figures are the organic figures of the posts it published in the period, ads left out, and the ${SPROUT_RATE_LABEL.toLowerCase()} is Sprout's engagements over Sprout's impressions.`,
@@ -481,11 +481,13 @@ export function correctionPrompt(context: { client: string; kind: ReportKind; pe
     lines.push(`${s.id} (${s.field}): ${s.sentence}`);
     for (const n of s.numbers) {
       const was = [...new Set((n.was.length ? n.was : n.now).map((f) => f.label))].slice(0, 3).join("; ");
-      const now = n.now.length ? [...new Set(n.now.map((f) => `${f.label} ${display(f)}`))].slice(0, 3).join("; ") : "no figure for this now";
+      const now = n.now.length ? [...new Set(n.now.map((f) => `${f.label} ${display(f)}`))].slice(0, 3).join("; ") : "no figure for this now: drop the clause that quotes it";
       lines.push(`  "${n.text}" was ${was}. Now: ${now}.`);
     }
     if (s.mixes) lines.push(`  It sets ${s.mixes}: rates on different networks cannot be compared. Drop that comparison and keep the rest of the sentence.`);
   }
+  // A retry says why the last answer was refused (checkCorrection), so the same answer is not given again.
+  if (context.refused) lines.push("", `Your last answer was refused: ${context.refused} Answer again without that.`);
   return lines.join("\n");
 }
 
