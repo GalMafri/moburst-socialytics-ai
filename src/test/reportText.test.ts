@@ -641,3 +641,29 @@ describe("a change written the wrong way round after a repair", () => {
     expect(staleReportText("social", right, asWritten, shown)).toEqual([]);
   });
 });
+
+// QA 10 Dec 2026 (Twos, live): the sentence set Twos across its networks against TalkLife on LinkedIn, and every
+// retry was refused for the same comparison. The list the model gets is cut at 140 figures and Twos' Sprout
+// figures filled it, so Twos' own LinkedIn rate was never listed: the model had nothing to compare on one network.
+// A sentence that mixes networks now lists both companies' rates on every network either one has.
+describe("the figures a mixed-network sentence is given", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  // As the screens show them: per 1,000 followers (the stored figures without their percent reading).
+  const rates = competitiveFigures(competitive, "stored", "competitive|").filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate"));
+  const padding: Figure[] = Array.from({ length: 200 }, (_, i) => ({ key: `all|metric${i}`, label: `All platforms, metric ${i}`, kind: "engagement", value: 1000 + i }));
+  const shown = [...padding, ...rates];
+  const stale = staleReportText("social", rd, shown, shown);
+
+  it("lists Twos' LinkedIn rate, though the period figures fill the list", () => {
+    expect(stale[0].mixes).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const listed = figureIds(stale, shown).map((x) => x.figure);
+    expect(listed.some((f) => f.company === "Twos" && f.network === "linkedin" && f.kind === "per_thousand")).toBe(true);
+    expect(listed.some((f) => f.company === "TalkLife" && f.network === "linkedin" && f.kind === "per_thousand")).toBe(true);
+  });
+});
