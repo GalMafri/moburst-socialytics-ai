@@ -78,7 +78,7 @@ export async function runReportDeck(job: ReportDeckJob, deps: ReportDeckDeps): P
   const pending = rd.deck_rebuild && typeof rd.deck_rebuild === "object" ? rd.deck_rebuild : null;
   if (pending?.generation_id && pending.source === source) {
     const state = await deps.gamma.read(String(pending.generation_id));
-    if (state?.error) throw new Error(`Gamma could not be read: ${String(state.error.message ?? state.error).slice(0, 200)}`);
+    if (state?.unreadable) throw new Error(`Gamma could not be read: ${String(state.unreadable).slice(0, 200)}`);
     const url = gammaDeckUrl(state);
     if (url) {
       const history = Array.isArray(rd.deck_history) ? rd.deck_history : [];
@@ -91,7 +91,8 @@ export async function runReportDeck(job: ReportDeckJob, deps: ReportDeckDeps): P
       return { status: "done", result: { deck: "made", generation_id: pending.generation_id, replaced: report.gamma_url ?? null } };
     }
     const status = String(state?.status ?? state?.data?.status ?? "").toLowerCase();
-    if (status === "failed" || status === "error" || status === "completed") {
+    // Gamma's answer for a failed generation carries an `error` (USIMS, 10 Dec 2026): that is a failure, never a wait.
+    if (status === "failed" || status === "error" || status === "completed" || (!status && state?.error)) {
       // Failed, or finished with no link: the next run asks for the deck again.
       await deps.write(reportId, { deck_rebuild: null });
       return { status: "queued", reason: `Gamma ended the generation as ${status || "unknown"}.`, available_at: later(deps.now(), DECK_WAIT_SECONDS) };

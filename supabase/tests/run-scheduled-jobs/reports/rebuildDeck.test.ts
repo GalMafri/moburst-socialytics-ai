@@ -30,6 +30,16 @@ describe("a report's deck", () => {
     expect(deckPresentation(reportData(15), null, new Date("2026-12-10")).presentation_content).toContain("FACEBOOK: 15 posts");
   });
 
+  it("never cuts a caption inside an emoji: Gamma fails a prompt holding half a character (USIMS, 10 Dec 2026)", () => {
+    const rd = reportData(9);
+    // 249 letters, then an emoji whose two halves sit at positions 249 and 250 of a 250-character cut.
+    const text = "a".repeat(249) + "\u{1F30F} and more";
+    rd.sprout_performance.top_posts_by_platform = { Instagram: [{ text, impressions: 10, permalink: "https://instagram.com/p/x" }] };
+    const prompt = String(deckPresentation(rd, null, new Date("2026-12-10")).presentation_content);
+    expect(prompt).toContain("a".repeat(249));
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(prompt)).toBe(false);
+  });
+
   it("has a fingerprint that changes with what it says, never with the day it is made", async () => {
     expect(await deckSource(reportData(9), null)).toBe(await deckSource(reportData(9), null));
     expect(await deckSource(reportData(9), null)).not.toBe(await deckSource(reportData(15), null));
@@ -103,6 +113,25 @@ describe("the report_deck job", () => {
     expect(h.report.report_data.deck_rebuild).toBeNull();
     await runReportDeck(h.job, h.deps);
     expect(h.gamma.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again when Gamma's own answer for a failed generation carries an error (USIMS, 10 Dec 2026)", async () => {
+    const rd = reportData(9);
+    const h = harness({ ...rd, deck_rebuild: { generation_id: "g0", source: await deckSource(rd, null) } });
+    h.gamma.read.mockResolvedValueOnce({ generationId: "g0", status: "failed", error: { message: "An error occurred while generating the gamma." } });
+    expect(await runReportDeck(h.job, h.deps)).toMatchObject({ status: "queued" });
+    expect(h.report.report_data.deck_rebuild).toBeNull();
+    await runReportDeck(h.job, h.deps);
+    expect(h.gamma.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps waiting on a generation it could not read, and asks for no second deck", async () => {
+    const rd = reportData(9);
+    const h = harness({ ...rd, deck_rebuild: { generation_id: "g0", source: await deckSource(rd, null) } });
+    h.gamma.read.mockResolvedValueOnce({ unreadable: "Gamma answered 503" });
+    await expect(runReportDeck(h.job, h.deps)).rejects.toThrow(/could not be read/);
+    expect(h.report.report_data.deck_rebuild.generation_id).toBe("g0");
+    expect(h.gamma.create).not.toHaveBeenCalled();
   });
 
   it("leaves an unfinished report and an archived client alone", async () => {
