@@ -10,6 +10,7 @@
 // run. Every run now goes through here: manual, scheduled, and retried.
 
 import { readsPublicly } from "../competitive/publicFeed.ts";
+import { basisOf, formatRate, rateName } from "../competitive/rateFormat.ts";
 import { defaultSproutCustomerId } from "../sprout/customer.ts";
 import { competitiveReportQuality, fetchNewestReadyCompetitive } from "../competitive/reportEvidence.ts";
 import { readShownInsights, shownCompetitive, type ShownInsightsRow } from "./shownFields.ts";
@@ -83,12 +84,21 @@ export function competitiveContext(
   const gaps: any[] = Array.isArray(ai.gaps_for_client) ? ai.gaps_for_client : [];
   const edits = new Map(feedback.map((r) => [r.insight_key, r.edited]));
   const visible = gaps.filter((g) => verdict.get(insightKey(g.gap)) !== "down");
+  // QA 10 Dec 2026 (BetterBee): a followers-basis rate handed over as a bare fraction (0.0478) came back in the
+  // report as "4.8%", and Wysa's 0.00099 as "0.1%". Each rate goes to the writer as the screens write it
+  // (rateFormat.ts), with the platforms it comes from, so it is quoted and compared as it is.
+  const basis = basisOf(rd);
+  const rateText = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? formatRate(v, basis) : null);
+  const ratePlatforms = (c: { comparison_metrics?: { engagement_rate_networks?: unknown } } | null | undefined): string[] => {
+    const networks = c?.comparison_metrics?.engagement_rate_networks;
+    return Array.isArray(networks) ? networks.filter((n): n is string => typeof n === "string") : [];
+  };
   const channelSummary = (c: any) =>
     Object.entries(c.by_channel || {}).map(([channel, b]: [string, any]) => ({
       channel,
       post_count: b.post_count,
       cadence_per_week: b.cadence_per_week,
-      engagement_rate_avg: b.engagement_rate_avg,
+      engagement_rate: rateText(b.engagement_rate_avg),
       impressions_avg: b.impressions_avg ?? null,
     }));
 
@@ -98,9 +108,9 @@ export function competitiveContext(
     period: rd.period || null,
     // The zone the posting hours below are in; null for a report that names none (UTC).
     time_zone: rd.aggregates?.time_zone ?? null,
-    // What engagement_rate_avg below is divided by: "impressions" (views on video), or "followers" for a report made
-    // from the public profile reads (engagements per post per follower; reportMetrics.ts MetricBasis).
-    engagement_rate_basis: rd.aggregates?.metric_basis === "followers" ? "followers" : "impressions",
+    // What each engagement_rate below is (rateFormat.ts rateName): per impression, or per post per 1,000 followers
+    // for a report made from the public profile reads (reportMetrics.ts MetricBasis).
+    engagement_rate_meaning: rateName(basis),
     benchmark_score: ai.benchmark_scorecard?.client_score ?? null,
     benchmark_dimensions: (ai.benchmark_scorecard?.dimensions || []).map((d: any) => ({
       dimension: d.dimension,
@@ -111,7 +121,8 @@ export function competitiveContext(
     client: me
       ? {
           cadence_per_week: me.cadence_per_week,
-          engagement_rate_avg: me.engagement_rate_avg,
+          engagement_rate: rateText(me.engagement_rate_avg),
+          engagement_rate_platforms: ratePlatforms(me),
           channel_mix: me.channel_mix,
           by_channel: channelSummary(me),
         }
@@ -119,7 +130,8 @@ export function competitiveContext(
     competitors: rivals.map((c) => ({
       name: c.name,
       cadence_per_week: c.cadence_per_week,
-      engagement_rate_avg: c.engagement_rate_avg,
+      engagement_rate: rateText(c.engagement_rate_avg),
+      engagement_rate_platforms: ratePlatforms(c),
       channel_mix: c.channel_mix,
       by_channel: channelSummary(c),
       top_hashtags: (c.top_hashtags || []).slice(0, 5).map((h: any) => h.key),

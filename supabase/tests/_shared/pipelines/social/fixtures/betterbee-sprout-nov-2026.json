@@ -1,0 +1,457 @@
+{
+ "posts": [
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-23T19:39:04Z",
+   "perma_link": "https://www.facebook.com/reel/1788258489067917/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 270,
+    "lifetime.impressions_organic": 270,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 10,
+    "lifetime.video_view_time": 260843
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-27T15:02:34Z",
+   "perma_link": "https://www.instagram.com/reel/DgP9IO8O1b5/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 5,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 199,
+    "lifetime.impressions_organic": 199,
+    "lifetime.engagements": 5,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 5,
+    "lifetime.video_views": 199,
+    "lifetime.video_view_time": 732955
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-23T19:40:04Z",
+   "perma_link": "https://www.instagram.com/reel/DgGJsPVgvXb/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 4,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 163,
+    "lifetime.impressions_organic": 163,
+    "lifetime.engagements": 4,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 4,
+    "lifetime.video_views": 163,
+    "lifetime.video_view_time": 660818
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-19T15:12:50Z",
+   "perma_link": "https://www.instagram.com/p/Df7X_dkl2Kp/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 4,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 111,
+    "lifetime.impressions_organic": 111,
+    "lifetime.engagements": 5,
+    "lifetime.shares_count": 1,
+    "lifetime.reactions": 4
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-29T18:13:33Z",
+   "perma_link": "https://www.instagram.com/reel/DgVclIwB_Vp/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 4,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 88,
+    "lifetime.impressions_organic": 88,
+    "lifetime.engagements": 5,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 4,
+    "lifetime.video_views": 88,
+    "lifetime.video_view_time": 736792
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-24T16:08:38Z",
+   "perma_link": "https://www.instagram.com/p/DgIWWoVl7E2/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 5,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 62,
+    "lifetime.impressions_organic": 62,
+    "lifetime.engagements": 5,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 5
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-28T08:14:13Z",
+   "perma_link": "https://www.instagram.com/p/DgRzOhVDeMc/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 3,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 40,
+    "lifetime.impressions_organic": 40,
+    "lifetime.engagements": 4,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 3
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-25T15:30:14Z",
+   "perma_link": "https://www.instagram.com/p/DgK2wDKl876/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 3,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 40,
+    "lifetime.impressions_organic": 40,
+    "lifetime.engagements": 3,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 3
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-26T19:05:09Z",
+   "perma_link": "https://www.instagram.com/p/DgN0I9UF-_F/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 5,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 36,
+    "lifetime.impressions_organic": 36,
+    "lifetime.engagements": 5,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 5
+   }
+  },
+  {
+   "network": "INSTAGRAM",
+   "created_time": "2026-11-30T20:05:24Z",
+   "perma_link": "https://www.instagram.com/p/DgYON_VjPNy/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 4,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 34,
+    "lifetime.impressions_organic": 34,
+    "lifetime.engagements": 4,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 4
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-29T19:37:27Z",
+   "perma_link": "https://www.facebook.com/reel/2268245037077623/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 30,
+    "lifetime.impressions_organic": 30,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 9,
+    "lifetime.video_view_time": 135567
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-26T11:15:01Z",
+   "perma_link": "https://www.facebook.com/122144803113386403/posts/122149627851386403",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 2,
+    "lifetime.impressions_organic": 2,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-19T15:12:09Z",
+   "perma_link": "https://www.facebook.com/122144803113386403/posts/122147931921386403",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 2,
+    "lifetime.impressions_organic": 2,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-27T14:44:09Z",
+   "perma_link": "https://www.facebook.com/reel/1608895317593241/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 1,
+    "lifetime.impressions_organic": 1,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 1,
+    "lifetime.video_view_time": 4540
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-25T13:52:01Z",
+   "perma_link": "https://www.facebook.com/122144803113386403/posts/122149427001386403",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 1,
+    "lifetime.impressions_organic": 1,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-30T20:05:07Z",
+   "perma_link": "https://www.facebook.com/122144803113386403/posts/122150748027386403",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-28T08:14:00Z",
+   "perma_link": "https://www.facebook.com/122144803113386403/posts/122150092269386403",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-26T18:58:38Z",
+   "perma_link": "https://www.facebook.com/reel/1401440298521609/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 0,
+    "lifetime.video_view_time": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-26T18:58:38Z",
+   "perma_link": "https://www.facebook.com/reel/1481029577479574/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 0,
+    "lifetime.video_view_time": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-26T18:58:37Z",
+   "perma_link": "https://www.facebook.com/reel/1880408383309342/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 0,
+    "lifetime.video_view_time": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-24T21:04:05Z",
+   "perma_link": "https://www.facebook.com/122144803113386403/posts/122149282701386403",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-04T12:00:34Z",
+   "perma_link": "https://www.facebook.com/reel/1153208617284355/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 0,
+    "lifetime.video_view_time": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-03T08:28:33Z",
+   "perma_link": "https://www.facebook.com/reel/1164079622639938/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 0,
+    "lifetime.video_view_time": 0
+   }
+  },
+  {
+   "network": "FACEBOOK",
+   "created_time": "2026-11-03T08:28:33Z",
+   "perma_link": "https://www.facebook.com/reel/1114637498034951/",
+   "is_boosted": false,
+   "metrics": {
+    "lifetime.likes": 0,
+    "lifetime.comments_count": 0,
+    "lifetime.impressions": 0,
+    "lifetime.impressions_organic": 0,
+    "lifetime.post_content_clicks": 0,
+    "lifetime.impressions_paid": 0,
+    "lifetime.engagements": 0,
+    "lifetime.shares_count": 0,
+    "lifetime.reactions": 0,
+    "lifetime.video_views": 0,
+    "lifetime.video_view_time": 0
+   }
+  }
+ ],
+ "days": [
+  {
+   "dimensions": {
+    "customer_profile_id": 7762514,
+    "reporting_period.by(day)": "2026-11-09"
+   },
+   "metrics": {
+    "comments_count": 0,
+    "comments_count_total": 0,
+    "impressions": 19382,
+    "likes": 0,
+    "post_content_clicks": 0,
+    "post_content_clicks_other": 0,
+    "post_link_clicks": 0,
+    "posts_sent_count": 0,
+    "reactions": 0,
+    "shares_count": 0,
+    "shares_count_total": 0,
+    "video_views": 5244
+   }
+  },
+  {
+   "dimensions": {
+    "customer_profile_id": 7762538,
+    "reporting_period.by(day)": "2026-11-09"
+   },
+   "metrics": {
+    "comments_count": 9,
+    "impressions": 8776,
+    "likes": 12,
+    "posts_sent_count": 0,
+    "reactions": 0,
+    "saves": 3,
+    "shares_count": 25,
+    "story_replies": 0,
+    "video_views": 0
+   }
+  }
+ ]
+}

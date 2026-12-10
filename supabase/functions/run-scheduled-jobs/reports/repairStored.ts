@@ -68,7 +68,7 @@ const withData = (row: Any, rd: Any): Any => (Array.isArray(row?.report_data) ? 
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** Every leaf that differs between two values, by path. */
-function diff(before: unknown, after: unknown, path: string, out: Change[] = []): Change[] {
+export function diff(before: unknown, after: unknown, path: string, out: Change[] = []): Change[] {
   if (Array.isArray(before) && Array.isArray(after)) {
     for (let i = 0; i < Math.max(before.length, after.length); i++) diff(before[i], after[i], `${path}[${i}]`, out);
   } else if (isObj(before) && isObj(after)) {
@@ -368,7 +368,7 @@ const jobKey = (reportId: string, key: string) => `report_text:${reportId}:${key
  * new job, and it is read back to tell whether the queue wrote it
  * (report_text_enqueue writes nothing for an archived client).
  */
-async function queueReword(db: Db, reportId: string, at: Date): Promise<"queued" | "already queued" | "not queued"> {
+export async function queueReword(db: Db, reportId: string, at: Date): Promise<"queued" | "already queued" | "not queued"> {
   const open = await must<Any[]>(db.from("scheduled_jobs").select("id").eq("kind", "report_text").like("dedupe_key", `${jobKey(reportId, REWORD_KEY)}%`).in("status", ["queued", "running", "waiting"]), "the open rewording jobs");
   if ((open ?? []).length) return "already queued";
   const key = `${REWORD_KEY}:${at.toISOString()}`;

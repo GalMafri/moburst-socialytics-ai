@@ -32,7 +32,9 @@ export const GAMMA_TEMPLATE_ID = "g_ix9srva6gx7iiso";
 /** The wait between two looks at a generation (n8n's Wait node). */
 export const GAMMA_POLL_SECONDS = 30;
 
-const PROFILE_METRICS = ["impressions", "reactions", "post_link_clicks", "video_views", "comments_count", "shares_count", "likes", "post_content_clicks", "post_content_clicks_other", "saves", "story_replies", "posts_sent_count"];
+/** Each profile's follower count (QA 10 Dec 2026: the monthly report showed none), as competitive/ownedSource.ts reads it. */
+export const FOLLOWERS_METRIC = "lifetime_snapshot.followers_count";
+const PROFILE_METRICS = ["impressions", "reactions", "post_link_clicks", "video_views", "comments_count", "shares_count", "likes", "post_content_clicks", "post_content_clicks_other", "saves", "story_replies", "posts_sent_count", FOLLOWERS_METRIC];
 const POST_METRICS = [
   "lifetime.impressions", "lifetime.impressions_organic", "lifetime.impressions_paid", "lifetime.engagements", "lifetime.reactions", "lifetime.likes",
   "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views", "lifetime.video_view_time",

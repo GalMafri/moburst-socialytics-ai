@@ -144,6 +144,7 @@ import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { runReportText, sonnetCompletion } from "./reports/correctText.ts";
 import { runReportInsights } from "../_shared/reports/insights.ts";
 import { repairStoredReports } from "./reports/repairStored.ts";
+import { recountOrganicReports } from "./reports/recountOrganic.ts";
 import { anthropicMessages } from "../_shared/anthropic.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
@@ -416,6 +417,23 @@ Deno.serve(async (req) => {
       const limit = typeof body.limit === "number" && body.limit > 0 ? body.limit : undefined;
       try {
         return json(await repairStoredReports(db, { apply: body.apply === true, reword: body.reword === true, reportIds, after, limit }));
+      } catch (e) {
+        return json({ error: e instanceof Error ? e.message : String(e) }, 422);
+      }
+    }
+
+    // POST {"mode":"recount_organic_reports"[,"apply":true][,"reword":true][,"report_ids":["<id>"]][,"after":"<created_at>"][,"limit":20]}:
+    // stored social reports counted again as a report counts its period since 10 Dec 2026 (QA, BetterBee): the organic
+    // figures of the posts published in it, read again from Sprout for the report's own period and pages. Never runs
+    // on its own and calls no paid provider or model; without "apply": true nothing is written and every change is
+    // listed. "reword": true (with "apply") queues the report_text job, one Sonnet call, for each recounted report whose
+    // text quotes a changed figure (run-scheduled-jobs/reports/recountOrganic.ts).
+    if (mode === "recount_organic_reports") {
+      const reportIds = Array.isArray(body.report_ids) ? body.report_ids.map(String) : undefined;
+      const after = typeof body.after === "string" && body.after ? body.after : undefined;
+      const limit = typeof body.limit === "number" && body.limit > 0 ? body.limit : undefined;
+      try {
+        return json(await recountOrganicReports(db, { apply: body.apply === true, reword: body.reword === true, reportIds, after, limit }));
       } catch (e) {
         return json({ error: e instanceof Error ? e.message : String(e) }, 422);
       }
