@@ -720,6 +720,8 @@ export function checkCorrection(stale: StaleSentence[], answer: Map<string, stri
     // figure the report no longer shows, so it must be replaced or its clause dropped.
     const flagged = numbersIn((s.numbers ?? []).map((x) => x.text).join(" "));
     for (const n of numbersIn(text)) {
+      // "per 1,000 followers": the 1,000 is the rate's unit (rateFormat.ts), not a figure.
+      if (/\bper\s+$/i.test(text.slice(0, n.start)) && n.value === 1000) continue;
       const same = (b: { value: number; tolerance: number }) => Math.abs(b.value - n.value) <= Math.max(b.tolerance, n.tolerance);
       const kept = before.some(same) && !flagged.some(same);
       const shownNow = shown.some((f) => Math.abs(f.value - n.value) <= n.tolerance);
