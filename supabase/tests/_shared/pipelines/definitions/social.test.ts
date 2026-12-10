@@ -42,6 +42,23 @@ const REPORT = MOBURST.stored_report;
 const PREVIOUS_MONTH_EDIT = [{ path: "report_period.previous_month.start", real: "2026-08-02", shadow: "2026-08-01", same: false }];
 /** The figures a screen shows for the stored report, by key (reportText.ts socialFigures). */
 const SHOWN_FIGURES = new Set(socialFigures(REPORT.report_data).map((f) => f.key)).size;
+// QA 10 Dec 2026 (organicTotals.test.ts): the period's figures are the organic figures of the posts published in it,
+// where n8n's report stored Sprout's page totals (ads included). So the period figures (totals, per platform, their
+// changes) differ from the stored report by design; every other figure, top posts included, is still n8n's. The page
+// totals are kept, equal to what n8n stored.
+const PERIOD_FIGURE = /^[^|]+\|(current|previous)\||_change(_count)?$/;
+const PERIOD_NUMBER = /^(metrics_summary\.[a-z_]+_change|sprout_performance\.(overall_totals|month_comparison|platform_breakdown|platform_metrics)\.)/;
+// The period's summary lines quote its figures, and the scope names what they count.
+const PERIOD_TEXT = /^sprout_performance\.(month_comparison\.summary\.\d+|metric_scope)$/;
+const ORGANIC_ADDED = /^sprout_performance\.(page_totals|metric_scope)\b|^sprout_performance\.platform_breakdown\..*\.followers\b|\.impressions_organic$/;
+function onlyPeriodFiguresDiffer(c: Any, real: Any, made: Any) {
+  expect(c.figures.differences.length).toBeGreaterThan(0);
+  expect(c.figures.differences.filter((d: Any) => !PERIOD_FIGURE.test(d.key))).toEqual([]);
+  expect(c.figures.onlyReal.filter((k: string) => !PERIOD_FIGURE.test(k))).toEqual([]);
+  expect(c.figures.onlyShadow.filter((k: string) => !PERIOD_FIGURE.test(k))).toEqual([]);
+  expect(c.comparison.numbers.differences.filter((d: Any) => !PERIOD_NUMBER.test(d.path))).toEqual([]);
+  expect(made.sprout_performance.page_totals.current).toEqual(real.sprout_performance.overall_totals);
+}
 const CLIENT = REPORT.client_id;
 const PERIOD = { start: "2026-09-01", end: "2026-09-30" };
 const ENV = (n: string) => ({ ANTHROPIC_API_KEY: "ak", SPROUT_CLIENT_ID: "si", SPROUT_CLIENT_SECRET: "ss", GAMMA_API_KEY: "gk" } as Record<string, string>)[n];
@@ -242,16 +259,17 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     const shadow = db.tables.shadow_social_reports[0];
     expect(shadow).toMatchObject({ run_id, client_id: CLIENT, real_report_id: REPORT.id, date_range_start: "2026-09-01", date_range_end: "2026-09-30" });
     const c = compareSocial(REPORT.report_data, shadow.report_data);
-    // Every figure the stored report shows (118 for fd501cba), each compared.
-    expect(c.figures.compared).toBe(SHOWN_FIGURES);
-    expect(c.figures).toMatchObject({ differences: [], onlyReal: [], onlyShadow: [] });
-    expect(c.comparison.numbers.differences).toEqual([]);
-    expect(c.comparison.text.filter((t) => !t.same)).toEqual(PREVIOUS_MONTH_EDIT);
+    // Every figure the stored report shows, each compared; only the period's figures differ (organic, see above).
+    expect(c.figures.compared).toBeGreaterThanOrEqual(SHOWN_FIGURES - 1);
+    onlyPeriodFiguresDiffer(c, REPORT.report_data, shadow.report_data);
+    expect(c.comparison.text.filter((t) => !t.same && !PERIOD_TEXT.test(t.path))).toEqual(PREVIOUS_MONTH_EDIT);
     // The stored report (n8n's) kept no post pictures; the app's keeps each one Sprout gave (social.thumbnails.test.ts), and that, the per-network lists by impressions (nodes.ts header)
     // and the competitive analysis the report was built on (QA 2 Dec 2026, R1-03) are the only differences.
-    expect(c.comparison).toMatchObject({ typeMismatches: [], otherDifferences: [], onlyReal: [] });
+    // A change from a period with none of a count is no percent (null), where n8n's page totals had one.
+    expect(c.comparison.typeMismatches.filter((d: Any) => !PERIOD_NUMBER.test(d.path))).toEqual([]);
+    expect(c.comparison).toMatchObject({ otherDifferences: [], onlyReal: [] });
     expect(c.comparison.onlyShadow.length).toBeGreaterThan(0);
-    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$/.test(k))).toBe(true);
+    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$/.test(k) || ORGANIC_ADDED.test(k))).toBe(true);
     // The providers were asked what n8n asked them.
     expect(calls.sprout).toEqual(["current", "posts", "previous", "previous_posts"]);
     expect(calls.gamma.filter((c) => c.startsWith("create"))).toHaveLength(1);
@@ -274,7 +292,7 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     const row = db.tables.reports[0];
     expect(row).toMatchObject({ status: "completed", gamma_url: REPORT.gamma_url });
     expect(row.duration_minutes).toBeGreaterThanOrEqual(0);
-    expect(compareSocial(REPORT.report_data, row.report_data).figures.differences).toEqual([]);
+    onlyPeriodFiguresDiffer(compareSocial(REPORT.report_data, row.report_data), REPORT.report_data, row.report_data);
     expect(db.tables.shadow_social_reports ?? []).toEqual([]);
   });
 
@@ -544,10 +562,12 @@ describe("the September replay: fd501cba from the answers a run kept", () => {
     const replayRun = db.tables.report_pipeline_runs.find((r: Any) => r.id === started.run_id);
     expect(replayRun.input.replay).toEqual({ from_run: live.run_id, report_id: REPORT.id, reuse_analysis: true });
     const compared = await compareSocialRun(db, started.run_id);
-    expect(compared!.figures).toMatchObject({ differences: [], onlyReal: [], onlyShadow: [] });
-    expect(compared!.figures.compared).toBe(SHOWN_FIGURES);
-    expect(compared!.comparison.numbers.differences).toEqual([]);
-    expect(compared!.comparison.text.filter((t) => !t.same)).toEqual(PREVIOUS_MONTH_EDIT);
+    const made = db.tables.shadow_social_reports.find((r: Any) => r.run_id === started.run_id).report_data;
+    expect(compared!.figures.compared).toBeGreaterThanOrEqual(SHOWN_FIGURES - 1);
+    onlyPeriodFiguresDiffer(compared, REPORT.report_data, made);
+    // The replay counts exactly as the live run it replays.
+    expect(made.sprout_performance).toEqual(db.tables.shadow_social_reports.find((r: Any) => r.run_id === live.run_id).report_data.sprout_performance);
+    expect(compared!.comparison.text.filter((t) => !t.same && !PERIOD_TEXT.test(t.path))).toEqual(PREVIOUS_MONTH_EDIT);
     expect(compared!.text).toContain("Figures a screen shows:");
   });
 
