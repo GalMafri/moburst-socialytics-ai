@@ -427,13 +427,15 @@ Deno.serve(async (req) => {
     // figures of the posts published in it, read again from Sprout for the report's own period and pages. Never runs
     // on its own and calls no paid provider or model; without "apply": true nothing is written and every change is
     // listed. "reword": true (with "apply") queues the report_text job, one Sonnet call, for each recounted report whose
-    // text quotes a changed figure (run-scheduled-jobs/reports/recountOrganic.ts).
+    // text quotes a changed figure (run-scheduled-jobs/reports/recountOrganic.ts). "fill": "top_posts_by_impressions"
+    // instead adds only the per-network top posts by impressions to reports stored without them (no figure, no text).
     if (mode === "recount_organic_reports") {
       const reportIds = Array.isArray(body.report_ids) ? body.report_ids.map(String) : undefined;
       const after = typeof body.after === "string" && body.after ? body.after : undefined;
       const limit = typeof body.limit === "number" && body.limit > 0 ? body.limit : undefined;
       try {
-        return json(await recountOrganicReports(db, { apply: body.apply === true, reword: body.reword === true, reportIds, after, limit }));
+        const fill = body.fill === "top_posts_by_impressions" ? "top_posts_by_impressions" as const : undefined;
+        return json(await recountOrganicReports(db, { fill, apply: body.apply === true, reword: body.reword === true, reportIds, after, limit }));
       } catch (e) {
         return json({ error: e instanceof Error ? e.message : String(e) }, 422);
       }

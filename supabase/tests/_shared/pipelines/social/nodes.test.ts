@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { MOBURST, moburstPages, moburstRequest } from "../../../../fixtures/pipelines/social";
 import { aggregateSprout, buildPresentationContent, combineBrief, generateRunSummary, prepareBriefText, workflowConfiguration } from "../../../../functions/_shared/pipelines/social/nodes";
 import { shownWarnings } from "../../../../functions/_shared/reports/shownWarnings";
+import { reportTopPosts } from "../../../../functions/_shared/reports/topPosts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -129,6 +130,21 @@ describe("the warnings the run summary writes", () => {
 
 describe("Aggregate Sprout Social Data: the ranked lists the report page reads", () => {
   const aggregate = (): Any => aggregateSprout({ pages: moburstPages(), combined: MOBURST.combine, config: workflowConfiguration(moburstRequest(), new Date("2026-10-01T10:00:00.000Z")), setup: MOBURST.sprout_setup });
+
+  // Pay The Pyper, Nov 2026: a list the pipeline stored (by impressions) that no reader merged left Facebook's best
+  // post by reach off the report. Every top-post list the pipeline stores must reach the one reader the report page,
+  // the facts and the text check share; a new list fails here until reportTopPosts reads it.
+  it("every top-post list it stores is read by reportTopPosts", () => {
+    const out = aggregate();
+    const keys = Object.keys(out).filter((k) => k.startsWith("top_posts"));
+    expect(keys.sort()).toEqual(["top_posts", "top_posts_by_platform", "top_posts_by_platform_impressions"]);
+    const read = new Set(reportTopPosts(out).map((p: Any) => p.permalink || p.url));
+    for (const k of keys) {
+      const posts: Any[] = Array.isArray(out[k]) ? out[k] : Object.values(out[k] as Record<string, Any[]>).flat();
+      expect(posts.length, k).toBeGreaterThan(0);
+      for (const p of posts) expect(read.has(p.permalink || p.url), `${k}: ${p.permalink || p.url}`).toBe(true);
+    }
+  });
 
   it("stores, per platform, the top 5 by engagement and the top 5 by impressions, each ranked on its own figure", () => {
     const out = aggregate();
