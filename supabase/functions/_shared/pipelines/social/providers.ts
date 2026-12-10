@@ -153,7 +153,7 @@ export function sproutReader(o: { customerId: string; signal?: AbortSignal; fetc
 export interface GammaClient {
   /** Starts the deck from the template; answers Gamma's body ({ generationId }). Throws when Gamma refused it. */
   create(prompt: string): Promise<Any>;
-  /** The generation as Gamma reports it, or { error } after three failed reads. */
+  /** The generation as Gamma reports it, or { unreadable } after three failed reads. */
   read(generationId: string): Promise<Any>;
 }
 
@@ -190,7 +190,8 @@ export function gammaClient(o: { cost: CostContext; signal?: AbortSignal; sleep?
         }
         if (attempt < 3) await sleep(5000);
       }
-      return { error: { message: last } };
+      // Marked as our own failed read: Gamma's answer for a failed generation has an `error` of its own.
+      return { unreadable: last };
     },
   };
 }
