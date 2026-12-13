@@ -2,19 +2,22 @@
 // lighter panel set into the picture. The prompt already said the scene fills the picture; the model drew a frame anyway.
 // An AI photo of a person is now looked at once after it is made, and a framed one is made once more with the fill restated.
 import { describe, expect, it, vi } from "vitest";
-import { withinTime, copyForCheck, FRAME_CHECK_MAX_B64, FRAME_QUESTION, FRAME_RETRY_BEFORE_MS, REFILL, parseFrameVerdict, refillFramed } from "../../../supabase/functions/generate-post-image/frameCheck";
+import { withinTime, copyForCheck, FRAME_CHECK_MAX_B64, FRAME_QUESTION, FRAME_RETRY_BEFORE_MS, PLAIN_SURFACES, REFILL, parseFrameVerdict, refillFramed, retryNotes } from "../../../supabase/functions/generate-post-image/frameCheck";
 
 const BAND_WORDS = /\bmargins?\b|\bborders?\b|\bposter\b|\bpage\b|passe-?partout|\bmat(te)?\b|\bwhite edge/i;
 const FRAME_WORDS = /\bframe[sd]?\b/i;
 
 describe("parseFrameVerdict", () => {
   it("reads the answer, with or without words around the JSON", () => {
-    expect(parseFrameVerdict('{"framed": true, "reason": "White surround on all sides"}')).toEqual({ framed: true, reason: "White surround on all sides" });
-    expect(parseFrameVerdict('Here you go: {"framed": false, "reason": "Scene reaches every edge"} ok')).toEqual({ framed: false, reason: "Scene reaches every edge" });
+    expect(parseFrameVerdict('{"framed": true, "reason": "White surround on all sides"}')).toEqual({ framed: true, writing: false, reason: "White surround on all sides" });
+    expect(parseFrameVerdict('Here you go: {"framed": false, "writing": true, "reason": "Garbled brand name on the juice cartons"} ok')).toEqual({ framed: false, writing: true, reason: "Garbled brand name on the juice cartons" });
   });
 
   it("counts anything unreadable as not framed, so a bad answer never costs a second image", () => {
-    for (const text of ["", "yes", "{not json}", '{"framed": "yes"}', "null"]) expect(parseFrameVerdict(text).framed).toBe(false);
+    for (const text of ["", "yes", "{not json}", '{"framed": "yes", "writing": "yes"}', "null"]) {
+      expect(parseFrameVerdict(text).framed).toBe(false);
+      expect(parseFrameVerdict(text).writing ?? false).toBe(false);
+    }
   });
 });
 
@@ -23,6 +26,21 @@ describe("what the image model is told the second time", () => {
     expect(REFILL).not.toMatch(BAND_WORDS);
     expect(REFILL).not.toMatch(FRAME_WORDS);
     expect(REFILL).toMatch(/all four sides/);
+  });
+
+  it("asks for plain surfaces after writing, naming no text, letter, label or sign: models draw the nouns they are given", () => {
+    expect(PLAIN_SURFACES).not.toMatch(/\b(text|words?|letter(s|ing)?|labels?|signs?|logos?|brand|print(ed)? text|writing|numbers?)\b/i);
+    expect(PLAIN_SURFACES).toMatch(/plain and unmarked/);
+  });
+
+  it("restates only what the first image got wrong", () => {
+    expect(retryNotes({ framed: true, writing: false, reason: "" })).toBe(REFILL);
+    expect(retryNotes({ framed: false, writing: true, reason: "" })).toBe(PLAIN_SURFACES);
+    expect(retryNotes({ framed: true, writing: true, reason: "" })).toBe(`${REFILL}\n\n${PLAIN_SURFACES}`);
+  });
+
+  it("the question asks about writing in each place it was seen on 9 and 13 Dec, garbled or readable", () => {
+    for (const kind of [/packaging/i, /book/i, /strap|tag/i, /garbled/i, /writing/i]) expect(FRAME_QUESTION).toMatch(kind);
   });
 
   it("the question asks about each kind seen on 8 Dec", () => {
@@ -37,15 +55,23 @@ describe("refillFramed", () => {
   it("keeps an image that fills the picture and makes nothing more", async () => {
     const rerender = vi.fn();
     const out = await refillFramed({ image: first, elapsedMs: 20_000, check: async () => ({ framed: false, reason: "fine" }), rerender });
-    expect(out).toEqual({ image: first, framed: false, retried: false, reason: "fine" });
+    expect(out).toEqual({ image: first, framed: false, writing: false, retried: false, reason: "fine" });
     expect(rerender).not.toHaveBeenCalled();
   });
 
   it("makes a framed image once more and keeps the new one", async () => {
     const rerender = vi.fn(async () => second);
     const out = await refillFramed({ image: first, elapsedMs: 20_000, check: async () => ({ framed: true, reason: "white bars" }), rerender });
-    expect(out).toEqual({ image: second, framed: true, retried: true, reason: "white bars" });
+    expect(out).toEqual({ image: second, framed: true, writing: false, retried: true, reason: "white bars" });
     expect(rerender).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes an image with writing on it once more, telling the model what was wrong (13 Dec 2026)", async () => {
+    const rerender = vi.fn(async () => second);
+    const verdict = { framed: false, writing: true, reason: "lettering on a lanyard" };
+    const out = await refillFramed({ image: first, elapsedMs: 20_000, check: async () => verdict, rerender });
+    expect(out).toEqual({ image: second, framed: false, writing: true, retried: true, reason: "lettering on a lanyard" });
+    expect(rerender).toHaveBeenCalledWith(verdict);
   });
 
   it("keeps the first image when the second attempt fails or gives nothing", async () => {

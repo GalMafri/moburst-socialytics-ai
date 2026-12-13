@@ -9,7 +9,7 @@ import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
 import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
-import { checkPrompt, COMPANY_FACT_RULE, DATED_RULE, featureRule, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
+import { checkPrompt, CLOSE_RULE, CLOSINGS_RULE, COMPANY_FACT_RULE, DATED_RULE, featureRule, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherClosings, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -140,6 +140,28 @@ describe("checkPrompt and parseCheck", () => {
       { id: "e", person_id: "p2", status: "draft", hook: "A colleague's opening", created_at: "2026-12-03T00:00:00Z", planned_for: null },
     ];
     expect(otherOpenings(pieces, "self", "p1")).toEqual(["👀 Hot take: algorithms.", "👊 Hot take: bosses."]);
+  });
+
+  it("finds the closing lines of the person's other open and published pieces, newest first, skipping headings and repeats", () => {
+    const pieces = [
+      { id: "self", person_id: "p1", status: "draft", body: "Mine.\n\nBecause mine.", created_at: "2026-12-05T00:00:00Z" },
+      { id: "a", person_id: "p1", status: "draft", body: "One.\n\nBecause closing the gap means moving forward.", created_at: "2026-12-01T00:00:00Z" },
+      { id: "b", person_id: "p1", status: "approved", body: "## Why?\n\nTwo.\n\nBecause a home is only affordable when every bill is.\n\n## Next", created_at: "2026-12-02T00:00:00Z" },
+      { id: "c", person_id: "p1", status: "discarded", body: "Gone.\n\nDiscarded close.", created_at: "2026-12-03T00:00:00Z" },
+      { id: "d", person_id: "p1", status: "waiting_approval", body: "Three.\n\nBecause closing the gap means moving forward.", created_at: "2026-11-30T00:00:00Z" },
+      { id: "e", person_id: "p2", status: "draft", body: "A colleague's close.", created_at: "2026-12-03T00:00:00Z" },
+    ];
+    expect(otherClosings(pieces, "self", "p1")).toEqual(["Because a home is only affordable when every bill is.", "Because closing the gap means moving forward."]);
+  });
+
+  it("asks the check how the piece ends, and shows it the other drafts' closing lines as material", () => {
+    const p = checkPrompt(draft, proof, [], [], [], [], { closings: ["Because closing the gap means moving forward without falling back."] });
+    expect(p).toContain(CLOSE_RULE);
+    expect(p).toContain(CLOSINGS_RULE);
+    const at = p.indexOf("Because closing the gap");
+    expect(at).toBeGreaterThan(p.indexOf("<source_material"));
+    expect(at).toBeLessThan(p.lastIndexOf("</source_material>"));
+    expect(p).toMatch(/fresh/);
   });
 
   it("reads a verdict, and nothing from an unreadable reply", () => {
@@ -814,6 +836,17 @@ describe("the writer and the check share one wording", () => {
     const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
     await drive(m, job(), deps(ask), calls);
     for (const c of calls) expect(c.prompt).toContain(FORMULA_RULE);
+  });
+
+  it("tells both how to end, and never to close the way the person's other drafts close (13 Dec 2026)", async () => {
+    const m = seed({ pieces: [{ id: "piece-3", person_id: "p1", client_id: "c1", kind: "post", status: "draft", angle: "y", hook: "Homes first.", body: "A view.\n\nBecause closing the gap means moving forward without falling back.", hashtags: [], created_at: daysAgo(2) }] });
+    const { ask, calls } = fakeAsk([GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    for (const c of calls) {
+      expect(c.prompt).toContain(CLOSE_RULE);
+      expect(c.prompt).toContain(CLOSINGS_RULE);
+      expect(c.prompt).toContain("Because closing the gap means moving forward without falling back.");
+    }
   });
 
   it("hands the check's rewrite the word-for-word copy the code found, with the check's notes", async () => {
