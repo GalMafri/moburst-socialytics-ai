@@ -28,6 +28,10 @@ export const RETRY_MINUTES = 5;
 const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "after"] as const;
 const ANSWER = { post: 1500, outline: 1500, sections: 5000, articleRewrite: 6000, check: 800 } as const;
 const RELEASE_ON = new Set(["spend_off", "switch_off", "auto_draft_off"]);
+// 13 Dec 2026: one check rewrite left 7 of 18 failing drafts still failing when saved (copied proof lines, claims the proof does
+// not back, banned contrasts). A draft that fails the check again gets a second rewrite against the new notes.
+export const CHECK_REWRITES = 2;
+const checkRewrites = (s: TlDraftState): number => s.check_rewrites ?? (s.check_rewritten ? 1 : 0);
 
 type Stage = "claim" | "write" | "rules" | "rewrite" | "check" | "save";
 
@@ -40,6 +44,8 @@ export interface TlDraftState {
   rewrite?: { for: "rules" | "check"; problems: string[] };
   rules_rewritten?: boolean;
   check_rewritten?: boolean;
+  /** How many check rewrites ran; a state saved before 13 Dec 2026 has only check_rewritten. */
+  check_rewrites?: number;
   rewrite_unfinished?: { for: "rules" | "check"; reason: string };
   verdict?: CheckVerdict;
   /** What the first draft failed on, kept after the rewrites: the code rules' problems and the check's first verdict. */
@@ -181,7 +187,7 @@ function rewriteGaveUp(state: TlDraftState, reason: string): TlDraftState {
   const unfinished = { for: rewrite!.for, reason: reason.slice(0, 300) };
   return rewrite!.for === "rules"
     ? { ...rest, stage: "rules", rules_rewritten: true, rewrite_unfinished: unfinished }
-    : { ...rest, stage: "save", check_rewritten: true, rewrite_unfinished: unfinished };
+    : { ...rest, stage: "save", check_rewritten: true, check_rewrites: checkRewrites(state) + 1, rewrite_unfinished: unfinished };
 }
 
 type End = (status: "skipped" | "failed" | "done", reason: string, extra?: Partial<JobOutcome>) => JobOutcome;
@@ -462,7 +468,7 @@ class Context {
     const draft = state.draft.kind === "article" ? parseArticle(reply) : parsePost(reply);
     if (!draft) throw new NoAnswer("the rewrite could not be read");
     const { rewrite, verdict: _old, ...rest } = state;
-    return rewrite.for === "rules" ? { ...rest, draft, stage: "rules", rules_rewritten: true } : { ...rest, draft, stage: "check", check_rewritten: true };
+    return rewrite.for === "rules" ? { ...rest, draft, stage: "rules", rules_rewritten: true } : { ...rest, draft, stage: "check", check_rewritten: true, check_rewrites: checkRewrites(state) + 1 };
   }
 
   async check(state: TlDraftState): Promise<TlDraftState> {
@@ -484,7 +490,7 @@ class Context {
     if (!verdict) throw new NoAnswer("the check could not be read");
     const first = state.first?.check ? state.first : { ...state.first, check: verdict };
     const passed = checkPassed(verdict);
-    if (!passed && !state.check_rewritten) {
+    if (!passed && checkRewrites(state) < CHECK_REWRITES) {
       // 8 Dec 2026: the rewrite was given the check's notes only, so a word-for-word copy the code had found (and the rules
       // rewrite had not fixed) went back into the second draft. The rewrite now gets both.
       const found = (await this.evaluate(state.draft, state.snapshot ?? null)).problems;
@@ -516,7 +522,7 @@ class Context {
     const check = {
       new_view: state.verdict?.new_view ?? null, sounds_like: state.verdict?.sounds_like ?? null, fresh: state.verdict?.fresh ?? null, notes: state.verdict && !checkPassed(state.verdict) ? state.verdict.notes : [],
       unbacked_figures: ev.unbacked, overlap: Math.round(ev.overlap * 1000) / 1000, overlap_with: ev.overlap > OVERLAP_LIMIT ? ev.overlapWith : null,
-      rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten },
+      rewritten: { rules: !!state.rules_rewritten, check: !!state.check_rewritten }, check_rewrites: checkRewrites(state),
       first_pass: { rules: state.first?.rules ?? null, check: state.first?.check ?? null }, rewrite_unfinished: state.rewrite_unfinished?.for ?? null, checked_at: at,
       ...(d.kind === "post" ? { style: { draft: readStyle([d.hook, d.body].filter(Boolean).join("\n\n")), person: await this.style(await this.loadPerson()) } } : {}),
     };
