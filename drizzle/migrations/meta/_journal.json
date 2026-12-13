@@ -337,6 +337,27 @@
       "when": 1796910566063,
       "tag": "0047_report_deck_job",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796910626063,
+      "tag": "0048_satellite_sites",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796910686063,
+      "tag": "0049_satellite_exclusions",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796910746063,
+      "tag": "0050_satellite_review_copy_hash",
+      "breakpoints": true
     }
   ]
 }
