@@ -310,8 +310,11 @@ describe("the client object, the prompts and the deck", () => {
     const nodes = { "Workflow Configuration": config, "Combine Brief Context with Client Data": combined };
     const n8n = await runNode(nodeCode("Build Normalized Client Object"), nodes, n8nItems, { now: at });
     const port = plain(buildNormalizedClient([MOBURST.thumbnails], config, combined, new Date(at)));
-    expect(withoutTrends(port)).toEqual(withoutTrends(n8n[0]));
-    expect(withoutTrends(port)).toEqual(withoutTrends(MOBURST.normalized));
+    // The port adds what the totals are (metric_scope) for the deck's scope note (QA 10 Dec 2026); n8n had no such field.
+    expect(port.sprout.metric_scope).toBe("reporting_period");
+    const noScope = (o: Any) => ({ ...o, sprout: (({ metric_scope: _scope, ...rest }) => rest)(o.sprout) });
+    expect(withoutTrends(noScope(port))).toEqual(withoutTrends(n8n[0]));
+    expect(withoutTrends(noScope(port))).toEqual(withoutTrends(MOBURST.normalized));
     expect(port.industry_trends).toBeNull();
     expect(port._meta).toMatchObject({ industry_themes: 0, industry_posts: 0 });
     const withContext = (await runNode(nodeCode("Attach Competitive Context"), { "Workflow Configuration": config }, [port]))[0];
@@ -350,6 +353,14 @@ describe("the client object, the prompts and the deck", () => {
     if (!(ch.impressions?.percent < 0)) t = t.replace("• Address performance decline with increased posting frequency\n", "");
     const under = (ai.output ?? ai).sprout_performance_analysis?.pillar_alignment?.underrepresented?.[0];
     if (!under) t = t.replace("• Focus on underrepresented pillar: Client Wins\n", "");
+    // QA 10 Dec 2026: LinkedIn's clicks are named only for a report with LinkedIn, and no fixed +50% posting target.
+    const hasLinkedIn = (normalized.sprout?.platform_breakdown ?? []).some((p: Any) => /linkedin/i.test(p.network))
+      || (normalized.sprout?.profiles ?? []).some((p: Any) => /linkedin/i.test(String(p.network ?? p.network_type ?? p.network_display)));
+    t = t.replace(" The clicks total includes LinkedIn all-post clicks, not only outbound link clicks.", hasLinkedIn ? " LinkedIn clicks include all post clicks, not only outbound link clicks." : "");
+    if (!hasLinkedIn) t = t.replace("views and LinkedIn clicks as all post clicks.", "views.");
+    const sum = (k: string) => (normalized.sprout?.platform_breakdown ?? []).reduce((s: number, p: Any) => s + (Number(p[k]) || 0), 0);
+    const before = sum("previous_post_count");
+    t = t.replace("• Increase posting frequency by 50%+\n", before > sum("post_count") ? `• Post at least as often as the previous period (${before} posts)\n` : "");
     return t;
   };
 
