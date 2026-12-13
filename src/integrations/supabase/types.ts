@@ -6588,6 +6588,10 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: Json
       }
+      enqueue_satellite_weeks: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       enqueue_scheduled_report_jobs: {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: Json
@@ -6926,6 +6930,7 @@ export type Database = {
         Returns: boolean
       }
       run_live_checks: { Args: { p_now?: string }; Returns: number }
+      satellite_spend_on: { Args: Record<PropertyKey, never>; Returns: boolean }
       scheduled_jobs_close_exhausted: {
         Args: Record<PropertyKey, never>
         Returns: number
