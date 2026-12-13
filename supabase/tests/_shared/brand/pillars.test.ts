@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { briefFromStrategyDoc, checkPostIds, derivePillars, isGenericPillars, trimBrief, type PillarPost } from "../../../functions/_shared/brand/pillars";
+import { briefFromStrategyDoc, checkPostIds, derivePillars, isGenericPillars, trimBrief, withoutIds, type PillarPost } from "../../../functions/_shared/brand/pillars";
 import { fakeDb } from "../../support/lifecycleFakeDb";
 import { roomFor } from "../../../functions/_shared/anthropicReply";
 
@@ -172,5 +172,21 @@ describe("the client's LinkedIn page as evidence (Kitcaster, 8 Nov)", () => {
     expect(out).toMatchObject({ pillars: [], keywords: ["podcast guesting", "b2b podcasts"], sources: ["social_posts"], source: "social_posts" });
     asked.reply = JSON.stringify({ pillars: [{ name: "Guests", description: "d", rationale: "One post", posts: ["P1"] }], keywords: [], notes: "Thin." });
     await expect(derivePillars(fakeDb(), kit, cost, { posts: POSTS })).rejects.toMatchObject({ code: "no_evidence" });
+  });
+});
+
+describe("withoutIds", () => {
+  it.each([
+    ["The team (P3).", "The team."],
+    ["Its top carousel [P1, P4]", "Its top carousel"],
+    // The pilot's own note: a bare list ending the clause left "recur across,,,,,,,,,".
+    ["category tags 'marketing technology' and 'data & analytics' recur across P1, P2, P3, P4, P5, P6, P7, P8, P9, P10", "category tags 'marketing technology' and 'data & analytics' recur"],
+    ["Weekly tips threads, from posts P2; P5 and P7.", "Weekly tips threads."],
+    ["Posts P1 and P3 show case results.", "show case results."],
+    ["Recurring polls (P2, P6), mostly on Fridays.", "Recurring polls, mostly on Fridays."],
+    ["The brand's own about text.", "The brand's own about text."],
+    ["Pricing in 2026 and P&L tips", "Pricing in 2026 and P&L tips"],
+  ])("%s", (given, want) => {
+    expect(withoutIds(given)).toBe(want);
   });
 });

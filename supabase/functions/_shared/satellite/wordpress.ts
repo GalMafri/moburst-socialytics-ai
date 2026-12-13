@@ -57,3 +57,20 @@ export async function featuredImageUrl(domain: string, mediaId: number, f: Fetch
   const url = media?.source_url;
   return typeof url === "string" && url ? url : null;
 }
+
+/**
+ * A WordPress upload's full-size original, when the address is one of its resized copies: WordPress keeps
+ * "logo.png" and writes "logo-300x300.png" beside it, and a theme's icon links name the copy. Null for any
+ * other address. The original may still be missing (a site can delete it), so a caller falls back to the copy.
+ */
+export function wpOriginalUpload(url: string): string | null {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  if (!u.pathname.includes("/wp-content/uploads/")) return null;
+  const m = u.pathname.match(/^(.*)-\d{1,5}x\d{1,5}(\.(?:png|jpe?g|gif|webp))$/i);
+  if (!m) return null;
+  u.pathname = m[1] + m[2];
+  u.search = "";
+  u.hash = "";
+  return u.toString();
+}

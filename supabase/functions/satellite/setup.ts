@@ -31,7 +31,7 @@ import { callPicture, PictureError, signedRead, signedWrite } from "../_shared/p
 import { KIT_JPEG_QUALITY, PICTURE_MAX_INPUT_BYTES } from "../_shared/picture/contract.ts";
 import { fetchPublic } from "../_shared/net/safeUrl.ts";
 import { getSite, recentArticles, type SatelliteArticle, type SatelliteSite } from "../_shared/satellite/satellitesApi.ts";
-import { featuredImageUrl, readWpPost, type WpArticle } from "../_shared/satellite/wordpress.ts";
+import { featuredImageUrl, readWpPost, wpOriginalUpload, type WpArticle } from "../_shared/satellite/wordpress.ts";
 import { SPEND_OFF, spendOn } from "../_shared/satellite/spend.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -319,13 +319,25 @@ async function setUp(db: Db, job: ScheduledJob, client: ClientRow, row: { site_i
 
   // 5. The design settings: the logo file, its default place and the background.
   if (!logoUrl) throw new Error("The site shows no logo to design with.");
-  const file = await deps.logoPng(db, clientId, logoUrl);
+  // A WordPress icon link names a resized copy (a 300x300 favicon); the full-size original beside it is sharper.
+  const original = wpOriginalUpload(logoUrl);
+  let file: LogoFile | null = null;
+  let logoFrom = logoUrl;
+  if (original) {
+    try {
+      file = await deps.logoPng(db, clientId, original);
+      if (file) logoFrom = original;
+    } catch (e) {
+      console.warn(`[satellite] the logo's original ${original} could not be used:`, e instanceof Error ? e.message : String(e));
+    }
+  }
+  if (!file) file = await deps.logoPng(db, clientId, logoUrl);
   if (!file) throw new Error("The site's logo is a kind the designs cannot use.");
   const { placement, from } = placementFor(null, file.width / Math.max(1, file.height));
   const b = (brand ?? {}) as Record<string, string | null | undefined>;
   const background = pickBackground([b.primary_color, b.secondary_color, b.accent_color], file.inks?.length ? file.inks : file.ink ? [file.ink] : null, file.own);
   const paths = libraryPaths(client.design_references, library);
-  const derived = { logo_from: logoUrl, logo_file: file.converted, placement_from: from, background_from: background.from, at: deps.now().toISOString(), from_satellite: true };
+  const derived = { logo_from: logoFrom, logo_file: file.converted, placement_from: from, background_from: background.from, at: deps.now().toISOString(), from_satellite: true };
   const { data: wrote, error: settingsErr } = await db.rpc("lifecycle_write_design_settings", {
     p_client: clientId, p_logo_path: file.path, p_placement: placement, p_background: background.hex, p_reference_paths: paths, p_derived: derived,
   });
