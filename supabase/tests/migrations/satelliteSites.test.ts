@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 20261210090000_satellite_sites.sql. A Satellite site (a faceless content site
+// 20261213120000_satellite_sites.sql. A Satellite site (a faceless content site
 // another Moburst tool manages) is a kind of client: clients.satellite_site_id
 // links the two, satellite_sites holds its settings, satellite_post_reviews and
 // satellite_post_results hold what its posts came to. Spend is off until a
@@ -12,7 +12,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
 
-const FILE = "20261210090000_satellite_sites.sql";
+const FILE = "20261213120000_satellite_sites.sql";
 const raw = readFileSync(join(functionsDir, "..", "migrations", FILE), "utf8");
 const NEW_TABLES = ["satellite_sites", "satellite_post_reviews", "satellite_post_results"];
 

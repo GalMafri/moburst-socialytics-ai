@@ -79,6 +79,7 @@ import {
   type ClientContext,
   type ContentPillar,
 } from "@/lib/clientContext";
+import { reportTopPosts } from "../../supabase/functions/_shared/reports/topPosts";
 
 const REPORT_PAGE_TITLE = "Monthly report";
 
@@ -107,23 +108,6 @@ function trendParts(platformLabel: string, clientName: string) {
 
 /** A pillar entry up to this long is a name and sits in a chip; a longer one is a sentence and gets a row. */
 const PILLAR_CHIP_MAX = 40;
-
-/**
- * The report's top posts: its overall list and its per-network lists together, each post once. A network whose
- * posts were all outranked in the overall list still has its own, so its filter shows. Stored reports with only the flat list read as before.
- */
-function reportTopPosts(sprout: any): any[] {
-  const seen = new Set<string>();
-  const out: any[] = [];
-  const lists: any[][] = [Array.isArray(sprout?.top_posts) ? sprout.top_posts : [], ...Object.values<any>(sprout?.top_posts_by_platform || {}).map((l) => (Array.isArray(l) ? l : []))];
-  for (const post of lists.flat()) {
-    if (!post) continue;
-    const key = post.permalink || post.url;
-    if (key) { if (seen.has(key)) continue; seen.add(key); }
-    out.push(post);
-  }
-  return out;
-}
 
 function PillarEntries({ entries, variant }: { entries: string[]; variant: "secondary" | "outline" }) {
   const names = entries.filter((e) => e.length <= PILLAR_CHIP_MAX);
@@ -701,7 +685,9 @@ export default function ReportView() {
                     {/* How the figures were collected: a note on the chart it
                         qualifies, not a loose paragraph between the band and
                         the card. */}
-                    <p className="t-label lg:col-span-2">Snapshot collected {formatDateTime(report.created_at, { timeZone: clientContext.timezone })}. Profile figures cover the selected reporting period; Facebook and Instagram impressions represent views. LinkedIn clicks include all post clicks. Figures can be revised after collection.</p>
+                    {/* QA 10 Dec 2026 (BetterBee): a report since then counts the posts published in the period at their organic
+                        figures (pipelines/social/nodes.ts); one made before counted the profiles' totals. */}
+                    <p className="t-label lg:col-span-2">Snapshot collected {formatDateTime(report.created_at, { timeZone: clientContext.timezone })}. {sproutPerformance?.metric_scope === "posts_published_organic" ? "Figures are the organic figures of the posts published in the reporting period, as of collection" : "Profile figures cover the selected reporting period"}; Facebook and Instagram impressions represent views. LinkedIn clicks include all post clicks. Figures can be revised after collection.</p>
                   </CardContent>
                 </Card>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-inner">
@@ -996,6 +982,8 @@ function PlatformPerformanceCard({ platform }: { platform: any }) {
   const ai = platform.ai || null;
   const name = platformName(platform.network);
   const handles: string[] = Array.isArray(platform.profile_names) ? platform.profile_names : [];
+  const followers = platform.followers?.current;
+  const followersBefore = platform.followers?.previous;
   return (
     <article className="glass p-5 flex flex-col gap-4">
       {/* The platform is the title of this card, so it is set as one: 18px,
@@ -1018,6 +1006,15 @@ function PlatformPerformanceCard({ platform }: { platform: any }) {
         {handles.length > 0 && (
           <p className="t-label break-words">
             {handles.map((h) => (h.startsWith("@") ? h : `@${h}`)).join(" · ")}
+          </p>
+        )}
+        {/* Sprout's follower count at the end of the period, and its change since the end of the period before. */}
+        {typeof followers === "number" && (
+          <p className="t-label tabular-nums">
+            {followers.toLocaleString()} {followers === 1 ? "follower" : "followers"}
+            {typeof followersBefore === "number" && followers !== followersBefore && (
+              <span className={followers > followersBefore ? "text-success" : "text-destructive"}> {followers > followersBefore ? "+" : "−"}{Math.abs(followers - followersBefore).toLocaleString()}</span>
+            )}
           </p>
         )}
       </header>

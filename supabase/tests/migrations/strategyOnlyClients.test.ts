@@ -154,9 +154,9 @@ describe(`${FILE}, as text`, () => {
     // 20261203130000 then restates four of them again for companies that buy only thought leadership
     // (supabase/tests/migrations/tlOnlyClients.test.ts).
     const TL_ONLY = "20261203130000_tl_only_clients.sql";
-    // 20261210090100 restates five of them once more to leave Satellite sites out
+    // 20261213120100 restates five of them once more to leave Satellite sites out
     // (supabase/tests/migrations/satelliteExclusions.test.ts).
-    const SAT = "20261210090100_satellite_exclusions.sql";
+    const SAT = "20261213120100_satellite_exclusions.sql";
     expect(files("calendar_request_week").slice(-5)).toEqual(["20261110100000_calendar_plan_cancel.sql", FILE, OPEN, TL_ONLY, SAT]);
     expect(files("calendar_request_revision").slice(-3)).toEqual(["20261118110000_calendar_replan.sql", FILE, OPEN]);
     expect(files("enqueue_scheduled_report_jobs").slice(-5)).toEqual(["20261019190000_calendar_self_serve.sql", FILE, OPEN, TL_ONLY, SAT]);

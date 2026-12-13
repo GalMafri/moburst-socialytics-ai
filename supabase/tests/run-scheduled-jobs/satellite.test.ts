@@ -1,6 +1,6 @@
 // @vitest-environment node
 // A Satellite site is a client with clients.satellite_site_id set. The database never queues its social work
-// (20261210090100_satellite_exclusions.sql); the worker also skips any job of a Satellite client that is not its
+// (20261213120100_satellite_exclusions.sql); the worker also skips any job of a Satellite client that is not its
 // calendar or Satellite work, whatever queued it, so no paid social work runs for it.
 import { describe, expect, it } from "vitest";
 import { isSatellite, runsForSatellite, SATELLITE_JOB_REASON, skipSatellite } from "../../functions/run-scheduled-jobs/satellite.ts";

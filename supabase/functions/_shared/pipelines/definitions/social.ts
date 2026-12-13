@@ -54,7 +54,7 @@ import { ANTHROPIC_API_KEY, GAMMA_API_KEY, SPROUT_CLIENT_ID, SPROUT_CLIENT_SECRE
 import type { PipelineDefinition, StepContext, StepResult } from "../types.ts";
 import { analysisExemptions, briefAnswer, briefRequest, parseAnswer, repairRequest, synthesisProblems, synthesisRequest } from "../social/analysis.ts";
 import {
-  aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, buildPresentationContent, checkGammaState, combineBrief,
+  aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, checkGammaState, combineBrief,
   generateRunSummary, hasSproutProfiles, prepareBriefText, readsTrends, skipSproutAnalytics, sproutSetup, workflowConfiguration,
 } from "../social/nodes.ts";
 import { gammaClient, GAMMA_POLL_SECONDS, readSprout, sproutReader, sproutRequests, SPROUT_READS, type GammaClient, type SproutReader } from "../social/providers.ts";
@@ -66,7 +66,8 @@ import { FALLBACK_SPROUT_CUSTOMER_ID } from "../../sprout/customer.ts";
 import { anthropicMessages } from "../../anthropic.ts";
 import { runCost } from "../cost.ts";
 import type { InsightsDeps, InsightsHistory, InsightsRow } from "../../reports/insights.ts";
-import { reportCompanyNames, shownSocial } from "../../reports/shownFields.ts";
+import type { ShownInsightsRow } from "../../reports/shownFields.ts";
+import { deckPresentation, deckSource } from "../../reports/deck.ts";
 import { SOCIAL_REPORT_FEATURES } from "../reportFeatures.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -366,12 +367,11 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
       async deck(ctx) {
         let presentation = await ctx.payloads.get<Any>("presentation");
         if (!presentation) {
-          const [normalized, analysis, insights, kept] = await Promise.all([
-            need(ctx, "normalized"), need(ctx, KEPT.analysis), ctx.payloads.get<{ row: InsightsRow | null }>("insights"), ctx.payloads.get<KeptTrends>(KEPT.trends),
-          ]);
-          // The analysis as the screens, the API and the planner show it: the insights' fields where the report has them.
-          const shown = shownSocial(analysis, insights?.row ?? null, { companyNames: reportCompanyNames(normalized) }).analysis ?? analysis;
-          presentation = buildPresentationContent(normalized, shown, ctx.now(), kept?.trends ?? null);
+          // The deck of the report this run writes, as the screens show it (reports/deck.ts): the same builder the
+          // report_deck job uses after a correction, so the stored fingerprint matches until the report changes.
+          const [report, insights] = await Promise.all([runSummary(ctx, null), ctx.payloads.get<{ row: InsightsRow | null }>("insights")]);
+          const row = (insights?.row ?? null) as unknown as ShownInsightsRow | null;
+          presentation = { ...deckPresentation(report, row, ctx.now()), deck_source: await deckSource(report, row) };
           await ctx.payloads.put("presentation", presentation);
         }
         const finish = async (result: Any, detail: Record<string, unknown>): Promise<StepResult> => {

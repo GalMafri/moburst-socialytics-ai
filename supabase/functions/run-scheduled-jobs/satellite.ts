@@ -1,7 +1,7 @@
 // supabase/functions/run-scheduled-jobs/satellite.ts
 //
-// A Satellite site is a client with clients.satellite_site_id set (20261210090000_satellite_sites.sql). Like a
-// TL-only company, it gets no social work: the database never queues it (20261210090100_satellite_exclusions.sql),
+// A Satellite site is a client with clients.satellite_site_id set (20261213120000_satellite_sites.sql). Like a
+// TL-only company, it gets no social work: the database never queues it (20261213120100_satellite_exclusions.sql),
 // and the worker also skips any job of a Satellite client that is not its own calendar or Satellite work, whatever
 // queued it (an old trigger, a person, an old cron), so no social work, paid or not, runs for it.
 

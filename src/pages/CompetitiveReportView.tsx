@@ -1,4 +1,4 @@
-import { COMPARED_RATE_LABEL, COMPARED_RATE_SHORT, FOLLOWER_RATE_LABEL, FOLLOWER_RATE_NOTE, FOLLOWER_RATE_SHORT } from "@/lib/rateLabels";
+import { COMPARED_RATE_LABEL, COMPARED_RATE_SHORT, FOLLOWER_RATE_LABEL, FOLLOWER_RATE_NOTE, FOLLOWER_RATE_SHORT, competitiveFigureWords } from "@/lib/rateLabels";
 import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
 import { competitiveReportQuality } from "../../supabase/functions/_shared/competitive/reportEvidence";
 // Renders one competitive_reports row (project step 11's in-app half).
@@ -470,6 +470,8 @@ export default function CompetitiveReportView() {
   const withMetrics = ordered.map((c) => ({ c, m: metricsFor(c) })).filter((x) => x.m) as { c: Company; m: NonNullable<ReturnType<typeof metricsFor>> }[];
   const hasMetrics = withMetrics.length > 0;
   const meM = me ? metricsFor(me) : null;
+  // Staff and admins see which networks the followers total adds up and that engagements are public ones; clients see the screen as before.
+  const figureWords = competitiveFigureWords({ staff: isMoburstStaff, byFollowers, byNetwork: meM?.by_network, name: platformLabel });
   const followersRows = withMetrics.filter((x) => x.m.audience && x.m.audience.current > 0).map((x) => ({ key: x.c.company_id, label: displayCompanyName(x.c.name), name: x.c.name, value: x.m.audience!.current, emphasized: x.c.is_client }));
   const previousPeriod = (me?.comparison_metrics || me?.rivaliq_metrics)?.previous_period;
   const previousDays = previousPeriod ? Math.round((Date.parse(previousPeriod.end) - Date.parse(previousPeriod.start)) / 86400000) + 1 : null;
@@ -759,7 +761,7 @@ export default function CompetitiveReportView() {
               sub={`${clientName} and ${countOf(rivals.length, "competitor")}`}
             />
             {meM?.audience && meM.audience.current != null && (
-              <StatCard label="Followers" value={compactNumber(meM.audience.current)} delta={{ percent: deltaPct(meM.audience), label: "vs. previous period" }} sub={`${effectivePlat === "all" ? "Tracked networks · excluding LinkedIn" : `on ${platformLabel(effectivePlat)}`}${meM.audience_as_of ? ` · as of ${asOf(meM.audience_as_of)}` : ""}`} />
+              <StatCard label="Followers" value={compactNumber(meM.audience.current)} delta={{ percent: deltaPct(meM.audience), label: "vs. previous period" }} sub={`${effectivePlat === "all" ? figureWords.followersSub : `on ${platformLabel(effectivePlat)}`}${meM.audience_as_of ? ` · as of ${asOf(meM.audience_as_of)}` : ""}`} />
             )}
             {shareOfVoice != null && <Kpi label="Share of voice" value={`${shareOfVoice.toFixed(0)}%`} sub={`${meB.post_count} of ${totalPosts} tracked posts`} />}
             <Kpi label="Cadence" value={`${meB.cadence_per_week}/wk`} sub={`competitor avg ${avgCadence.toFixed(1)}/wk`} />
@@ -767,7 +769,7 @@ export default function CompetitiveReportView() {
             {meB.post_count > 0 && meB.engagement_rate_avg != null && <Kpi label={rateLabel} value={rate(meB.engagement_rate_avg)} sub={byFollowers
               ? (avg((b) => b.engagement_rate_avg) == null ? "engagements per post" : `active peers avg ${rate(avg((b) => b.engagement_rate_avg))}`)
               : `${effectivePlat === "all" ? "Excluding LinkedIn · " : ""}${avg((b) => b.engagement_rate_avg) == null ? "engagements per impression" : `active peers avg ${rate(avg((b) => b.engagement_rate_avg))}`}`} />}
-            {meB.post_count > 0 && meB.engagement_avg != null && <Kpi label="Avg engagement" value={fmt(meB.engagement_avg)} sub={avg((b) => b.engagement_avg) == null ? undefined : `active peers avg ${fmt(avg((b) => b.engagement_avg))}`} />}
+            {meB.post_count > 0 && meB.engagement_avg != null && <Kpi label={figureWords.avgEngagement} value={fmt(meB.engagement_avg)} sub={avg((b) => b.engagement_avg) == null ? undefined : `active peers avg ${fmt(avg((b) => b.engagement_avg))}`} />}
           </StatGrid>
         )}
 
@@ -977,7 +979,7 @@ export default function CompetitiveReportView() {
                         </p>
                         <div className="grid grid-cols-2 gap-x-3 gap-y-3">
                           <MetricRow label={effectivePlat === "all" && (m.by_network?.linkedin?.followers?.current ?? 0) > 0 ? "Followers excl. LinkedIn" : "Followers"} value={m.audience} signed={c.is_client} />
-                          <MetricRow label="Engagement" value={m.engagement} signed={c.is_client} />
+                          <MetricRow label={figureWords.engagement} value={m.engagement} signed={c.is_client} />
                           {m.impressions && <MetricRow label={m.measured ? "Impressions" : "Est. impressions"} value={m.impressions} signed={c.is_client} />}
                           <MetricRow label="Posts" value={m.posts} format={(v) => String(Math.round(v))} signed={c.is_client} />
                         </div>

@@ -25,3 +25,34 @@ export const COMPARED_RATE_NOTE = "likes, comments and shares divided by impress
 export const FOLLOWER_RATE_LABEL = "Engagements per post per 1,000 followers";
 export const FOLLOWER_RATE_SHORT = "Per 1,000 followers";
 export const FOLLOWER_RATE_NOTE = "Likes, comments and shares per post, per 1,000 followers of the profile (per 1,000 views on TikTok), the same for every company";
+
+/**
+ * Engagements read from a public profile (likes, comments and shares anyone can see), on a followers-basis
+ * report: named apart from the client's Sprout engagements, which also count what only the owner sees.
+ */
+export const PUBLIC_ENGAGEMENT_LABEL = "Public engagement";
+
+/**
+ * The networks a followers total adds up, with their followers ("Instagram 21 · Facebook 9 · TikTok 6"):
+ * LinkedIn is not in the total, nor is a network with no followers.
+ */
+export function followersSplit(byNetwork: Record<string, { followers?: { current?: number | null } | null }> | undefined, name: (network: string) => string): string {
+  return Object.entries(byNetwork ?? {})
+    .filter(([k, n]) => k !== "linkedin" && (n?.followers?.current ?? 0) > 0)
+    .map(([k, n]) => `${name(k)} ${new Intl.NumberFormat("en-US").format(n.followers!.current!)}`)
+    .join(" · ");
+}
+
+/**
+ * What the competitive screen calls the client's followers total and the engagements (Lital, 10 Dec 2026):
+ * staff and admins see which networks the total adds up and that the engagements are public ones; a client
+ * user sees the screen as before.
+ */
+export function competitiveFigureWords(o: { staff: boolean; byFollowers: boolean; byNetwork?: Record<string, { followers?: { current?: number | null } | null }>; name: (network: string) => string }): { followersSub: string; engagement: string; avgEngagement: string } {
+  const explain = o.staff && o.byFollowers;
+  return {
+    followersSub: (explain && followersSplit(o.byNetwork, o.name)) || "Tracked networks · excluding LinkedIn",
+    engagement: explain ? PUBLIC_ENGAGEMENT_LABEL : "Engagement",
+    avgEngagement: explain ? `Avg ${PUBLIC_ENGAGEMENT_LABEL.toLowerCase()}` : "Avg engagement",
+  };
+}

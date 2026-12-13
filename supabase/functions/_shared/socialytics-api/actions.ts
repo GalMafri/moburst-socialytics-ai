@@ -158,7 +158,7 @@ export function socialyticsActions(deps: ActionAdapterDeps): ActionDef[] {
   const { store } = deps;
   const clientPath = async (_b: unknown, p: Record<string, string>) => (await store.getClient(p.id, scopeAll()))?.id ?? null;
   // `reportsOrCompetitors` is true for the report and competitor actions: a Satellite site has none of those, but its
-  // drafting, design and calendar actions pass (20261210090000_satellite_sites.sql).
+  // drafting, design and calendar actions pass (20261213120000_satellite_sites.sql).
   const mustClient = async (ctx: ActionContext, reportsOrCompetitors = false) => {
     const c = await store.getClient(ctx.clientId, ctx.auth.clients);
     if (!c) throw notFound("Client");

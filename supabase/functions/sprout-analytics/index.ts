@@ -8,7 +8,10 @@
 //           compare false skips the previous-period read (a caller that adds
 //           several windows together and shows no comparison); the previous
 //           fields then come back null.
-// Response: { range, previous_range, profiles, totals, previous_totals, changes,
+// The figures (totals, daily, by_profile) are the organic figures of the posts published in the window, as the
+// monthly report counts them (sprout/organicPosts.ts, QA 10 Dec 2026); daily is by publishing day. Sprout's page
+// totals, ads included, come back apart as page_totals and are never shown as organic.
+// Response: { range, previous_range, profiles, totals, previous_totals, changes, metric_scope, page_totals,
 //             daily: [{ date, ...metrics }], by_profile: [...], top_posts: [...],
 //             top_posts_failed_networks: [...] }
 // A top post carries its reach (impressions, or views on YouTube, the figure
@@ -28,6 +31,7 @@ import { createClient } from "../_shared/supabase.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
 import { readLeavingOutRefused, refusedProfiles } from "../_shared/sprout/refused.ts";
 import { readTopPosts } from "./sprout/topPosts.ts";
+import { organicWindow } from "./sprout/organicPosts.ts";
 import { publicAnalytics } from "./public/publicAnalytics.ts";
 
 const corsHeaders = {
@@ -188,16 +192,19 @@ Deno.serve(async (req) => {
     // The window's own read first: a page Sprout refuses is left out and the rest read again.
     const read = await readLeavingOutRefused(allIds, (ids) => profileAnalytics(token, customerId, ids.map(Number), start, end));
     const refused = new Set(read.refused.map(Number));
-    const current = read.result;
+    const pageCurrent = read.result;
     const disconnected = (profiles || []).filter((p: any) => refused.has(Number(p.sprout_profile_id)))
       .map((p: any) => ({ id: String(p.sprout_profile_id), name: p.native_name || p.profile_name, network: p.network_type }));
     if (refused.size) console.warn(`[sprout-analytics] ${clientId}: Sprout no longer has page(s) ${[...refused].join(", ")}; left out`);
-    if (!current) return (await fromPublicReads(disconnected)) ?? json({ error: "Sprout no longer has this client's pages.", disconnected_profiles: disconnected }, 422);
+    if (!pageCurrent) return (await fromPublicReads(disconnected)) ?? json({ error: "Sprout no longer has this client's pages.", disconnected_profiles: disconnected }, 422);
     const connected = (profiles || []).filter((p: any) => !refused.has(Number(p.sprout_profile_id)));
     const profileIds = allIds.filter((n: number) => !refused.has(n));
-    const [previous, topRead] = await Promise.all([
+    const postCall = (path: string, req: unknown) => sproutPost(token, customerId, path, req);
+    const [pagePrevious, current, previous, topRead] = await Promise.all([
       compare ? profileAnalytics(token, customerId, profileIds, iso(prevStart), iso(prevEnd)) : Promise.resolve(null),
-      readTopPosts((path, req) => sproutPost(token, customerId, path, req), connected, start, end),
+      organicWindow(postCall, profileIds, start, end),
+      compare ? organicWindow(postCall, profileIds, iso(prevStart), iso(prevEnd)) : Promise.resolve(null),
+      readTopPosts(postCall, connected, start, end),
     ]);
     const posts = topRead.posts;
 
@@ -227,6 +234,8 @@ Deno.serve(async (req) => {
       totals: current.totals,
       previous_totals: previous ? previous.totals : null,
       changes,
+      metric_scope: "posts_published_organic",
+      page_totals: { current: pageCurrent.totals, previous: pagePrevious ? pagePrevious.totals : null },
       daily: current.daily,
       by_profile: byProfile,
       top_posts: topPostsOut,

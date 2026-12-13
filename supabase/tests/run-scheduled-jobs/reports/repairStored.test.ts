@@ -137,7 +137,7 @@ describe("spellingFixes", () => {
 });
 
 /** A database double: the reports (in created_at order) and their insights; updates and rpc calls are recorded. */
-function fakeDb(o: { reports: Any[]; insights?: Record<string, Any[]>; failUpdate?: string; jobs?: Any[] }) {
+function fakeDb(o: { reports: Any[]; insights?: Record<string, Any[]>; failUpdate?: string; jobs?: Any[]; competitive?: Any[] }) {
   const updates: Array<{ table: string; patch: Any; id: unknown }> = [];
   const rpcs: Array<{ fn: string; args: Any }> = [];
   // scheduled_jobs as report_text_enqueue writes it: one row per dedupe_key, a second insert does nothing.
@@ -156,6 +156,7 @@ function fakeDb(o: { reports: Any[]; insights?: Record<string, Any[]>; failUpdat
         return range ? list.slice(range[0], range[1] + 1) : list;
       }
       if (table === "report_insights") return o.insights?.[String(filters.find(([, k]) => k === "report_id")?.[2])] ?? [];
+      if (table === "competitive_reports") return o.competitive ?? [];
       if (table === "scheduled_jobs") {
         let list = jobs;
         for (const [op, k, v] of filters) {
@@ -168,7 +169,7 @@ function fakeDb(o: { reports: Any[]; insights?: Record<string, Any[]>; failUpdat
       return [];
     };
     const q: Any = {
-      select: () => q, order: () => q,
+      select: () => q, order: () => q, lte: () => q, limit: () => q,
       range: (a: number, b: number) => { range = [a, b]; return q; },
       in: (k: string, v: unknown) => { filters.push(["in", k, v]); return q; },
       gt: (k: string, v: unknown) => { filters.push(["gt", k, v]); return q; },
@@ -312,5 +313,31 @@ describe("repairStoredReports", () => {
   it("leaves a report with nothing to repair out of the list", async () => {
     const { db } = fakeDb({ reports: [{ id: "r2", status: "completed", created_at: "2026-11-01T00:00:00Z", report_data: stored(), clients: { name: "Bench Co" } }] });
     expect((await repairStoredReports(db)).reports).toEqual([]);
+  });
+});
+
+// QA 10 Dec 2026: the dry run listed Moburst's "Share of voice sits at 19%" as stale. The 19% is the competitive
+// report's share of voice, shown beside the monthly figures; the dry run read only the monthly figures, where 19%
+// was an old change, and so listed a sentence the rewording job (which reads both) rightly leaves alone.
+describe("a monthly sentence quoting the competitive report shown beside it", () => {
+  const row = {
+    id: "r9", client_id: "c9", status: "completed", created_at: "2026-11-09T08:00:00Z", clients: { name: "Moburst", archived_at: null },
+    report_data: {
+      sprout_performance: { month_comparison: { changes: { impressions: { current: 125, previous: 100, absolute: 25, percent: 25 } } } },
+      ai_analysis: { competitive_takeaways: ["Share of voice sits at 19%, so cadence is the constraint."] },
+    },
+    correction_audit: { original: { sprout_performance: { month_comparison: { changes: { impressions: { current: 119, previous: 100, absolute: 19, percent: 19 } } } } } },
+  };
+  const competitive = [{ created_at: "2026-11-01T08:00:00Z", correction_audit: null,
+    report_data: { aggregates: { companies: [{ name: "Moburst", is_client: true, post_count: 19 }, { name: "Thrive", post_count: 81 }] } } }];
+
+  it("is not listed as stale, as the rewording job reads it", async () => {
+    const result = await repairStoredReports(fakeDb({ reports: [row], competitive }).db);
+    expect(result.reports.flatMap((r: Any) => r.stale_sentences)).toEqual([]);
+  });
+
+  it("control: without the competitive report it would be", async () => {
+    const result = await repairStoredReports(fakeDb({ reports: [row] }).db);
+    expect(result.reports.flatMap((r: Any) => r.stale_sentences)).toEqual(["Share of voice sits at 19%, so cadence is the constraint."]);
   });
 });

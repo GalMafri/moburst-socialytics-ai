@@ -54,7 +54,8 @@ beforeEach(async () => {
     sproutCalls.push({ path, body });
     const bad = named(body).filter((id) => refused.includes(id));
     if (bad.length) return new Response(JSON.stringify({ error: `Unauthorized customer profile IDs in request: [${bad.join(", ")}]` }), { status: 403 });
-    if (path === "analytics/posts") return new Response(JSON.stringify({ data: [] }));
+    // The window's posts (the organic figures, organicLive.test.ts): one per page asked for; the top posts read none.
+    if (path === "analytics/posts") return new Response(JSON.stringify({ data: body.sort ? [] : named(body).map((id) => ({ perma_link: `https://example.com/${id}`, created_time: "2026-09-02T00:00:00Z", customer_profile_id: id, metrics: { "lifetime.impressions": 5 } })) }));
     const day = String(body.filters[1]).match(/in\((\d{4}-\d{2}-\d{2})\./)![1];
     return new Response(JSON.stringify({ data: named(body).map((id) => ({ dimensions: { "reporting_period.by(day)": day, customer_profile_id: id }, metrics: { impressions: 5 } })), paging: { total_pages: 1 } }));
   }) as typeof fetch;

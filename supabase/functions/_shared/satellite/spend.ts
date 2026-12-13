@@ -4,7 +4,7 @@
 //
 // The switch that keeps every paid Satellite call off until a person turns it on (app_settings
 // satellite_spend_approved, 'false' at first), and the caps on what a Satellite site may ask for (app_settings
-// satellite_caps). Both rows come from 20261210090000_satellite_sites.sql; a missing row reads as its default.
+// satellite_caps). Both rows come from 20261213120000_satellite_sites.sql; a missing row reads as its default.
 
 // deno-lint-ignore no-explicit-any
 type Db = any;

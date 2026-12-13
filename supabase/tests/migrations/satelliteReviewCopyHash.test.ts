@@ -1,9 +1,9 @@
 // @vitest-environment node
-// 20261210090200_satellite_review_copy_hash.sql. A Satellite review keeps the hash of the copy it saw
+// 20261213120200_satellite_review_copy_hash.sql. A Satellite review keeps the hash of the copy it saw
 // (satellite_post_reviews.copy_hash), so only a copy edit or a new design sets an approval aside, never a move or
 // any other write that moves calendar_posts.updated_at.
 //
-// Applied to PGlite on top of 20261210090000_satellite_sites.sql and the few tables that builds on, twice as a
+// Applied to PGlite on top of 20261213120000_satellite_sites.sql and the few tables that builds on, twice as a
 // rerun would.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
 
-const FILE = "20261210090200_satellite_review_copy_hash.sql";
+const FILE = "20261213120200_satellite_review_copy_hash.sql";
 const migration = (name: string) => readFileSync(join(functionsDir, "..", "migrations", name), "utf8");
 const CLIENT = "00000000-0000-4000-8000-000000000001";
 const POST = "00000000-0000-4000-8000-000000000010";
@@ -32,7 +32,7 @@ let db: PGlite;
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(SETUP);
-  await db.exec(migration("20261210090000_satellite_sites.sql"));
+  await db.exec(migration("20261213120000_satellite_sites.sql"));
   await db.exec(migration(FILE));
   await db.exec(migration(FILE));
   await db.query("insert into public.clients (id, name) values ($1, 'Harbor Lane')", [CLIENT]);

@@ -9,6 +9,7 @@
 import { readLeavingOutRefused, refusedProfiles } from "../../_shared/sprout/refused.ts";
 import { allowedMediaUrl } from "../../_shared/brand-references/mediaFetch.ts";
 import { defaultSproutCustomerId } from "../../_shared/sprout/customer.ts";
+import { publishedPosts } from "../../_shared/sprout/postTypes.ts";
 
 const DAY = 86400000;
 /** How many of the client's videos are kept. */
@@ -118,7 +119,7 @@ export async function discoverVideoReferences(db: any, client: { id: string; spr
       const resp = await fetch(`https://api.sproutsocial.com/v1/${encodeURIComponent(customer)}/analytics/posts`, {
         method: "POST", headers: { Authorization: `Bearer ${token.access_token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ filters: [`customer_profile_id.eq(${live.join(",")})`, `created_time.in(${start}T00:00:00...${end}T23:59:59)`],
-          fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "content_category", "visual_media"],
+          fields: ["guid", "customer_profile_id", "network", "created_time", "perma_link", "post_type", "content_category", "visual_media"],
           metrics: ["lifetime.impressions"], sort: ["lifetime.impressions:desc"], timezone: "UTC", page, limit: 50 }),
         signal: AbortSignal.timeout(20000),
       });
@@ -133,7 +134,8 @@ export async function discoverVideoReferences(db: any, client: { id: string; spr
     }
     return rows;
   });
-  const posts: any[] = read.result ?? [];
+  // An ad creative Sprout lists beside the posts is not a post the brand published (sprout/postTypes.ts).
+  const posts: any[] = publishedPosts(read.result ?? []);
   const candidates = sproutVideoCandidates(posts, ids);
   console.info("[video-references] shape", JSON.stringify({ posts: posts.length, candidates: candidates.length,
     categories: [...new Set(posts.map((p) => p.content_category))],

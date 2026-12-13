@@ -183,7 +183,7 @@ describe("Gamma", () => {
     expect(GAMMA_TEMPLATE_ID).toBe("g_ix9srva6gx7iiso");
     expect(await g.read("g1")).toEqual({ status: "completed", gammaUrl: "https://gamma.app/docs/x" });
     reads = -10;
-    expect(await g.read("g1")).toEqual({ error: { message: "Gamma answered 502: [redacted] down" } });
+    expect(await g.read("g1")).toEqual({ unreadable: "Gamma answered 502: [redacted] down" });
     useTestMeter(async () => new Response("bad key sk-gamma-secret", { status: 401 }), { auth: true });
     const refused = gammaClient({ cost: TEST_COST });
     await expect(refused.create("p")).rejects.toThrow("Gamma answered 401: bad key [redacted]");

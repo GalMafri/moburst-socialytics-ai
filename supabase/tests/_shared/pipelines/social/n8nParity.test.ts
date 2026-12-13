@@ -17,7 +17,7 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import { MOBURST, mirror, moburstPages, moburstRequest, nodeCode, nodeOf, TRENDS } from "../../../../fixtures/pipelines/social";
 import { BRIEF_SYSTEM, PROMPT_EDITS, synthesisSystem, synthesisText, TREND_EDITS } from "../../../../functions/_shared/pipelines/social/prompt";
-import { BOOSTED_FIELD, sproutRequests } from "../../../../functions/_shared/pipelines/social/providers";
+import { BOOSTED_FIELD, FOLLOWERS_METRIC, sproutRequests } from "../../../../functions/_shared/pipelines/social/providers";
 import {
   aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, buildPresentationContent, checkGammaState, combineBrief, DECK_EDITS,
   DECK_TREND_EDITS, generateRunSummary, prepareBriefText, skipSproutAnalytics, sproutSetup, workflowConfiguration,
@@ -177,8 +177,13 @@ describe("Sprout", () => {
       const p = nodeOf(node).parameters;
       expect(p.url).toBe(`=https://api.sproutsocial.com/v1/1676448/analytics/${ports[read].path}`);
       // The one field the port adds (26 Nov 2026): Sprout's boosted flag on the month's posts, so boosted posts are marked.
-      const body = ports[read].body as { fields?: string[] };
-      const asN8n = Array.isArray(body.fields) ? { ...body, fields: body.fields.filter((f) => f !== BOOSTED_FIELD) } : body;
+      // And the profiles' follower count (10 Dec 2026), so the report shows followers.
+      const body = ports[read].body as { fields?: string[]; metrics?: string[] };
+      // And the month before's organic share (10 Dec 2026), so its change compares organic with organic.
+      const added = (m: string) => m === FOLLOWERS_METRIC || (read === "previous_posts" && m === "lifetime.impressions_organic");
+      const withoutFollowers = Array.isArray(body.metrics) ? { ...body, metrics: body.metrics.filter((m) => !added(m)) } : body;
+      const asN8n = Array.isArray(body.fields) ? { ...withoutFollowers, fields: body.fields.filter((f) => f !== BOOSTED_FIELD) } : withoutFollowers;
+      expect(body.metrics?.includes(FOLLOWERS_METRIC) ?? false).toBe(read === "current" || read === "previous");
       expect(JSON.parse(template(p.jsonBody, setup, nodes)), node).toEqual(asN8n);
       expect(body.fields?.includes(BOOSTED_FIELD) ?? false).toBe(read === "posts");
       // Pages: page 1, 2, ... in the body until the answer says it is the last.
@@ -193,12 +198,22 @@ describe("Sprout", () => {
       "Get Sprout Social Post Analytics": pages.posts, "Get Previous Month Post Analytics": pages.previous_posts,
     };
     const n8n = await runNode(mirror("social-aggregate"), nodes, []);
-    const { top_posts_by_platform_impressions: added, boosted_posts: boosted, ...port } = plain(aggregateSprout({ pages, combined, config, setup: MOBURST.sprout_setup }));
+    const { top_posts_by_platform_impressions: added, boosted_posts: boosted, page_totals: page, ...port } = plain(aggregateSprout({ pages, combined, config, setup: MOBURST.sprout_setup }));
     // The keys the port adds (nodes.ts header; boosted posts, 26 Nov 2026); everything else is n8n's, key for key.
     expect(Object.keys(added).sort()).toEqual(Object.keys(port.top_posts_by_platform).sort());
     expect(boosted).toBe(0);
-    expect(port).toEqual(n8n[0]);
-    expect(port).toEqual(MOBURST.aggregate);
+    // QA 10 Dec 2026 (organicTotals.test.ts): the period's figures are the organic figures of the posts published
+    // in it, not n8n's page totals (ads included). n8n's totals are kept, unchanged, as page_totals.
+    expect(page.current).toEqual(n8n[0].overall_totals);
+    expect(page.previous).toEqual(n8n[0].month_comparison.previous_month);
+    const organic = ["overall_totals", "platform_metrics", "platform_breakdown", "month_comparison", "metric_scope", "count_rule"];
+    const strip = (o: Any) => {
+      const rest = Object.fromEntries(Object.entries(o).filter(([k]) => !organic.includes(k)));
+      const noOrganic = (posts: Any[]) => posts.map(({ impressions_organic: _, ...p }: Any) => p);
+      return { ...rest, top_posts: noOrganic(rest.top_posts), top_posts_by_platform: Object.fromEntries(Object.entries(rest.top_posts_by_platform).map(([k, v]) => [k, noOrganic(v as Any[])])) };
+    };
+    expect(strip(port)).toEqual(strip(n8n[0]));
+    expect(strip(port)).toEqual(strip(MOBURST.aggregate));
   });
 
   it("a count Sprout answers below zero is aggregated as zero, for profile days and for posts", () => {
@@ -232,14 +247,11 @@ describe("Sprout", () => {
         ...clone(first), dimensions: { ...first.dimensions, [field]: `2026-09-0${i + 1}` }, metrics: { ...zero(first.metrics), shares_count: n },
       })));
       const out = plain(aggregateSprout({ pages: p, combined, config, setup: MOBURST.sprout_setup }));
-      return { overall: out.overall_totals.shares, platform: Object.values(out.platform_metrics).map((m: Any) => m.shares) };
+      // The page's daily rows make the page totals (the organic figures come from the posts, organicTotals.test.ts).
+      return { overall: out.page_totals.current.shares };
     };
-    const mixed = month([3, -1]);
-    expect(mixed.overall).toBe(2);
-    expect(Math.max(...mixed.platform)).toBe(2);
-    const negative = month([-1, -2]);
-    expect(negative.overall).toBe(0);
-    expect(negative.platform.every((n: number) => n === 0)).toBe(true);
+    expect(month([3, -1]).overall).toBe(2);
+    expect(month([-1, -2]).overall).toBe(0);
   });
 
   it("Aggregate Sprout Social Data refuses what n8n refuses: a missing page, a day outside the period, an error answer", async () => {
@@ -298,8 +310,11 @@ describe("the client object, the prompts and the deck", () => {
     const nodes = { "Workflow Configuration": config, "Combine Brief Context with Client Data": combined };
     const n8n = await runNode(nodeCode("Build Normalized Client Object"), nodes, n8nItems, { now: at });
     const port = plain(buildNormalizedClient([MOBURST.thumbnails], config, combined, new Date(at)));
-    expect(withoutTrends(port)).toEqual(withoutTrends(n8n[0]));
-    expect(withoutTrends(port)).toEqual(withoutTrends(MOBURST.normalized));
+    // The port adds what the totals are (metric_scope) for the deck's scope note (QA 10 Dec 2026); n8n had no such field.
+    expect(port.sprout.metric_scope).toBe("reporting_period");
+    const noScope = (o: Any) => ({ ...o, sprout: (({ metric_scope: _scope, ...rest }) => rest)(o.sprout) });
+    expect(withoutTrends(noScope(port))).toEqual(withoutTrends(n8n[0]));
+    expect(withoutTrends(noScope(port))).toEqual(withoutTrends(MOBURST.normalized));
     expect(port.industry_trends).toBeNull();
     expect(port._meta).toMatchObject({ industry_themes: 0, industry_posts: 0 });
     const withContext = (await runNode(nodeCode("Attach Competitive Context"), { "Workflow Configuration": config }, [port]))[0];
@@ -338,6 +353,14 @@ describe("the client object, the prompts and the deck", () => {
     if (!(ch.impressions?.percent < 0)) t = t.replace("• Address performance decline with increased posting frequency\n", "");
     const under = (ai.output ?? ai).sprout_performance_analysis?.pillar_alignment?.underrepresented?.[0];
     if (!under) t = t.replace("• Focus on underrepresented pillar: Client Wins\n", "");
+    // QA 10 Dec 2026: LinkedIn's clicks are named only for a report with LinkedIn, and no fixed +50% posting target.
+    const hasLinkedIn = (normalized.sprout?.platform_breakdown ?? []).some((p: Any) => /linkedin/i.test(p.network))
+      || (normalized.sprout?.profiles ?? []).some((p: Any) => /linkedin/i.test(String(p.network ?? p.network_type ?? p.network_display)));
+    t = t.replace(" The clicks total includes LinkedIn all-post clicks, not only outbound link clicks.", hasLinkedIn ? " LinkedIn clicks include all post clicks, not only outbound link clicks." : "");
+    if (!hasLinkedIn) t = t.replace("views and LinkedIn clicks as all post clicks.", "views.");
+    const sum = (k: string) => (normalized.sprout?.platform_breakdown ?? []).reduce((s: number, p: Any) => s + (Number(p[k]) || 0), 0);
+    const before = sum("previous_post_count");
+    t = t.replace("• Increase posting frequency by 50%+\n", before > sum("post_count") ? `• Post at least as often as the previous period (${before} posts)\n` : "");
     return t;
   };
 

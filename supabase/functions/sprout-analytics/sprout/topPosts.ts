@@ -13,6 +13,7 @@
 
 import { ownedPostReach } from "../../_shared/competitive/ownedSource.ts";
 import { networkKey } from "../../_shared/sprout/publishRules.ts";
+import { publishedPosts } from "../../_shared/sprout/postTypes.ts";
 
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Sprout answers untyped JSON.
@@ -130,7 +131,7 @@ export async function readTopPosts(call: SproutPostCall, profiles: TopPostProfil
       failed.push(networks[i]);
       return;
     }
-    for (const row of r.value.data) posts.push(topPostFromRow(row, networks[i]));
+    for (const row of publishedPosts(r.value.data)) posts.push(topPostFromRow(row, networks[i]));
   });
   return { posts: rankTopPosts(posts), failed };
 }

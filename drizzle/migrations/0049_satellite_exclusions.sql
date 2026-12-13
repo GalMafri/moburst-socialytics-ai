@@ -1,6 +1,6 @@
 -- Satellite sites stay out of social work (9 Dec 2026), and get their own
 -- Monday run. A Satellite site is a client with clients.satellite_site_id set
--- (20261210090000_satellite_sites.sql). Its posts are written and published in
+-- (20261213120000_satellite_sites.sql). Its posts are written and published in
 -- Satellites, so every social sweep skips it the way it skips a TL-only client.
 --
 --   1. The daily run, the repair, the trend refresh, the public feed, the

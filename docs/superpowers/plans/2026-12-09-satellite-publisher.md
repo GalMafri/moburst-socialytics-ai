@@ -51,7 +51,7 @@
 ### Task 1: Tables, columns and settings
 
 **Files:**
-- Create: `supabase/migrations/20261210090000_satellite_sites.sql` (+ drizzle copy)
+- Create: `supabase/migrations/20261213120000_satellite_sites.sql` (+ drizzle copy)
 - Modify: `src/integrations/supabase/types.ts` (new column and tables), `supabase/functions/_shared/scheduled-jobs/types.ts:3-5`
 - Test: `supabase/tests/migrations/satelliteSites.test.ts`
 
@@ -80,7 +80,7 @@
 ### Task 2: Leave Satellite clients out of social work in SQL, and the Monday run
 
 **Files:**
-- Create: `supabase/migrations/20261210090100_satellite_exclusions.sql` (+ drizzle copy)
+- Create: `supabase/migrations/20261213120100_satellite_exclusions.sql` (+ drizzle copy)
 - Test: `supabase/tests/migrations/satelliteExclusions.test.ts`
 
 **Interfaces:**
@@ -348,7 +348,7 @@ The order matters. The functions and the published site read `clients.satellite_
 
 1. **Before the Satellites key is made:** run `select count(*) from clients where company_slug = 'satellites'` (the Lovable connector's `query_database`). It must be 0: every Satellite client counts as company `satellites` for the key's reach, and a real client already under that slug would be reached by the Satellites key too. Do not make the key until it is 0.
 2. Open a PR from `feat/satellite-publisher`; merge when CI passes. The code syncs into Lovable; nothing is live yet.
-3. **Migrations first.** Ask the Lovable agent (`send_message`) to apply, in this order, `20261210090000_satellite_sites.sql`, `20261210090100_satellite_exclusions.sql` and `20261210090200_satellite_review_copy_hash.sql`. Then confirm the columns exist with `query_database`:
+3. **Migrations first.** Ask the Lovable agent (`send_message`) to apply, in this order, `20261213120000_satellite_sites.sql`, `20261213120100_satellite_exclusions.sql` and `20261213120200_satellite_review_copy_hash.sql`. Then confirm the columns exist with `query_database`:
    `select table_name, column_name from information_schema.columns where table_schema = 'public' and ((table_name = 'clients' and column_name = 'satellite_site_id') or (table_name = 'satellite_post_reviews' and column_name = 'copy_hash') or (table_name = 'satellite_sites' and column_name = 'site_id'));`
    Expected: 3 rows. Stop here until they are there.
 4. **Then the functions.** Ask the Lovable agent to deploy `satellite`, `api`, `run-scheduled-jobs`, `social-read`, `mcp`, `calendar-posts` and `claude-direct`. These are the functions whose own code, or the shared code they run, changed on this branch (`git diff --stat 2ea4f6e9..HEAD -- supabase/functions`, followed through each function's imports with `deno info`). The other functions that import a changed shared file only take types, a comment, `formatKind` or the `NOT_PAID_SECRETS` list, none of which changed what they do, so they can wait for their next deploy.

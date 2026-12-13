@@ -5,13 +5,41 @@
 
 import { describe, expect, it, vi } from "vitest";
 import {
-  applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
+  mixedNetworks, describeMixed, applyCorrections, checkCorrection, competitiveFigures, CORRECTION_SYSTEM, correctionPrompt, figureIds, numbersIn, parseCorrection, quotedFigures, sentences, socialFigures, staleReportText,
 } from "../../supabase/functions/_shared/reports/reportText";
+import type { Answer, Figure, StaleSentence } from "../../supabase/functions/_shared/reports/reportText";
 import { reportTextCheck, runReportText } from "../../supabase/functions/run-scheduled-jobs/reports/correctText";
 import { floorStoredFigures } from "../../supabase/functions/run-scheduled-jobs/reports/repairStored";
 import { clientFiguresFromStoredPosts } from "../../supabase/functions/_shared/competitive/storedFigures";
 import { SPROUT_RATE_LABEL } from "@/lib/rateLabels";
 import { BADER_POSTS, BADER_REPORT } from "./competitive/fixtures/bader20260930";
+
+/**
+ * As a model that names its figures: each number of an answer that the sentence did not have cites the listed
+ * figure with its value, kind and direction (the ids of correctionPrompt).
+ */
+function citing(stale: StaleSentence[], shown: Figure[], texts: Map<string, string>): Answer {
+  const ids = figureIds(stale, shown);
+  const cites = new Map([...texts].map(([id, text]) => {
+    const claims = new Map(quotedFigures(text).map((c) => [c.start, c]));
+    return [id, numbersIn(text).flatMap((n) => {
+      const c = claims.get(n.start);
+      const hit = ids.find((x) => Math.abs(x.figure.value - n.value) <= n.tolerance && (!c || c.kind === x.figure.kind) && (!c?.trend || x.figure.trend === c.trend));
+      return hit ? [{ number: n.text, figure: hit.id }] : [];
+    })];
+  }));
+  return Object.assign(new Map(texts), { cites });
+}
+/** The same for a model that only has the prompt: the figures are its "- f3 label: value" lines. */
+/** Bader Law's stale sentences with the figures the report shows now. */
+const fix = (t: string) => t.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%");
+function citesFromPrompt(message: string, text: string): Array<{ number: string; figure: string }> {
+  const listed = [...message.matchAll(/^- (f\d+) .*: (.+)$/gm)].map((m) => ({ id: m[1], values: numbersIn(m[2]).map((n) => n.value) }));
+  return numbersIn(text).flatMap((n) => {
+    const hit = listed.find((l) => l.values.some((v) => Math.abs(v - n.value) <= n.tolerance));
+    return hit ? [{ number: n.text, figure: hit.id }] : [];
+  });
+}
 
 const repaired = clientFiguresFromStoredPosts(BADER_REPORT, { socialPosts: BADER_POSTS }).report_data;
 const stale = () => staleReportText("competitive", repaired, competitiveFigures(BADER_REPORT, "stored"), competitiveFigures(repaired, "shown"));
@@ -54,7 +82,7 @@ describe("Bader Law's competitive report, September 2026", () => {
 
   it("puts the corrected sentences back and refuses an answer that invents a number or adds a dash", () => {
     const found = stale();
-    const good = new Map(found.map((s) => [s.id, s.sentence.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%")]));
+    const good = citing(found, competitiveFigures(repaired, "shown"), new Map(found.map((s) => [s.id, s.sentence.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%")])));
     expect(checkCorrection(found, good, competitiveFigures(repaired, "shown"))).toBeNull();
     expect(checkCorrection(found, new Map([...good, ["s1", "Engagement rate per post at 7.5% is high."]]), competitiveFigures(repaired, "shown"))).toMatch(/7\.5%/);
     expect(checkCorrection(found, new Map([...good, ["s1", "Engagement rate is 0.12% — low."]]), competitiveFigures(repaired, "shown"))).toMatch(/dash/);
@@ -170,7 +198,7 @@ describe("the report_text job", () => {
     const { db, writes, row: stored } = fakeDb("competitive_reports", row(), { socialPosts: BADER_POSTS });
     const complete = vi.fn(async (_system: string, message: string) => {
       const ids = [...message.matchAll(/^(s\d+) \(.*?\): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
-      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: s.text.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%") })) });
+      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: fix(s.text), figures: citesFromPrompt(message, fix(s.text)) })) });
     });
     const outcome = await runReportText(db, job(), { now, complete });
     expect(outcome).toMatchObject({ status: "done", result: { stale_sentences: 7, fields: 7 } });
@@ -191,7 +219,7 @@ describe("the report_text job", () => {
     const rpc = vi.fn(async () => ({ data: null, error: null }));
     const complete = vi.fn(async (_system: string, message: string) => {
       const ids = [...message.matchAll(/^(s\d+) \(.*?\): (.*)$/gm)].map((m) => ({ id: m[1], text: m[2] }));
-      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: s.text.replace("28.6%", "0.12%").replace("94 posts", "65 posts").replace("42 posts", "13 posts").replace("0.07%", "1.28%").replace("0.23%", "2.89%").replace("0.14%", "1.62%") })) });
+      return JSON.stringify({ sentences: ids.map((s) => ({ id: s.id, text: fix(s.text), figures: citesFromPrompt(message, fix(s.text)) })) });
     });
     expect((await runReportText({ ...db, rpc }, job(), { now, complete })).status).toBe("done");
     expect(rpc).toHaveBeenCalledWith("report_insights_queue", { p_table: "competitive_reports", p_report: "1c4f4805" });
@@ -226,6 +254,19 @@ describe("the report_text job", () => {
     expect(stored.report_data.ai_analysis.competitor_breakdowns[0].engagement_level).toMatch(/28\.6%/);
     const last = await runReportText(db, job(7), { now, complete: async () => "{}" });
     expect(last.status).toBe("failed");
+  });
+
+  // QA 10 Dec 2026 (Kitcaster, Parure, Yangra): a retry asked the model the same question, and it gave the same
+  // refused answer each time ("s2 came back with 0.13%"). The retry now says why the last answer was refused.
+  it("tells the model on a retry why its last answer was refused", async () => {
+    const { db } = fakeDb("competitive_reports", row(), { socialPosts: BADER_POSTS });
+    const complete = vi.fn(async (_system: string, _message: string) => "{}");
+    const refused = "s1 came back with 7.5%, a number the report does not show.";
+    await runReportText(db, { ...job(2), reason: refused }, { now, complete });
+    expect(complete.mock.calls[0][1]).toContain(`Your last answer was refused: ${refused}`);
+    complete.mockClear();
+    await runReportText(db, job(1), { now, complete });
+    expect(complete.mock.calls[0][1]).not.toMatch(/last answer was refused/);
   });
 
   it("skips an archived client's report and an unfinished one", async () => {
@@ -269,8 +310,8 @@ describe("a monthly report whose figures were repaired after its text was writte
     expect(sentence.numbers.map((n) => n.text)).toEqual(["13817%", "829"]);
     expect(sentence.numbers[1].now.map((f) => f.value)).toEqual([823]);
     const prompt = correctionPrompt({ client: "Bench Law", kind: "social" }, check.stale, check.shown);
-    expect(prompt).toContain('"829" was All platforms, reactions change in count. Now: All platforms, reactions change in count 823.');
-    const answer = new Map([["s1", "Reactions rose by 823 against a previous period with no reactions."]]);
+    expect(prompt).toMatch(/"829" was All platforms, reactions change in count\. Now: f\d+ All platforms, reactions change in count \+823\./);
+    const answer = citing(check.stale, check.shown, new Map([["s1", "Reactions rose by 823 against a previous period with no reactions."]]));
     expect(checkCorrection(check.stale, answer, check.shown)).toBeNull();
     // A count the report does not show is still refused.
     expect(checkCorrection(check.stale, new Map([["s1", "Reactions rose by 900 against a previous period with no reactions."]]), check.shown)).toMatch(/900/);
@@ -281,5 +322,348 @@ describe("the count of a change a summary line quotes", () => {
   it("reads a signed count in brackets after a percent as a change count, and nothing else as one", () => {
     expect(quotedFigures("reactions: ↓ 13817% (+829)").map((c) => [c.text, c.kind])).toEqual([["13817%", "percent"], ["829", "change"]]);
     expect(quotedFigures("shares: ↑ 100% (-12) and 47 shares (12)").map((c) => [c.text, c.kind])).toEqual([["100%", "percent"], ["12", "change"]]);
+  });
+});
+
+// QA 10 Dec 2026 (BetterBee, November, and every monthly report written before the fix): the writer was handed a
+// followers-basis rate as a bare fraction and wrote it as a percent ("Instagram posts earn 4.8% against Wysa's
+// 0.1%", for 47.8 and 0.99 per 1,000 followers). The text check never saw 4.8% as that rate, and took "0.1%" back
+// unchanged though it was the number the sentence was flagged for.
+describe("a followers-basis rate a monthly report wrote as a percent", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "BetterBee", post_count: 9, by_channel: { instagram: { post_count: 9, engagement_rate_avg: 0.0478 } } },
+    { name: "Wysa", post_count: 2, by_channel: { linkedin: { post_count: 2, engagement_rate_avg: 0.00099 } } },
+  ] } };
+  const rd = { sprout_performance: { overall_totals: { impressions: 1086, engagements: 40 } }, ai_analysis: {
+    sprout_performance_analysis: { key_insights: ["Engagement rate already beats Wysa by a wide margin: Instagram posts earn 4.8% against Wysa's 0.1%."] },
+  } };
+  // As the screens show it: the rate per 1,000 followers (this sample is too small for the normalization to keep it).
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const beside = { stored, shown: stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")) };
+  const found = () => staleReportText("social", rd, [...socialFigures(rd), ...beside.stored], [...socialFigures(rd), ...beside.shown]);
+
+  it("is found, with the rate per 1,000 followers it stands for", () => {
+    const s = found();
+    expect(s.map((x) => x.numbers.map((n) => n.text))).toEqual([["4.8%", "0.1%"]]);
+    expect(s[0].numbers[0].now.map((f) => f.kind)).toContain("per_thousand");
+  });
+
+  it("is refused when the rewrite hands back the number it was flagged for", () => {
+    const s = found();
+    const same = new Map([["s1", s[0].sentence]]);
+    expect(checkCorrection(s, same, [...socialFigures(rd), ...beside.shown])).toMatch(/4\.8%|0\.1%/);
+  });
+
+  it("takes the rate back written per 1,000 followers: the 1,000 is its unit, never a figure", () => {
+    const s = found();
+    const good = citing(s, [...socialFigures(rd), ...beside.shown], new Map([["s1", "Engagement rate already beats Wysa by a wide margin: Instagram posts earn 47.8 per 1,000 followers."]]));
+    expect(checkCorrection(s, good, [...socialFigures(rd), ...beside.shown])).toBeNull();
+    const made = new Map([["s1", "Instagram posts earn 52 per 1,000 followers."]]);
+    expect(checkCorrection(s, made, [...socialFigures(rd), ...beside.shown])).toMatch(/52/);
+  });
+
+  it("is reworded under rules that compare rates on one network only and name the monthly figures as organic", () => {
+    expect(CORRECTION_SYSTEM).toMatch(/same network/i);
+    const prompt = correctionPrompt({ client: "BetterBee", kind: "social" }, found(), [...socialFigures(rd), ...beside.shown]);
+    expect(prompt).toMatch(/organic/i);
+    expect(prompt).not.toMatch(/RivalIQ/);
+    expect(prompt).not.toMatch(/0\.00%/);
+  });
+});
+
+// QA 10 Dec 2026 (BetterBee, November): after the rewrite a takeaway still read "the 48 per 1,000 engagement
+// rate far exceeds Wysa's 1.0 per 1,000": BetterBee's Instagram rate against Wysa's LinkedIn rate. Every number
+// was right, so the check never looked at the sentence, and the rule to compare one network at a time was only
+// asked of the model. Any report, monthly or competitive, can carry such a sentence.
+describe("two companies' rates from different networks set side by side", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "BetterBee", is_client: true, post_count: 12, by_channel: { instagram: { post_count: 9, engagement_rate_avg: 0.0478 }, linkedin: { post_count: 3, engagement_rate_avg: 0.003 } } },
+    { name: "Wysa", post_count: 2, by_channel: { linkedin: { post_count: 2, engagement_rate_avg: 0.00099 } } },
+    { name: "Calm", post_count: 6, by_channel: { instagram: { post_count: 6, engagement_rate_avg: 0.012 } } },
+  ] } };
+  const across = "The 48 per 1,000 engagement rate far exceeds Wysa's 1.0 per 1,000, so comment-driving formats stay.";
+  const sameNetwork = "Instagram posts earn 47.8 per 1,000 followers against Calm's 12 per 1,000 followers.";
+  const sameCompany = "BetterBee's Instagram rate of 47.8 per 1,000 followers is far above its LinkedIn rate of 3.0 per 1,000 followers.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 1086, engagements: 40 } }, ai_analysis: { competitive_takeaways: [across, sameNetwork, sameCompany] } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const shown = stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate"));
+  const found = () => staleReportText("social", rd, [...socialFigures(rd), ...stored], [...socialFigures(rd), ...shown]);
+
+  it("is found though every number in it is right, and only that sentence", () => {
+    const s = found();
+    expect(s.map((x) => x.sentence)).toEqual([across]);
+    expect(s[0].mixes).toMatch(/Instagram/);
+    expect(s[0].mixes).toMatch(/LinkedIn/);
+  });
+
+  it("is reworded with the comparison named, to be dropped", () => {
+    const prompt = correctionPrompt({ client: "BetterBee", kind: "social" }, found(), [...socialFigures(rd), ...shown]);
+    expect(prompt).toMatch(/Wysa on LinkedIn/);
+    expect(prompt).toMatch(/drop that comparison/i);
+  });
+
+  it("is refused while it still compares the two networks, and taken once it does not", () => {
+    const s = found();
+    expect(checkCorrection(s, citing(s, [...socialFigures(rd), ...shown], new Map([["s1", across]])), [...socialFigures(rd), ...shown])).toMatch(/different networks/);
+    const kept = citing(s, [...socialFigures(rd), ...shown], new Map([["s1", "The 48 per 1,000 engagement rate is BetterBee's Instagram rate, so comment-driving formats stay."]]));
+    expect(checkCorrection(s, kept, [...socialFigures(rd), ...shown])).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November): the rewrite was refused for setting "reyeslaw.com on TikTok against Bader
+// Law on LinkedIn", though the sentence quoted only changes ("Impressions rose 8.8% ... link clicks rose 31.1%")
+// that happened to equal those two rates. A percent is a rate only where the sentence calls it one.
+describe("a percent change that happens to equal two companies' rates", () => {
+  const competitive = { aggregates: { companies: [
+    { name: "Bader Law", post_count: 11, by_channel: { linkedin: { post_count: 11, engagement_rate_avg: 0.311 } } },
+    { name: "reyeslaw.com", post_count: 5, by_channel: { tiktok: { post_count: 5, engagement_rate_avg: 0.088 } } },
+  ] } };
+  const figures = competitiveFigures(competitive, "stored", "competitive|");
+
+  it("is not a comparison of rates", () => {
+    expect(mixedNetworks("Reach keeps growing: Impressions rose 8.8% to 1.11 million, and link clicks rose 31.1%.", figures)).toBeNull();
+  });
+
+  it("while the same numbers called rates still are", () => {
+    expect(mixedNetworks("Bader Law's 31.1% engagement rate is well above reyeslaw.com's 8.8% rate.", figures)).not.toBeNull();
+  });
+});
+
+describe("a flagged number the report has no figure for now", () => {
+  it("is to be dropped with its clause, as the prompt says next to it", () => {
+    const stale = [{ id: "s1", path: ["x"], field: "key insights", sentence: "Rival runs near 0.36% against roughly 0.13% here.",
+      numbers: [{ text: "0.13%", kind: "percent" as const, was: [{ key: "k", label: "Kitcaster, LinkedIn, compared engagement rate", kind: "percent" as const, value: 0.13 }], now: [] }] }];
+    expect(correctionPrompt({ client: "Kitcaster", kind: "social" }, stale, [])).toMatch(/"0\.13%".*no figure for this now: drop the clause that quotes it/);
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November): "an engagement rate of 2.4 per 1,000 versus 0.8 per 1,000 for TopDog Law"
+// compares the two firms' rates across networks, the benchmark every report shows. The check left the
+// across-networks figures out and matched 2.4 to reyeslaw.com's TikTok rate (2.39), so it refused a fair sentence.
+describe("two companies' rates across networks", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Bader Law", is_client: true, post_count: 40, comparison_metrics: { engagement_rate: { current: 0.002376528 }, engagement_rate_networks: ["facebook", "instagram", "linkedin", "tiktok"],
+      by_network: { facebook: { engagement_rate: { current: 0.0111684 } }, instagram: { engagement_rate: { current: 0.0106609 } }, linkedin: { engagement_rate: { current: 0.0010866 } }, tiktok: { engagement_rate: { current: 0.0068840 } } } } },
+    { name: "TopDog Law", post_count: 20, comparison_metrics: { engagement_rate: { current: 0.000824651 }, engagement_rate_networks: ["facebook", "instagram"],
+      by_network: { facebook: { engagement_rate: { current: 0.0013940 } }, instagram: { engagement_rate: { current: 0.0017255 } } } } },
+    { name: "reyeslaw.com", post_count: 10, comparison_metrics: { engagement_rate: { current: 0.000254 }, engagement_rate_networks: ["facebook", "instagram", "tiktok"],
+      by_network: { facebook: { engagement_rate: { current: 0.000305 } }, instagram: { engagement_rate: { current: 0.002112 } }, tiktok: { engagement_rate: { current: 0.0023912 } } } } },
+  ] } };
+  const figures = competitiveFigures(competitive, "stored", "competitive|");
+
+  it("is a fair comparison", () => {
+    expect(mixedNetworks("With an engagement rate of 2.4 per 1,000 versus 0.8 per 1,000 for TopDog Law, the plan scales depth rather than volume.", figures)).toBeNull();
+  });
+
+  it("and a number is never read as a rate of a company the sentence does not name (the refusal Bader Law got)", () => {
+    expect(mixedNetworks("With an engagement rate of 2.4 per 1,000 versus 1.1 per 1,000 for TopDog Law, the plan scales depth rather than volume.", figures)).toBeNull();
+  });
+
+  it("while one firm's rate across networks against another's on one network is not", () => {
+    const m = mixedNetworks("Bader Law's 2.4 per 1,000 is well above TopDog Law's 1.7 per 1,000 on Instagram.", figures);
+    expect(m && describeMixed(m)).toMatch(/^Bader Law on all platforms against TopDog Law on Instagram$/);
+  });
+
+  it("and a rate across networks that only one network feeds counts as that network (BetterBee against Wysa)", () => {
+    const one = competitiveFigures({ aggregates: { metric_basis: "followers", companies: [
+      { name: "BetterBee", is_client: true, comparison_metrics: { engagement_rate: { current: 0.0478 }, engagement_rate_networks: ["instagram"], by_network: { instagram: { engagement_rate: { current: 0.0478 } } } } },
+      { name: "Wysa", comparison_metrics: { engagement_rate: { current: 0.00099 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00099 } } } } },
+    ] } }, "stored", "competitive|");
+    expect(mixedNetworks("The 48 per 1,000 engagement rate far exceeds Wysa's 1.0 per 1,000.", one)).not.toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Twos, November): the rewrite gave back "Twos averaged about 2.3% against 0.7% for TalkLife"
+// unchanged, and it was taken: 2.3 matched another figure the report shows (of another kind), so the
+// followers-basis rate written as a percent stayed. A flagged number may not come back as the same kind of figure.
+describe("a flagged rate that comes back unchanged", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 2.3% against 0.7% for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const other: Figure = { key: "instagram|posts_per_week", label: "Instagram, posts a week", kind: "cadence", value: 2.3 };
+  // As the screens show it: the rate per 1,000 followers, never as a percent.
+  const shown = [...stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")), other];
+  const stale = staleReportText("social", rd, stored, shown);
+
+  it("is refused though another figure the report shows has the same value", () => {
+    expect(stale.map((s) => s.sentence)).toEqual([sentence]);
+    expect(checkCorrection(stale, new Map([["s1", sentence]]), shown)).toMatch(/2\.3%/);
+  });
+
+  it("and taken once written as the report shows it", () => {
+    // Twos across its networks against TalkLife on LinkedIn alone does not hold (on LinkedIn TalkLife leads).
+    const across = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+    expect(checkCorrection(stale, citing(stale, shown, new Map([["s1", across]])), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
+    expect(checkCorrection(stale, citing(stale, shown, new Map([["s1", fixed]])), shown)).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November, and 38 more reports): the rewrites turned falls into rises ("Impressions
+// rose 12.9% to 2,868" where Facebook's impressions fell 12.9%). A change figure was kept by its size alone, and
+// the model was shown "impressions change 12.9%" with no direction. A change keeps its direction now.
+describe("the direction of a change", () => {
+  const rd = { sprout_performance: { platform_breakdown: [
+    { network: "Facebook", post_count: 36, previous_post_count: 33, current: { impressions: 2868 }, previous: { impressions: 3294 },
+      changes: { impressions: { current: 2868, previous: 3294, percent: -12.9, absolute: -426 }, comments: { current: 7, previous: 2, percent: 250, absolute: 5 } } },
+    { network: "LinkedIn", post_count: 11, previous_post_count: 10, current: { impressions: 2325, link_clicks: 291 }, previous: { impressions: 2698, link_clicks: 314 },
+      changes: { link_clicks: { current: 291, previous: 314, percent: -7.3, absolute: -23 } } },
+  ] }, ai_analysis: { sprout_performance_analysis: { platform_breakdown: [{ platform: "Facebook", insights: ["Reach keeps growing: Impressions rose 12.9% to 2,868."] }] } } };
+  const figures = socialFigures(rd);
+
+  it("finds a sentence that writes a fall as a rise", () => {
+    expect(staleReportText("social", rd, figures, figures).map((s) => s.sentence)).toEqual(["Reach keeps growing: Impressions rose 12.9% to 2,868."]);
+  });
+
+  it("leaves one that writes it the right way, in any of its words", () => {
+    for (const ok of ["Impressions fell 12.9% to 2,868.", "Impressions were down 12.9% (-426).", "Comments rose 250% (+5).", "Link clicks slipped 7.3%."]) {
+      const right = { ...rd, ai_analysis: { summary: ok } };
+      expect(staleReportText("social", right, figures, figures)).toEqual([]);
+    }
+  });
+
+  it("shows the model which way each change went", () => {
+    const stale = staleReportText("social", rd, figures, figures);
+    expect(correctionPrompt({ client: "Bader Law", kind: "social" }, stale, figures)).toMatch(/impressions change fell 12\.9%/);
+    expect(correctionPrompt({ client: "Bader Law", kind: "social" }, stale, figures)).not.toMatch(/7\.30%/);
+  });
+
+  it("refuses an answer that still has it the wrong way, and takes the right one", () => {
+    const stale = staleReportText("social", rd, figures, figures);
+    expect(checkCorrection(stale, new Map([["s1", "Reach held up: Impressions rose 12.9% to 2,868."]]), figures)).toMatch(/12\.9%/);
+    expect(checkCorrection(stale, citing(stale, figures, new Map([["s1", "Reach shrank: Impressions fell 12.9% to 2,868."]])), figures)).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (rebuild, Lital "yes ship"): the check guessed which figure a number quotes from its value, so a
+// value two figures share ("2.3%" and 2.3 posts a week) or a change of the same size that went the other way was
+// taken. The model now names, for each number it writes, the figure it quotes (an id from the list it was given),
+// and the answer is checked against that figure: it exists, has that value, is that kind, went that way.
+const idOf = (stale: StaleSentence[], shown: Figure[], key: string) => figureIds(stale, shown).find((x) => x.figure.key === key)?.id;
+const answer = (texts: Record<string, string>, cites: Record<string, Array<[string, string | undefined]>> = {}): Answer =>
+  Object.assign(new Map(Object.entries(texts)), { cites: new Map(Object.entries(cites).map(([id, cs]) => [id, cs.map(([number, figure]) => ({ number, figure: figure ?? "" }))])) });
+
+describe("a corrected number names the figure it quotes", () => {
+  const rd = { sprout_performance: { platform_breakdown: [
+    { network: "Facebook", post_count: 36, previous_post_count: 33, current: { impressions: 2868 }, previous: { impressions: 3294 },
+      changes: { impressions: { current: 2868, previous: 3294, percent: -12.9, absolute: -426 } } },
+    { network: "LinkedIn", post_count: 11, previous_post_count: 10, current: { link_clicks: 291 }, previous: { link_clicks: 314 },
+      changes: { link_clicks: { current: 291, previous: 314, percent: -7.3, absolute: -23 } } },
+  ] }, ai_analysis: { summary: "Reach keeps growing: Impressions rose 12.9% to 2,868." } };
+  const figures = socialFigures(rd);
+  const stale = staleReportText("social", rd, figures, figures);
+  const fell = idOf(stale, figures, "Facebook|impressions_change");
+  const count = idOf(stale, figures, "Facebook|impressions_change_count");
+
+  it("lists every figure with an id, and asks for the ids back", () => {
+    expect(fell).toMatch(/^f\d+$/);
+    const prompt = correctionPrompt({ client: "Bader Law", kind: "social" }, stale, figures);
+    expect(prompt).toContain(`- ${fell} Facebook, impressions change: fell 12.9%`);
+    expect(prompt).toMatch(new RegExp(`Now: ${fell} Facebook, impressions change fell 12\\.9%`));
+    expect(CORRECTION_SYSTEM).toMatch(/"figures":\[\{"number":"12\.9%","figure":"f3"\}\]/);
+  });
+
+  it("reads the ids the model names", () => {
+    const parsed = parseCorrection(`{"sentences":[{"id":"s1","text":"Impressions fell 12.9%.","figures":[{"number":"12.9%","figure":"${fell}"}]}]}`)!;
+    expect(parsed.get("s1")).toBe("Impressions fell 12.9%.");
+    expect(parsed.cites?.get("s1")).toEqual([{ number: "12.9%", figure: fell }]);
+  });
+
+  it("takes a number that names its figure, with that figure's value and direction", () => {
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }, { s1: [["12.9%", fell]] }), figures)).toBeNull();
+  });
+
+  it("refuses a new number that names no figure, or one that is not on the list", () => {
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }), figures)).toMatch(/s1 came back with 12\.9% without the figure it quotes/);
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }, { s1: [["12.9%", "f999"]] }), figures)).toMatch(/f999/);
+  });
+
+  it("refuses a number whose figure has another value, kind or direction", () => {
+    expect(checkCorrection(stale, answer({ s1: "Reach shrank: Impressions fell 12.9% to 2,868." }, { s1: [["12.9%", count]] }), figures)).toMatch(/12\.9%.*impressions change in count/);
+    expect(checkCorrection(stale, answer({ s1: "Reach held: Impressions rose 12.9% to 2,868." }, { s1: [["12.9%", fell]] }), figures)).toMatch(/12\.9% going the wrong way/);
+  });
+});
+
+describe("a cited rate in the Twos sentence", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 2.3% against 0.7% for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  const stored = competitiveFigures(competitive, "stored", "competitive|");
+  const cadence: Figure = { key: "instagram|posts_per_week", label: "Instagram, posts a week", kind: "cadence", value: 2.3 };
+  const shown = [...stored.filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate")), cadence];
+  const stale = staleReportText("social", rd, stored, shown);
+  const rate = (company: string, network: string) => figureIds(stale, shown).find((x) => x.figure.company === company && x.figure.network === network && x.figure.kind === "per_thousand")?.id;
+
+  it("refuses 2.3% named as the posts a week of the same value", () => {
+    const id = figureIds(stale, shown).find((x) => x.figure.kind === "cadence")!.id;
+    expect(checkCorrection(stale, answer({ s1: sentence }, { s1: [["2.3%", id], ["0.7%", rate("TalkLife", "linkedin")]] }), shown)).toMatch(/2\.3%.*posts a week/);
+  });
+
+  it("refuses rates named from different networks for two companies, and takes them on one network", () => {
+    const across = "Twos leads peers on engagement rate: compared on likes, comments and shares, Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+    expect(checkCorrection(stale, answer({ s1: across }, { s1: [["23", rate("Twos", "all")], ["7.0", rate("TalkLife", "linkedin")]] }), shown)).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const fixed = "Compared on likes, comments and shares, TalkLife leads Twos on LinkedIn: 7.0 per 1,000 followers against 4.0 per 1,000.";
+    expect(checkCorrection(stale, answer({ s1: fixed }, { s1: [["7.0", rate("TalkLife", "linkedin")], ["4.0", rate("Twos", "linkedin")]] }), shown)).toBeNull();
+  });
+});
+
+// QA 10 Dec 2026 (Bader Law, November, live): the report was repaired after its text was written (Facebook
+// impressions +8.8% became -12.9%), and today's rewrite wrote "rose 12.9%". That figure is not one of the figures
+// the text was first written from, so the sentence was never found. A change written the wrong way round is
+// stale whatever the report showed when its text was written.
+describe("a change written the wrong way round after a repair", () => {
+  const breakdown = (percent: number, absolute: number) => ({ sprout_performance: { platform_breakdown: [
+    { network: "Facebook", post_count: 36, previous_post_count: 33, current: { impressions: 3294 + absolute }, previous: { impressions: 3294 },
+      changes: { impressions: { current: 3294 + absolute, previous: 3294, percent, absolute } } },
+  ] } });
+  const sentence = "Reach keeps growing: Impressions rose 12.9% to 2,868.";
+  const rd = { ...breakdown(-12.9, -426), ai_analysis: { sprout_performance_analysis: { platform_breakdown: [{ platform: "Facebook", insights: [sentence] }] } } };
+  const asWritten = socialFigures(breakdown(8.8, 290));
+  const shown = socialFigures(rd);
+
+  it("is found, with the figure as the report shows it now", () => {
+    const stale = staleReportText("social", rd, asWritten, shown);
+    expect(stale.map((s) => s.sentence)).toEqual([sentence]);
+    expect(stale[0].numbers[0].now.map((f) => f.key)).toEqual(["Facebook|impressions_change"]);
+  });
+
+  it("and a sentence that has it the right way is left alone", () => {
+    const right = { ...rd, ai_analysis: { sprout_performance_analysis: { platform_breakdown: [{ platform: "Facebook", insights: ["Reach shrank: Impressions fell 12.9% to 2,868."] }] } } };
+    expect(staleReportText("social", right, asWritten, shown)).toEqual([]);
+  });
+});
+
+// QA 10 Dec 2026 (Twos, live): the sentence set Twos across its networks against TalkLife on LinkedIn, and every
+// retry was refused for the same comparison. The list the model gets is cut at 140 figures and Twos' Sprout
+// figures filled it, so Twos' own LinkedIn rate was never listed: the model had nothing to compare on one network.
+// A sentence that mixes networks now lists both companies' rates on every network either one has.
+describe("the figures a mixed-network sentence is given", () => {
+  const competitive = { aggregates: { metric_basis: "followers", companies: [
+    { name: "Twos", is_client: true, post_count: 30, comparison_metrics: { engagement_rate: { current: 0.0228689 }, engagement_rate_networks: ["instagram", "tiktok", "linkedin"],
+      by_network: { instagram: { engagement_rate: { current: 0.031 } }, tiktok: { engagement_rate: { current: 0.012 } }, linkedin: { engagement_rate: { current: 0.004 } } } } },
+    { name: "TalkLife", post_count: 12, comparison_metrics: { engagement_rate: { current: 0.00698499 }, engagement_rate_networks: ["linkedin"], by_network: { linkedin: { engagement_rate: { current: 0.00698499 } } } } },
+  ] } };
+  const sentence = "Twos leads peers on engagement rate: Twos averaged about 23 per 1,000 followers against 7.0 per 1,000 for TalkLife.";
+  const rd = { sprout_performance: { overall_totals: { impressions: 5000, engagements: 120 } }, ai_analysis: { sprout_performance_analysis: { key_insights: [sentence] } } };
+  // As the screens show them: per 1,000 followers (the stored figures without their percent reading).
+  const rates = competitiveFigures(competitive, "stored", "competitive|").filter((f) => f.kind !== "percent" || !f.key.includes("engagement_rate"));
+  const padding: Figure[] = Array.from({ length: 200 }, (_, i) => ({ key: `all|metric${i}`, label: `All platforms, metric ${i}`, kind: "engagement", value: 1000 + i }));
+  const shown = [...padding, ...rates];
+  const stale = staleReportText("social", rd, shown, shown);
+
+  it("lists Twos' LinkedIn rate, though the period figures fill the list", () => {
+    expect(stale[0].mixes).toMatch(/Twos on all platforms against TalkLife on LinkedIn/);
+    const listed = figureIds(stale, shown).map((x) => x.figure);
+    expect(listed.some((f) => f.company === "Twos" && f.network === "linkedin" && f.kind === "per_thousand")).toBe(true);
+    expect(listed.some((f) => f.company === "TalkLife" && f.network === "linkedin" && f.kind === "per_thousand")).toBe(true);
   });
 });

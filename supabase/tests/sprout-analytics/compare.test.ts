@@ -70,7 +70,7 @@ describe("sprout-analytics", () => {
 
   it("returns each top post with its picture and the figure it is ranked on", async () => {
     const { body } = await ask();
-    expect(sproutCalls.find((c) => c.path === "analytics/posts")!.body.fields).toContain("visual_media");
+    expect(sproutCalls.find((c) => c.path === "analytics/posts" && c.body.sort)!.body.fields).toContain("visual_media");
     expect(body.top_posts[0]).toMatchObject({ thumbnail_url: "https://cdn.example.com/a.jpg", media_type: "PHOTO", reach: 9, network_type: "linkedin_company" });
     expect(body.top_posts_failed_networks).toEqual([]);
   });

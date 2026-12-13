@@ -1,4 +1,5 @@
 import { platformName } from "../calendar/evidence.ts";
+import { isAdPost } from "../sprout/postTypes.ts";
 
 export interface Candidate {
   source_post_id: string;
@@ -34,6 +35,8 @@ export function sproutCandidates(rows: any[], profileIds: string[]): Candidate[]
     if (!allowed.has(profile) || p.sent === false || !p.guid || !p.perma_link) return [];
     // Paid reach is not the brand's own look of the moment: boosted posts are left out, as the calendar leaves them out.
     if (p.is_boosted === true) return [];
+    // An ad creative Sprout lists beside the posts is not a post the brand published (sprout/postTypes.ts).
+    if (isAdPost(p)) return [];
     // Stories are not feed designs, and their media has usually expired by the time it is read.
     if (/^igst:/i.test(String(p.guid))) return [];
     if (!['PHOTO', 'ALBUM'].includes(String(p.content_category).toUpperCase())) return [];

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// 20261210090100_satellite_exclusions.sql. A Satellite site is a client with
+// 20261213120100_satellite_exclusions.sql. A Satellite site is a client with
 // clients.satellite_site_id set. Its posts are written and published in
 // Satellites, so every social sweep leaves it alone the way it leaves a TL-only
 // client, and its weeks are planned by their own Monday run.
@@ -14,7 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { functionsDir } from "../paths.ts";
 
 const migrations = join(functionsDir, "..", "migrations");
-const FILE = "20261210090100_satellite_exclusions.sql";
+const FILE = "20261213120100_satellite_exclusions.sql";
 const TL_FILE = "20261203130000_tl_only_clients.sql";
 const LIVE_FILE = "20261208210000_live_checks.sql";
 const raw = readFileSync(join(migrations, FILE), "utf8");

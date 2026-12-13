@@ -23,7 +23,7 @@ type Any = any;
  */
 export const COMPARED_RATE = "engagement rate, compared on likes, comments and shares";
 export const SPROUT_RATE = SPROUT_RATE_LABEL;
-const RATE_NAMING = `The competitive context's engagement rates count likes, comments and shares the same way for every company: call that rate the ${COMPARED_RATE}, and never give it the bare name of the client's ${SPROUT_RATE.toLowerCase()}, which counts clicks and is reported separately.`;
+const RATE_NAMING = `The competitive context's engagement rates count likes, comments and shares the same way for every company: call that rate the ${COMPARED_RATE}, and never give it the bare name of the client's ${SPROUT_RATE.toLowerCase()}, which counts clicks and is reported separately. Quote each company's rate exactly as the context writes it (engagement_rate, for example "48 per 1,000 followers"), never as a percent it does not show, and set two companies' rates side by side only when they come from the same platform (engagement_rate_platforms, by_channel).`;
 
 /** Every change from n8n's prompt text, [n8n's text, the port's text]. */
 export const PROMPT_EDITS: ReadonlyArray<readonly [string, string]> = [

@@ -32,13 +32,15 @@ export const GAMMA_TEMPLATE_ID = "g_ix9srva6gx7iiso";
 /** The wait between two looks at a generation (n8n's Wait node). */
 export const GAMMA_POLL_SECONDS = 30;
 
-const PROFILE_METRICS = ["impressions", "reactions", "post_link_clicks", "video_views", "comments_count", "shares_count", "likes", "post_content_clicks", "post_content_clicks_other", "saves", "story_replies", "posts_sent_count"];
+/** Each profile's follower count (QA 10 Dec 2026: the monthly report showed none), as competitive/ownedSource.ts reads it. */
+export const FOLLOWERS_METRIC = "lifetime_snapshot.followers_count";
+const PROFILE_METRICS = ["impressions", "reactions", "post_link_clicks", "video_views", "comments_count", "shares_count", "likes", "post_content_clicks", "post_content_clicks_other", "saves", "story_replies", "posts_sent_count", FOLLOWERS_METRIC];
 const POST_METRICS = [
   "lifetime.impressions", "lifetime.impressions_organic", "lifetime.impressions_paid", "lifetime.engagements", "lifetime.reactions", "lifetime.likes",
   "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views", "lifetime.video_view_time",
   "lifetime.sentiment_comments_positive_count", "lifetime.sentiment_comments_negative_count", "lifetime.sentiment_comments_neutral_count",
 ];
-const PREVIOUS_POST_METRICS = ["lifetime.impressions", "lifetime.engagements", "lifetime.reactions", "lifetime.likes", "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views"];
+const PREVIOUS_POST_METRICS = ["lifetime.impressions", "lifetime.impressions_organic", "lifetime.engagements", "lifetime.reactions", "lifetime.likes", "lifetime.comments_count", "lifetime.shares_count", "lifetime.post_link_clicks", "lifetime.post_content_clicks", "lifetime.video_views"];
 /**
  * Sprout's flag on a post the brand paid to promote (Facebook and TikTok; Sprout API docs, Message Fields, "is_boosted",
  * posts endpoint only). The brand or the client may boost a post from its own ad account (26 Nov 2026), so the report
@@ -151,7 +153,7 @@ export function sproutReader(o: { customerId: string; signal?: AbortSignal; fetc
 export interface GammaClient {
   /** Starts the deck from the template; answers Gamma's body ({ generationId }). Throws when Gamma refused it. */
   create(prompt: string): Promise<Any>;
-  /** The generation as Gamma reports it, or { error } after three failed reads. */
+  /** The generation as Gamma reports it, or { unreadable } after three failed reads. */
   read(generationId: string): Promise<Any>;
 }
 
@@ -188,7 +190,8 @@ export function gammaClient(o: { cost: CostContext; signal?: AbortSignal; sleep?
         }
         if (attempt < 3) await sleep(5000);
       }
-      return { error: { message: last } };
+      // Marked as our own failed read: Gamma's answer for a failed generation has an `error` of its own.
+      return { unreadable: last };
     },
   };
 }
