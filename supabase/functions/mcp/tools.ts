@@ -25,6 +25,8 @@ export interface ToolDeps {
   trendThemes(clientId: string, from: string, to: string): Promise<unknown>;
   /** The API's base URL, for the route context. */
   apiUrl: string;
+  /** Whether the key's reach is the Satellite clients (a key only; a signed-in person never lists a Satellite client here). */
+  satelliteReach?: ReadDeps["satelliteReach"];
 }
 
 /** A tool's answer. A write that wrote something names it in target (a note id, a post key, a section key, a deck id) for the audit row. */
@@ -40,7 +42,8 @@ export interface ToolSpec {
 }
 
 /** Who a read runs for: a person's reach, or an API key's (server.ts), as the API would apply it. */
-export type Reader = Pick<Person, "userId" | "scope">;
+/** Who a read tool runs for: a signed-in person, or an API key (keyId), whose reach may be the Satellite clients. */
+export type Reader = Pick<Person, "userId" | "scope"> & { keyId?: string | null };
 
 interface ToolAt { person: Reader; deps: ToolDeps; routes: Route[]; requestId: string }
 
@@ -62,7 +65,7 @@ async function get(at: ToolAt, path: string, params: Record<string, string>, que
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
   const ctx: RouteContext = {
     params, query: q, body: null, requestId: at.requestId, url: new URL(`${at.deps.apiUrl}${path}`),
-    auth: { kind: "key", keyId: null, keyHash: null, scopes: ["read"], clients: at.person.scope, userId: at.person.userId },
+    auth: { kind: "key", keyId: at.person.keyId ?? null, keyHash: null, scopes: ["read"], clients: at.person.scope, userId: at.person.userId },
   };
   return (await route.handler(ctx)).body as { data: unknown; next_cursor?: string | null };
 }
@@ -193,7 +196,7 @@ export async function runTool(name: string, args: Record<string, unknown>, perso
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { ok: false, status: 404, code: "not_found", text: "There is no such Socialytics tool." };
   // The connector's report read stays as it was: industry_trends is the API's (Trends Task 12).
-  const routes = readRoutes({ store: deps.store, analytics: deps.analytics, health: async () => { throw new Error("health is not served to the connector"); }, industryTrends: false });
+  const routes = readRoutes({ store: deps.store, analytics: deps.analytics, health: async () => { throw new Error("health is not served to the connector"); }, industryTrends: false, satelliteReach: deps.satelliteReach });
   try {
     const body = await tool.run(args, { person, deps, routes, requestId });
     return { ok: true, status: 200, body, text: JSON.stringify(body) };

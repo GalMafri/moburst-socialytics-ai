@@ -20,6 +20,7 @@ import { makeJobStore } from "./jobs-store.ts";
 import { makeKeyStore } from "./keys-store.ts";
 import { makeSessionChecks } from "./sessions.ts";
 import { makeStore } from "../_shared/socialytics-api/store.ts";
+import { clientsForScope, satelliteReachOver } from "../_shared/satellite/scope.ts";
 import { schemaCheck, TABLE_COLUMNS } from "./schema-check.ts";
 import { buildFindings, loadHealthRows } from "./health.ts";
 import { DEMO_STEPS, makeDemoCtx, refreshOutputs } from "./demo/steps.ts";
@@ -29,6 +30,11 @@ import { runChecks } from "../_shared/cost/audit.ts";
 import { socialyticsCheckDeps } from "../_shared/paid/checks.ts";
 import { makeActionRunStore } from "../_shared/socialytics-api/action-runs-store.ts";
 import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
+import { makeSatelliteStore } from "../_shared/socialytics-api/satellite-store.ts";
+import { getSite } from "../_shared/satellite/satellitesApi.ts";
+import { capsOf, spendOn } from "../_shared/satellite/spend.ts";
+import { queueSatellitePack } from "../_shared/satellite/packJob.ts";
+import type { SatelliteRouteDeps } from "./routes-satellite.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
@@ -62,6 +68,26 @@ const sessions = makeSessionChecks({
 });
 
 const ctx = makeDemoCtx(db, env);
+const actions = makeActionDeps(db, env);
+
+// The Satellite routes (routes-satellite.ts). A job kind with one open job per client (scheduled_jobs_one_open_satellite_setup)
+// refuses a second with a unique violation: that one is already queued. dedupe_key is unique over every row, so each job has its own.
+const satellite: SatelliteRouteDeps = {
+  store: makeSatelliteStore(db),
+  satellites: { getSite: (siteId) => getSite(siteId) },
+  spendOn: () => spendOn(db),
+  caps: () => capsOf(db),
+  queueJob: async (kind, clientId, payload) => {
+    const { error } = await db.from("scheduled_jobs").insert({ kind, client_id: clientId, dedupe_key: `${kind}:${clientId}:${crypto.randomUUID()}`, available_at: new Date().toISOString(), payload });
+    if (!error) return true;
+    if (error.code === "23505") return false;
+    throw new Error(`Could not queue the ${kind} job: ${error.message}`);
+  },
+  call: actions.call,
+  actingUser: actions.actingUser,
+  calendarPost: actions.calendarPost,
+  requeuePack: (clientId, planId) => queueSatellitePack(db, clientId, planId, new Date()),
+};
 const routeDeps: Omit<AllDeps, "sessionToken"> = {
   store, health,
   analytics: async (clientId, start, end) => {
@@ -70,8 +96,10 @@ const routeDeps: Omit<AllDeps, "sessionToken"> = {
   },
   jobs, kickWorker: async () => { await callFunction("api/internal/worker", { kick: true }, env); }, discard: (job) => discardJob(job, { db, call: (name, body, actAs) => callFunction(name, body, { ...env, actAs }) }),
   capacity: 3, stepNames: DEMO_STEPS.map((s) => s.name), keys, serverUrl, costs: costStore(db), costCheck: { run: (opts) => runChecks(opts, socialyticsCheckDeps(db)) }, refresh: (job) => refreshOutputs(job, ctx),
-  actions: makeActionDeps(db, env),
+  satelliteReach: satelliteReachOver(db),
+  actions,
   actionRuns: makeActionRunStore(db),
+  satellite,
   extraRoutes: [workerRoute({ jobs, ctx, steps: DEMO_STEPS })],
   verifyStaffSession: sessions.staff,
   companySlugs: async () => {
@@ -90,10 +118,8 @@ const deps: Omit<CoreDeps, "routes"> = {
     const rowsIn = (data ?? []) as KeyRow[];
     return rowsIn[0] ?? null;
   },
-  clientsForScope: async () => {
-    const { data } = await db.from("clients").select("id, company_slug").is("archived_at", null);
-    return (data ?? []) as Array<{ id: string; company_slug: string | null }>;
-  },
+  // A Satellite client counts as a client of the company "satellites" (_shared/satellite/scope.ts).
+  clientsForScope: () => clientsForScope(db),
   verifyAdminJwt: sessions.admin,
   cronSecret: Deno.env.get("SOCIALYTICS_N8N_SECRET") ?? null,
   serviceKey: SERVICE_KEY,

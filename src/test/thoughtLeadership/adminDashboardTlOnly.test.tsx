@@ -32,3 +32,14 @@ it("leaves a TL-only company out of the active clients it counts and lists", asy
   expect(screen.getByText(/^1 active client,/)).toBeInTheDocument();
   expect(screen.queryByText("Pine Street Labs")).toBeNull();
 });
+
+// A Satellite site (10 Dec 2026) is managed from Satellites: no card, no count here.
+it("leaves a Satellite client out of the active clients it counts and lists", async () => {
+  f.clients = [
+    { id: "r1", name: "Bader Law", demo_job_id: null, archived_at: null, tl_only: false, satellite_site_id: null, primary_platforms: [], reports: [], competitive_reports: [] },
+    { id: "s1", name: "Faceless Gadgets", demo_job_id: null, archived_at: null, tl_only: false, satellite_site_id: 42, primary_platforms: [], reports: [], competitive_reports: [] },
+  ];
+  mount();
+  expect(await tile("Active clients")).toBe("1");
+  expect(screen.queryByText("Faceless Gadgets")).toBeNull();
+});

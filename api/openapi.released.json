@@ -2791,6 +2791,56 @@
         },
         "type": "object"
       },
+      "LinkSatelliteSiteInput": {
+        "properties": {
+          "callback_url": {
+            "description": "An https:// address Socialytics posts week.ready to, signed with this key's hash.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platforms": {
+            "description": "The platforms the site posts to. Within the caps a Socialytics admin sets (satellite caps: sites linked, platforms per site, posts per week).",
+            "items": {
+              "enum": [
+                "Facebook",
+                "Instagram",
+                "X",
+                "LinkedIn",
+                "Threads",
+                "Pinterest"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "posts_per_week": {
+            "description": "Posts per week, from 1 to the cap. Default: 3, or the cap when it is lower.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review_required": {
+            "description": "Whether each post waits for an approval before it is ready. Default: true.",
+            "type": "boolean"
+          },
+          "site_id": {
+            "description": "The site's id in Satellites. Socialytics reads its domain, name and language from Satellites.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "timezone": {
+            "description": "The IANA time zone the site posts in. Default: America/New_York.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site_id",
+          "platforms"
+        ],
+        "type": "object"
+      },
       "Links": {
         "properties": {
           "api": {
@@ -3131,6 +3181,16 @@
         ],
         "type": "object"
       },
+      "PlanSatelliteWeekInput": {
+        "properties": {
+          "week": {
+            "description": "Optional: the Monday of the week to plan, from this week (while a day of it is left, in the site's time zone) up to four weeks ahead; any other Monday is refused with 400. Default: the earliest week without a plan. Send it every time, so a request sent again plans the same week.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "PlanWeekInput": {
         "properties": {
           "idempotency_key": {
@@ -3317,6 +3377,17 @@
         },
         "type": "object"
       },
+      "RedesignSatellitePostInput": {
+        "properties": {
+          "note": {
+            "description": "Optional: what the new design should follow.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RefreshFeedInput": {
         "properties": {
           "days": {
@@ -3328,6 +3399,17 @@
           "idempotency_key": {
             "description": "Optional. A retry with the same key, from the same caller, returns the first answer instead of starting the work again. Kept for 24 hours.",
             "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RejectSatellitePostInput": {
+        "properties": {
+          "note": {
+            "description": "Optional: why, as a person would say it.",
+            "maxLength": 2000,
+            "minLength": 1,
             "type": "string"
           }
         },
@@ -3793,6 +3875,20 @@
         },
         "type": "object"
       },
+      "RewriteSatellitePostInput": {
+        "properties": {
+          "note": {
+            "description": "What to change in the copy.",
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "type": "object"
+      },
       "RewrittenCopy": {
         "properties": {
           "data": {
@@ -3842,6 +3938,558 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "SatelliteBrand": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SatelliteBrandObject"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "SatelliteBrandObject": {
+        "properties": {
+          "colors": {
+            "properties": {
+              "accent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "primary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "secondary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "type": "object"
+          },
+          "font": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pillars": {
+            "items": {
+              "properties": {
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "reference_images": {
+            "description": "The article images the designs build on. Each address works for an hour.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tone_of_voice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SatellitePost": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SatellitePostObject"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "SatellitePostList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SatellitePostObject"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "SatellitePostObject": {
+        "properties": {
+          "article": {
+            "description": "The site's article the post is about.",
+            "oneOf": [
+              {
+                "properties": {
+                  "article_id": {
+                    "type": "integer"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "article_id"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "copy": {
+            "type": "string"
+          },
+          "cta": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashtags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "The post's Socialytics id.",
+            "type": "string"
+          },
+          "link": {
+            "description": "The article the post links to.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "media_urls": {
+            "description": "The design in use; empty until there is one.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "post_date": {
+            "format": "date",
+            "type": "string"
+          },
+          "posting_time": {
+            "description": "HH:MM in the site's time zone.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "description": "What Satellites reported.",
+            "oneOf": [
+              {
+                "properties": {
+                  "error": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "post_url": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "posted_at": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "posted",
+                      "failed",
+                      "skipped"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "description": "The last decision, as made. A copy edit or a new design since sets it aside: status says whether it still stands.",
+            "oneOf": [
+              {
+                "properties": {
+                  "decided_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "decision": {
+                    "enum": [
+                      "approved",
+                      "rejected"
+                    ],
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "decision",
+                  "decided_at"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "site_id": {
+            "type": "integer"
+          },
+          "status": {
+            "description": "Worked out on every read. posted, post_failed or skipped: Satellites reported it. rejected: rejected, and neither the copy nor the design changed since. designing: no design yet and one is being made. no_design: no design and none being made. needs_review: has a design, review is on, and the current copy and design are not approved. ready: has a design, and review is off or the current copy and design are approved.",
+            "enum": [
+              "designing",
+              "no_design",
+              "needs_review",
+              "ready",
+              "rejected",
+              "posted",
+              "post_failed",
+              "skipped"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "week_start": {
+            "description": "The Monday of the post's week.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "site_id",
+          "client_id",
+          "week_start",
+          "post_date",
+          "platform",
+          "copy",
+          "hashtags",
+          "media_urls",
+          "status",
+          "article",
+          "review",
+          "result",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "SatellitePostResultInput": {
+        "properties": {
+          "error": {
+            "description": "Why it failed or was skipped.",
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "post_url": {
+            "description": "The live post's https:// address.",
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posted_at": {
+            "description": "When it was posted (ISO 8601).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "posted",
+              "failed",
+              "skipped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
+      "SatelliteSite": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SatelliteSiteObject"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "SatelliteSiteList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SatelliteSiteObject"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "SatelliteSiteObject": {
+        "properties": {
+          "callback_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "client_id": {
+            "description": "The Socialytics client made for the site.",
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_week": {
+            "description": "The newest week plan of the last 12 weeks or ahead; null when there is none.",
+            "oneOf": [
+              {
+                "properties": {
+                  "reason": {
+                    "description": "Why the week failed or is waiting to be tried again, such as \"No new articles to post about this week.\"; null when there is nothing to say.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "description": "queued, planning, ready, failed, expired or canceled, as the week plan holds it.",
+                    "type": "string"
+                  },
+                  "week_start": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "week_start",
+                  "status",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "posts_per_week": {
+            "type": "integer"
+          },
+          "review_required": {
+            "type": "boolean"
+          },
+          "setup_error": {
+            "description": "Why the last brand setup failed; null unless status is needs_attention (or the site is paused after a failed setup).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_id": {
+            "description": "The site's id in Satellites.",
+            "type": "integer"
+          },
+          "status": {
+            "description": "paused: the site is paused. Otherwise its brand setup: setting_up while it is queued or running, needs_attention when it failed (setup_error says why), ready when it is done.",
+            "enum": [
+              "setting_up",
+              "ready",
+              "needs_attention",
+              "paused"
+            ],
+            "type": "string"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "site_id",
+          "client_id",
+          "domain",
+          "name",
+          "status",
+          "platforms",
+          "posts_per_week",
+          "review_required",
+          "linked_at",
+          "last_week"
+        ],
+        "type": "object"
+      },
+      "SatelliteWeekPlanned": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SatelliteWeekPlannedObject"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "SatelliteWeekPlannedObject": {
+        "properties": {
+          "plan_id": {
+            "description": "The week plan; its posts appear in /v1/satellite/posts once it is written.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "week": {
+            "description": "The Monday of the week being planned.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "plan_id",
+          "week"
+        ],
         "type": "object"
       },
       "ScheduleList": {
@@ -4166,6 +4814,126 @@
         },
         "type": "object"
       },
+      "UpdateSatelliteBrandInput": {
+        "properties": {
+          "colors": {
+            "properties": {
+              "accent": {
+                "type": "string"
+              },
+              "primary": {
+                "description": "A hex color such as #1A2B3C.",
+                "type": "string"
+              },
+              "secondary": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "pillars": {
+            "description": "Replaces the pillars.",
+            "items": {
+              "properties": {
+                "description": {
+                  "maxLength": 300,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "tone_of_voice": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSatellitePostInput": {
+        "properties": {
+          "copy": {
+            "maxLength": 10000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "cta": {
+            "description": "The call to action.",
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "hashtags": {
+            "description": "Replaces the hashtags.",
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSatelliteSiteInput": {
+        "properties": {
+          "callback_url": {
+            "description": "An https:// address, or null to stop the callbacks.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused": {
+            "description": "A paused site gets no new weeks until it is resumed.",
+            "type": "boolean"
+          },
+          "platforms": {
+            "description": "Within the caps a Socialytics admin sets (satellite caps: sites linked, platforms per site, posts per week).",
+            "items": {
+              "enum": [
+                "Facebook",
+                "Instagram",
+                "X",
+                "LinkedIn",
+                "Threads",
+                "Pinterest"
+              ],
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "posts_per_week": {
+            "description": "From 1 to the cap.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "review_required": {
+            "type": "boolean"
+          },
+          "timezone": {
+            "description": "An IANA time zone.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "WeekPlanned": {
         "properties": {
           "data": {
@@ -4232,7 +5000,7 @@
     }
   },
   "info": {
-    "description": "Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.",
+    "description": "Everything Socialytics holds for the clients a key may see (clients with their brand, pillars and design, social and competitive reports with their decks, competitor sets, generated posts and media, schedules, scheduled posts, competitive alerts, design systems, Sprout performance, health), the actions people start in the app (start a social or competitive report, draft a post, write a post's copy again, start a post's designs, propose competitors, refresh the competitor feed, plan a calendar week; the run scope, with an optional idempotency_key), the Satellite publisher's routes for the Satellites key (/v1/satellite: link sites, their settings and brand, plan a week, review the posts, ask for a new design or new copy, and report what was posted), plus the ad-hoc demo job that onboards any brand from a name and a website and runs every feature for it, and what Socialytics' paid providers cost per client, service and period (the costs scope). Authenticate with `Authorization: Bearer <key>`. The personal key routes under /v1/me take a Socialytics sign-in session instead, for Moburst staff only. Lists are paginated with `limit` and `cursor`.",
     "title": "Socialytics API",
     "version": "1"
   },
@@ -6684,6 +7452,908 @@
           "Reports"
         ],
         "x-scope": "read"
+      }
+    },
+    "/v1/satellite/posts": {
+      "get": {
+        "parameters": [
+          {
+            "description": "One site's posts.",
+            "in": "query",
+            "name": "site_id",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Posts with this status only.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "designing",
+                "no_design",
+                "needs_review",
+                "ready",
+                "rejected",
+                "posted",
+                "post_failed",
+                "skipped"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Posts on or after this day (yyyy-mm-dd).",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Posts on or before this day (yyyy-mm-dd).",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The next_cursor of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePostList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List the linked Satellite sites' posts, newest first, filtered by site, status and post date",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      }
+    },
+    "/v1/satellite/posts/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "One Satellite post with its design, review and result",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSatellitePostInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Edit a Satellite post's copy, hashtags or call to action (an approval is for the copy it saw, so the post needs review again)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/posts/{id}/approve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Approve a Satellite post's current design and copy",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/posts/{id}/redesign": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedesignSatellitePostInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Ask for a new design of a Satellite post, with an optional note (409 spend_off while Satellite spending is off)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/posts/{id}/reject": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectSatellitePostInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Reject a Satellite post's current design and copy, with a note",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/posts/{id}/results": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SatellitePostResultInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Report what happened to a Satellite post: posted with its live address, failed with the error, or skipped",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/posts/{id}/rewrite": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewriteSatellitePostInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatellitePost"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Write a Satellite post's copy again from a note and save it (409 spend_off while Satellite spending is off)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSiteList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List the linked Satellite sites with their status and settings",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "post": {
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkSatelliteSiteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Link a Satellite site and start its brand setup (409 spend_off while Satellite spending is off)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Empty"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Unlink a Satellite site (its client is archived; linking it again picks its history back up)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "One linked Satellite site",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSatelliteSiteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Change a Satellite site's settings, or pause it",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}/brand": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteBrand"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "A Satellite site's logo, colors, font, tone, pillars and reference images",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "read"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSatelliteBrandInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteBrand"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Correct a Satellite site's tone, pillars or colors (a later brand setup keeps the correction)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}/setup": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteSite"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Run a Satellite site's brand setup again (409 spend_off while Satellite spending is off)",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
+      }
+    },
+    "/v1/satellite/sites/{site_id}/weeks": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanSatelliteWeekInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SatelliteWeekPlanned"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Plan a Satellite site's week now: the Monday named, or the earliest week without a plan up to four weeks ahead (400 for a week outside them; 409 spend_off while Satellite spending is off). A ready week named again keeps its posts, and gets its designs made again when they were skipped",
+        "tags": [
+          "Satellite"
+        ],
+        "x-scope": "run"
       }
     },
     "/v1/scheduled-posts": {

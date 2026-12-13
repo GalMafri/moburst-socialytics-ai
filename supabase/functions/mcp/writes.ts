@@ -28,6 +28,7 @@ import { copyWrites, saveCopy, type CopyMemory, type CopyWrites } from "../_shar
 import { addTextNote, noteWrites, type NoteWrites } from "../_shared/notes/add.ts";
 import { NOTE_TEXT_MAX } from "../_shared/notes/notes.ts";
 import { learnFromSignal } from "../_shared/voice/load.ts";
+import { satelliteSpendOff } from "../_shared/satellite/spend.ts";
 import type { LearnedChange, MemorySignal } from "../_shared/voice/voice.ts";
 import type { Person } from "./access.ts";
 import { sectionVersion, strategySections, type Annotations, type StrategyRows } from "./reads.ts";
@@ -69,6 +70,8 @@ export interface ServiceWriter {
   copy: CopyWrites;
   /** Teaches the client's preference memory from a copy edit, as the app's save does. */
   learn(clientId: string, signal: MemorySignal): Promise<{ changes: LearnedChange[] }>;
+  /** True while the client's learning waits: a Satellite site while Satellite spending is off (satellite/spend.ts). */
+  learningHeld?(clientId: string): Promise<boolean>;
   strategy(clientId: string): Promise<StrategyRows>;
   /**
    * strategy_section_save_as for the person, from Claude, only while the
@@ -192,6 +195,7 @@ export const WRITE_TOOLS: WriteSpec[] = [
           const p = work.catch((e) => console.warn(`mcp ${label}:`, e instanceof Error ? e.message : String(e)));
           at.deps.waitUntil?.(p);
         },
+        ...(at.deps.writer.learningHeld ? { held: () => at.deps.writer.learningHeld!(at.client.id) } : {}),
       };
       const r = await saveCopy(at.deps.writer.copy, { clientId: at.client.id, key, copy: a.copy, hashtags: a.hashtags, cta: a.cta, source: "claude", userId: at.person.userId, now: at.now, basedOn: a.based_on }, memory);
       if (!r.ok && r.status === 409 && r.current) {
@@ -368,6 +372,7 @@ export function makeServiceWriter(db: Db): ServiceWriter {
     copy: copyWrites(db),
     // An agent's save through the MCP server: the public API's work.
     learn: (clientId, signal) => learnFromSignal(db, clientId, signal, { actor: "api" }),
+    learningHeld: (clientId) => satelliteSpendOff(db, clientId),
     strategy: async (clientId) => {
       const [row, edits] = await Promise.all([
         must<StrategyRows["row"]>(db.from("content_strategies").select("written_at, sections, section_texts, platforms, pillars").eq("client_id", clientId).maybeSingle(), "Could not read the strategy"),

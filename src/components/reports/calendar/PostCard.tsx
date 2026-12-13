@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import { formatLabel, isStoryPost, isTextOnlyFormat } from "@/lib/platform";
 import { Badge } from "@/components/ui/badge";
 import { PlatformBadge } from "@/lib/platform-config";
-import { CalendarDays, Clock, FileText, FlaskConical, Lightbulb, Loader2, Swords, TrendingUp, Zap } from "lucide-react";
+import { CalendarDays, Clock, FileText, FlaskConical, Lightbulb, Loader2, Newspaper, Swords, TrendingUp, Zap } from "lucide-react";
 import { Hint } from "@/components/ui/hint";
 import { cardAspectFor } from "@/lib/tileAspect";
 import { reasonWords, type PostReason } from "@/lib/calendarPosts";
@@ -54,6 +54,7 @@ const REASON_LABELS: Record<string, string> = {
   seasonal: "Seasonal",
   test: "Test",
   idea: "Idea",
+  article: "From the article",
 };
 const REASON_ICONS: Record<string, LucideIcon> = {
   report: FileText,
@@ -63,6 +64,7 @@ const REASON_ICONS: Record<string, LucideIcon> = {
   seasonal: CalendarDays,
   test: FlaskConical,
   idea: Lightbulb,
+  article: Newspaper,
 };
 
 /** A calendar card: a Story's compact card (StoryCard), or a feed post's. */

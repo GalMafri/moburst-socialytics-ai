@@ -28,6 +28,7 @@ import { type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createClient } from "../_shared/supabase.ts";
 import { callEnvFromDeno, callFunction } from "../_shared/invoke.ts";
 import { makeStore } from "../_shared/socialytics-api/store.ts";
+import { clientsForScope, satelliteReachOver } from "../_shared/satellite/scope.ts";
 import { actingUserOf, makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { makeActionRunStore } from "../_shared/socialytics-api/action-runs-store.ts";
 import { costStore } from "../_shared/cost/store.ts";
@@ -80,10 +81,7 @@ function keyLookupsOver(db: SupabaseClient) {
       if (error) throw new Error(error.message);
       return ((data ?? []) as KeyRow[])[0] ?? null;
     },
-    clientsForScope: async () => {
-      const { data } = await db.from("clients").select("id, company_slug").is("archived_at", null);
-      return (data ?? []) as Array<{ id: string; company_slug: string | null }>;
-    },
+    clientsForScope: () => clientsForScope(db),
   };
 }
 
@@ -116,6 +114,7 @@ function keyTools(auth: AuthContext) {
       return data;
     },
     apiUrl: `${SUPABASE_URL}/functions/v1/api`,
+    satelliteReach: satelliteReachOver(service),
   };
 }
 

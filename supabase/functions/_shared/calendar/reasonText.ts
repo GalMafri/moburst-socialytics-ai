@@ -12,13 +12,14 @@
 
 import { isStoryFormat } from "../design/story.ts";
 
-/** story: a Story the planner added with a feed post; its label says where the week's count of Stories came from. */
-export type ReasonType = "performance" | "competitor" | "trend" | "seasonal" | "test" | "story";
+/** story: a Story the planner added with a feed post; its label says where the week's count of Stories came from. article: a Satellite site's post about one of its own articles. */
+export type ReasonType = "performance" | "competitor" | "trend" | "seasonal" | "test" | "story" | "article";
 
 /** A piece of evidence as a post's reason keeps it (the planner's EvidenceItem). */
 export interface EvidenceRef {
   id: string;
-  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment";
+  kind: "own" | "competitor" | "topic" | "trend" | "report" | "moment" | "article";
+  /** An article's text is its title only (weekPlan.ts toRef). */
   text: string;
   platform?: string;
   company?: string;
@@ -94,7 +95,7 @@ export function headline(text: string): string {
  */
 export function clientFit(fit: string | undefined): string | undefined {
   const first = String(fit ?? "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0]?.trim() ?? "";
-  if (!first || /\b[PCTNRMO]\d{1,2}\b/.test(first) || first.length > 180) return undefined;
+  if (!first || /\b[PCTNRMOA]\d{1,2}\b/.test(first) || first.length > 180) return undefined;
   return first;
 }
 
@@ -126,6 +127,8 @@ export function evidenceSentence(e: EvidenceRef): string {
       if (e.companies === 1) return `${head}. A competitor posted about it`;
       return head;
     }
+    case "article":
+      return `From the article: ${e.text.split("\n")[0].trim()}`;
     default:
       return "";
   }
@@ -153,6 +156,12 @@ function atSentenceEnd(text: string, max: number): string {
   return `${head.slice(0, Math.max(head.lastIndexOf(" "), 1)).replace(/[\s,;:.]+$/, "")}.`;
 }
 
+/** A sentence ended once: a full stop added unless it already ends in one, a question mark or an exclamation mark. */
+const ended = (s: string) => {
+  const text = s.replace(/[.\s]+$/, "");
+  return /[?!]$/.test(text) ? text : `${text}.`;
+};
+
 /**
  * A reason in words: the evidence with its real numbers (or the moment), then
  * why it fits. A test's reason does not say so: its chip does.
@@ -163,9 +172,8 @@ export function reasonLabel(parts: ReasonParts): string {
   const base = (first && evidenceSentence(first)) || parts.moment?.trim() || (parts.type === "seasonal" ? "A dated moment this week" : "Planned from your content pillars");
   const fit = clientFit(parts.fit);
   return atSentenceEnd([
-    base.replace(/[.\s]+$/, ""),
-    ".",
-    fit ? ` ${fit.replace(/[.\s]+$/, "")}.` : "",
+    ended(base),
+    fit ? ` ${ended(fit)}` : "",
     evidence.some((e) => e.thin) ? " Early signal." : "",
   ].join(""), REASON_MAX);
 }

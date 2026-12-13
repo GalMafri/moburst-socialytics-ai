@@ -33,8 +33,13 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: { getSession: async () => ({ data: { session: { access_token: "jwt" } } }) },
-    // The companies the dialog offers: the active clients' slugs, as RLS answers them.
-    from: () => ({ select: () => ({ is: () => ({ order: async () => ({ data: [{ company_slug: "calm" }, { company_slug: "bader-law" }, { company_slug: "calm" }], error: null }) }) }) }),
+    // The companies the dialog offers: the active clients' slugs, as RLS answers them. The list's filters
+    // (archived_at, satellite_site_id) chain one `is` after another before the order.
+    from: () => {
+      const rows = { data: [{ company_slug: "calm" }, { company_slug: "bader-law" }, { company_slug: "calm" }], error: null };
+      const filtered: { is: () => typeof filtered; order: () => Promise<typeof rows> } = { is: () => filtered, order: async () => rows };
+      return { select: () => filtered };
+    },
   },
 }));
 vi.mock("@/lib/quietSend", async (original) => {
@@ -546,6 +551,38 @@ describe("an admin's Tokens tab", () => {
     expect(await within(dialog).findByText(PLAIN)).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST")).toMatchObject({ url: expect.stringMatching(/\/admin\/keys$/), body: { name: "moburst.ai costs page", scopes: ["read", "costs"], company_slugs: [], expires_at: null } });
     expect(calls.filter((c) => c.method === "POST" && c.url.endsWith("/me/keys"))).toEqual([]);
+  });
+
+  it("makes the Satellites key: a tool key for the company satellites, with read and run, before any site is linked", async () => {
+    f.role = "admin";
+    respond((method, url, body) => {
+      if (method === "POST" && url.endsWith("/admin/keys")) return { status: 201, body: { data: { ...tool, id: "t3", name: body.name, scopes: body.scopes, company_slugs: body.company_slugs, key: "soc_sat", warning: "" } } };
+      if (method === "GET") return list([]);
+      return undefined;
+    });
+    mountPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Create token" }));
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Satellites" } });
+    fireEvent.click(screen.getByLabelText("Tool key (not tied to a person)"));
+    fireEvent.click(screen.getByLabelText("run"));
+    fireEvent.click(screen.getByLabelText("All companies"));
+    fireEvent.click(await screen.findByLabelText("satellites"));
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await within(await screen.findByRole("dialog")).findByText("soc_sat")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ url: expect.stringMatching(/\/admin\/keys$/), body: { name: "Satellites", scopes: ["read", "run"], company_slugs: ["satellites"] } });
+  });
+
+  it("offers the company satellites for a tool key only", async () => {
+    f.role = "admin";
+    respond(() => list([]));
+    mountPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Create token" }));
+    await screen.findByLabelText("Name");
+    fireEvent.click(screen.getByLabelText("All companies"));
+    await screen.findByLabelText("calm");
+    expect(screen.queryByLabelText("satellites")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Tool key (not tied to a person)"));
+    expect(await screen.findByLabelText("satellites")).toBeInTheDocument();
   });
 
   it("revokes a tool key through the admin route", async () => {

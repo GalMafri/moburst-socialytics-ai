@@ -55,6 +55,7 @@ describe("the connector's service role", () => {
       "workOver(service)",
       "actingUserOf(service, auth)",
       'service.rpc("trend_themes_in_range", { p_client: clientId, p_from: from, p_to: to })',
+      "satelliteReachOver(service)",
       'service.rpc("mcp_rate_touch", { p_user: userId })',
       'service.from("api_requests").insert(row)',
     ]);

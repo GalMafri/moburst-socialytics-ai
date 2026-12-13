@@ -8,6 +8,9 @@
  * is left out of every list unless the screen asks for it (includeTlOnly):
  * the Thought leadership page, and the screens about access (Hub companies,
  * API keys, the client preview). No social screen lists it.
+ *
+ * A Satellite site (clients.satellite_site_id, 10 Dec 2026) is left out the same way, unless the screen asks for it
+ * (includeSatellites). Its calendar is opened by its address; no list offers it.
  */
 
 import { useQuery } from "@tanstack/react-query";
@@ -37,6 +40,8 @@ export const LOGO_SURFACE_SELECT = "design_brand_settings(logo_path, background)
 export interface ActiveClientsOptions {
   /** Also list the companies that buy only thought leadership. */
   includeTlOnly?: boolean;
+  /** Also list the Satellite sites. */
+  includeSatellites?: boolean;
 }
 
 /** The active clients, by name, with the columns asked for and the logo surface. Row access still follows RLS. */
@@ -45,7 +50,8 @@ export async function fetchActiveClients<T = { id: string; name: string }>(colum
   // (QA 2 Dec 2026, L9: Settings' Hub mapping read "No clients yet").
   const select = columns.includes("design_brand_settings(") ? columns : `${columns}, ${LOGO_SURFACE_SELECT}`;
   const active = supabase.from("clients").select(select).is("archived_at", null);
-  let query = (opts.includeTlOnly ? active : active.eq("tl_only", false)).order("name");
+  const social = opts.includeTlOnly ? active : active.eq("tl_only", false);
+  let query = (opts.includeSatellites ? social : social.is("satellite_site_id", null)).order("name");
   if (ids) {
     if (!ids.length) return [];
     query = query.in("id", ids);
@@ -58,9 +64,10 @@ export async function fetchActiveClients<T = { id: string; name: string }>(colum
 /** The active clients as a query hook. `ids` narrows to clients the viewer belongs to. */
 export function useActiveClients<T = { id: string; name: string }>(columns = "id, name", opts: { ids?: string[]; enabled?: boolean } & ActiveClientsOptions = {}) {
   const includeTlOnly = opts.includeTlOnly === true;
+  const includeSatellites = opts.includeSatellites === true;
   return useQuery({
-    queryKey: ["active-clients", columns, opts.ids ?? null, includeTlOnly],
-    queryFn: () => fetchActiveClients<T>(columns, opts.ids, { includeTlOnly }),
+    queryKey: ["active-clients", columns, opts.ids ?? null, includeTlOnly, includeSatellites],
+    queryFn: () => fetchActiveClients<T>(columns, opts.ids, { includeTlOnly, includeSatellites }),
     enabled: opts.enabled ?? true,
   });
 }

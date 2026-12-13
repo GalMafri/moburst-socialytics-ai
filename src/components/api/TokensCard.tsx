@@ -36,6 +36,12 @@ import { StatCard } from "@/components/ui/stat-card";
 /** Active keys a person may hold at once, and the longest one lasts (the api function's /v1/me/keys limits). */
 const ACTIVE_LIMIT = 10;
 const LIFETIME_DAYS = 90;
+/**
+ * The company a tool key names to be the Satellites key: every Satellite site counts as this company for a key's
+ * reach (the api's _shared/satellite/scope.ts), and the sites are not in the company list below. Offered to admins
+ * for a tool key even before any site is linked, since that key links the first one.
+ */
+const SATELLITES_COMPANY = "satellites";
 const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 type Status = "active" | "expired" | "revoked";
@@ -153,6 +159,9 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
     enabled: open,
     retry: false,
   });
+  const offered = useMemo(() => (isTool ? Array.from(new Set([...slugs, SATELLITES_COMPANY])).sort() : slugs), [isTool, slugs]);
+  // A company ticked for a tool key and not offered for a personal one is not sent.
+  const picked = companies.filter((c) => offered.includes(c));
 
   // Closing forgets everything, the key above all: once the dialog is shut the key exists nowhere on this screen.
   const close = () => {
@@ -173,7 +182,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!name.trim() || sending) return;
-    if (!allCompanies && !companies.length) { setLine("Choose at least one company, or all companies."); return; }
+    if (!allCompanies && !picked.length) { setLine("Choose at least one company, or all companies."); return; }
     if (isTool && !toolScopes.length) { setLine("Choose what the tool key may do."); return; }
     setLine(null);
     setSending(true);
@@ -182,7 +191,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
     const endOfDay = ends ? new Date(`${ends}T23:59:59`).getTime() : null;
     const expires = endOfDay === null ? null : new Date(isTool ? endOfDay : Math.min(endOfDay, Date.now() + LIFETIME_DAYS * 86_400_000)).toISOString();
     if (isTool) {
-      const input = { name: name.trim(), scopes: KEY_SCOPES.map((s) => s.id).filter((s) => toolScopes.includes(s)), company_slugs: allCompanies ? [] : companies, expires_at: expires };
+      const input = { name: name.trim(), scopes: KEY_SCOPES.map((s) => s.id).filter((s) => toolScopes.includes(s)), company_slugs: allCompanies ? [] : picked, expires_at: expires };
       // A new key each time: sent again only when the server provably made none, as for a personal key.
       const { data, error } = await sendQuietly(
         () => tool.mutateAsync(input).then((d) => ({ data: d, error: null }), (err: unknown) => ({ data: null, error: err })),
@@ -204,7 +213,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
       setCreated({ name: data.name, key: data.key, scopes: data.scopes, expires_at: data.expires_at, tool: true });
       return;
     }
-    const input: NewPersonalKey = { name: name.trim(), scopes: write ? ["read", "run"] : ["read"], company_slugs: allCompanies ? null : companies, expires_at: expires };
+    const input: NewPersonalKey = { name: name.trim(), scopes: write ? ["read", "run"] : ["read"], company_slugs: allCompanies ? null : picked, expires_at: expires };
     const { data, error } = await sendQuietly(
       () => personal.mutateAsync(input).then((d) => ({ data: d, error: null }), (err: unknown) => ({ data: null, error: err })),
       { again: createResendable },
@@ -286,7 +295,7 @@ function CreateTokenDialog({ open, onOpenChange, onUnconfirmed }: { open: boolea
                 </div>
                 {!allCompanies && (
                   <div className="max-h-40 space-y-1 overflow-y-auto">
-                    {slugs.length === 0 ? <p className="t-label">No companies to choose from yet.</p> : slugs.map((slug) => (
+                    {offered.length === 0 ? <p className="t-label">No companies to choose from yet.</p> : offered.map((slug) => (
                       <div key={slug} className="flex items-center gap-2">
                         <Checkbox id={`token-company-${slug}`} checked={companies.includes(slug)} onCheckedChange={() => setCompanies(toggle(companies, slug))} />
                         <Label htmlFor={`token-company-${slug}`} className="text-[13px]">{slug}</Label>

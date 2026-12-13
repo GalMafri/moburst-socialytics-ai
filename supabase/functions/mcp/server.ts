@@ -140,7 +140,7 @@ export function toolsForApiKey(auth: AuthContext, deps: ConnectorDeps): Offered[
     call: (args: Record<string, unknown>, id: string) => {
       const task = (): TaskDeps => ({ reads: reads!(), work: deps.work ?? null, now });
       switch (t.kind) {
-        case "read": return runTool(t.name, args, { userId: auth.userId ?? "", scope: auth.clients }, reads!(), id);
+        case "read": return runTool(t.name, args, { userId: auth.userId ?? "", scope: auth.clients, keyId: auth.keyId }, reads!(), id);
         case "work": return runWork(t.name, args, who, task(), id);
         case "api": case "cost": return runApiTool(t.name, args, who, task(), id);
         default: return Promise.resolve(NO_TOOL);

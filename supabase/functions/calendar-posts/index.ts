@@ -45,14 +45,11 @@ import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
 import { requireMember } from "../_shared/auth/requireMember.ts";
 import { learnFromSignal, undoLearning } from "../_shared/voice/load.ts";
 import { CLIENT_COLUMNS, gatherEvidence } from "../_shared/calendar/runWeek.ts";
-import { plannable } from "../_shared/calendar/planState.ts";
+import { plannable, plannableWeeks } from "../_shared/calendar/planState.ts";
 import { type CopyDeps, saveCopyAction, undoNote } from "../_shared/calendar/saveCopy.ts";
 import { momentEvidence } from "../_shared/calendar/moments.ts";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
-
-/** How far ahead "Plan next week" goes: a month. */
-const WEEKS_AHEAD = 4;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -89,9 +86,8 @@ Deno.serve(async (req) => {
       const userId = await requireMember(req, clientId);
       const { data: client } = await admin.from("clients").select("timezone").eq("id", clientId).maybeSingle();
       if (!client) return json({ error: "No such client." }, 404);
-      const tomorrow = addDays(todayIn(String(client.timezone || "UTC")), 1);
-      const thisWeek = mondayOf(todayIn(String(client.timezone || "UTC")));
-      const weeks = Array.from({ length: WEEKS_AHEAD + 1 }, (_, i) => addDays(thisWeek, i * 7)).filter((w) => addDays(w, 6) >= tomorrow);
+      // This week while a day of it is left, and the four after it (planState.ts plannableWeeks).
+      const weeks = plannableWeeks(String(client.timezone || "UTC"), new Date());
       const { data: plans } = await admin.from("calendar_plans").select("week_start, status").eq("client_id", clientId).in("week_start", weeks);
       const held = new Map((plans ?? []).map((p: { week_start: string; status: string }) => [p.week_start, p.status]));
       // QA 22 Nov 2026: the button names its week, and a request sent again

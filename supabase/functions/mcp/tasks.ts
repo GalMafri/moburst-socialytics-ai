@@ -33,7 +33,7 @@ import { matchRoute, type AuthContext, type Route, type RouteContext, type Scope
 import { PRICES } from "../_shared/cost/pricing.ts";
 import { costRoutes, type CostStore } from "../_shared/cost/routes.ts";
 import { reportFeatures } from "../_shared/pipelines/reportFeatures.ts";
-import { checkActionInput, socialyticsActions, type ActionAdapterDeps } from "../_shared/socialytics-api/actions.ts";
+import { checkActionInput, satelliteRefusal, SATELLITE_REFUSED_ACTIONS, socialyticsActions, type ActionAdapterDeps } from "../_shared/socialytics-api/actions.ts";
 import { readRoutes } from "../_shared/socialytics-api/routes-read.ts";
 import type { Store } from "../_shared/socialytics-api/store.ts";
 import type { Role } from "./access.ts";
@@ -265,6 +265,8 @@ export async function runWork(name: string, args: Record<string, unknown>, who: 
     // QA 8 Dec 2026, G8-01: every work tool's action refuses a thought-leadership-only client (mustClient in
     // socialytics-api/actions.ts); the person is told so before an estimate, not after they agreed.
     if (found.tl_only === true) return refused(409, "conflict", `${found.name} has thought leadership only, so its social work does not run.`);
+    // A Satellite site is refused the report and competitor tools only; drafting, design and calendar tools run.
+    if (found.satellite_site_id != null && SATELLITE_REFUSED_ACTIONS.includes(tool.action(args))) return refused(409, "conflict", satelliteRefusal(found.name));
     if (who.person) {
       const staff = who.person.role === "admin" || who.person.role === "moburst_user";
       if (!staff || !(await who.person.checks.isStaff()) || !(await who.person.checks.canWrite(client))) return refused(403, "forbidden", STAFF_ONLY);
@@ -292,7 +294,7 @@ export async function runWork(name: string, args: Record<string, unknown>, who: 
 
 /** The read routes this caller may call: the API's reads, and the cost routes with the costs scope. */
 function readable(who: Who, deps: TaskDeps): Route[] {
-  const reads = readRoutes({ store: deps.reads.store, analytics: deps.reads.analytics, health: async () => { throw new Error("health is not served to the connector"); } });
+  const reads = readRoutes({ store: deps.reads.store, analytics: deps.reads.analytics, health: async () => { throw new Error("health is not served to the connector"); }, satelliteReach: deps.reads.satelliteReach });
   const costs = deps.work && who.auth.scopes.includes("costs") ? costRoutes({ tool: "socialytics", store: deps.work.costs, prices: PRICES }) : [];
   return [...reads, ...costs].filter((r) => r.method === "GET" && r.auth === "key" && r.path !== "/v1/status" && (!r.scope || who.auth.scopes.includes(r.scope as Scope)));
 }

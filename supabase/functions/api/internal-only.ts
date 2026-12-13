@@ -27,4 +27,5 @@ export const INTERNAL_ONLY: Record<string, string> = {
   "research-brand-identity": "Reads a brand from its website on the setup page and saves nothing; the client lifecycle reads the brand on its own.",
   "thought-leadership": "new feature; public actions come later",
   "thought-leadership-jobs": "new feature's background jobs; only the scheduled-jobs worker calls it",
+  satellite: "Satellite jobs and the admin spend card; the Satellites tool uses /v1/satellite/* instead",
 };

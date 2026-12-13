@@ -344,6 +344,61 @@ describe("the calendar's save_copy and undo_note", () => {
     expect(d.background).toHaveBeenCalledTimes(1);
   });
 
+  // Satellite publisher, spec section 7: while Satellite spending is off, a Satellite site's paid work stops, and
+  // the memory's learning is a model call. The copy itself is saved as always.
+  const satellite = (spend: string | null, post: Row = {}): FakeDb => tableDb({
+    calendar_posts: [{ client_id: "c1", post_key: "post:p1", copy: "Join us Friday!", platform: "Instagram", format: "Single image", updated_at: AT, ...post }],
+    post_iterations: [],
+    clients: [{ id: "c1", satellite_site_id: 42 }],
+    app_settings: spend === null ? [] : [{ key: "satellite_spend_approved", value: spend }],
+  });
+
+  it("saves a Satellite site's copy edit and its rewrite but learns nothing from them while Satellite spending is off", async () => {
+    for (const spend of [null, "false"]) {
+      const db = satellite(spend);
+      const d = deps(db);
+      const edit = await saveCopyAction(d, regenerated({ source: "calendar", post_copy: "Join us on Friday." }));
+      expect(edit.body).toEqual({ ok: true });
+      expect(db.tables.calendar_posts[0].copy).toBe("Join us on Friday.");
+      const rewrite = await saveCopyAction(d, regenerated({ note: "Never use exclamation marks" }));
+      expect(rewrite.body).toEqual({ ok: true });
+      expect(db.tables.calendar_posts[0].copy).toBe("Join us Friday.");
+      expect(d.learn).not.toHaveBeenCalled();
+      expect(d.background).not.toHaveBeenCalled();
+    }
+  });
+
+  it("learns from a Satellite site's copy as from any client's while Satellite spending is on", async () => {
+    const d = deps(satellite("true"));
+    await saveCopyAction(d, regenerated({ source: "calendar", post_copy: "Join us on Friday." }));
+    expect(d.learn).toHaveBeenCalledWith("c1", { kind: "copy_edit", before: "Join us Friday!", after: "Join us on Friday.", platform: "Instagram" });
+    const r = await saveCopyAction(d, regenerated({ note: "Never use exclamation marks" }));
+    expect(r.body).toEqual({ ok: true, learned: { changes: CHANGES } });
+  });
+
+  it("learns from another client's copy whatever the Satellite switch says", async () => {
+    const db = tableDb({
+      calendar_posts: [{ client_id: "c1", post_key: "post:p1", copy: "Join us Friday!", platform: "Instagram", format: "Single image", updated_at: AT }],
+      post_iterations: [], clients: [{ id: "c1", satellite_site_id: null }], app_settings: [],
+    });
+    const d = deps(db);
+    await saveCopyAction(d, regenerated({ source: "calendar", post_copy: "Join us on Friday." }));
+    expect(d.learn).toHaveBeenCalledTimes(1);
+    expect(d.background).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the memory's learning in saveCopy itself when the memory says so", async () => {
+    const { w } = writes(POST);
+    const { m } = memory();
+    const held: CopyMemory = { ...m, held: vi.fn(async () => true) };
+    expect(await saveCopy(w, { clientId: CLIENT, key: KEY, copy: "Hurt in a crash? We answer 24/7.", source: "calendar", userId: PERSON, now: NOW }, held)).toMatchObject({ ok: true, changed: true });
+    expect(await saveCopy(w, { clientId: CLIENT, key: KEY, copy: "Hurt? We answer.", source: "regeneration", note: "Shorter", userId: PERSON, now: NOW }, held)).toEqual({ ok: true, changed: true, updatedAt: expect.any(String) });
+    const { w: fromClaude } = writes(POST);
+    expect(await saveCopy(fromClaude, { clientId: CLIENT, key: KEY, copy: "Hurt? Call.", source: "claude", userId: PERSON, now: NOW, basedOn: AT }, held)).toMatchObject({ ok: true, changed: true });
+    expect(m.learn).not.toHaveBeenCalled();
+    expect(m.background).not.toHaveBeenCalled();
+  });
+
   it("checks membership before anything is written", async () => {
     const db = world();
     const d = deps(db, { requireMember: vi.fn(async () => { throw new AuthzError(403, "You do not have access to this client."); }) });

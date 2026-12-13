@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { evidenceSentence, reasonLabel, wordReason, type EvidenceRef } from "../../../functions/_shared/calendar/reasonText";
+import { clientFit, evidenceSentence, reasonLabel, wordReason, type EvidenceRef } from "../../../functions/_shared/calendar/reasonText";
 
 const OWN: EvidenceRef = { id: "P1", kind: "own", text: "Our playoff checklist", platform: "Instagram", format: "carousel", date: "2026-10-05", metric: "impressions", multiple: 2.7, sample: 12 };
 const RIVAL: EvidenceRef = { id: "C1", kind: "competitor", text: "Captain meme", company: "BenchApp", platform: "Instagram", format: "video", date: "2026-10-14", metric: "engagement per follower", multiple: 4, thin: true };
@@ -79,10 +79,24 @@ describe("reasonLabel", () => {
     expect(out.endsWith("every year.")).toBe(true);
   });
 
+  it("adds no full stop after a question or an exclamation", () => {
+    const article: EvidenceRef = { id: "A1", kind: "article", text: "Why do cats purr?" };
+    expect(reasonLabel({ type: "article", evidence: [article] })).toBe("From the article: Why do cats purr?");
+    expect(reasonLabel({ type: "article", evidence: [article], fit: "Owners ask this!" })).toBe("From the article: Why do cats purr? Owners ask this!");
+    expect(reasonLabel({ type: "seasonal", moment: "Happy New Year!" })).toBe("Happy New Year!");
+  });
+
   it("falls back to the moment, then to the pillars", () => {
     expect(reasonLabel({ type: "seasonal", moment: "Halloween on Oct 31" })).toBe("Halloween on Oct 31.");
     expect(reasonLabel({ type: "seasonal" })).toBe("A dated moment this week.");
     expect(reasonLabel({ type: "performance", fit: "Fits the team." })).toBe("Planned from your content pillars. Fits the team.");
+  });
+});
+
+describe("clientFit", () => {
+  it("drops a fit that names an article id, as it does any other evidence id", () => {
+    expect(clientFit("A1 is what readers ask about.")).toBeUndefined();
+    expect(clientFit("Readers ask about this.")).toBe("Readers ask about this.");
   });
 });
 

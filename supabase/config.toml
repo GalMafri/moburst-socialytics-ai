@@ -35,6 +35,10 @@ verify_jwt = false
 [functions.thought-leadership-jobs]
 verify_jwt = false
 
+# Satellite jobs (from the worker, with the operational secret) and the admin spend card.
+[functions.satellite]
+verify_jwt = false
+
 # Long Claude calls for pipeline steps: called by the worker with the operational secret.
 [functions.claude-direct]
 verify_jwt = false

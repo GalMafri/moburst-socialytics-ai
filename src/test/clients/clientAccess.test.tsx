@@ -14,7 +14,7 @@ import { StrategyOnlyGate } from "@/components/clients/StrategyOnly";
 // back to their dashboard, in place of a page that loads forever. A read that
 // fails keeps the page and its own way to try again.
 
-type Row = { id: string; archived_at: string | null; tl_only?: boolean };
+type Row = { id: string; archived_at: string | null; tl_only?: boolean; satellite_site_id?: number | null };
 const w = vi.hoisted(() => ({
   auth: {} as any,
   /** The clients row access lets this viewer read, by id. */
@@ -265,6 +265,36 @@ describe("a company that buys only thought leadership", () => {
   it("leaves a client with a calendar on its calendar", async () => {
     w.rows[OWN] = { id: OWN, archived_at: null, tl_only: false };
     mount(`/clients/${OWN}/calendar`);
+    await waitFor(() => expect(screen.getByLabelText("Calendar page")).toBeVisible());
+  });
+});
+
+describe("a Satellite site", () => {
+  const SAT = "66666666-6666-4666-8666-666666666666";
+  beforeEach(() => { asStaff(); w.rows = { [SAT]: { id: SAT, archived_at: null, tl_only: false, satellite_site_id: 42 } }; });
+
+  it("sends a Satellite client's analytics page to its calendar", async () => {
+    mount(`/clients/${SAT}/analytics`);
+    expect(await screen.findByLabelText("Calendar page")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Analytics page")).not.toBeInTheDocument();
+  });
+
+  for (const tab of ["setup", "reports", "thought-leadership"]) {
+    it(`sends a typed ${tab} address to its calendar, building nothing else`, async () => {
+      mount(`/clients/${SAT}/${tab}`);
+      expect(await screen.findByLabelText("Calendar page")).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Setup page|Reports page|Thought leadership page/)).not.toBeInTheDocument();
+    });
+  }
+
+  it("never builds the analytics page, so none of its reads start", async () => {
+    mount(`/clients/${SAT}/analytics`);
+    expect(await screen.findByLabelText("Calendar page")).toBeInTheDocument();
+    expect(w.mounts).toBe(1);
+  });
+
+  it("lets staff open its calendar by its address", async () => {
+    mount(`/clients/${SAT}/calendar`);
     await waitFor(() => expect(screen.getByLabelText("Calendar page")).toBeVisible());
   });
 });

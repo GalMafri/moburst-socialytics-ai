@@ -28,7 +28,9 @@ export function makeFakeStore(d: FakeData): Store {
     async listClients(scope, f, page) {
       let c = d.clients.filter((x) => scope.allows(x.id) && (f.include_archived || !x.archived_at));
       if (f.q) c = c.filter((x) => x.name.toLowerCase().includes(f.q!.toLowerCase()));
-      if (f.company_slug) c = c.filter((x) => x.company_slug === f.company_slug);
+      if (f.company_slug === "satellites") c = c.filter((x) => x.satellite_site_id != null);
+      else if (f.company_slug) c = c.filter((x) => x.company_slug === f.company_slug && x.satellite_site_id == null);
+      if (!f.satellite) c = c.filter((x) => x.satellite_site_id == null);
       return keyset(c, page);
     },
     async getClient(id, scope) { return scope.allows(id) ? d.clients.find((c) => c.id === id) ?? null : null; },
