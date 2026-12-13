@@ -1117,6 +1117,7 @@ export type Database = {
           pillars_source: string | null
           posting_rhythm: Json | null
           primary_platforms: string[] | null
+          satellite_site_id: number | null
           social_keywords: string[] | null
           social_voice: Json | null
           sprout_customer_id: string | null
@@ -1166,6 +1167,7 @@ export type Database = {
           pillars_source?: string | null
           posting_rhythm?: Json | null
           primary_platforms?: string[] | null
+          satellite_site_id?: number | null
           social_keywords?: string[] | null
           social_voice?: Json | null
           sprout_customer_id?: string | null
@@ -1214,6 +1216,7 @@ export type Database = {
           pillars_source?: string | null
           posting_rhythm?: Json | null
           primary_platforms?: string[] | null
+          satellite_site_id?: number | null
           social_keywords?: string[] | null
           social_voice?: Json | null
           sprout_customer_id?: string | null
@@ -4212,6 +4215,164 @@ export type Database = {
           },
         ]
       }
+      satellite_post_results: {
+        Row: {
+          client_id: string
+          error: string | null
+          post_id: string
+          post_url: string | null
+          posted_at: string | null
+          reported_at: string
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          error?: string | null
+          post_id: string
+          post_url?: string | null
+          posted_at?: string | null
+          reported_at?: string
+          status: string
+        }
+        Update: {
+          client_id?: string
+          error?: string | null
+          post_id?: string
+          post_url?: string | null
+          posted_at?: string | null
+          reported_at?: string
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "satellite_post_results_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "satellite_post_results_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: true
+            referencedRelation: "calendar_posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      satellite_post_reviews: {
+        Row: {
+          client_id: string
+          copy_at: string
+          copy_hash: string | null
+          decided_at: string
+          decision: string
+          iteration_id: string | null
+          note: string | null
+          post_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          client_id: string
+          copy_at: string
+          copy_hash?: string | null
+          decided_at?: string
+          decision: string
+          iteration_id?: string | null
+          note?: string | null
+          post_id: string
+        }
+        Update: {
+          client_id?: string
+          copy_at?: string
+          copy_hash?: string | null
+          decided_at?: string
+          decision?: string
+          iteration_id?: string | null
+          note?: string | null
+          post_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "satellite_post_reviews_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "satellite_post_reviews_post_id_fkey"
+            columns: ["post_id"]
+            isOneToOne: true
+            referencedRelation: "calendar_posts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      satellite_sites: {
+        Row: {
+          callback_key_hash: string | null
+          callback_url: string | null
+          client_id: string
+          domain: string
+          linked_at: string
+          linked_by: string
+          paused: boolean
+          platforms: string[]
+          posts_per_week: number
+          review_required: boolean
+          setup_at: string | null
+          setup_error: string | null
+          setup_status: string
+          site_id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          callback_key_hash?: string | null
+          callback_url?: string | null
+          client_id: string
+          domain: string
+          linked_at?: string
+          linked_by: string
+          paused?: boolean
+          platforms?: string[]
+          posts_per_week?: number
+          review_required?: boolean
+          setup_at?: string | null
+          setup_error?: string | null
+          setup_status?: string
+          site_id: number
+          updated_at?: string
+        }
+        Update: {
+          callback_key_hash?: string | null
+          callback_url?: string | null
+          client_id?: string
+          domain?: string
+          linked_at?: string
+          linked_by?: string
+          paused?: boolean
+          platforms?: string[]
+          posts_per_week?: number
+          review_required?: boolean
+          setup_at?: string | null
+          setup_error?: string | null
+          setup_status?: string
+          site_id?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "satellite_sites_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: true
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       scheduled_jobs: {
         Row: {
           attempts: number
@@ -6427,6 +6588,10 @@ export type Database = {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: Json
       }
+      enqueue_satellite_weeks: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       enqueue_scheduled_report_jobs: {
         Args: { p_dry_run?: boolean; p_now?: string }
         Returns: Json
@@ -6765,6 +6930,7 @@ export type Database = {
         Returns: boolean
       }
       run_live_checks: { Args: { p_now?: string }; Returns: number }
+      satellite_spend_on: { Args: Record<PropertyKey, never>; Returns: boolean }
       scheduled_jobs_close_exhausted: {
         Args: Record<PropertyKey, never>
         Returns: number
