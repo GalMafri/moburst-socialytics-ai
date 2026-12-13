@@ -143,6 +143,30 @@ describe("runSatelliteSetup", () => {
     ]);
   });
 
+  it("designs with a WordPress icon's full-size original, and with the resized copy when the original fails", async () => {
+    const icon = "https://news.example.com/wp-content/uploads/sites/20/2026/04/icon-300x300.png";
+    const original = "https://news.example.com/wp-content/uploads/sites/20/2026/04/icon.png";
+    {
+      const { db, calls, deps } = world();
+      deps.researchBrand = vi.fn(async () => ({ brand_identity: IDENTITY, headquarters: null, site_language: "en", logo: { url: icon } }) as never);
+      expect((await runSatelliteSetup(db, job, deps)).status).toBe("done");
+      expect((deps.logoPng as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[2])).toEqual([original]);
+      expect(rpcArgs(calls, "lifecycle_write_design_settings")[0].p_derived).toMatchObject({ logo_from: original });
+    }
+    {
+      const { db, calls, deps } = world();
+      deps.researchBrand = vi.fn(async () => ({ brand_identity: IDENTITY, headquarters: null, site_language: "en", logo: { url: icon } }) as never);
+      const kept = deps.logoPng;
+      deps.logoPng = vi.fn(async (d, c, url: string) => {
+        if (url === original) throw new Error("The logo file answered 404.");
+        return kept(d, c, url);
+      });
+      expect((await runSatelliteSetup(db, job, deps)).status).toBe("done");
+      expect((deps.logoPng as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[2])).toEqual([original, icon]);
+      expect(rpcArgs(calls, "lifecycle_write_design_settings")[0].p_derived).toMatchObject({ logo_from: icon });
+    }
+  });
+
   it("is the same on a second run: the same paths, no repeated library rows", async () => {
     const first = world();
     await runSatelliteSetup(first.db, job, first.deps);

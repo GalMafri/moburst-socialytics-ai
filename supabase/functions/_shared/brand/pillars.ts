@@ -39,6 +39,7 @@ Rules:
 - Each name is 1 to 4 words, in the brand's language.
 - Each description is ONE sentence of at most 140 characters, saying what a post in this pillar actually contains.
 - Each rationale is one short clause naming the evidence: the strategy document's own wording, the brand's own description on its website or LinkedIn page, or what the brand's posts keep doing.
+- Post ids (P1, P2 ...) go only in a pillar's "posts" list, never in its name, description or rationale.
 - Never invent a pillar the evidence does not support. If the evidence is thin, return fewer pillars and say so in the notes.
 - Do not propose a pillar that is really a format ("Reels", "Carousels") or a metric.
 
@@ -278,9 +279,29 @@ export async function derivePillars(db: Db, client: PillarClient, cost: CostCont
   return { pillars: checked.pillars, keywords: parsed.keywords, notes: parsed.notes, sources, source, derived_at: new Date().toISOString(), ...(wantBrief ? { brief: checked.brief } : {}) };
 }
 
-const POST_ID = /\bP\d{1,3}\b/g;
-/** A line with the ids it cites taken out: "(P1, P3)" and "[P2]" go, and the spaces they leave. */
-const withoutIds = (text: string) => text.replace(/[([]\s*P\d{1,3}(?:\s*[,;/&]\s*P\d{1,3})*\s*[)\]]/g, "").replace(POST_ID, "").replace(/\s+([.,;:!?])/g, "$1").replace(/\s{2,}/g, " ").trim();
+const ID_LIST = String.raw`P\d{1,3}(?:\s*(?:[,;/&]|\band\b)\s*P\d{1,3})*`;
+const BRACKETED_IDS = new RegExp(String.raw`[([]\s*${ID_LIST}\s*[)\]]`, "g");
+// A bare list that ends its clause takes the words that led into it with it: "recur across P1, P2, P3." is "recur."
+const CLOSING_IDS = new RegExp(String.raw`(?:\s+(?:across|in|from|by|including|like|see|e\.g\.|of|[Pp]osts?|such as))*\s*\b${ID_LIST}\b(?=\s*(?:[.,;:!?]|$))`, "g");
+const BARE_IDS = new RegExp(String.raw`(?:\b[Pp]osts?\s+)?\b${ID_LIST}\b`, "g");
+const GONE = "\u0000";
+
+/**
+ * A line with the post ids it cites taken out: "(P1, P3)", "[P2]" and a bare "across P1, P2, P3" go, with the
+ * commas and spaces they leave. Only the ids of the posts given count (all P-numbers when none are named), so a
+ * "P60" phone or "p95" latency stays; a line that cites none is returned exactly as it was.
+ */
+export function withoutIds(text: string, given?: ReadonlySet<string>): string {
+  const cites = (m: string) => (m.match(/P\d{1,3}/g) ?? []).every((id) => !given || given.has(id));
+  let out = text;
+  for (const re of [BRACKETED_IDS, CLOSING_IDS, BARE_IDS]) out = out.replace(re, (m) => (cites(m) ? GONE : m));
+  if (out === text) return text;
+  return out
+    .replace(new RegExp(String.raw`(?:\s*[,;:])?\s*${GONE}+\s*(?=[.,;:!?)\]]|$)`, "g"), "")
+    .replace(new RegExp(String.raw`^\s*${GONE}+\s*`), "")
+    .replace(new RegExp(String.raw`\s*${GONE}+\s*`, "g"), " ")
+    .trim();
+}
 
 /**
  * The ids each pillar and brief line names, checked against the posts given,
@@ -294,8 +315,8 @@ export function checkPostIds(parsed: { pillars: Array<Pillar & { posts?: string[
     if (!o.postsOnly) return true;
     const named = [...new Set((p.posts ?? []).filter((id) => ids.has(id)))];
     return named.some((id) => top.has(id)) || named.length >= 3;
-  }).map(({ name, description, rationale }) => ({ name, description: withoutIds(description), rationale: withoutIds(rationale) }));
-  const lines = (parsed.brief ?? []).filter((l) => l.posts.some((id) => ids.has(id))).map((l) => withoutIds(l.text)).filter(Boolean);
+  }).map(({ name, description, rationale }) => ({ name, description: withoutIds(description, ids), rationale: withoutIds(rationale, ids) }));
+  const lines = (parsed.brief ?? []).filter((l) => l.posts.some((id) => ids.has(id))).map((l) => withoutIds(l.text, ids)).filter(Boolean);
   return { pillars, brief: lines.length ? lines.join("\n") : null };
 }
 

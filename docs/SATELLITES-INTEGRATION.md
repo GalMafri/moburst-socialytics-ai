@@ -520,11 +520,11 @@ Content-Type: application/json
 
 ## 9. Open questions for the Satellites team
 
-These need answers before go-live:
+Answered: Socialytics reads the Satellites API at `https://satellites.moburst.ai/api/public/v1` with a read-only `sat_` token, sent as `Authorization: Bearer <token>` (`SATELLITES_API_URL` and `SATELLITES_API_TOKEN`, both set).
 
-1. How an external service authenticates to the Satellites API (header name and token). Socialytics reads `SATELLITES_API_URL` and `SATELLITES_API_TOKEN` and sends `Authorization: Bearer <token>`; this is one line to change if Satellites expects something else.
-2. Which platforms each pilot site posts to, once the Facebook app and the X credits are fixed.
-3. How often the Satellites tool pulls ready posts.
-4. Whether articles that mention a client brand may be posted on social.
+Still open before go-live:
 
-Values still to fill in: [Satellites API base URL] and [Satellites API token] for Socialytics, from the Satellites team.
+1. Which platforms each pilot site posts to, once the Facebook app and the X credits are fixed.
+2. How often the Satellites tool pulls ready posts.
+3. Whether articles that mention a client brand may be posted on social.
+4. Whether a `week.ready` callback that fails should be tried again. Today it is sent once; the site's `last_week` and the posts list show the week either way.
