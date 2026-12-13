@@ -40,6 +40,31 @@ describe("a report's deck", () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(prompt)).toBe(false);
   });
 
+  it("names LinkedIn's clicks only when the report has LinkedIn (QA 10 Dec 2026)", () => {
+    const facebookOnly = String(deckPresentation(reportData(9), null, new Date("2026-12-10")).presentation_content);
+    expect(facebookOnly).not.toMatch(/LinkedIn/);
+    const rd = reportData(9);
+    rd.sprout_performance.platform_breakdown.push({ network: "LinkedIn", post_count: 4, current: { impressions: 50 }, changes: {} });
+    expect(String(deckPresentation(rd, null, new Date("2026-12-10")).presentation_content)).toContain("LinkedIn clicks include all post clicks");
+  });
+
+  it("says what the totals are: the organic figures of the period's posts, when the report counted them so", () => {
+    const rd = reportData(9);
+    rd.sprout_performance.metric_scope = "posts_published_organic";
+    const prompt = String(deckPresentation(rd, null, new Date("2026-12-10")).presentation_content);
+    expect(prompt).toContain("organic figures of the posts published in the report dates");
+    expect(prompt).not.toContain("Profile totals cover only the report dates");
+    expect(prompt).not.toContain("Profile activity within the exact report dates");
+  });
+
+  it("sets no fixed posting target: a lower post count than last period is the only posting criterion", () => {
+    const steady = String(deckPresentation(reportData(9), null, new Date("2026-12-10")).presentation_content);
+    expect(steady).not.toMatch(/posting frequency by 50%/);
+    const rd = reportData(9);
+    rd.sprout_performance.platform_breakdown[0].previous_post_count = 14;
+    expect(String(deckPresentation(rd, null, new Date("2026-12-10")).presentation_content)).toContain("Post at least as often as the previous period (14 posts)");
+  });
+
   it("has a fingerprint that changes with what it says, never with the day it is made", async () => {
     expect(await deckSource(reportData(9), null)).toBe(await deckSource(reportData(9), null));
     expect(await deckSource(reportData(9), null)).not.toBe(await deckSource(reportData(15), null));

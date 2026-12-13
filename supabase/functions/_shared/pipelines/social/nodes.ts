@@ -798,6 +798,8 @@ export function buildNormalizedClient(allItems: Any[], config: Any, clientData: 
       month_comparison: sproutData.month_comparison || {},
       platform_breakdown: sproutData.platform_breakdown || [],
       top_posts_by_platform: sproutData.top_posts_by_platform || {},
+      // What the totals are (posts' organic figures or profile activity): the deck's scope note says it.
+      metric_scope: sproutData.metric_scope || "reporting_period",
     },
     industry_trends: trendsForModel(industryTrends),
     _meta: {
@@ -909,6 +911,15 @@ export function buildPresentationContent(clientData: Any, ai: Any, now: Date, tr
   const overallTotals = clientData.sprout?.overall_totals || {};
   const platformBreakdown: Any[] = clientData.sprout?.platform_breakdown || [];
   const topPostsByPlatform = clientData.sprout?.top_posts_by_platform || {};
+  // QA 10 Dec 2026: the scope note follows what the totals are, and names LinkedIn only for a report that has it.
+  const organicPosts = clientData.sprout?.metric_scope === "posts_published_organic";
+  const isLinkedIn = (v: unknown) => /linkedin/i.test(String(v ?? ""));
+  const hasLinkedIn = platformBreakdown.some((p) => isLinkedIn(p?.network))
+    || (Array.isArray(clientData.sprout?.profiles) && clientData.sprout.profiles.some((p: Any) => isLinkedIn(p?.network ?? p?.network_type ?? p?.network_display)));
+  const linkedInClicks = hasLinkedIn ? " LinkedIn clicks include all post clicks, not only outbound link clicks." : "";
+  const scopeNote = organicPosts
+    ? "Totals are the organic figures of the posts published in the report dates, as of collection. Facebook/Instagram impressions use the provider's views metric." + linkedInClicks + " Top-post figures are lifetime metrics of those same posts."
+    : "Profile totals cover only the report dates. Facebook/Instagram impressions use the provider's views metric." + linkedInClicks + " Top-post figures are lifetime metrics and are separate from these period totals.";
   const hasSprout = (Array.isArray(clientData.sprout?.profiles) && clientData.sprout.profiles.length > 0) || sproutTopPosts.length > 0 || Object.keys(overallTotals).length > 0;
 
   let platformBreakdownBlock = "";
@@ -918,7 +929,9 @@ export function buildPresentationContent(clientData: Any, ai: Any, now: Date, tr
       if (v === null) return "";
       return " (" + (v > 0 ? "+" : "") + v + "% MoM)";
     };
-    let body = "Profile activity within the exact report dates, compared with the preceding equal-length period:\n\n";
+    let body = organicPosts
+      ? "Organic figures of the posts published in the report dates, compared with the posts of the preceding equal-length period:\n\n"
+      : "Profile activity within the exact report dates, compared with the preceding equal-length period:\n\n";
     for (const p of platformBreakdown) {
       const c = p.current || {};
       const ch = p.changes || {};
@@ -971,7 +984,7 @@ CRITICAL CONTENT RULES (follow exactly, do not deviate):
   2. TRENDING INDUSTRY POSTS = external, third-party posts from OTHER accounts, shown only as market/trend reference.
 - The slide titled ${clientName}'S OWN TOP PERFORMING POSTS must use ONLY the posts listed in that section. Never replace, supplement, merge, or re-rank them with trending or industry posts.
 - Replace any existing sample or placeholder posts in the template with the exact posts provided here; never keep template example posts.
-- Reproduce every performance number and date EXACTLY from the supplied tables. Do not recalculate, estimate, or combine lifetime post metrics with period profile totals. Label Facebook/Instagram impressions as views and LinkedIn clicks as all post clicks. Reproduce every post account/handle, metrics, caption text and URL EXACTLY as written. Do not invent, swap, summarize away, or reorder posts. Keep the given order.
+- Reproduce every performance number and date EXACTLY from the supplied tables. Do not recalculate, estimate, or combine lifetime post metrics with period profile totals. Label Facebook/Instagram impressions as views${hasLinkedIn ? " and LinkedIn clicks as all post clicks" : ""}. Reproduce every post account/handle, metrics, caption text and URL EXACTLY as written. Do not invent, swap, summarize away, or reorder posts. Keep the given order.
 
 ---
 
@@ -988,7 +1001,7 @@ SLIDE 2: EXECUTIVE SUMMARY
 
 REPORT PERIOD: ${clientData.report_window?.current_month?.start || "Current Month"} to ${clientData.report_window?.current_month?.end || "Present"}
 
-METRIC SCOPE NOTE (display visibly): Profile totals cover only the report dates. Facebook/Instagram impressions use the provider's views metric. The clicks total includes LinkedIn all-post clicks, not only outbound link clicks. Top-post figures are lifetime metrics and are separate from these period totals.
+METRIC SCOPE NOTE (display visibly): ${scopeNote}
 
 KEY METRICS AT A GLANCE:
 `;
@@ -1186,8 +1199,7 @@ ${changes.impressions?.percent < 0 ? "• Address performance decline with incre
   }
   prompt += `
 🎯 SUCCESS CRITERIA FOR NEXT REPORT:
-• Increase posting frequency by 50%+
-• Achieve engagement rate improvement on key pillars
+${postsBefore > postsNow ? `• Post at least as often as the previous period (${postsBefore} posts)\n` : ""}• Achieve engagement rate improvement on key pillars
 ${industry ? "• Test at least 3 new content formats from the industry trends\n" : ""}
 ---
 
