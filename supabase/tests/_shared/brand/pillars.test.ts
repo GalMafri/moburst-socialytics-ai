@@ -189,4 +189,17 @@ describe("withoutIds", () => {
   ])("%s", (given, want) => {
     expect(withoutIds(given)).toBe(want);
   });
+
+  const GIVEN = new Set(["P1", "P2", "P3"]);
+  it.each([
+    // Only the ids of the posts given go; other P-numbers are words.
+    ["Huawei P60 Pro reviews (P2).", "Huawei P60 Pro reviews."],
+    ["Cutting p95 and p99 latency in half", "Cutting p95 and p99 latency in half"],
+    ["Dashboards that track latency in p99.", "Dashboards that track latency in p99."],
+    // A line that cites no id is left exactly as it was.
+    ["Tutorials on .NET development", "Tutorials on .NET development"],
+    ["Notre promesse : rapidité !", "Notre promesse : rapidité !"],
+  ])("%s (posts P1 to P3 given)", (given, want) => {
+    expect(withoutIds(given, GIVEN)).toBe(want);
+  });
 });

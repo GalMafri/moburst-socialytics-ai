@@ -282,13 +282,26 @@ export async function derivePillars(db: Db, client: PillarClient, cost: CostCont
 const ID_LIST = String.raw`P\d{1,3}(?:\s*(?:[,;/&]|\band\b)\s*P\d{1,3})*`;
 const BRACKETED_IDS = new RegExp(String.raw`[([]\s*${ID_LIST}\s*[)\]]`, "g");
 // A bare list that ends its clause takes the words that led into it with it: "recur across P1, P2, P3." is "recur."
-const CLOSING_IDS = new RegExp(String.raw`(?:\s+(?:across|in|from|by|including|like|see|e\.g\.|of|posts?|such as))*\s*\b${ID_LIST}\b(?=\s*(?:[.,;:!?]|$))`, "gi");
-const BARE_IDS = new RegExp(String.raw`(?:\bposts?\s+)?\b${ID_LIST}\b`, "gi");
-/** A line with the ids it cites taken out: "(P1, P3)", "[P2]" and a bare "across P1, P2, P3" go, with the commas and spaces they leave. */
-export const withoutIds = (text: string) => text
-  .replace(BRACKETED_IDS, "").replace(CLOSING_IDS, "").replace(BARE_IDS, "")
-  .replace(/\s+([.,;:!?])/g, "$1").replace(/([,;:])(?:\s*[,;:])+/g, "$1").replace(/[,;:](?=\s*[.!?]|\s*$)/g, "")
-  .replace(/^\s*[,;:]\s*/, "").replace(/\s{2,}/g, " ").trim();
+const CLOSING_IDS = new RegExp(String.raw`(?:\s+(?:across|in|from|by|including|like|see|e\.g\.|of|[Pp]osts?|such as))*\s*\b${ID_LIST}\b(?=\s*(?:[.,;:!?]|$))`, "g");
+const BARE_IDS = new RegExp(String.raw`(?:\b[Pp]osts?\s+)?\b${ID_LIST}\b`, "g");
+const GONE = "\u0000";
+
+/**
+ * A line with the post ids it cites taken out: "(P1, P3)", "[P2]" and a bare "across P1, P2, P3" go, with the
+ * commas and spaces they leave. Only the ids of the posts given count (all P-numbers when none are named), so a
+ * "P60" phone or "p95" latency stays; a line that cites none is returned exactly as it was.
+ */
+export function withoutIds(text: string, given?: ReadonlySet<string>): string {
+  const cites = (m: string) => (m.match(/P\d{1,3}/g) ?? []).every((id) => !given || given.has(id));
+  let out = text;
+  for (const re of [BRACKETED_IDS, CLOSING_IDS, BARE_IDS]) out = out.replace(re, (m) => (cites(m) ? GONE : m));
+  if (out === text) return text;
+  return out
+    .replace(new RegExp(String.raw`(?:\s*[,;:])?\s*${GONE}+\s*(?=[.,;:!?)\]]|$)`, "g"), "")
+    .replace(new RegExp(String.raw`^\s*${GONE}+\s*`), "")
+    .replace(new RegExp(String.raw`\s*${GONE}+\s*`, "g"), " ")
+    .trim();
+}
 
 /**
  * The ids each pillar and brief line names, checked against the posts given,
@@ -302,8 +315,8 @@ export function checkPostIds(parsed: { pillars: Array<Pillar & { posts?: string[
     if (!o.postsOnly) return true;
     const named = [...new Set((p.posts ?? []).filter((id) => ids.has(id)))];
     return named.some((id) => top.has(id)) || named.length >= 3;
-  }).map(({ name, description, rationale }) => ({ name, description: withoutIds(description), rationale: withoutIds(rationale) }));
-  const lines = (parsed.brief ?? []).filter((l) => l.posts.some((id) => ids.has(id))).map((l) => withoutIds(l.text)).filter(Boolean);
+  }).map(({ name, description, rationale }) => ({ name, description: withoutIds(description, ids), rationale: withoutIds(rationale, ids) }));
+  const lines = (parsed.brief ?? []).filter((l) => l.posts.some((id) => ids.has(id))).map((l) => withoutIds(l.text, ids)).filter(Boolean);
   return { pillars, brief: lines.length ? lines.join("\n") : null };
 }
 
