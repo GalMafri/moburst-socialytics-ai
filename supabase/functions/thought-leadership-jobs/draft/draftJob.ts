@@ -16,7 +16,7 @@ import { liftedRuns, maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./chec
 import { measureStyle, readStyle, type Style, styleBlock, styleProblems } from "./style.ts";
 import {
   type ArticleOutline, type CheckVerdict, checkPassed, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
-  otherOpenings, parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
+  otherClosings, otherOpenings, parsePost, parseSections, postPrompt, type ProofFact, type ProofSnapshot, rewritePrompt, SEO_DESCRIPTION_MAX, SEO_TITLE_MAX, sectionsPrompt, type WriteInput,
 } from "./prompt.ts";
 import { performanceStatements } from "../learn/performance.ts";
 
@@ -325,15 +325,28 @@ class Context {
       kind: this.piece.kind, topic: this.piece.topic, angle: this.piece.angle, whyNow: this.piece.why_now, proof: snapshot,
       performance: this.performance(person),
       openings: await this.openings(person.id),
+      closings: await this.closings(person.id),
       page: person.kind === "page",
     };
   }
 
+  private others?: Promise<Array<{ id: string; person_id: string; status: string; hook: string | null; body: string | null; created_at: string | null }>>;
+
+  /** The person's other pieces, read once per run for their openings and closings. */
+  private otherPieces(personId: string) {
+    this.others ??= (async () => (must(await this.db.from("tl_pieces").select("id, person_id, status, hook, body, created_at").eq("person_id", personId), "read the person's pieces") ?? []) as
+      Array<{ id: string; person_id: string; status: string; hook: string | null; body: string | null; created_at: string | null }>)();
+    return this.others;
+  }
+
   /** How the person's other pieces open (TL02, 8 Dec 2026), so this one opens differently. */
   private async openings(personId: string): Promise<string[]> {
-    const rows = (must(await this.db.from("tl_pieces").select("id, person_id, status, hook, created_at").eq("person_id", personId), "read the person's pieces") ?? []) as
-      Array<{ id: string; person_id: string; status: string; hook: string | null; created_at: string | null }>;
-    return otherOpenings(rows, this.piece.id, personId);
+    return otherOpenings(await this.otherPieces(personId), this.piece.id, personId);
+  }
+
+  /** How the person's other pieces close (13 Dec 2026), so this one closes differently. */
+  private async closings(personId: string): Promise<string[]> {
+    return otherClosings(await this.otherPieces(personId), this.piece.id, personId);
   }
 
   /** Who wrote a post a company page's piece features: "Name, Role". */
@@ -467,7 +480,7 @@ class Context {
       colleaguePieces: others.filter((p) => p.person_id !== person.id),
       discarded: others.filter((p) => p.person_id === person.id && p.status === "discarded"),
     });
-    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts, await this.openings(person.id), { page: person.kind === "page" }), ANSWER.check));
+    const verdict = parseCheck(await this.call(DRAFT_FEATURES.check, checkPrompt(state.draft, state.snapshot ?? null, used, this.performance(person), postTexts, await this.openings(person.id), { page: person.kind === "page", closings: await this.closings(person.id) }), ANSWER.check));
     if (!verdict) throw new NoAnswer("the check could not be read");
     const first = state.first?.check ? state.first : { ...state.first, check: verdict };
     const passed = checkPassed(verdict);

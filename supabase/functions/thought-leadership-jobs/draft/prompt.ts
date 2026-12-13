@@ -41,6 +41,8 @@ export interface WriteInput {
   performance?: string[];
   /** How the person's other drafts and posted pieces open (otherOpenings), so this one opens differently. */
   openings?: string[];
+  /** How the person's other drafts and posted pieces close (otherClosings), so this one closes differently. */
+  closings?: string[];
   /** A LinkedIn company page: it writes as the company, in the first person plural ("we"). */
   page?: boolean;
 }
@@ -230,6 +232,41 @@ export function otherOpenings(
   return out;
 }
 
+/**
+ * How a piece ends. 13 Dec 2026: 5 of Wendover's 9 company-page drafts ended on a lone "Because ..." line ("Because
+ * closing the gap means moving forward without falling back."). 3 of the page's 21 posts close that way, and the voice
+ * profile turned that into "Posts close on a Because line"; nothing told the writer or the check how a piece should end,
+ * or that its other drafts already ended that way. Given to the writer and the check word for word.
+ */
+export const CLOSE_RULE = "End on a plain statement of what you believe or what should change, never on a slogan or a tagline.";
+
+/** Said with the other drafts' closing lines, to the writer and the check alike. */
+export const CLOSINGS_RULE = "Close this one differently: never with the same first words, formula or shape as any of these closing lines.";
+
+/**
+ * How the person's other pieces close: the last paragraph of each draft, waiting, approved or published piece of theirs
+ * other than this one, newest first, without repeats (as otherOpenings does for first lines).
+ */
+export function otherClosings(
+  pieces: Array<{ id: string; person_id: string; status: string; body?: string | null; created_at?: string | null }>,
+  selfId: string,
+  personId: string,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const mine = pieces.filter((p) => p.id !== selfId && p.person_id === personId && OPENING_STATUSES.has(p.status) && p.body?.trim())
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  for (const p of mine) {
+    const paras = p.body!.split(/\n\s*\n/).map((x) => x.trim()).filter((x) => x && !/^#{1,6}\s/.test(x));
+    const last = line(paras[paras.length - 1] ?? "", 200);
+    if (!last || seen.has(last.toLowerCase())) continue;
+    seen.add(last.toLowerCase());
+    out.push(last);
+    if (out.length >= OPENINGS_CAP) break;
+  }
+  return out;
+}
+
 function context(i: WriteInput): string {
   const who = line(i.name, 120) || (i.page ? "this company" : "this person");
   const support = i.page ? pageSupportRule(who) : supportRule(who);
@@ -261,10 +298,14 @@ function context(i: WriteInput): string {
     proof,
     `Never invent a figure, a result, a client or a quote. ${support}`,
     NO_DASH_RULE,
+    CLOSE_RULE,
     // 3 Dec 2026: two of Jonathan Wolf's drafts retold the same workshop from his posts, and all four closed on his own line.
     `${who}'s posts above show how they write, never what to say: never retell a story, event or example from these posts, and never reuse their sentences, sign-offs or closing lines.`,
     i.openings?.length
       ? `How ${who}'s other drafts open. Open this one differently: never with the same first words, label or formula as any of them. ${FORMULA_RULE}\n${source("other_openings", i.openings.map((o) => `- ${line(o, 200)}`))}`
+      : "",
+    i.closings?.length
+      ? `How ${who}'s other drafts close. ${CLOSINGS_RULE}\n${source("other_closings", i.closings.map((o) => `- ${line(o, 200)}`))}`
       : "",
   ].filter(Boolean).join("\n\n");
 }
@@ -352,7 +393,7 @@ function draftLines(d: Draft): string[] {
   return [`Title: ${d.title}`, "", d.hook, ...d.sections.flatMap((s) => ["", `## ${s.heading}`, s.body])];
 }
 
-export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = [], ownPosts: string[] = [], openings: string[] = [], opts: { page?: boolean } = {}): string {
+export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: string[], performance: string[] = [], ownPosts: string[] = [], openings: string[] = [], opts: { page?: boolean; closings?: string[] } = {}): string {
   const page = !!opts.page;
   const author = page ? "the company" : "the person";
   const support = page ? pageSupportRule("the company") : supportRule("the person");
@@ -362,11 +403,13 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
   // 3 Dec 2026: a draft retold the moment of one of the person's posts and reworded its line; the check now sees them.
   const posts = ownPosts.map((p) => str(p, 1200)).filter(Boolean).slice(0, CHECK_POSTS);
   const opens = openings.map((o) => line(o, 200)).filter(Boolean).slice(0, OPENINGS_CAP);
-  const asksFresh = posts.length > 0 || opens.length > 0;
+  const closes = (opts.closings ?? []).map((o) => line(o, 200)).filter(Boolean).slice(0, OPENINGS_CAP);
+  const asksFresh = posts.length > 0 || opens.length > 0 || closes.length > 0;
   const freshQuestion = [
     posts.length ? `does it avoid retelling a moment, event, story or example from ${author}'s own posts, and avoid reusing their lines with a few words changed?` : "",
     posts.length && proof?.kind === "own_post" && !proof.by ? ownPostRule(author) : "",
     opens.length ? `Does it open differently from ${author}'s other drafts, never with the same first words, label or formula? ${FORMULA_RULE}` : "",
+    closes.length ? `Does it close differently from ${author}'s other drafts? ${CLOSINGS_RULE}` : "",
   ].filter(Boolean).join(" ");
   return [
     page
@@ -383,12 +426,13 @@ export function checkPrompt(draft: Draft, proof: ProofSnapshot | null, used: str
     performs ? `${performs}\nWhen an answer is no, a note may also point the writer toward what does better for ${author}.` : "",
     posts.length ? `${page ? "The company" : "The person"}'s own published posts:\n${source("own_posts", posts.map((t, n) => `Post ${n + 1}: "${t}"`))}` : "",
     opens.length ? `How ${author}'s other drafts open:\n${source("other_openings", opens.map((o) => `- ${o}`))}` : "",
+    closes.length ? `How ${author}'s other drafts close:\n${source("other_closings", closes.map((o) => `- ${o}`))}` : "",
     [
       asksFresh ? "Answer three questions:" : "Answer two questions:",
       "- new_view: does the draft argue a view or lesson that is not one of the used angles or a close rephrasing of one?",
       page
-        ? `- sounds_like: does it read like a company that leads its field speaking plainly as "we", and not like an advert, a sales pitch or generic copy? And does it keep this rule: ${support}${feature}`
-        : `- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy? And does it keep this rule: ${support}${feature}`,
+        ? `- sounds_like: does it read like a company that leads its field speaking plainly as "we", and not like an advert, a sales pitch or generic copy? Does it keep this rule: ${CLOSE_RULE} And does it keep this rule: ${support}${feature}`
+        : `- sounds_like: does it read like a real person writing for themselves in the first person, plainly, and not like a brand, an advert or generic copy? Does it keep this rule: ${CLOSE_RULE} And does it keep this rule: ${support}${feature}`,
       ...(asksFresh ? [`- fresh: ${freshQuestion}`] : []),
       `- notes: for each no, one short sentence a writer can act on. Empty when ${asksFresh ? "all are" : "both are"} yes.`,
     ].join("\n"),

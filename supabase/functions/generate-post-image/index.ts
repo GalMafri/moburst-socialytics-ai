@@ -17,7 +17,7 @@ import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";
-import { ANSWER_BY_MS, withinTime, copyForCheck, FRAME_QUESTION, parseFrameVerdict, REFILL, refillFramed, type FrameVerdict } from "./frameCheck.ts";
+import { ANSWER_BY_MS, withinTime, copyForCheck, FRAME_QUESTION, parseFrameVerdict, refillFramed, retryNotes, type FrameVerdict } from "./frameCheck.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey, paid } from "../_shared/paid/index.ts";
 
@@ -123,7 +123,7 @@ async function shrinkForCheck(img: { b64: string; mime: string }): Promise<{ b64
   }
 }
 
-/** Claude Haiku looks at a person's AI photo: does the scene reach all four edges? (frameCheck.ts) */
+/** Claude Haiku looks at a person's AI photo: does the scene reach all four edges, and does it carry any writing? (frameCheck.ts) */
 async function askFramed(imageB64: string, mimeType: string, cost: CostContext): Promise<FrameVerdict> {
   const resp = await anthropicFetch(cost, "/v1/messages", {
     method: "POST",
@@ -646,7 +646,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // ── An AI photo of a person that came back framed is made once more (8 Dec 2026, frameCheck.ts) ──
+    // ── An AI photo of a person that came back framed (8 Dec 2026) or with writing on it (13 Dec 2026) is made once more (frameCheck.ts) ──
     let frameRetried = false;
     let frameReason = "";
     if (asPhoto && personSpec && !creative && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
@@ -658,10 +658,10 @@ Deno.serve(async (req) => {
           const seen = await copyForCheck(img, shrinkForCheck);
           return askFramed(seen.b64, seen.mime, imageCost("post.image_check"));
         },
-        rerender: async () => {
+        rerender: async (verdict) => {
           // Measured now, after the check: the second image must be back before the caller gives up.
           return await withinTime(async () => {
-            const out = await callGemini([...contentParts.slice(0, -1), { text: `${promptPart.text}\n\n${REFILL}` }]);
+            const out = await callGemini([...contentParts.slice(0, -1), { text: `${promptPart.text}\n\n${retryNotes(verdict)}` }]);
             return out.b64 && out.mime ? { b64: out.b64, mime: out.mime } : null;
           }, ANSWER_BY_MS - (Date.now() - requestStartedAt));
         },
@@ -669,9 +669,9 @@ Deno.serve(async (req) => {
       imageB64 = refilled.image.b64;
       imageMime = refilled.image.mime;
       frameRetried = refilled.retried;
-      frameReason = refilled.framed ? refilled.reason : "";
+      frameReason = refilled.framed || refilled.writing ? refilled.reason : "";
       if (refilled.reason.startsWith("check failed")) console.warn(`[generate-post-image] frame check did not run: ${refilled.reason}`);
-      if (refilled.framed) console.warn(`[generate-post-image] person image came back framed (${refilled.reason}); made again: ${refilled.retried}`);
+      if (refilled.framed || refilled.writing) console.warn(`[generate-post-image] person image came back ${[refilled.framed && "framed", refilled.writing && "with writing"].filter(Boolean).join(" and ")} (${refilled.reason}); made again: ${refilled.retried}`);
     }
 
     const imageUrl = `data:${imageMime};base64,${imageB64}`;

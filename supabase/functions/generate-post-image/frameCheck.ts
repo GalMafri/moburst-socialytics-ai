@@ -6,15 +6,23 @@
 // restated, once, when there is still time before the caller stops waiting; otherwise, or if that attempt fails, the first
 // stays. Designed cards are not checked: a card's flat ground is its design, and would read as a surround.
 //
+// 13 Dec 2026: the same look also asks whether the picture carries any writing. The prompt bans words and, since 8 Dec,
+// picks a subject without writing, yet 2 of Wendover's 10 AI photos still had invented lettering (juice cartons and a
+// book; a lanyard on a photo made after that rule). A photo with writing is made once more, as a framed one is.
+//
 // Kept free of Deno imports so the decision is tested in vitest; index.ts passes in the two calls.
 
-/** What the vision check is asked. It may name frames: it reads an image and draws nothing. */
+/** What the vision check is asked. It may name frames and writing: it reads an image and draws nothing. */
 export const FRAME_QUESTION =
-  "Does the photograph or scene in this image reach all four edges of the image? Answer framed=true if ANY of these is there: " +
+  "Answer two questions about this image.\n\n" +
+  "1. Does the photograph or scene reach all four edges of the image? Answer framed=true if ANY of these is there: " +
   "a plain surround or mat on any side (white, black or a flat colour), solid bars down the sides or across the top or bottom, " +
   "the scene shown as a print, card or inset panel set inside a larger background, or a drawn frame or rule around the picture. " +
   "A wall, sky, floor or other real part of the scene touching an edge is not a frame.\n\n" +
-  'Output exactly this JSON, nothing else:\n{"framed": true | false, "reason": "one short sentence"}';
+  "2. Is there any writing anywhere in the picture? Answer writing=true for ANY letters, words, numbers or brand names, readable or garbled: " +
+  "on packaging, a book cover or spine, paper, a sign, a strap or tag, clothing, a screen or a label. " +
+  "Answer writing=false only when no surface carries any lettering at all.\n\n" +
+  'Output exactly this JSON, nothing else:\n{"framed": true | false, "writing": true | false, "reason": "one short sentence"}';
 
 /**
  * Said to the image model on the second try. Positive only, with no word for a band, border, mat or frame: image models
@@ -23,6 +31,15 @@ export const FRAME_QUESTION =
 export const REFILL =
   "## Fill the whole picture\nThe scene itself runs off all four sides of the picture: its own floor, wall, sky or surface touches the top, " +
   "bottom, left and right edges. The photograph is the entire image, edge to edge, with nothing around it.";
+
+/**
+ * Said to the image model when the first photo carried writing (13 Dec 2026: a Wendover photo made after the no-words
+ * rule still had garbled lettering on a lanyard, and an earlier one on juice cartons and a book). Positive only, with no
+ * word for text, letters, labels or signs: image models draw the nouns they are given.
+ */
+export const PLAIN_SURFACES =
+  "## Plain surfaces\nEvery object and surface in the photograph is plain and unmarked: bare wood, fabric, metal, glass, " +
+  "paint and natural textures in solid colours, as they are before anything is printed on them.";
 
 /**
  * The latest a second image may start. The tl_image job waits 120 s for the whole request (thought-leadership-jobs/
@@ -69,6 +86,8 @@ export async function copyForCheck(image: Rendered, shrink: (image: Rendered) =>
 
 export interface FrameVerdict {
   framed: boolean;
+  /** Letters, words or numbers anywhere in the picture (13 Dec 2026). Absent counts as none. */
+  writing?: boolean;
   reason: string;
 }
 
@@ -76,8 +95,8 @@ export function parseFrameVerdict(text: string): FrameVerdict {
   const match = String(text ?? "").match(/\{[\s\S]*\}/);
   if (!match) return { framed: false, reason: "no answer" };
   try {
-    const v = JSON.parse(match[0]) as { framed?: unknown; reason?: unknown };
-    return { framed: v.framed === true, reason: typeof v.reason === "string" ? v.reason : "" };
+    const v = JSON.parse(match[0]) as { framed?: unknown; writing?: unknown; reason?: unknown };
+    return { framed: v.framed === true, writing: v.writing === true, reason: typeof v.reason === "string" ? v.reason : "" };
   } catch {
     return { framed: false, reason: "unreadable answer" };
   }
@@ -91,32 +110,41 @@ export interface Rendered {
 export interface RefillResult {
   image: Rendered;
   framed: boolean;
+  writing: boolean;
   retried: boolean;
   reason: string;
 }
 
-/** Checks the image and, when it is framed and there is time, makes it once more. Never throws. */
+/** Checks the image and, when it is framed or carries writing and there is time, makes it once more. Never throws. */
 export async function refillFramed(a: {
   image: Rendered;
   /** Time spent on the request so far. A function is read after the check, which takes seconds of its own. */
   elapsedMs: number | (() => number);
   check: (image: Rendered) => Promise<FrameVerdict>;
-  rerender: () => Promise<Rendered | null>;
+  /** Makes the image again, told what the first one got wrong. */
+  rerender: (verdict: FrameVerdict) => Promise<Rendered | null>;
 }): Promise<RefillResult> {
   let verdict: FrameVerdict;
   try {
     verdict = await a.check(a.image);
   } catch (e) {
-    return { image: a.image, framed: false, retried: false, reason: `check failed: ${e instanceof Error ? e.message : String(e)}` };
+    return { image: a.image, framed: false, writing: false, retried: false, reason: `check failed: ${e instanceof Error ? e.message : String(e)}` };
   }
-  if (!verdict.framed || (typeof a.elapsedMs === "function" ? a.elapsedMs() : a.elapsedMs) > FRAME_RETRY_BEFORE_MS) return { image: a.image, framed: verdict.framed, retried: false, reason: verdict.reason };
+  const framed = verdict.framed, writing = verdict.writing === true;
+  const kept = { image: a.image, framed, writing, retried: false, reason: verdict.reason };
+  if ((!framed && !writing) || (typeof a.elapsedMs === "function" ? a.elapsedMs() : a.elapsedMs) > FRAME_RETRY_BEFORE_MS) return kept;
   try {
-    const again = await a.rerender();
-    if (again?.b64 && again.mime) return { image: again, framed: true, retried: true, reason: verdict.reason };
+    const again = await a.rerender(verdict);
+    if (again?.b64 && again.mime) return { ...kept, image: again, retried: true };
   } catch (e) {
-    console.warn("[generate-post-image] framed image: second attempt failed, keeping the first:", e instanceof Error ? e.message : String(e));
+    console.warn("[generate-post-image] second attempt failed, keeping the first:", e instanceof Error ? e.message : String(e));
   }
-  return { image: a.image, framed: true, retried: false, reason: verdict.reason };
+  return kept;
+}
+
+/** What the second attempt is told: the fill when the first was framed, plain surfaces when it carried writing. */
+export function retryNotes(verdict: FrameVerdict): string {
+  return [verdict.framed ? REFILL : "", verdict.writing ? PLAIN_SURFACES : ""].filter(Boolean).join("\n\n");
 }
 
 // ── A flat surround, found in the pixels (8 Dec 2026, root cause) ──
