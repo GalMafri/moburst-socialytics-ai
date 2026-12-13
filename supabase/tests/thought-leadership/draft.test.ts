@@ -1,8 +1,8 @@
 // @vitest-environment node
 // Drafting (thought-leadership/draft): the overlap and figure checks in code,
 // the isolated check's prompt and how its verdict is read, and the tl_draft
-// job (claim, write, rules, at most one rewrite, check, at most one rewrite,
-// save), one model call per run at most.
+// job (claim, write, rules, at most one rewrite, check, at most two rewrites
+// each checked again, save), one model call per run at most.
 // Spec: docs/superpowers/specs/2026-11-29-thought-leadership-design.md, 8.6.
 import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
@@ -557,14 +557,36 @@ describe("runTlDraft", () => {
     expect(piece(m)).toMatchObject({ status: "draft", check: { notes: [], rewritten: { check: true } } });
   });
 
-  it("rewrites once a draft the check fails, checks it again, and saves it with the notes when it still fails", async () => {
+  // 13 Dec 2026: since 1 Dec, 7 of the 18 drafts that failed the first check were saved still failing after their one rewrite
+  // (a sentence copied from the proof, a claim the proof does not back, a banned contrast), and nobody sees those notes.
+  // A draft that fails the second check now gets a second rewrite against those notes.
+  it("rewrites twice a draft the check keeps failing, and saves it with the last notes when it still fails", async () => {
     const m = seed();
-    const { ask, calls } = fakeAsk([GOOD_POST, fail("Repeats the team-growth post"), GOOD_POST, fail("Still repeats it")]);
+    const { ask, calls } = fakeAsk([GOOD_POST, fail("Repeats the team-growth post"), GOOD_POST, fail("Still repeats it"), GOOD_POST, fail("Repeats it a third time")]);
     await drive(m, job(), deps(ask), calls);
-    expect(calls.map((c) => c.feature)).toEqual([DRAFT_FEATURES.post, DRAFT_FEATURES.check, DRAFT_FEATURES.post, DRAFT_FEATURES.check]);
+    expect(calls.map((c) => c.feature)).toEqual([
+      DRAFT_FEATURES.post, DRAFT_FEATURES.check, DRAFT_FEATURES.post, DRAFT_FEATURES.check, DRAFT_FEATURES.post, DRAFT_FEATURES.check,
+    ]);
     expect(calls[2].prompt).toContain("Repeats the team-growth post");
-    expect(piece(m).check).toMatchObject({ new_view: false, notes: ["Still repeats it"] });
+    expect(calls[4].prompt).toContain("Still repeats it");
+    expect(piece(m).check).toMatchObject({ new_view: false, notes: ["Repeats it a third time"], rewritten: { check: true }, check_rewrites: 2 });
     expect(piece(m).status).toBe("draft");
+  });
+
+  it("saves the second rewrite clean when it passes the third check", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, fail("Repeats the team-growth post"), GOOD_POST, fail("Still repeats it"), GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls).toHaveLength(6);
+    expect(piece(m).check).toMatchObject({ new_view: true, sounds_like: true, notes: [], check_rewrites: 2 });
+  });
+
+  it("rewrites once a draft that passes the second check", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([GOOD_POST, fail("Repeats the team-growth post"), GOOD_POST, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls).toHaveLength(4);
+    expect(piece(m).check).toMatchObject({ notes: [], check_rewrites: 1 });
   });
 
   it("writes an article in two runs (outline, then sections) with SEO fields and inline proof links", async () => {
