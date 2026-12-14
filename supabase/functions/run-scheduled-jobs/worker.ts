@@ -12,6 +12,12 @@
 // worker, so the reports that start together on the 7th never queue behind
 // each other or behind the calendar, and the main loop is unchanged. The
 // main lease never hands out a pipeline job (scheduled_jobs_lease).
+//
+// Work someone pressed a button for (a thought leadership plan, draft or image;
+// scheduled_jobs_is_pressed) runs in a second lane the same way, up to
+// PRESSED_CONCURRENCY at once, so a press never waits behind the weekly batch
+// (14 Dec 2026: a New copy press waited over 20 minutes behind 42 week plan and
+// moments jobs). The main lease never hands out a pressed job either.
 
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 
@@ -20,6 +26,8 @@ export const START_WINDOW_MS = 20_000;
 export const RETRY_MINUTES = 10;
 /** Report pipeline steps running at once, across every worker. */
 export const PIPELINE_CONCURRENCY = 4;
+/** Pressed jobs running at once, across every worker. */
+export const PRESSED_CONCURRENCY = 3;
 
 /** The report pipeline lane. */
 export interface PipelineLane {
@@ -43,6 +51,8 @@ export interface WorkerDeps {
   settleSentPosts?(tickStart: Date): Promise<unknown>;
   /** The report pipeline lane; without it the tick runs the main loop alone. */
   pipelines?: PipelineLane;
+  /** The lane for work someone pressed a button for (scheduled_jobs_lease_pressed). */
+  pressed?: PipelineLane;
 }
 
 export interface TickResult {
@@ -79,9 +89,12 @@ export async function workerTick(d: WorkerDeps): Promise<TickResult> {
       console.warn("[scheduled-jobs] sent posts sweep failed:", e instanceof Error ? e.message : String(e));
     }
   }
-  // The pipeline lane runs alongside the loop below; it never throws.
+  // The lanes run alongside the loop below; they never throw.
   const laneResults: TickResult["results"] = [];
-  const lane = d.pipelines ? pipelineLane(d.pipelines, d.now, t0, laneResults) : null;
+  const lanes = [
+    d.pipelines ? runLane("pipeline", d.pipelines, PIPELINE_CONCURRENCY, d.now, t0, laneResults) : null,
+    d.pressed ? runLane("pressed", d.pressed, PRESSED_CONCURRENCY, d.now, t0, laneResults) : null,
+  ].filter((l): l is Promise<void> => l !== null);
   const results: TickResult["results"] = [];
   for (;;) {
     if (results.length > 0 && d.now().getTime() - t0 >= START_WINDOW_MS) break;
@@ -103,20 +116,20 @@ export async function workerTick(d: WorkerDeps): Promise<TickResult> {
     await d.finish(job, outcome);
     results.push({ id: job.id, kind: job.kind, status: outcome.status, reason: outcome.reason ?? null });
   }
-  if (lane) {
-    await lane;
+  if (lanes.length) {
+    await Promise.all(lanes);
     results.push(...laneResults);
   }
   return { abandoned, released, results };
 }
 
 /**
- * Leases pipeline jobs while the lane has room and the start window is open,
+ * Leases a lane's jobs while it has room (`max`) and the start window is open,
  * and runs each as soon as it is leased; a step that finishes early frees its
  * room for the next. Never throws: a lane that cannot lease (its database
  * function not there yet) leaves the main loop untouched.
  */
-async function pipelineLane(lane: PipelineLane, now: () => Date, t0: number, out: TickResult["results"]): Promise<void> {
+async function runLane(name: string, lane: PipelineLane, max: number, now: () => Date, t0: number, out: TickResult["results"]): Promise<void> {
   const inFlight = new Set<Promise<void>>();
   const runOne = async (job: ScheduledJob) => {
     let outcome: JobOutcome;
@@ -140,7 +153,7 @@ async function pipelineLane(lane: PipelineLane, now: () => Date, t0: number, out
   try {
     for (;;) {
       if (now().getTime() - t0 >= START_WINDOW_MS) break;
-      if (inFlight.size < PIPELINE_CONCURRENCY) {
+      if (inFlight.size < max) {
         const jobs = await lane.lease();
         for (const job of jobs) {
           const p: Promise<void> = runOne(job).finally(() => { inFlight.delete(p); });
@@ -151,7 +164,7 @@ async function pipelineLane(lane: PipelineLane, now: () => Date, t0: number, out
       if (inFlight.size) await Promise.race(inFlight);
     }
   } catch (e) {
-    console.warn("[scheduled-jobs] pipeline lane:", e instanceof Error ? e.message : String(e));
+    console.warn(`[scheduled-jobs] ${name} lane:`, e instanceof Error ? e.message : String(e));
   }
   await Promise.all(inFlight);
 }

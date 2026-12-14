@@ -22,6 +22,8 @@ export interface JobStore {
   lease(leaseSeconds: number): Promise<ScheduledJob | null>;
   /** Report pipeline jobs, as many as are free of maxRunning across every worker (scheduled_jobs_lease_pipelines). */
   leasePipelines(leaseSeconds: number, maxRunning: number): Promise<ScheduledJob[]>;
+  /** Jobs someone pressed a button for, as many as are free of maxRunning across every worker (scheduled_jobs_lease_pressed). */
+  leasePressed(leaseSeconds: number, maxRunning: number): Promise<ScheduledJob[]>;
   saveJob(id: string, patch: Partial<Pick<ScheduledJob, "phase" | "report_id" | "result">>): Promise<void>;
   finish(job: ScheduledJob, outcome: JobOutcome): Promise<void>;
   /** Jobs the daily check looks at: everything open, and everything finished in the last day and a half. */
@@ -43,6 +45,9 @@ export function makeJobStore(db: SupabaseClient): JobStore {
     },
     async leasePipelines(leaseSeconds, maxRunning) {
       return (await must(db.rpc("scheduled_jobs_lease_pipelines", { p_lease_seconds: leaseSeconds, p_max_running: maxRunning }) as unknown as PromiseLike<Result<ScheduledJob[] | null>>)) ?? [];
+    },
+    async leasePressed(leaseSeconds, maxRunning) {
+      return (await must(db.rpc("scheduled_jobs_lease_pressed", { p_lease_seconds: leaseSeconds, p_max_running: maxRunning }) as unknown as PromiseLike<Result<ScheduledJob[] | null>>)) ?? [];
     },
     async saveJob(id, patch) {
       await must(db.from("scheduled_jobs").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id));

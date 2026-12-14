@@ -68,14 +68,16 @@ describe("skipSatellite", () => {
 });
 
 describe("the worker", () => {
-  it("runs every job, in both lanes, through both guards", async () => {
+  it("runs every job, in every lane, through both guards", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { functionsDir } = await import("../paths.ts");
     const src = readFileSync(join(functionsDir, "run-scheduled-jobs", "index.ts"), "utf8");
     expect(src).toContain('import { skipSatellite } from "./satellite.ts";');
-    expect(src).toMatch(/run: skipTlOnly\(db, skipSatellite\(db, \(job\) => \{\s+switch \(job\.kind\) \{/);
+    expect(src).toMatch(/const runJob = skipTlOnly\(db, skipSatellite\(db, \(job: ScheduledJob\): Promise<JobOutcome> => \{\s+switch \(job\.kind\) \{/);
+    // The main loop and the pressed lane run the same guarded runJob; the pipeline lane its own guarded step.
+    expect(src.match(/\brun: runJob,/g)).toHaveLength(2);
     expect(src).toContain("run: skipTlOnly(db, skipSatellite(db, (job) => runPipelineJob(job, pipelineDeps))),");
-    expect(src.match(/\brun: /g)).toHaveLength(2);
+    expect(src.match(/\brun: /g)).toHaveLength(3);
   });
 });

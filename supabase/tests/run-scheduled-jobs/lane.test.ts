@@ -3,7 +3,7 @@
 // PIPELINE_CONCURRENCY at once, never behind a long main job and never
 // changing what the main loop does.
 import { describe, expect, it } from "vitest";
-import { PIPELINE_CONCURRENCY, START_WINDOW_MS, workerTick, type PipelineLane, type WorkerDeps } from "../../functions/run-scheduled-jobs/worker";
+import { PIPELINE_CONCURRENCY, PRESSED_CONCURRENCY, START_WINDOW_MS, workerTick, type PipelineLane, type WorkerDeps } from "../../functions/run-scheduled-jobs/worker";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
 
 const T0 = new Date("2026-11-07T07:16:00Z");
@@ -125,5 +125,54 @@ describe("workerTick with the pipeline lane", () => {
     expect(outcomes[0]).toMatchObject({ status: "queued", reason: "boom" });
     expect(outcomes[1]).toMatchObject({ status: "failed", reason: "boom" });
     expect(result.results.map((r) => r.status)).toEqual(["queued", "failed"]);
+  });
+});
+
+// 14 Dec 2026: a New copy press waited over 20 minutes behind the Monday batch of week plans and week moments.
+describe("workerTick with the pressed lane", () => {
+  it("runs pressed jobs while a long week plan holds the main loop, alongside the pipeline lane", async () => {
+    const clock = { now: T0 };
+    const weekPlan = gate<JobOutcome>();
+    const order: string[] = [];
+    const once = (jobs: ScheduledJob[]) => { let n = 0; return async () => (n++ === 0 ? jobs : []); };
+    const done = workerTick({
+      ...mainDeps([job("plan", "week_plan")], () => weekPlan.p, clock, order),
+      pipelines: { lease: once([job("p1")]), run: async () => ({ status: "done" }), finish: async (j) => { order.push(j.id); } },
+      pressed: { lease: once([job("copy", "tl_draft"), job("image", "tl_image")]), run: async () => ({ status: "done" }), finish: async (j) => { order.push(j.id); } },
+    });
+    await tick(); await tick();
+    expect(order.sort()).toEqual(["copy", "image", "p1"]);
+    weekPlan.open({ status: "done" });
+    const result = await done;
+    expect(result.results.map((r) => r.id).sort()).toEqual(["copy", "image", "p1", "plan"]);
+  });
+
+  it("runs up to PRESSED_CONCURRENCY at once", async () => {
+    const clock = { now: T0 };
+    const waiting = Array.from({ length: 5 }, (_, i) => job(`d${i}`, "tl_draft"));
+    const gates = new Map(waiting.map((j) => [j.id, gate<JobOutcome>()]));
+    let running = 0, most = 0;
+    const done = workerTick({
+      ...mainDeps([], async () => ({ status: "done" }), clock, []),
+      pressed: {
+        lease: async () => waiting.splice(0, Math.max(0, PRESSED_CONCURRENCY - running)),
+        run: async (j) => { running += 1; most = Math.max(most, running); const r = await gates.get(j.id)!.p; running -= 1; return r; },
+        finish: async () => {},
+      },
+    });
+    await tick();
+    expect(running).toBe(PRESSED_CONCURRENCY);
+    for (const g of gates.values()) g.open({ status: "done" });
+    await done;
+    expect(most).toBe(PRESSED_CONCURRENCY);
+  });
+
+  it("leaves the main loop untouched before its database function is there", async () => {
+    const clock = { now: T0 };
+    const result = await workerTick({
+      ...mainDeps([job("a", "feed_refresh")], async () => ({ status: "done" }), clock, []),
+      pressed: { lease: async () => { throw new Error("function scheduled_jobs_lease_pressed does not exist"); }, run: async () => ({ status: "done" }), finish: async () => {} },
+    });
+    expect(result.results).toEqual([{ id: "a", kind: "feed_refresh", status: "done", reason: null }]);
   });
 });
