@@ -470,7 +470,7 @@ Returns: [SatellitePost](#satellitepost)
 
 #### `POST /v1/satellite/posts/{id}/redesign`
 
-Ask for a new design of a Satellite post, with an optional note (409 spend_off while Satellite spending is off). Scope: `run`.
+Make new text cards for a Satellite post now, with an optional note for the words (409 spend_off while Satellite spending is off, 502 when the cards cannot be made). Scope: `run`.
 
 Body: [RedesignSatellitePostInput](#redesignsatellitepostinput)
 

@@ -12,6 +12,7 @@ import type { CalendarPostRow } from "../../functions/_shared/socialytics-api/ac
 import type { SatellitePostFilters, SatellitePostRow, SatelliteSiteRow, SatelliteStore } from "../../functions/_shared/socialytics-api/satellite-store";
 import type { Page } from "../../functions/_shared/socialytics-api/store";
 import { satelliteRoutes, type SatelliteRouteDeps } from "../../functions/api/routes-satellite";
+import { CardError } from "../../functions/_shared/satellite/cards/text";
 
 const OWNER = "00000000-0000-4000-8000-0000000000aa";
 const NOW = "2026-12-09T08:00:00.000Z";
@@ -80,10 +81,11 @@ function memoryStore(posts: SatellitePostRow[], sites: SatelliteSiteRow[] = [sit
 
 const answer = (status: number, data: unknown): CallResult => ({ ok: status >= 200 && status < 300, status, data, text: JSON.stringify(data) });
 
-async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; spend?: boolean; answers?: Record<string, CallResult>; actor?: string | null; requeue?: string | null; now?: string } = {}) {
+async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; spend?: boolean; answers?: Record<string, CallResult>; actor?: string | null; requeue?: string | null; now?: string; cardsFail?: Error } = {}) {
   const mem = memoryStore(o.posts ?? [post(P1)], o.sites);
   const calls: Array<{ name: string; body: Record<string, unknown>; actAs: string }> = [];
   const requeued: Array<{ clientId: string; planId: string }> = [];
+  const cards: Array<{ post: unknown; opts: unknown }> = [];
   const cal: CalendarPostRow = {
     client_id: "c-24", post_key: `post:${P1}`, report_id: null, platform: "Facebook", format: "image", pillar: "Money", copy: "Rent is the biggest bill most people pay.",
     cta: "Read it: https://site24.example.com/rent", visual_direction: "A key on a kitchen table.", rationale: "The article's first tip, as a question.",
@@ -103,6 +105,14 @@ async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; 
     actingUser: async () => (o.actor === undefined ? OWNER : o.actor),
     calendarPost: async (clientId, postKey) => (clientId === cal.client_id && postKey === cal.post_key ? cal : null),
     requeuePack: async (clientId, planId) => { requeued.push({ clientId, planId }); return o.requeue ?? null; },
+    makeCards: async (post, opts) => {
+      cards.push({ post, opts });
+      if (o.cardsFail) throw o.cardsFail;
+      // Like cards/make.ts: the cards become the post's design in use.
+      const p = mem.byId.get(post.id)!;
+      mem.byId.set(post.id, withStatus({ ...p, selected: { id: "it-cards", media_urls: ["https://cdn.example.com/cards/1.png"] } }));
+      return { iterationId: "it-cards", slides: 1 };
+    },
     now: () => new Date(o.now ?? NOW),
   };
   const keys: Record<string, { id: string; scopes: string[] }> = {
@@ -122,7 +132,7 @@ async function app(o: { posts?: SatellitePostRow[]; sites?: SatelliteSiteRow[]; 
     const res = await handleRequest(new Request(`https://x.supabase.co/functions/v1/api${path}`, { method, headers: { Authorization: `Bearer ${key}` }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), deps);
     return { status: res.status, body: await res.json() };
   };
-  return { send, calls, mem, requeued };
+  return { send, calls, mem, requeued, cards };
 }
 
 const WRITES: Array<[string, string, unknown]> = [
@@ -261,41 +271,40 @@ describe("review", () => {
 });
 
 describe("redesign", () => {
-  it("asks design-request for a new design with the note", async () => {
-    const { send, calls } = await app({ answers: { "design-request create": answer(200, { request: { id: "req-1", status: "preparing" } }) } });
-    const r = await send("POST", `/v1/satellite/posts/${P1}/redesign`, { note: "Use a warmer photo." });
+  it("makes new text cards now, with the note, and answers with the post's new design", async () => {
+    const { send, calls, cards } = await app();
+    const r = await send("POST", `/v1/satellite/posts/${P1}/redesign`, { note: "Lead with the number." });
     expect(r.status).toBe(202);
-    expect(calls).toEqual([{
-      name: "design-request", actAs: OWNER,
-      body: {
-        action: "create", client_id: "c-24", report_id: null, calendar_post_key: `post:${P1}`, platform: "Facebook", format: "image", post_copy: "Rent is the biggest bill most people pay.",
-        visual_direction: "A key on a kitchen table.", note: "Use a warmer photo.",
-      },
+    expect(cards).toEqual([{
+      post: { id: P1, client_id: "c-24", post_key: `post:${P1}`, platform: "Facebook", format: "image", copy: "Rent is the biggest bill most people pay." },
+      opts: { actAs: OWNER, actor: "api", executionId: P1, note: "Lead with the number." },
     }]);
-    expect(r.body.data).toMatchObject({ id: P1 });
+    // No design request: the cards are made in the request.
+    expect(calls).toEqual([]);
+    expect(r.body.data).toMatchObject({ id: P1, media_urls: ["https://cdn.example.com/cards/1.png"], status: "needs_review" });
   });
 
-  it("refuses a redesign while one is open", async () => {
-    const { send, calls } = await app({ posts: [post(P1, { open_request: true })] });
+  it("refuses a redesign while a design from before the cards is still being made", async () => {
+    const { send, cards } = await app({ posts: [post(P1, { open_request: true })] });
     const r = await send("POST", `/v1/satellite/posts/${P1}/redesign`, {});
     expect(r.status).toBe(409);
     expect(r.body.error).toEqual({ code: "conflict", message: "A design is already being made." });
-    expect(calls).toEqual([]);
+    expect(cards).toEqual([]);
   });
 
   it("refuses a video post", async () => {
-    const { send, calls } = await app({ posts: [post(P1, { format: "Reel", platform: "Instagram" })] });
+    const { send, cards } = await app({ posts: [post(P1, { format: "Reel", platform: "Instagram" })] });
     const r = await send("POST", `/v1/satellite/posts/${P1}/redesign`, {});
     expect(r.status).toBe(409);
     expect(r.body.error).toEqual({ code: "conflict", message: "Video is not made in this release." });
-    expect(calls).toEqual([]);
+    expect(cards).toEqual([]);
   });
 
-  it("answers 409 when the site's designs are not set up", async () => {
-    const { send } = await app({ answers: { "design-request create": answer(200, { code: "not_set_up" }) } });
+  it("answers 502 in plain words when the card words fail their checks", async () => {
+    const { send } = await app({ cardsFail: new CardError("The card words did not pass their checks: Slide 2: \"40\" is not written that way in the post.") });
     const r = await send("POST", `/v1/satellite/posts/${P1}/redesign`, {});
-    expect(r.status).toBe(409);
-    expect(r.body.error).toEqual({ code: "conflict", message: "The site's designs are not set up yet." });
+    expect(r.status).toBe(502);
+    expect(r.body.error).toEqual({ code: "upstream_failed", message: "The design could not be made: The card words did not pass their checks: Slide 2: \"40\" is not written that way in the post." });
   });
 });
 
