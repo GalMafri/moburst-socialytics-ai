@@ -7,6 +7,7 @@
 // balanced so no line ends with a single word left over.
 
 import type { Layer, Span, Spec, Weight } from "../../render/layers.ts";
+import { joinWords, spanWords, wordsWidth, wrapWords } from "../../render/words.ts";
 import type { CardKind, Item, Slide } from "./text.ts";
 
 export const SIZE = 1200;
@@ -77,45 +78,16 @@ export function fontFamily(brand: Brand | null | undefined): string {
 
 // ── Wrapping ────────────────────────────────────────────────────────────────
 
-type Words = Span[];
-
-function wordsOf(m: Measure, spans: Span[], base: Weight, family: string): Words {
-  const out: Span[] = [];
-  for (const s of spans) for (const w of m.drawable(s.text, s.weight ?? base, family).split(/\s+/).filter(Boolean)) out.push({ ...s, text: w });
-  return out;
-}
-
-function wrapWords(m: Measure, words: Words, size: number, width: number, base: Weight, family: string): Span[][] {
-  const space = m.advance(" ", size, base, family);
-  const lines: Span[][] = []; let line: Span[] = []; let used = 0;
-  for (const w of words) {
-    const adv = m.advance(w.text, size, w.weight ?? base, family);
-    if (line.length && used + space + adv > width) { lines.push(line); line = []; used = 0; }
-    line.push(w); used += (line.length > 1 ? space : 0) + adv;
-  }
-  if (line.length) lines.push(line);
-  return lines;
-}
-
-/** Adjacent words of one style joined into one span; a style change inside a line carries gap (layers.ts). */
-function joinLine(words: Span[]): Span[] {
-  return words.reduce<Span[]>((acc, w) => {
-    const last = acc[acc.length - 1];
-    if (last && last.weight === w.weight && last.color === w.color) last.text += " " + w.text;
-    else { const { gap: _gap, ...rest } = w; acc.push(last ? { ...rest, gap: true } : rest); }
-    return acc;
-  }, []);
-}
-
 /**
  * The lines of a block, balanced: the narrowest width that keeps the same number of lines, so the lines are of
  * even length and the last one is never a single word left over when a narrower width can pull a second down.
  * One word too wide for the width on its own is reported, so the block is set smaller.
  */
 export function balancedLines(m: Measure, spans: Span[], size: number, width: number, base: Weight, family: string): { lines: Span[][]; fits: boolean } {
-  const words = wordsOf(m, spans, base, family);
-  const fits = words.every((w) => m.advance(w.text, size, w.weight ?? base, family) <= width);
+  const words = spanWords(m, spans, base, family);
   let lines = wrapWords(m, words, size, width, base, family);
+  // A word (with the punctuation glued to it) too wide for a line of its own: the block is set smaller.
+  const fits = lines.every((line) => wordsWidth(m, line, size, base, family) <= width + 0.5);
   if (lines.length > 1) {
     for (let w = width * 0.98; w >= width * 0.55; w -= width * 0.02) {
       const next = wrapWords(m, words, size, w, base, family);
@@ -123,7 +95,7 @@ export function balancedLines(m: Measure, spans: Span[], size: number, width: nu
       lines = next;
     }
   }
-  return { lines: lines.map(joinLine), fits };
+  return { lines: lines.map(joinWords), fits };
 }
 
 // ── Slides ──────────────────────────────────────────────────────────────────
@@ -139,15 +111,25 @@ function titleSpans(title: string, emphasis: string | undefined, accent: string)
   return [{ text: title.slice(0, at) }, { text: emphasis, color: accent }, { text: title.slice(at + emphasis.length) }].filter((s) => s.text.trim());
 }
 
-/** The width of the lead column: the widest lead (or "00" for a numbered list) and a gap, 110 to 320. */
+/**
+ * The label and text of each item. Every item is labelled the same way: its own figure when every item has one,
+ * otherwise its number (01, 02), with a figure some items had kept at the front of their text (pilot review,
+ * 14 Dec 2026: "3 seconds", "02", "03").
+ */
+function labelled(items: Item[]): Array<{ label: string; text: string }> {
+  const all = items.every((it) => it.lead);
+  return items.map((it, i) => all ? { label: it.lead!, text: it.text } : { label: String(i + 1).padStart(2, "0"), text: it.lead ? `${it.lead}: ${it.text}` : it.text });
+}
+
+/** The width of the lead column: the widest label and a gap, 110 to 320. */
 function leadColumn(m: Measure, items: Item[], size: number, family: string): number {
-  const widest = Math.max(...items.map((it) => m.advance(it.lead ?? "00", size, 700, family)));
+  const widest = Math.max(...labelled(items).map((it) => m.advance(it.label, size, 700, family)));
   return Math.min(320, Math.max(110, Math.ceil(widest) + 28));
 }
 
 function itemRows(items: Item[], p: Palette, size: number, leadColumn: number): Row[] {
-  return items.map((it, i) => ({
-    ...(leadColumn ? { lead: { spans: [{ text: it.lead ?? String(i + 1).padStart(2, "0") }], size, weight: 700 as Weight, color: p.accent, lineHeight: 1.3, after: 0, width: leadColumn - 16 } } : {}),
+  return labelled(items).map((it) => ({
+    ...(leadColumn ? { lead: { spans: [{ text: it.label }], size, weight: 700 as Weight, color: p.accent, lineHeight: 1.3, after: 0, width: leadColumn - 16 } } : {}),
     text: { spans: [{ text: it.text }], size, weight: 400 as Weight, color: p.text, lineHeight: 1.3, after: 0, x: M + leadColumn, width: W - leadColumn },
     after: 30,
   }));

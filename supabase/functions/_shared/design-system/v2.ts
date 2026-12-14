@@ -56,7 +56,8 @@ export function slotCopy(frame: { headline: string; emphasis?: string; sub?: str
   if (em && frame.headline.toLowerCase().includes(em.toLowerCase())) {
     const i = frame.headline.toLowerCase().indexOf(em.toLowerCase());
     const before = frame.headline.slice(0, i), hit = frame.headline.slice(i, i + em.length), after = frame.headline.slice(i + em.length);
-    if (before.trim()) headline.push({ text: before.trim() }); headline.push({ text: hit, weight: 700 }); if (after.trim()) headline.push({ text: after.trim() });
+    // Keep the spaces around the emphasis as written: they say where a space is drawn (render/words.ts).
+    if (before.trim()) headline.push({ text: before }); headline.push({ text: hit, weight: 700 }); if (after.trim()) headline.push({ text: after });
   } else headline.push({ text: frame.headline });
   const out: Partial<Record<'headline' | 'sub' | 'eyebrow', Span[]>> = { headline };
   if (frame.sub) out.sub = [{ text: frame.sub }]; if (frame.eyebrow) out.eyebrow = [{ text: frame.eyebrow }];
