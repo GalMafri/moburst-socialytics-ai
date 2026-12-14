@@ -6,6 +6,7 @@
 import { opentype } from './opentype.ts';
 import { drawable, rightToLeft } from './measure.ts';
 import { ensureResvg } from './resvg.ts';
+import { joinWords, spanWords, wrapWords } from './words.ts';
 import { Resvg } from 'https://esm.sh/@resvg/resvg-wasm@2.6.2';
 
 export type Weight = 300 | 400 | 500 | 600 | 700;
@@ -73,26 +74,9 @@ function gradientDef(id: string, g: Gradient): string {
   return `<linearGradient id="${id}" x1="${x1.toFixed(3)}" y1="${y1.toFixed(3)}" x2="${x2.toFixed(3)}" y2="${y2.toFixed(3)}"><stop offset="0" stop-color="${g.from}"/><stop offset="1" stop-color="${g.to}"/></linearGradient>`;
 }
 
-/** Wrap spans into lines that fit a width, keeping span styling; returns the lines. */
+/** Wrap spans into lines that fit a width, keeping span styling and the text's own spaces (words.ts); returns the lines. */
 export function wrapSpans(faces: Faces, spans: Span[], size: number, maxWidth: number, base: Weight, family?: string): Span[][] {
-  const words: Span[] = [];
-  for (const s of spans) for (const w of faces.drawable(s.text, s.weight ?? base, s.face || family).split(/\s+/).filter(Boolean)) words.push({ ...s, text: w });
-  const lines: Span[][] = []; let line: Span[] = []; let width = 0;
-  const space = faces.advance(' ', size, base, family);
-  for (const w of words) {
-    const adv = faces.advance(w.text, size, w.weight ?? base, w.face || family);
-    if (line.length && width + space + adv > maxWidth) { lines.push(line); line = []; width = 0; }
-    line.push(w); width += (line.length > 1 ? space : 0) + adv;
-  }
-  if (line.length) lines.push(line);
-  // Join adjacent words of one style into single spans with spaces between. Where the style changes, the next span
-  // carries gap: the space measured above is drawn there too (QA 22 Nov 2026: "Grow yourbrandtoday").
-  return lines.map((ws) => ws.reduce<Span[]>((acc, w) => {
-    const last = acc[acc.length - 1];
-    if (last && last.weight === w.weight && last.color === w.color && last.face === w.face) last.text += ' ' + w.text;
-    else { const { gap: _gap, ...rest } = w; acc.push(last ? { ...rest, gap: true } : rest); }
-    return acc;
-  }, []));
+  return wrapWords(faces, spanWords(faces, spans, base, family), size, maxWidth, base, family).map(joinWords);
 }
 
 export function composeLayers(spec: Spec, faces: Faces): string {

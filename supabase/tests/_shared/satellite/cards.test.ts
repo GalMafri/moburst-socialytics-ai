@@ -84,6 +84,15 @@ describe("card words", () => {
     expect(cardTextProblems(CAROUSEL, "single", COPY)[0]).toBe(`A single card is one "cover" slide; this answer has cover, stat, list, end.`);
   });
 
+  it("refuses a list that labels some items with a figure and leaves others blank", () => {
+    const post = "Hook fast: you can lose 45% of viewers by the 10-second mark. Aim for 3 seconds.";
+    const mixed: Slide[] = [{ kind: "cover", kicker: "Reels", title: "One story", items: [{ lead: "3 seconds", text: "Hook fast" }, { text: "One arc" }] }];
+    expect(cardTextProblems(mixed, "single", post).join(" ")).toMatch(/every item a lead or none/);
+    const all: Slide[] = [{ kind: "cover", kicker: "Reels", title: "One story", items: [{ text: "Hook fast" }, { text: "One arc" }] }];
+    expect(cardTextProblems(all, "single", post)).toEqual([]);
+    expect(cardTextPrompt({ copy: post, kind: "single" } as any)).toMatch(/every item a lead or none/);
+  });
+
   it("reads the slides out of an answer, and nothing out of one that is not JSON", () => {
     expect(parseCardText("Here they are:\n```json\n" + JSON.stringify({ slides: CAROUSEL }) + "\n```")).toEqual(CAROUSEL);
     expect(parseCardText(JSON.stringify({ slides: [{ kind: "poster", kicker: "x" }, { kind: "end", kicker: "Read", title: "More", extra: 1 }] }))).toEqual([{ kind: "end", kicker: "Read", title: "More" }]);
@@ -138,6 +147,22 @@ describe("card layout", () => {
     const spans = title.lines.flat();
     expect(spans.filter((s) => s.color === "#e85d40").map((s) => s.text).join(" ")).toBe("scroll past");
     expect(spans.find((s) => s.color === "#e85d40")!.gap).toBe(true);
+  });
+
+  it("draws the emphasis without a space before the punctuation that follows it (pilot Post 2)", () => {
+    const cover: Slide = { kind: "cover", kicker: "Reels", title: "A Reel that converts tells one story, not five", emphasis: "one story" };
+    const [spec] = cardSpecs(measure, [cover], "single", { name: "Site", domain: null }, { accent_color: "#e85d40" });
+    const title = texts(spec.layers).find((l) => l.size >= 48)!;
+    const read = title.lines.map((line) => line.map((s, j) => (j && s.gap ? " " : "") + s.text).join(""));
+    expect(read.join(" ")).toBe(cover.title);
+  });
+
+  it("labels every item of a list or none: a list with some figures numbers them all, the figure kept in its text", () => {
+    const mixed: Slide = { kind: "cover", kicker: "Reels", title: "One story", items: [{ lead: "3 seconds", text: "Hook fast." }, { text: "Build a clear arc." }, { text: "Make every Reel count." }] };
+    const [spec] = cardSpecs(measure, [mixed], "single", { name: "Site", domain: null }, { accent_color: "#e85d40" });
+    const shown = texts(spec.layers).map((l) => l.lines.map((line) => line.map((s) => s.text).join(" ")).join(" "));
+    expect(shown).toEqual(expect.arrayContaining(["01", "02", "03", "3 seconds: Hook fast."]));
+    expect(shown).not.toContain("3 seconds");
   });
 
   it("sets each slide square, with the site's name, the page and the domain on the last", () => {

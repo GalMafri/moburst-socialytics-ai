@@ -49,6 +49,7 @@ export function cardTextPrompt(a: { copy: string; kind: CardKind; site: string; 
     `- {"kind":"cover","kicker":"...","title":"...","emphasis":"...","subtitle":"...","items":[{"lead":"...","text":"..."}]}: title is the hook. emphasis is a word group copied exactly from the title, set in the accent color (optional). subtitle is optional. items only on a single card.`,
     `- {"kind":"stat","kicker":"...","figure":"...","label":"...","detail":"..."}: figure is one number as the post writes it (2.8x, $12.50, 45%). label says what it is. detail is optional context.`,
     `- {"kind":"list","kicker":"...","items":[{"lead":"...","text":"..."}]}: lead is a figure from the post or is left out.`,
+    `- items: give every item a lead or none. Leave the leads out when not every item has a figure of its own; the cards number the items then.`,
     `- {"kind":"end","kicker":"...","title":"...","subtitle":"..."}: what the reader finds in the full article.`,
     "",
     "Rules:",
@@ -160,6 +161,8 @@ export function cardTextProblems(slides: Slide[], kind: CardKind, copy: string):
     }
     if (s.kind === "list" && (s.items.length < 2 || s.items.length > MAX_ITEMS)) problems.push(`${at}: a list has 2 to ${MAX_ITEMS} items; this one has ${s.items.length}.`);
     const its = s.kind === "list" || s.kind === "cover" ? (s.items ?? []) : [];
+    const leads = its.filter((it) => it.lead).length;
+    if (leads && leads < its.length) problems.push(`${at}: ${leads} of ${its.length} items have a lead. Give every item a lead or none.`);
     its.forEach((it, j) => {
       if (it.lead && it.lead.length > LIMITS.lead) problems.push(`${at}, item ${j + 1}: lead is ${it.lead.length} characters, more than ${LIMITS.lead}.`);
       if (it.text.length > LIMITS.item) problems.push(`${at}, item ${j + 1}: text is ${it.text.length} characters, more than ${LIMITS.item}.`);
