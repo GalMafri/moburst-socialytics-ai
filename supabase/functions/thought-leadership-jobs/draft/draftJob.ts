@@ -12,7 +12,7 @@ import type { Ask } from "../learn/learnJob.ts";
 import { PLATFORM } from "../learn/prompts.ts";
 import { type AnglePiece, usedAngles } from "../plan/prompt.ts";
 import { articleMarkdown } from "../common.ts";
-import { liftedRuns, maxOverlapOf, OVERLAP_LIMIT, unbackedFigures } from "./checks.ts";
+import { liftedRuns, maxOverlapOf, OVERLAP_LIMIT, strayPeriods, unbackedFigures } from "./checks.ts";
 import { measureStyle, readStyle, type Style, styleBlock, styleProblems } from "./style.ts";
 import {
   type ArticleOutline, type CheckVerdict, checkPassed, checkPrompt, type Draft, draftText, fit, lengthProblem, outlinePrompt, ownPostsBlock, parseArticle, parseCheck, parseOutline,
@@ -440,6 +440,11 @@ class Context {
       problems.push(snapshot
         ? `These figures are not stated in the proof quotes: ${unbacked.join(", ")}. Remove them, or use only figures the quotes state.`
         : `This is an opinion piece: it may state no percentages, amounts or numbers of 10 or more (years and counts under 10 are fine). Remove: ${unbacked.join(", ")}.`);
+    }
+    // A small letter after a full stop is a slip, unless the person writes that way (two or more of their own posts do).
+    const slips = strayPeriods(text);
+    if (slips.length && posts.filter((p) => p.text && strayPeriods(p.text).length).length < 2) {
+      problems.push(`A sentence starts with a small letter after a full stop: ${slips.slice(0, 3).map((s) => `"${s}"`).join("; ")}. Fix the punctuation so each sentence starts the way ${name} starts sentences.`);
     }
     const length = lengthProblem(name, draft, this.performance(person));
     if (length) problems.push(length);
