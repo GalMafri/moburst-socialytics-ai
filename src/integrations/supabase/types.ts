@@ -6935,6 +6935,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      scheduled_jobs_is_pressed: {
+        Args: { p_kind: string; p_payload: Json }
+        Returns: boolean
+      }
       scheduled_jobs_lease: {
         Args: { p_lease_seconds?: number }
         Returns: {
@@ -6969,6 +6973,39 @@ export type Database = {
         }
       }
       scheduled_jobs_lease_pipelines: {
+        Args: { p_lease_seconds?: number; p_max_running?: number }
+        Returns: {
+          attempts: number
+          available_at: string
+          client_id: string | null
+          created_at: string
+          dedupe_key: string
+          finished_at: string | null
+          id: string
+          kind: string
+          lease_until: string | null
+          max_attempts: number
+          occurrence: string | null
+          payload: Json | null
+          phase: string | null
+          priority: number
+          reason: string | null
+          report_id: string | null
+          result: Json | null
+          schedule_id: string | null
+          stagger_seconds: number
+          started_at: string | null
+          status: string
+          updated_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "scheduled_jobs"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      scheduled_jobs_lease_pressed: {
         Args: { p_lease_seconds?: number; p_max_running?: number }
         Returns: {
           attempts: number
