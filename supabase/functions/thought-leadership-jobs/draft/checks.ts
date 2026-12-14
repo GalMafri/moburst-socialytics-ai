@@ -129,3 +129,35 @@ export function liftedRuns(draft: string, doc: string, n = LIFT_WORDS): string[]
   }
   return out;
 }
+
+/** Short forms that end in a full stop and may be followed by a small letter. */
+const SHORT_FORMS = new Set([
+  "e.g", "i.e", "vs", "etc", "approx", "incl", "cf", "al", "no", "nos", "st", "mr", "mrs", "ms", "dr", "jr", "sr", "inc", "co", "ltd", "corp",
+  "dept", "est", "fig", "figs", "p", "pp", "vol", "ca", "op", "ed", "eds", "min", "max", "avg", "jan", "feb", "mar", "apr", "jun", "jul", "aug",
+  "sep", "sept", "oct", "nov", "dec", "mon", "tue", "wed", "thu", "fri", "sat", "sun",
+]);
+
+/**
+ * Full stops followed by a word in small letters ("which is. kind of the whole point"), each shown with the word on
+ * either side. A short form ("e.g. this", "U.S. homes"), an ellipsis and a mixed-case name ("iPhone") are left alone.
+ * 14 Dec 2026: a Moburst draft for Neria passed every check with "which is. kind of the whole point??"; none of her
+ * 14 posts starts a sentence in small letters, so the model's slip read as hers.
+ */
+export function strayPeriods(text: string): string[] {
+  const out: string[] = [];
+  const re = /(\S+)\.[ \t]+([^\s]+)/g;
+  for (const line of text.split("\n")) {
+    re.lastIndex = 0;
+    for (let m = re.exec(line); m; m = re.exec(line)) {
+      const [, before, after] = m;
+      re.lastIndex = m.index + m[0].length - after.length;
+      if (before.endsWith(".") || before.includes(".")) continue;
+      const short = before.replace(/^[("'“‘]+/, "").toLowerCase();
+      if (SHORT_FORMS.has(short)) continue;
+      if (!/^[a-z][a-z'’-]*[,;:!?.)"”’]*$/.test(after)) continue;
+      const shown = `${before}. ${after.replace(/[,;:!?.)"”’]+$/, "")}`;
+      if (!out.includes(shown)) out.push(shown);
+    }
+  }
+  return out;
+}

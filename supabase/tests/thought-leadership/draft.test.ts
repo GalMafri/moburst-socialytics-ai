@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { ClientVoice } from "../../functions/_shared/voice/voice.ts";
-import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
+import { figuresOf, LIFT_WORDS, liftedRuns, maxOverlap, overlap, OVERLAP_LIMIT, strayPeriods, unbackedFigures } from "../../functions/thought-leadership-jobs/draft/checks.ts";
 import { checkPrompt, CLOSE_RULE, CLOSINGS_RULE, COMPANY_FACT_RULE, DATED_RULE, featureRule, FORMULA_RULE, NO_DASH_RULE, ownPostRule, otherClosings, otherOpenings, parseArticle, parseCheck, parseOutline, parsePost, postPrompt, supportRule } from "../../functions/thought-leadership-jobs/draft/prompt.ts";
 import { DRAFT_FEATURES, runTlDraft } from "../../functions/thought-leadership-jobs/draft/draftJob.ts";
 
@@ -1039,5 +1039,44 @@ describe("a plan's drafts run one after another", () => {
     const { ask, calls } = fakeAsk([]);
     await drive(m, job({ scheduled: true, after: ["piece-2"] }), deps(ask), calls);
     expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_draft" && j.id !== "job-1")).toHaveLength(0);
+  });
+});
+
+// 14 Dec 2026: a Moburst draft passed every check with "which is. kind of the whole point??". A small letter after a full
+// stop is now a rules problem, unless the person writes that way.
+describe("strayPeriods", () => {
+  it("finds a small letter after a full stop", () => {
+    expect(strayPeriods("Ship it, which is. kind of the whole point??")).toEqual(["is. kind"]);
+    expect(strayPeriods("We moved fast. then we stopped.\nAnd later. we waited.")).toEqual(["fast. then", "later. we"]);
+  });
+
+  it("leaves short forms, ellipses, names, numbers and new sentences alone", () => {
+    expect(strayPeriods("Teams, e.g. ours, and i.e. yours. Homes in the U.S. matter. Apple vs. others.")).toEqual([]);
+    expect(strayPeriods("Wait... then it hit me. And iPhone users noticed. The price was $5.5 million. Done.")).toEqual([]);
+    expect(strayPeriods("See https://example.com/a.b for more. It works.")).toEqual([]);
+    expect(strayPeriods("Dr. smith and St. john, at 9 a.m. sharp.")).toEqual([]);
+  });
+});
+
+describe("a stray full stop in a draft", () => {
+  const slip = post("Small teams win.", "We cut the meeting, which is. kind of the whole point. Here is what changed.");
+  const fixed = post("Small teams win.", "We cut the meeting, which is kind of the whole point. Here is what changed.");
+
+  it("goes back for a rules rewrite naming the slip", async () => {
+    const m = seed();
+    const { ask, calls } = fakeAsk([slip, fixed, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls[1].prompt).toContain('"is. kind"');
+    expect(piece(m).body).toContain("which is kind of");
+    expect(piece(m).check).toMatchObject({ first_pass: { rules: [expect.stringMatching(/small letter after a full stop/)] } });
+  });
+
+  it("is left alone when the person writes that way in two or more posts", async () => {
+    const own = (id: string, text: string) => ({ id, person_id: "p1", client_id: "c1", published_at: daysAgo(20), url: `https://linkedin.test/${id}`, text, angle: "a", topic: "t" });
+    const m = seed({ posts: [own("o1", "honestly. no one reads the deck"), own("o2", "it shipped. finally. we celebrated")] });
+    const { ask, calls } = fakeAsk([slip, PASS]);
+    await drive(m, job(), deps(ask), calls);
+    expect(calls).toHaveLength(2);
+    expect(piece(m).check).toMatchObject({ first_pass: { rules: [] } });
   });
 });
