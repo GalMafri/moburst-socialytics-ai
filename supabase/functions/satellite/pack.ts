@@ -3,42 +3,44 @@
 // The designs for a Satellite week, one satellite_pack job per ready week (spec:
 // docs/superpowers/specs/2026-12-09-satellite-publisher-design.md, section 4). The week planner queues it
 // (_shared/calendar/runWeek.ts queueSatellitePack) with the week's plan_id. Each run:
-//   1. while Satellite spending is off or the site is paused, starts nothing: before any design of the week has
-//      started the job ends skipped; after, it goes on waiting for the ones started and calls back as usual;
-//   2. starts a design for up to 6 of the week's posts that have no design request yet, through design-request's
-//      create, the Create design path, acting as the person who linked the site; with more left it comes back in
-//      a minute. A video post (a paid clip) is never started here;
-//   3. once every post has a request, comes back every 10 minutes while one is still preparing, for up to 3 hours
-//      after the job was queued;
+//   1. while Satellite spending is off or the site is paused, makes nothing: before any design of the week was
+//      made the job ends skipped; after, it ends with its callback as usual;
+//   2. makes text cards (_shared/satellite/cards/make.ts) for up to 3 of the week's posts that have no design yet,
+//      for the person who linked the site; with more left it comes back in a minute. A video post (a paid clip) is
+//      never designed here. A post whose cards fail is tried once more in a later run (the job's payload keeps the
+//      count), then reported with no design, so one bad post never holds the rest of the week;
+//   3. while a design request from before the cards (design-request) is still preparing, comes back every 10
+//      minutes, for up to 3 hours after the job was queued;
 //   4. then calls the site's callback_url once with week.ready and ends done.
-// Satellites hears about every week that got as far as a started design: a site whose designs are not set up, and
-// a start or read that still fails on the job's last attempt, end done with the posts as they stand and the
-// callback. A waiting run is deferred, so the worker does not count it as an attempt. design-request makes the
-// designs under its own cost context, for the client id in the body. A callback that is not delivered is reported
-// in the result and never tried again here.
+// Satellites hears about every week that got as far as a design: when a read fails on the job's last attempt, the
+// posts as they stand are reported and the week ends done with its callback. A waiting run is deferred, so the
+// worker does not count it as an attempt. The card words are paid for under the post's client (satellite.card_text).
+// A callback that is not delivered is reported in the result and never tried again here.
 
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
-import { callEnvFromDeno, type CallResult } from "../_shared/invoke.ts";
-import { makeActionDeps } from "../_shared/socialytics-api/action-deps.ts";
 import { deliverOnce } from "../_shared/api/callback.ts";
 import { copyHash, OPEN_REQUEST, readPostFacts, satellitePostStatus } from "../_shared/satellite/status.ts";
 import { SPEND_OFF, spendOn } from "../_shared/satellite/spend.ts";
 import { isVideoPost } from "../_shared/satellite/video.ts";
+import { makeCards, type CardOptions, type CardPost } from "../_shared/satellite/cards/make.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
 export const PAUSED = "The site is paused in Satellites.";
-export const NOT_SET_UP = "The site's designs are not set up yet.";
 const NOT_SATELLITE = "This client is not a linked Satellite site.";
 const ARCHIVED = "The client is archived.";
 const NO_PLAN = "The job names no week.";
 const NO_WEEK = "The week is gone or was canceled.";
 const LEFT = "The posts left have no design.";
 
-/** The most designs started in one run. */
-export const STARTS_PER_RUN = 6;
-/** When a run that left posts to start comes back. */
+/** The most posts given cards in one run. */
+export const CARDS_PER_RUN = 3;
+/** The tries a post's cards get before the post is reported with no design. */
+export const CARD_TRIES = 2;
+/** After this long a run starts no new post's cards (each takes tens of seconds; the edge limit is about 150 s). */
+const RUN_BUDGET_MS = 45_000;
+/** When a run that left posts to design comes back. */
 const NEXT_STARTS_MS = 60_000;
 /** How often the open requests are checked. */
 const CHECK_MS = 10 * 60_000;
@@ -48,14 +50,13 @@ const WAIT_LIMIT_MS = 3 * 3_600_000;
 /** Everything the pack calls outside the database, so the tests can stand in for it. */
 export interface PackDeps {
   now(): Date;
-  /** An internal function, called as the project acting for the person. */
-  call(name: string, body: unknown, actAs: string): Promise<CallResult>;
+  /** Makes a post's text cards and puts them on the post (cards/make.ts). */
+  makeCards(db: Db, post: CardPost, opts: CardOptions): Promise<{ iterationId: string; slides: number }>;
   deliverOnce(url: string, payload: unknown, keyHash: string | null): Promise<{ status: number | null; error: string | null }>;
 }
 
-export function livePackDeps(db: Db): PackDeps {
-  const actions = makeActionDeps(db, callEnvFromDeno());
-  return { now: () => new Date(), call: actions.call, deliverOnce: (url, payload, keyHash) => deliverOnce(url, payload, keyHash) };
+export function livePackDeps(_db: Db): PackDeps {
+  return { now: () => new Date(), makeCards: (db, post, opts) => makeCards(db, post, opts), deliverOnce: (url, payload, keyHash) => deliverOnce(url, payload, keyHash) };
 }
 
 interface SiteRow {
@@ -95,6 +96,20 @@ async function readWeek(db: Db, job: ScheduledJob): Promise<Week | JobOutcome> {
 
 const isWeek = (w: Week | JobOutcome): w is Week => "posts" in w;
 
+type Failures = Record<string, { tries: number; error: string }>;
+/** The failed tries of each post's cards so far, as the job's payload keeps them. */
+function failuresOf(job: ScheduledJob): Failures {
+  const raw = job.payload?.card_failures;
+  const out: Failures = {};
+  if (raw && typeof raw === "object") {
+    for (const [key, v] of Object.entries(raw as Record<string, unknown>)) {
+      const f = v as { tries?: unknown; error?: unknown };
+      if (typeof f?.tries === "number") out[key] = { tries: f.tries, error: typeof f.error === "string" ? f.error : "" };
+    }
+  }
+  return out;
+}
+
 export async function runSatellitePack(db: Db, job: ScheduledJob, deps: PackDeps = livePackDeps(db)): Promise<JobOutcome> {
   try {
     return await pack(db, job, deps);
@@ -122,31 +137,52 @@ async function pack(db: Db, job: ScheduledJob, deps: PackDeps): Promise<JobOutco
   const stop = !on ? SPEND_OFF : site.paused ? PAUSED : null;
   const keys = posts.map((p) => p.post_key);
 
-  // A post counts as started once it has any design request, open or closed.
+  // A post counts as designed once it has a design in use with a picture, or any design request (from before the
+  // cards), open or closed.
   let requests: Array<{ calendar_post_key: string; status: string }> = [];
+  let designed: string[] = [];
   if (keys.length) {
-    const { data, error } = await db.from("design_requests").select("calendar_post_key, status").eq("client_id", clientId).in("calendar_post_key", keys);
-    if (error) throw new Error(`Could not read the week's design requests: ${error.message}`);
-    requests = data ?? [];
+    const [req, its] = await Promise.all([
+      db.from("design_requests").select("calendar_post_key, status").eq("client_id", clientId).in("calendar_post_key", keys),
+      db.from("post_iterations").select("calendar_post_key, media_urls").eq("client_id", clientId).in("calendar_post_key", keys).eq("is_selected", true).is("archived_at", null),
+    ]);
+    if (req.error) throw new Error(`Could not read the week's design requests: ${req.error.message}`);
+    if (its.error) throw new Error(`Could not read the week's designs: ${its.error.message}`);
+    requests = req.data ?? [];
+    designed = ((its.data ?? []) as Array<{ calendar_post_key: string; media_urls: string[] | null }>).filter((r) => Array.isArray(r.media_urls) && r.media_urls.length).map((r) => r.calendar_post_key);
   }
-  if (stop && !requests.length) return { status: "skipped", reason: stop };
-  const started = new Set(requests.map((r) => r.calendar_post_key));
-  // Never started, and reported with no design: a post with no copy (nothing to design from) and a video post.
-  const toStart = stop ? [] : posts.filter((p) => !started.has(p.post_key) && p.copy?.trim() && !isVideoPost(p.format, p.platform));
+  const started = new Set([...requests.map((r) => r.calendar_post_key), ...designed]);
+  if (stop && !started.size) return { status: "skipped", reason: stop };
+  // Never designed, and reported with no design: a post with no copy (nothing to design from), a video post, and a
+  // post whose cards failed CARD_TRIES times (the job's payload keeps the count, so one bad post never holds the week).
+  const failures = failuresOf(job);
+  const gaveUp = (p: PostRow) => (failures[p.post_key]?.tries ?? 0) >= CARD_TRIES;
+  const toMake = stop ? [] : posts.filter((p) => !started.has(p.post_key) && p.copy?.trim() && !isVideoPost(p.format, p.platform) && !gaveUp(p));
 
-  const batch = toStart.slice(0, STARTS_PER_RUN);
-  for (const p of batch) {
-    const r = await deps.call("design-request", { action: "create", client_id: clientId, calendar_post_key: p.post_key, platform: p.platform, format: p.format, post_copy: p.copy }, site.linked_by);
-    // A refusal is thrown, so the worker tries the job again; the posts started so far are not started twice.
-    if (!r.ok) throw new Error(`A design could not be started (${r.status}): ${(r.data as { error?: string } | null)?.error ?? r.text.slice(0, 200)}`);
-    if ((r.data as { code?: string } | null)?.code === "not_set_up") return finish(db, week, deps, [NOT_SET_UP, LEFT]);
+  // Up to CARDS_PER_RUN posts, and no new post once the run has used its time, so a slow model never runs the
+  // request past the edge limit.
+  const began = deps.now().getTime();
+  let tried = 0;
+  for (const p of toMake.slice(0, CARDS_PER_RUN)) {
+    if (tried > 0 && deps.now().getTime() - began > RUN_BUDGET_MS) break;
+    tried += 1;
+    try {
+      await deps.makeCards(db, { id: p.id, client_id: clientId, post_key: p.post_key, platform: p.platform, format: p.format, copy: p.copy }, { actAs: site.linked_by, actor: "schedule", executionId: job.id });
+      started.add(p.post_key);
+    } catch (e) {
+      failures[p.post_key] = { tries: (failures[p.post_key]?.tries ?? 0) + 1, error: message(e).slice(0, 300) };
+    }
   }
 
   const now = deps.now();
-  if (toStart.length > batch.length) {
-    return { status: "queued", reason: `Started ${started.size + batch.length} of ${posts.length} designs.`, available_at: later(now, NEXT_STARTS_MS), deferred: true };
+  // The failures go back to the job only when there are any; an outcome with no payload leaves the job's as it is.
+  const payload = Object.keys(failures).length ? { ...(job.payload ?? {}), card_failures: failures } : undefined;
+  const left = toMake.filter((p) => !started.has(p.post_key) && !gaveUp(p));
+  if (left.length) {
+    // Every run makes a post's cards or counts a try against one, so the job always moves on.
+    return { status: "queued", reason: `Made the cards of ${posts.filter((p) => started.has(p.post_key)).length} of ${posts.length} posts.`, available_at: later(now, NEXT_STARTS_MS), deferred: true, ...(payload ? { payload } : {}) };
   }
-  const open = batch.length + requests.filter((r) => r.status === OPEN_REQUEST).length;
+  const open = requests.filter((r) => r.status === OPEN_REQUEST).length;
   // A job whose queued time cannot be read stops waiting at once rather than waiting for ever.
   const waitedOut = !(now.getTime() - Date.parse(job.created_at) < WAIT_LIMIT_MS);
   if (open > 0 && !waitedOut) {
@@ -154,13 +190,15 @@ async function pack(db: Db, job: ScheduledJob, deps: PackDeps): Promise<JobOutco
   }
   const reasons: string[] = [];
   const notStarted = posts.filter((p) => !started.has(p.post_key)).length;
-  if (stop && notStarted) reasons.push(`${stop} ${plural(notStarted, "post")} ${notStarted === 1 ? "was" : "were"} not started.`);
+  if (stop && notStarted) reasons.push(`${stop} ${plural(notStarted, "post")} ${notStarted === 1 ? "was" : "were"} not designed.`);
   if (open > 0) reasons.push("Stopped waiting after 3 hours.");
-  return finish(db, week, deps, reasons);
+  const failed = posts.filter((p) => !started.has(p.post_key) && gaveUp(p));
+  if (failed.length) reasons.push(`The cards of ${plural(failed.length, "post")} could not be made. ${failed.map((p) => `${p.post_key}: ${failures[p.post_key].error}`).join(" ")}`);
+  return finish(db, week, deps, reasons, payload);
 }
 
 /** The week.ready callback, once, and the job's end. Each reason given is a sentence of the outcome's reason. */
-async function finish(db: Db, week: Week, deps: PackDeps, reasons: string[]): Promise<JobOutcome> {
+async function finish(db: Db, week: Week, deps: PackDeps, reasons: string[], payload?: Record<string, unknown>): Promise<JobOutcome> {
   const { clientId, site, weekStart, posts } = week;
   // Each post's status as the API gives it (satellite/status.ts): its design in use, open request, review and result.
   const facts = await readPostFacts(db, posts.map((p) => ({ id: p.id, client_id: clientId, post_key: p.post_key })), "the week's");
@@ -177,5 +215,6 @@ async function finish(db: Db, week: Week, deps: PackDeps, reasons: string[]): Pr
   }
   const outcome: JobOutcome = { status: "done", result };
   if (reasons.length) outcome.reason = reasons.join(" ");
+  if (payload) outcome.payload = payload;
   return outcome;
 }

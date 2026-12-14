@@ -1,9 +1,13 @@
 // @vitest-environment node
-// A Satellite week's designs (spec 2026-12-09-satellite-publisher-design.md, section 4): one design request per post
-// through design-request's create, acting as the person who linked the site, at most 6 a run; then a check every
-// 10 minutes until no request is preparing (up to 3 hours after the job was queued); then one week.ready callback.
+// A Satellite week's designs (spec 2026-12-09-satellite-publisher-design.md, section 4): text cards for each post
+// (cards/make.ts), made for the person who linked the site, at most 3 a run; then, while a design request from before
+// the cards is preparing, a check every 10 minutes (up to 3 hours after the job was queued); then one week.ready callback.
 import { describe, expect, it, vi } from "vitest";
-import { NOT_SET_UP, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
+
+// The pack loads the card maker, which loads the renderer; these tests stand in for the cards themselves.
+vi.mock("https://esm.sh/opentype.js@1.3.4", () => ({ default: {}, parse: () => ({}) }));
+vi.mock("https://esm.sh/@resvg/resvg-wasm@2.6.2", () => ({ initWasm: async () => {}, Resvg: class {} }));
+import { CARD_TRIES, CARDS_PER_RUN, PAUSED, runSatellitePack, type PackDeps } from "../../functions/satellite/pack.ts";
 import { copyHash } from "../../functions/_shared/satellite/status.ts";
 import { SPEND_OFF } from "../../functions/_shared/satellite/spend.ts";
 import { eqs, fakeDb, op, type FakeCall } from "../support/dbFake";
@@ -13,12 +17,10 @@ const CLIENT = "00000000-0000-4000-8000-0000000000aa";
 const LINKER = "00000000-0000-4000-8000-0000000000bb";
 const PLAN = "00000000-0000-4000-8000-0000000000cc";
 const NOW = new Date("2026-12-09T08:00:00Z");
-const job = (created_at = "2026-12-09T07:30:00Z", attempts = 1) =>
-  ({ id: "job-pack-1", kind: "satellite_pack", client_id: CLIENT, payload: { plan_id: PLAN }, attempts, max_attempts: 3, created_at }) as unknown as ScheduledJob;
+const job = (created_at = "2026-12-09T07:30:00Z", attempts = 1, payload: Record<string, unknown> = { plan_id: PLAN }) =>
+  ({ id: "job-pack-1", kind: "satellite_pack", client_id: CLIENT, payload, attempts, max_attempts: 3, created_at }) as unknown as ScheduledJob;
 /** The job on its last attempt: the worker's lease has counted it (attempts >= max_attempts). */
 const lastTry = () => job(undefined, 3);
-type Answer = { ok: boolean; status: number; data: unknown; text: string };
-const BUSY: Answer = { ok: false, status: 503, data: { error: "Busy." }, text: "{\"error\":\"Busy.\"}" };
 
 const post = (n: number) => ({ id: `p-${n}`, post_key: `post:p-${n}`, platform: n % 2 ? "Facebook" : "LinkedIn", format: n % 3 ? "image" : "carousel", copy: `Copy ${n}` });
 
@@ -31,8 +33,8 @@ interface World {
   plan?: Record<string, unknown>;
   /** Selected iterations: the post key and its media. */
   iterations?: Array<{ calendar_post_key: string; media_urls: string[] | null }>;
-  /** What design-request answers a create with: one answer, or one per call (counted from 1). */
-  answer?: Answer | ((n: number) => Answer | undefined);
+  /** Whether a post's cards fail: the error for that call (counted from 1), or nothing when they are made. */
+  fail?: (n: number, postKey: string) => Error | undefined;
   /** The week's posts cannot be read. */
   postsFail?: boolean;
   /** The week's designs cannot be read. */
@@ -44,6 +46,7 @@ interface World {
 function world(w: World = {}) {
   const posts = w.posts ?? [1, 2, 3].map(post);
   const requests = [...(w.requests ?? [])];
+  const iterations = [...(w.iterations ?? [])];
   const site = {
     site_id: 24, paused: false, review_required: true, callback_url: "https://satellites.example.com/hooks/socialytics", callback_key_hash: "hash-abc",
     linked_by: LINKER, clients: { archived_at: null }, ...w.site,
@@ -56,7 +59,7 @@ function world(w: World = {}) {
     // Like PostgREST, a status filter keeps the requests in that state only.
     if (call.table === "design_requests") return { data: requests.filter((r) => !eqs(call).status || r.status === eqs(call).status).map((r) => ({ client_id: CLIENT, ...r })) };
     if (call.table === "post_iterations") {
-      return w.iterationsFail ? { error: { message: "database away" } } : { data: (w.iterations ?? []).map((i) => ({ id: `it-${i.calendar_post_key}`, client_id: CLIENT, created_at: "2026-12-09T06:00:00Z", ...i })) };
+      return w.iterationsFail ? { error: { message: "database away" } } : { data: iterations.map((i) => ({ id: `it-${i.calendar_post_key}`, client_id: CLIENT, created_at: "2026-12-09T06:00:00Z", ...i })) };
     }
     if (call.table === "satellite_post_reviews") return { data: w.reviews ?? [] };
     if (call.table === "satellite_post_results") return { data: w.results ?? [] };
@@ -65,54 +68,74 @@ function world(w: World = {}) {
   let n = 0;
   const deps: PackDeps = {
     now: () => NOW,
-    call: vi.fn(async (_name: string, body: unknown) => {
-      const b = body as { calendar_post_key: string };
+    // Like cards/make.ts: the cards become the post's selected design.
+    makeCards: vi.fn(async (_db: unknown, p: { post_key: string }) => {
       n += 1;
-      const given = typeof w.answer === "function" ? w.answer(n) : w.answer;
-      const answer = given ?? { ok: true, status: 200, data: { request: { id: `r-${b.calendar_post_key}`, status: "preparing" } }, text: "" };
-      if (answer.ok && (answer.data as { request?: unknown }).request) requests.push({ calendar_post_key: b.calendar_post_key, status: "preparing" });
-      return answer;
+      const error = w.fail?.(n, p.post_key);
+      if (error) throw error;
+      iterations.push({ calendar_post_key: p.post_key, media_urls: [`https://cdn.example.com/${p.post_key}/1.png`] });
+      return { iterationId: `it-${p.post_key}`, slides: 1 };
     }),
     deliverOnce: vi.fn(async () => ({ status: 200, error: null })),
   };
-  return { db, calls, deps, requests, site };
+  return { db, calls, deps, requests, iterations, site };
 }
 
 const tables = (calls: FakeCall[]) => calls.map((c) => c.table);
 const minutesFromNow = (m: number) => new Date(NOW.getTime() + m * 60_000).toISOString();
 
 describe("runSatellitePack", () => {
-  it("starts at most 6 designs a run and comes back for the rest", async () => {
-    const posts = [1, 2, 3, 4, 5, 6, 7, 8].map(post);
+  it("makes the cards of at most 3 posts a run, comes back for the rest, then calls back", async () => {
+    const posts = [1, 2, 3, 4, 5].map(post);
     const w = world({ posts });
 
-    // The first run: 6 starts, the same body the Create design button sends, acting as the person who linked the site.
+    // The first run: 3 posts' cards, made for the person who linked the site.
+    expect(CARDS_PER_RUN).toBe(3);
     const first = await runSatellitePack(w.db, job(), w.deps);
-    expect(first).toEqual({ status: "queued", reason: "Started 6 of 8 designs.", available_at: minutesFromNow(1), deferred: true });
-    const calls = (w.deps.call as ReturnType<typeof vi.fn>).mock.calls;
-    expect(calls).toHaveLength(6);
-    expect(calls[0]).toEqual(["design-request", { action: "create", client_id: CLIENT, calendar_post_key: "post:p-1", platform: "Facebook", format: "image", post_copy: "Copy 1" }, LINKER]);
-    expect(calls.map((c) => (c[1] as { calendar_post_key: string }).calendar_post_key)).toEqual(posts.slice(0, 6).map((p) => p.post_key));
-    // The week's posts, read by the job's plan; the requests, read by the posts' keys.
+    expect(first).toEqual({ status: "queued", reason: "Made the cards of 3 of 5 posts.", available_at: minutesFromNow(1), deferred: true });
+    const calls = (w.deps.makeCards as ReturnType<typeof vi.fn>).mock.calls;
+    expect(calls).toHaveLength(3);
+    expect(calls[0].slice(1)).toEqual([
+      { id: "p-1", client_id: CLIENT, post_key: "post:p-1", platform: "Facebook", format: "image", copy: "Copy 1" },
+      { actAs: LINKER, actor: "schedule", executionId: "job-pack-1" },
+    ]);
+    expect(calls.map((c) => (c[1] as { post_key: string }).post_key)).toEqual(["post:p-1", "post:p-2", "post:p-3"]);
+    // The week's posts, read by the job's plan; the requests and designs, read by the posts' keys.
     const postRead = w.calls.find((c) => c.table === "calendar_posts")!;
     expect(eqs(postRead)).toEqual({ client_id: CLIENT, plan_id: PLAN });
     const requestRead = w.calls.find((c) => c.table === "design_requests")!;
     expect(eqs(requestRead)).toEqual({ client_id: CLIENT });
     expect(op(requestRead, "in")).toEqual(["calendar_post_key", posts.map((p) => p.post_key)]);
+    const designRead = w.calls.find((c) => c.table === "post_iterations")!;
+    expect(eqs(designRead)).toEqual({ client_id: CLIENT, is_selected: true });
+    expect(op(designRead, "is")).toEqual(["archived_at", null]);
     expect(w.deps.deliverOnce).not.toHaveBeenCalled();
 
-    // The second run starts only the 2 left, then waits 10 minutes for them all.
+    // The second run makes only the 2 left and, with nothing preparing, calls back at once.
     const second = await runSatellitePack(w.db, job(), w.deps);
-    expect(second).toEqual({ status: "queued", reason: "Waiting for 8 designs to finish.", available_at: minutesFromNow(10), deferred: true });
-    expect(calls.slice(6).map((c) => (c[1] as { calendar_post_key: string }).calendar_post_key)).toEqual(["post:p-7", "post:p-8"]);
-    expect(w.deps.deliverOnce).not.toHaveBeenCalled();
+    expect(second).toEqual({ status: "done", result: { posts: 5, with_design: 5, without_design: 0, notified: true } });
+    expect(calls.slice(3).map((c) => (c[1] as { post_key: string }).post_key)).toEqual(["post:p-4", "post:p-5"]);
+    expect(w.deps.deliverOnce).toHaveBeenCalledTimes(1);
+    expect((w.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
+      event: "week.ready", posts: posts.map((p) => ({ id: p.id, status: "needs_review" })),
+    });
+  });
+
+  it("never makes cards again for a post that has a design, or one a design request from before the cards started", async () => {
+    const w = world({
+      requests: [{ calendar_post_key: "post:p-1", status: "canceled" }],
+      iterations: [{ calendar_post_key: "post:p-2", media_urls: ["https://cdn.example.com/2.png"] }, { calendar_post_key: "post:p-3", media_urls: [] }],
+    });
+    expect(await runSatellitePack(w.db, job(), w.deps)).toMatchObject({ status: "done" });
+    // p-3's selected row is a saved copy edit with no picture: it still gets cards.
+    expect((w.deps.makeCards as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[1] as { post_key: string }).post_key)).toEqual(["post:p-3"]);
   });
 
   it("waits for open requests, then calls back once", async () => {
     const keys = ["post:p-1", "post:p-2", "post:p-3"];
     const waiting = world({ requests: [{ calendar_post_key: keys[0], status: "ready" }, { calendar_post_key: keys[1], status: "preparing" }, { calendar_post_key: keys[2], status: "canceled" }] });
     expect(await runSatellitePack(waiting.db, job(), waiting.deps)).toEqual({ status: "queued", reason: "Waiting for 1 design to finish.", available_at: minutesFromNow(10), deferred: true });
-    expect(waiting.deps.call).not.toHaveBeenCalled();
+    expect(waiting.deps.makeCards).not.toHaveBeenCalled();
     expect(waiting.deps.deliverOnce).not.toHaveBeenCalled();
 
     // Every request closed: p-1 has a design in use, p-2's selected design has no media, p-3 has none.
@@ -122,7 +145,7 @@ describe("runSatellitePack", () => {
     });
     const out = await runSatellitePack(w.db, job(), w.deps);
     expect(out).toEqual({ status: "done", result: { posts: 3, with_design: 1, without_design: 2, notified: true } });
-    expect(w.deps.call).not.toHaveBeenCalled();
+    expect(w.deps.makeCards).not.toHaveBeenCalled();
     expect(w.deps.deliverOnce).toHaveBeenCalledTimes(1);
     expect(w.deps.deliverOnce).toHaveBeenCalledWith("https://satellites.example.com/hooks/socialytics", {
       event: "week.ready", site_id: 24, week_start: "2026-12-14",
@@ -157,14 +180,14 @@ describe("runSatellitePack", () => {
     // The switch is read first; nothing is written.
     expect(tables(off.calls)[0]).toBe("app_settings");
     expect(off.calls.filter((c) => ["insert", "upsert", "update", "delete"].some((o) => op(c, o)))).toEqual([]);
-    expect(off.deps.call).not.toHaveBeenCalled();
+    expect(off.deps.makeCards).not.toHaveBeenCalled();
     expect(off.deps.deliverOnce).not.toHaveBeenCalled();
 
     // A paused site starts nothing either, and is not called back.
     const paused = world({ site: { paused: true } });
     expect(PAUSED).toBe("The site is paused in Satellites.");
     expect(await runSatellitePack(paused.db, job(), paused.deps)).toEqual({ status: "skipped", reason: PAUSED });
-    expect(paused.deps.call).not.toHaveBeenCalled();
+    expect(paused.deps.makeCards).not.toHaveBeenCalled();
     expect(paused.deps.deliverOnce).not.toHaveBeenCalled();
   });
 
@@ -173,7 +196,7 @@ describe("runSatellitePack", () => {
     // p-1 done, p-2 preparing, p-3 never started.
     const waiting = world({ spend: "false", requests: [{ calendar_post_key: keys[0], status: "ready" }, { calendar_post_key: keys[1], status: "preparing" }] });
     expect(await runSatellitePack(waiting.db, job(), waiting.deps)).toEqual({ status: "queued", reason: "Waiting for 1 design to finish.", available_at: minutesFromNow(10), deferred: true });
-    expect(waiting.deps.call).not.toHaveBeenCalled();
+    expect(waiting.deps.makeCards).not.toHaveBeenCalled();
     expect(waiting.deps.deliverOnce).not.toHaveBeenCalled();
 
     const w = world({
@@ -182,9 +205,9 @@ describe("runSatellitePack", () => {
       iterations: [{ calendar_post_key: keys[0], media_urls: ["https://cdn.example.com/1.png"] }, { calendar_post_key: keys[1], media_urls: ["https://cdn.example.com/2.png"] }],
     });
     expect(await runSatellitePack(w.db, job(), w.deps)).toEqual({
-      status: "done", reason: `${SPEND_OFF} 1 post was not started.`, result: { posts: 3, with_design: 2, without_design: 1, notified: true },
+      status: "done", reason: `${SPEND_OFF} 1 post was not designed.`, result: { posts: 3, with_design: 2, without_design: 1, notified: true },
     });
-    expect(w.deps.call).not.toHaveBeenCalled();
+    expect(w.deps.makeCards).not.toHaveBeenCalled();
     expect(w.deps.deliverOnce).toHaveBeenCalledTimes(1);
     expect((w.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
       posts: [{ id: "p-1", status: "needs_review" }, { id: "p-2", status: "needs_review" }, { id: "p-3", status: "no_design" }],
@@ -192,8 +215,8 @@ describe("runSatellitePack", () => {
 
     // A site paused after some starts ends the same way.
     const paused = world({ site: { paused: true }, requests: [{ calendar_post_key: keys[0], status: "ready" }] });
-    expect(await runSatellitePack(paused.db, job(), paused.deps)).toMatchObject({ status: "done", reason: `${PAUSED} 2 posts were not started.` });
-    expect(paused.deps.call).not.toHaveBeenCalled();
+    expect(await runSatellitePack(paused.db, job(), paused.deps)).toMatchObject({ status: "done", reason: `${PAUSED} 2 posts were not designed.` });
+    expect(paused.deps.makeCards).not.toHaveBeenCalled();
     expect(paused.deps.deliverOnce).toHaveBeenCalledTimes(1);
   });
 
@@ -219,29 +242,51 @@ describe("runSatellitePack", () => {
     expect((await runSatellitePack(early.db, job("2026-12-09T05:01:00Z"), early.deps)).status).toBe("queued");
   });
 
-  it("calls back with the posts as they stand when the site's designs are not set up", async () => {
-    const w = world({ answer: { ok: true, status: 200, data: { code: "not_set_up" }, text: "" } });
-    expect(await runSatellitePack(w.db, job(), w.deps)).toEqual({
-      status: "done", reason: `${NOT_SET_UP} The posts left have no design.`, result: { posts: 3, with_design: 0, without_design: 3, notified: true },
+  it("tries a post whose cards fail once more in a later run, then reports it with no design and calls back", async () => {
+    const w = world({ fail: (_n, key) => (key === "post:p-2" ? new Error("The card words did not pass their checks.") : undefined) });
+    // The first run makes p-1 and p-3, and keeps p-2's failure in the job's payload.
+    const first = await runSatellitePack(w.db, job(), w.deps);
+    const failures = { "post:p-2": { tries: 1, error: "The card words did not pass their checks." } };
+    expect(first).toEqual({ status: "queued", reason: "Made the cards of 2 of 3 posts.", available_at: minutesFromNow(1), deferred: true, payload: { plan_id: PLAN, card_failures: failures } });
+    expect(w.iterations.map((i) => i.calendar_post_key)).toEqual(["post:p-1", "post:p-3"]);
+    expect(w.deps.deliverOnce).not.toHaveBeenCalled();
+
+    // The second try fails too: p-2 is given up, and the week calls back.
+    expect(CARD_TRIES).toBe(2);
+    const second = await runSatellitePack(w.db, job(undefined, 1, (first as { payload: Record<string, unknown> }).payload), w.deps);
+    expect(second).toEqual({
+      status: "done", reason: "The cards of 1 post could not be made. post:p-2: The card words did not pass their checks.",
+      result: { posts: 3, with_design: 2, without_design: 1, notified: true },
+      payload: { plan_id: PLAN, card_failures: { "post:p-2": { tries: 2, error: "The card words did not pass their checks." } } },
     });
-    expect(w.deps.call).toHaveBeenCalledTimes(1);
-    expect(w.deps.deliverOnce).toHaveBeenCalledWith("https://satellites.example.com/hooks/socialytics", {
-      event: "week.ready", site_id: 24, week_start: "2026-12-14",
-      posts: [{ id: "p-1", status: "no_design" }, { id: "p-2", status: "no_design" }, { id: "p-3", status: "no_design" }],
-    }, "hash-abc");
+    expect((w.deps.makeCards as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[1] as { post_key: string }).post_key)).toEqual(["post:p-1", "post:p-2", "post:p-3", "post:p-2"]);
+    expect((w.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
+      posts: [{ id: "p-1", status: "needs_review" }, { id: "p-2", status: "no_design" }, { id: "p-3", status: "needs_review" }],
+    });
+
+    // A post given up is never tried again.
+    await runSatellitePack(w.db, job(undefined, 1, (second as { payload: Record<string, unknown> }).payload), w.deps);
+    expect(w.deps.makeCards).toHaveBeenCalledTimes(4);
   });
 
-  it("lets the worker retry a refused start while attempts remain, and calls back on the last attempt", async () => {
-    const early = world({ answer: BUSY });
-    await expect(runSatellitePack(early.db, job(), early.deps)).rejects.toThrow("A design could not be started (503): Busy.");
-    expect(early.deps.deliverOnce).not.toHaveBeenCalled();
+  it("makes a post's cards on its second try after one failure", async () => {
+    const w = world({ fail: (n) => (n === 1 ? new Error("Anthropic answered 529.") : undefined) });
+    const first = await runSatellitePack(w.db, job(), w.deps);
+    expect(first).toMatchObject({ status: "queued", reason: "Made the cards of 2 of 3 posts." });
+    expect(await runSatellitePack(w.db, job(undefined, 1, (first as { payload: Record<string, unknown> }).payload), w.deps))
+      .toMatchObject({ status: "done", result: { posts: 3, with_design: 3, without_design: 0, notified: true } });
+  });
 
-    const last = world({ answer: BUSY });
-    expect(await runSatellitePack(last.db, lastTry(), last.deps)).toEqual({
-      status: "done", reason: "A design could not be started (503): Busy. The posts left have no design.",
-      result: { posts: 3, with_design: 0, without_design: 3, notified: true },
-    });
-    expect(last.deps.deliverOnce).toHaveBeenCalledTimes(1);
+  it("starts no new post once the run has used its time, and comes back for the rest", async () => {
+    const w = world();
+    let clock = NOW.getTime();
+    w.deps.now = () => new Date(clock);
+    // Each post's cards take 50 seconds.
+    const make = w.deps.makeCards;
+    w.deps.makeCards = vi.fn(async (...args: Parameters<PackDeps["makeCards"]>) => { clock += 50_000; return make(...args); });
+    const out = await runSatellitePack(w.db, job(), w.deps);
+    expect(out).toMatchObject({ status: "queued", reason: "Made the cards of 1 of 3 posts.", deferred: true });
+    expect(w.deps.makeCards).toHaveBeenCalledTimes(1);
   });
 
   it("calls back on the last attempt after a read error, and ends failed when the week itself cannot be read", async () => {
@@ -276,43 +321,29 @@ describe("runSatellitePack", () => {
       status: "done", reason: "Could not read the week's design requests: database away The posts left have no design.",
       result: { posts: 3, with_design: 0, without_design: 3, notified: true },
     });
-    expect(w.deps.call).not.toHaveBeenCalled();
+    expect(w.deps.makeCards).not.toHaveBeenCalled();
   });
 
-  it("never starts a video design, and reports a video post with no design", async () => {
+  it("never designs a video post or a post with no copy, and reports them with no design", async () => {
     const posts = [
       { ...post(1), platform: "TikTok", format: "image" },
       { ...post(2), platform: "Instagram", format: "Reel" },
       { ...post(3), platform: "Facebook", format: "video" },
       { ...post(4), platform: "Facebook", format: "carousel" },
+      { ...post(5), copy: "  " },
     ];
     const w = world({ posts });
-    expect(await runSatellitePack(w.db, job(), w.deps)).toMatchObject({ status: "queued", reason: "Waiting for 1 design to finish." });
-    expect((w.deps.call as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[1] as { calendar_post_key: string }).calendar_post_key)).toEqual(["post:p-4"]);
-
-    const done = world({ posts, requests: [{ calendar_post_key: "post:p-4", status: "ready" }], iterations: [{ calendar_post_key: "post:p-4", media_urls: ["https://cdn.example.com/4.png"] }] });
-    expect(await runSatellitePack(done.db, job(), done.deps)).toEqual({ status: "done", result: { posts: 4, with_design: 1, without_design: 3, notified: true } });
-    expect((done.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
-      posts: [{ id: "p-1", status: "no_design" }, { id: "p-2", status: "no_design" }, { id: "p-3", status: "no_design" }, { id: "p-4", status: "needs_review" }],
+    expect(await runSatellitePack(w.db, job(), w.deps)).toEqual({ status: "done", result: { posts: 5, with_design: 1, without_design: 4, notified: true } });
+    expect((w.deps.makeCards as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[1] as { post_key: string }).post_key)).toEqual(["post:p-4"]);
+    expect((w.deps.deliverOnce as ReturnType<typeof vi.fn>).mock.calls[0][1]).toMatchObject({
+      posts: [{ id: "p-1", status: "no_design" }, { id: "p-2", status: "no_design" }, { id: "p-3", status: "no_design" }, { id: "p-4", status: "needs_review" }, { id: "p-5", status: "no_design" }],
     });
-  });
-
-  it("starts only the posts left when a run stopped partway through its batch", async () => {
-    const posts = [1, 2, 3, 4, 5].map(post);
-    // The third start of the first run is refused.
-    const w = world({ posts, answer: (n) => (n === 3 ? BUSY : undefined) });
-    await expect(runSatellitePack(w.db, job(), w.deps)).rejects.toThrow("A design could not be started (503): Busy.");
-    expect(w.requests.map((r) => r.calendar_post_key)).toEqual(["post:p-1", "post:p-2"]);
-
-    expect(await runSatellitePack(w.db, job(), w.deps)).toMatchObject({ status: "queued", reason: "Waiting for 5 designs to finish." });
-    const keys = (w.deps.call as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[1] as { calendar_post_key: string }).calendar_post_key);
-    expect(keys.slice(3)).toEqual(["post:p-3", "post:p-4", "post:p-5"]);
   });
 
   it("never sends a week with no start date", async () => {
     const w = world({ plan: { week_start: null } });
     expect(await runSatellitePack(w.db, job(), w.deps)).toEqual({ status: "skipped", reason: "The week is gone or was canceled." });
-    expect(w.deps.call).not.toHaveBeenCalled();
+    expect(w.deps.makeCards).not.toHaveBeenCalled();
     expect(w.deps.deliverOnce).not.toHaveBeenCalled();
   });
 

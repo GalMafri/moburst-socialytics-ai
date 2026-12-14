@@ -40,6 +40,8 @@ import { SatellitesError, type SatelliteSite } from "../_shared/satellite/satell
 import { SPEND_OFF, type SatelliteCaps } from "../_shared/satellite/spend.ts";
 import { SATELLITE_POST_STATUSES, type SatellitePostStatus } from "../_shared/satellite/status.ts";
 import { isVideoPost } from "../_shared/satellite/video.ts";
+import type { CardOptions, CardPost } from "../_shared/satellite/cards/make.ts";
+import { CardError } from "../_shared/satellite/cards/text.ts";
 import { failed, NO_ACTOR, type CalendarPostRow } from "../_shared/socialytics-api/actions.ts";
 import {
   SatelliteStoreError, type SatelliteBrandChange, type SatellitePostFilters, type SatellitePostRow, type SatelliteResultInput, type SatelliteSitePatch, type SatelliteSiteRow, type SatelliteStore,
@@ -67,6 +69,8 @@ export interface SatelliteRouteDeps {
    * earlier one ended skipped, nothing while one is open or done. Null when done; otherwise why not.
    */
   requeuePack(clientId: string, planId: string): Promise<string | null>;
+  /** Makes a post's text cards and puts them on the post (_shared/satellite/cards/make.ts). */
+  makeCards(post: CardPost, opts: CardOptions): Promise<{ iterationId: string; slides: number }>;
   /** The time now; the clock in tests. */
   now?(): Date;
 }
@@ -96,7 +100,6 @@ export const NO_DESIGN = "There is no design to approve yet.";
 export const DESIGNING = "A design is already being made.";
 export const NO_VIDEO = "Video is not made in this release.";
 export const NO_COPY = "The post has no copy yet, so there is nothing to design from.";
-export const DESIGNS_NOT_SET_UP = "The site's designs are not set up yet.";
 export const PAUSED_SITE = "The site is paused. Resume it to plan a week.";
 
 const spendOff = () => new ApiError(409, "spend_off" as ErrorCode, SPEND_OFF);
@@ -574,7 +577,7 @@ export function satelliteRoutes(deps: SatelliteRouteDeps): Route[] {
     },
     {
       method: "POST", path: "/v1/satellite/posts/:id/redesign", auth: "key", scope: "run",
-      doc: { summary: "Ask for a new design of a Satellite post, with an optional note (409 spend_off while Satellite spending is off)", tag: TAG, body: "RedesignSatellitePostInput", response: "SatellitePost", status: 202 },
+      doc: { summary: "Make new text cards for a Satellite post now, with an optional note for the words (409 spend_off while Satellite spending is off, 502 when the cards cannot be made)", tag: TAG, body: "RedesignSatellitePostInput", response: "SatellitePost", status: 202 },
       handler: async (ctx) => {
         await guard(ctx);
         const note = noteOf(obj(ctx.body), false);
@@ -583,17 +586,13 @@ export function satelliteRoutes(deps: SatelliteRouteDeps): Route[] {
         if (isVideoPost(p.format, p.platform)) throw conflict(NO_VIDEO);
         if (p.open_request) throw conflict(DESIGNING);
         if (!p.copy.trim()) throw conflict(NO_COPY);
-        const c = await planning(p);
-        const r = await deps.call("design-request", {
-          action: "create", client_id: p.client_id, report_id: c.report_id, calendar_post_key: p.post_key, platform: p.platform, format: p.format, post_copy: p.copy,
-          ...(c.visual_direction ? { visual_direction: c.visual_direction } : {}), ...(note ? { note } : {}),
-        }, await actor(ctx));
-        if (!r.ok) throw failed(r, "The design could not be started");
-        const d = obj(r.data);
-        if (d.code === "not_set_up") throw conflict(DESIGNS_NOT_SET_UP);
-        // A real person on camera is filmed: a video, which this release does not make.
-        if (d.code === "needs_filming") throw conflict(NO_VIDEO);
-        if (!textIn(obj(d.request).id)) throw failed({ ...r, status: 502 }, "The design could not be started");
+        // Text cards in the site's brand colors (cards/make.ts), made now: the post answers with its new design.
+        try {
+          await deps.makeCards({ id: p.id, client_id: p.client_id, post_key: p.post_key, platform: p.platform, format: p.format, copy: p.copy }, { actAs: await actor(ctx), actor: "api", executionId: p.id, note: note ?? null });
+        } catch (e) {
+          if (e instanceof CardError) throw new ApiError(502, "upstream_failed", `The design could not be made: ${e.message}`);
+          throw e;
+        }
         return { status: 202, body: { data: await postNow(p.id) } };
       },
     },

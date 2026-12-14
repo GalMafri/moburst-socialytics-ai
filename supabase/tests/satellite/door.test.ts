@@ -2,6 +2,10 @@
 // The satellite function's door: the worker's job call (the exact request run-scheduled-jobs runElsewhere sends,
 // through callFunction) and the admin spend card.
 import { describe, expect, it, vi } from "vitest";
+
+// The function loads the card maker, which loads the renderer; these tests never draw a card.
+vi.mock("https://esm.sh/opentype.js@1.3.4", () => ({ default: {}, parse: () => ({}) }));
+vi.mock("https://esm.sh/@resvg/resvg-wasm@2.6.2", () => ({ initWasm: async () => {}, Resvg: class {} }));
 import { callFunction } from "../../functions/_shared/invoke.ts";
 import { AuthzError } from "../../functions/_shared/auth/authz.ts";
 import { fakeDb, op, type FakeCall } from "../support/dbFake";

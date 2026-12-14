@@ -34,7 +34,7 @@ const NO_ACTION_RUNS: ActionRunStore = { claim: unconfigured, finish: unconfigur
 /** Answers every Satellite route with an error; only stubs build routes without the Satellite deps. */
 const NO_SATELLITE: SatelliteRouteDeps = {
   store: new Proxy({}, { get: () => unconfigured }) as SatelliteStore,
-  satellites: { getSite: unconfigured }, spendOn: unconfigured, caps: unconfigured, queueJob: unconfigured, call: unconfigured, actingUser: unconfigured, calendarPost: unconfigured, requeuePack: unconfigured,
+  satellites: { getSite: unconfigured }, spendOn: unconfigured, caps: unconfigured, queueJob: unconfigured, call: unconfigured, actingUser: unconfigured, calendarPost: unconfigured, requeuePack: unconfigured, makeCards: unconfigured,
 };
 
 export const API_VERSION = "1";
