@@ -122,7 +122,7 @@ import { runLifecycle, runLifecycleStep, type LifecycleJob } from "../_shared/li
 import { isStrategyOnly } from "../_shared/sprout/strategyOnly.ts";
 import { skipTlOnly } from "./tlOnly.ts";
 import { skipSatellite } from "./satellite.ts";
-import { LEASE_SECONDS, PIPELINE_CONCURRENCY, repairsFor, summarize, workerTick, type TickResult } from "./worker.ts";
+import { LEASE_SECONDS, PIPELINE_CONCURRENCY, PRESSED_CONCURRENCY, repairsFor, summarize, workerTick, type TickResult } from "./worker.ts";
 import { readEngine } from "./pipelines/engine.ts";
 import { REGISTRY } from "../_shared/pipelines/registry.ts";
 import { runPipelineJob, type RunnerDeps } from "../_shared/pipelines/runner.ts";
@@ -252,10 +252,8 @@ Deno.serve(async (req) => {
       await noteSchedulesTracking(db);
       return runQueue();
     };
-    const runQueue = (): Promise<TickResult> => workerTick({
-      now: () => new Date(),
-      lease: () => jobs.lease(LEASE_SECONDS),
-      run: skipTlOnly(db, skipSatellite(db, (job) => {
+    // What runs one leased job, for the main loop and the pressed lane alike.
+    const runJob = skipTlOnly(db, skipSatellite(db, (job: ScheduledJob): Promise<JobOutcome> => {
         switch (job.kind) {
           // One stored report's figures and text (run-scheduled-jobs/reports/correctText.ts).
           case "report_text": return runReportText(db, job, {
@@ -319,7 +317,11 @@ Deno.serve(async (req) => {
           case "satellite_pack": return runElsewhere("satellite", job);
           default: return Promise.resolve({ status: "failed" as const, reason: `Unknown job kind ${(job as ScheduledJob).kind}` });
         }
-      })),
+      }));
+    const runQueue = (): Promise<TickResult> => workerTick({
+      now: () => new Date(),
+      lease: () => jobs.lease(LEASE_SECONDS),
+      run: runJob,
       finish: (job, outcome) => jobs.finish(job, outcome),
       // Reports that stopped, and decks whose worker died (each kept from stopping the other).
       closeAbandoned: () => closeAbandonedAll({
@@ -338,6 +340,12 @@ Deno.serve(async (req) => {
       pipelines: {
         lease: () => jobs.leasePipelines(LEASE_SECONDS, PIPELINE_CONCURRENCY),
         run: skipTlOnly(db, skipSatellite(db, (job) => runPipelineJob(job, pipelineDeps))),
+        finish: (job, outcome) => jobs.finish(job, outcome),
+      },
+      // A plan, draft or image someone pressed a button for (scheduled_jobs_lease_pressed).
+      pressed: {
+        lease: () => jobs.leasePressed(LEASE_SECONDS, PRESSED_CONCURRENCY),
+        run: runJob,
         finish: (job, outcome) => jobs.finish(job, outcome),
       },
     });
