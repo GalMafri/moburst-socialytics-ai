@@ -61,7 +61,7 @@ describe("what the second card is told", () => {
 
 describe("rereadCard", () => {
   const run = (r: ReturnType<typeof reading> | null, elapsed = 10_000, again: typeof AGAIN | null = AGAIN) => {
-    const rerender = vi.fn(async () => again);
+    const rerender = vi.fn(async (_notes: string) => again);
     return { rerender, out: rereadCard({ image: IMG, headline: HEADLINE, elapsedMs: () => elapsed, read: async () => r, rerender }) };
   };
 
