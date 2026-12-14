@@ -4,7 +4,8 @@
 // into the picture, though the prompt said the scene fills the picture. Each AI photo of a person is looked at once after
 // it is made (Claude Haiku, about $0.002, cost feature post.image_check). A framed one is made again with the fill
 // restated, once, when there is still time before the caller stops waiting; otherwise, or if that attempt fails, the first
-// stays. Designed cards are not checked: a card's flat ground is its design, and would read as a surround.
+// stays. Designed cards are not checked for a surround: a card's flat ground is its design. Their words and objects are
+// read back by cardCheck.ts (14 Dec 2026).
 //
 // 13 Dec 2026: the same look also asks whether the picture carries any writing. The prompt bans words and, since 8 Dec,
 // picks a subject without writing, yet 2 of Wendover's 10 AI photos still had invented lettering (juice cartons and a

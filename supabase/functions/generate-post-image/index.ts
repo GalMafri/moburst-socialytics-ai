@@ -18,6 +18,7 @@ import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
 import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";
 import { ANSWER_BY_MS, withinTime, copyForCheck, FRAME_QUESTION, parseFrameVerdict, refillFramed, retryNotes, type FrameVerdict } from "./frameCheck.ts";
+import { CARD_QUESTION, parseCardReading, rereadCard, type CardReading } from "./cardCheck.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey, paid } from "../_shared/paid/index.ts";
 
@@ -138,6 +139,23 @@ async function askFramed(imageB64: string, mimeType: string, cost: CostContext):
   if (!resp.ok) throw new Error(`frame check answered ${resp.status}`);
   const data = await resp.json();
   return parseFrameVerdict(data.content?.[0]?.text || "");
+}
+
+/** Claude Haiku reads a person's designed card back: every word on it, and whether any object is broken. (cardCheck.ts) */
+async function askCard(imageB64: string, mimeType: string, cost: CostContext): Promise<CardReading | null> {
+  const resp = await anthropicFetch(cost, "/v1/messages", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "claude-haiku-4-5-20251001",
+      max_tokens: 300,
+      system: "You are a strict visual checker of finished images. Output JSON only.",
+      messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: mimeType, data: imageB64 } }, { type: "text", text: CARD_QUESTION }] }],
+    }),
+  });
+  if (!resp.ok) throw new Error(`card check answered ${resp.status}`);
+  const data = await resp.json();
+  return parseCardReading(data.content?.[0]?.text || "");
 }
 
 /**
@@ -672,6 +690,35 @@ Deno.serve(async (req) => {
       frameReason = refilled.framed || refilled.writing ? refilled.reason : "";
       if (refilled.reason.startsWith("check failed")) console.warn(`[generate-post-image] frame check did not run: ${refilled.reason}`);
       if (refilled.framed || refilled.writing) console.warn(`[generate-post-image] person image came back ${[refilled.framed && "framed", refilled.writing && "with writing"].filter(Boolean).join(" and ")} (${refilled.reason}); made again: ${refilled.retried}`);
+    }
+
+    // ── A person's designed card is read back: the headline once and in order, and whole objects (14 Dec 2026, cardCheck.ts) ──
+    if (!asPhoto && personSpec && !creative && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
+      const promptPart = contentParts[contentParts.length - 1];
+      const cardHeadline = typeof headline === "string" && headline.trim() ? headline.trim() : null;
+      const reread = await rereadCard({
+        image: { b64: imageB64, mime: imageMime },
+        headline: cardHeadline,
+        elapsedMs: () => Date.now() - requestStartedAt,
+        read: async (img) => {
+          const seen = await copyForCheck(img, shrinkForCheck);
+          return askCard(seen.b64, seen.mime, imageCost("post.image_check"));
+        },
+        rerender: async (notes) => {
+          return await withinTime(async () => {
+            const out = await callGemini([...contentParts.slice(0, -1), { text: `${promptPart.text}\n\n${notes}` }]);
+            return out.b64 && out.mime ? { b64: out.b64, mime: out.mime } : null;
+          }, ANSWER_BY_MS - (Date.now() - requestStartedAt));
+        },
+      });
+      imageB64 = reread.image.b64;
+      imageMime = reread.image.mime;
+      if (reread.retried) frameRetried = true;
+      if (reread.faults && (reread.faults.words || reread.faults.broken)) {
+        frameReason = reread.reason;
+        console.warn(`[generate-post-image] person card came back wrong (${reread.reason}); made again: ${reread.retried}`);
+      }
+      if (reread.reason.startsWith("check failed")) console.warn(`[generate-post-image] card check did not run: ${reread.reason}`);
     }
 
     const imageUrl = `data:${imageMime};base64,${imageB64}`;
