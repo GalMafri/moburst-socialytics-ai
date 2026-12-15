@@ -8,7 +8,7 @@
 // missing pipeline, stopped app runs and a repeated request all run again in
 // the app.
 import { describe, expect, it, vi } from "vitest";
-import { PROFILES_NEVER_READ, PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
+import { DEMO_COPY_JOB_REASON, PROFILES_NEVER_READ, PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
 import type { ReportPipelineStart } from "../../functions/run-scheduled-jobs/pipelines/shadow";
 import type { AppRunView } from "../../functions/_shared/pipelines/store";
@@ -70,7 +70,7 @@ type Switch = "none" | "n8n-bare" | "n8n" | "unreadable" | "app-unreadable" | "s
 const placeholder = (kind: "social" | "competitive") => REGISTRY.get(`placeholder_${kind}`)!;
 const appPipeline = (kind: "social" | "competitive"): PipelineDefinition => ({ ...placeholder(kind), name: `real_${kind}`, modes: ["shadow", "app"], appCapable: true });
 
-function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "accept" | "reject" | "throw"; startFails?: boolean; appRun?: () => AppRunView | null; alert?: (text: string) => Promise<boolean>; profilesRead?: boolean } = {}) {
+function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "accept" | "reject" | "throw"; startFails?: boolean; appRun?: () => AppRunView | null; alert?: (text: string) => Promise<boolean>; profilesRead?: boolean; dryRun?: boolean } = {}) {
   const posts: string[] = [];
   const saved: Array<Record<string, unknown>> = [];
   const starts: ReportPipelineStart[] = [];
@@ -110,6 +110,7 @@ function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "a
     async saveJob(patch) { saved.push(JSON.parse(JSON.stringify(patch))); order.push(`save ${patch.phase ?? "-"}`); Object.assign(j, patch); },
     ...engineDeps(),
     ...(opts.alert ? { alert: opts.alert } : {}),
+    ...(opts.dryRun ? { dryRun: true } : {}),
   });
   const run = async (j: ScheduledJob): Promise<JobOutcome> => {
     const outcome = await runDispatch(j, deps(j));
@@ -308,6 +309,25 @@ describe("app: the in-app pipeline makes the report", () => {
     expect(outcome.reason).toContain("could not be queued");
     expect(h.posts).toEqual([]);
     expect(w.writes).toContain("drop reports social-1");
+  });
+
+  // Answerburst, 9 Dec 2026: its first report covered a month with no posts and no stored trends. The pipeline stops
+  // such a scheduled run with a no_activity fact (pipelines/social/noActivity.ts); the occurrence closes, unretried and unalerted.
+  it("closes the occurrence, with no retry and no alert, when the month had nothing in it", async () => {
+    const w = world(["social"]);
+    const alert = vi.fn(async () => true);
+    const h = harness(w, "app", { alert, appRun: () => ({ status: "stopped", heartbeat_at: NOW.toISOString(), outcome: "no_activity: no posts were published on the client's Sprout accounts from 2026-10-01 to 2026-10-31, and no industry trends are stored for that period, so no report was made." }) });
+    const j = job("social");
+    await h.run(j);
+    w.tables.clock = minutes(26 * 60);
+    const out = await h.run({ ...j, status: "running" });
+    expect(out.status).toBe("skipped");
+    expect(w.writes).toContain("drop reports social-1");
+    expect(w.writes).toContain("advance sched-social");
+    expect(w.tables.schedules[0].last_result).toBe("No report for 2026-10-01 to 2026-10-31: no posts and no industry trends in the period.");
+    expect(w.tables.schedules[0].next_run_at).not.toBe(DUE);
+    expect(alert).not.toHaveBeenCalled();
+    expect((out.result as { runs: Array<{ end?: string }> }).runs.at(-1)?.end).toBe("no_activity");
   });
 
   it("watches the report itself when the app run cannot be watched, and still sends nothing to n8n", async () => {
@@ -656,5 +676,40 @@ describe("a set reported from the public profile reads", () => {
     const h = harness(w, "app", { profilesRead: false });
     await h.run(job("competitive"));
     expect(w.writes.filter((x) => /insert competitive/.test(x))).toHaveLength(1);
+  });
+});
+
+// Natural Intelligence and Aranelli, 7 Dec 2026: demo copies whose monthly social schedule fired in the daily run made
+// empty reports with decks. The demo makes its own report (a manual run); its schedule makes none.
+describe("a demo copy's social schedule (15 Dec 2026)", () => {
+  const demoCopy = (w: ReturnType<typeof world>) => {
+    w.store.client = async (id) => (id === "client-1" ? { id, name: "Fixture", archived_at: null, demo_job_id: "demo-1" } : null);
+  };
+  it("ends the scheduled occurrence quietly, starts nothing, and moves the schedule on", async () => {
+    const w = world(["social"]);
+    demoCopy(w);
+    const h = harness(w, "app");
+    const out = await h.run(job("social"));
+    expect(out).toMatchObject({ status: "skipped", reason: DEMO_COPY_JOB_REASON });
+    expect(h.starts).toHaveLength(0);
+    expect(w.writes).toContain("close sched-social");
+    expect(w.writes.filter((x) => /insert social|note /.test(x))).toEqual([]);
+    expect(w.tables.schedules[0].next_run_at).not.toBe(DUE);
+  });
+  it("still starts the demo's own report, a manual run", async () => {
+    const w = world(["social"]);
+    demoCopy(w);
+    const h = harness(w, "app");
+    await h.run(job("social", { schedule_id: null, payload: { run: "manual", kind: "social", range: { start: "2026-11-01", end: "2026-11-30" }, requested_at: DUE, requested_by: "user-1" } }));
+    expect(h.starts).toHaveLength(1);
+  });
+  it("changes nothing on a dry run", async () => {
+    const w = world(["social"]);
+    demoCopy(w);
+    const h = harness(w, "app", { dryRun: true });
+    const out = await h.run(job("social"));
+    expect(out.status).toBe("skipped");
+    expect(out.reason).toBe(`dry run: ${DEMO_COPY_JOB_REASON}`);
+    expect(w.writes).toEqual([]);
   });
 });

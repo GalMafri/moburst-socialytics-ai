@@ -29,6 +29,7 @@ import { runReportInsights } from "../../../../functions/_shared/reports/insight
 import { synthesisSystem } from "../../../../functions/_shared/pipelines/social/prompt";
 import { socialPipeline, type SocialDeps } from "../../../../functions/_shared/pipelines/definitions/social";
 import { viaTestMeter } from "../../../paid/testMeter";
+import { isNoActivity, postsInPeriod } from "../../../../functions/_shared/pipelines/social/noActivity";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -68,13 +69,15 @@ const LIVE_FROM = "2026-10-01T00:00:00.000Z";
 afterEach(() => { vi.restoreAllMocks(); });
 
 /** Sprout as it answered n8n: each read's pages, by period and kind. */
-function sprout(calls: string[]): SocialDeps["sprout"] {
+function sprout(calls: string[], quiet = false): SocialDeps["sprout"] {
   const pages = moburstPages();
   return () => ({
     async pages(path, body) {
       const filter = String((body.filters as string[])[1]);
       const read = path === "profiles" ? (filter.includes("2026-09-01") ? "current" : "previous") : (filter.includes("2026-09-01") ? "posts" : "previous_posts");
       calls.push(read);
+      // Quiet: the accounts answer, with no post in either month (Answerburst, November 2026).
+      if (quiet && (read === "posts" || read === "previous_posts")) return [{ data: [] }];
       return pages[read as keyof typeof pages];
     },
   } satisfies SproutReader);
@@ -139,10 +142,10 @@ function gamma(calls: string[], o: { refuse?: boolean } = {}): SocialDeps["gamma
 
 interface Calls { sprout: string[]; gamma: string[] }
 
-function deps(o: { calls?: Calls; requests?: Any[]; insights?: Any[]; synthesis?: unknown; failBrief?: boolean; refuseDeck?: boolean; failInsights?: boolean } = {}): SocialDeps {
+function deps(o: { calls?: Calls; requests?: Any[]; insights?: Any[]; synthesis?: unknown; failBrief?: boolean; refuseDeck?: boolean; failInsights?: boolean; quiet?: boolean } = {}): SocialDeps {
   const calls = o.calls ?? { sprout: [], gamma: [] };
   return {
-    sprout: sprout(calls.sprout),
+    sprout: sprout(calls.sprout, o.quiet),
     gamma: gamma(calls.gamma, { refuse: o.refuseDeck }),
     ...viaTestMeter(claude({ brief: MOBURST.brief_analysis.output, synthesis: o.synthesis ?? MOBURST.ai.output }, o.requests ?? [], { failBrief: o.failBrief })),
     insights: insightsModel(o.insights ?? [], { fail: o.failInsights }),
@@ -633,5 +636,48 @@ describe("the competitive analysis a report was built on (QA 2 Dec 2026, R1-03)"
     expect(withIt.db.tables.reports[0].report_data.competitive_report_id).toBe("cr-sep");
     const without = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ synthesis: WITH_TRENDS }) });
     expect(without.db.tables.reports[0].report_data.competitive_report_id).toBeNull();
+  });
+});
+
+// Answerburst, 9 Dec 2026: its first report ran minutes after its Sprout accounts were connected and covered November,
+// a month with no posts and no stored trends; it came out empty, with a deck. A scheduled run with nothing in its
+// month now stops after the trends step, before anything is paid for past the Sprout read.
+describe("a scheduled month with nothing in it (15 Dec 2026, Answerburst)", () => {
+  const scheduled = () => ({ ...todaysRequest(), scheduled: true });
+
+  it("stops after the trends step, before any analysis or deck", async () => {
+    const calls: Calls = { sprout: [], gamma: [] };
+    const { db, run_id, steps } = await run({ mode: "app", reportStatus: "running", request: scheduled(), deps: deps({ calls, quiet: true }) });
+    expect([...new Set(steps)]).toEqual(["start", "brief", "combine", "sprout", "stored_trends"]);
+    expect(calls.gamma).toEqual([]);
+    const row = db.tables.report_pipeline_runs.find((r: Any) => r.id === run_id) as Any;
+    expect(row.status).toBe("stopped");
+    expect(isNoActivity(row.outcome)).toBe(true);
+    expect(row.outcome).toContain("from 2026-09-01 to 2026-09-30");
+    expect(db.tables.reports[0].report_data).toEqual({});
+  });
+
+  it("makes the report when trends are stored for the month", async () => {
+    const { driven } = await run({ mode: "app", reportStatus: "running", request: scheduled(), tables: TREND_TABLES(), deps: deps({ quiet: true, synthesis: WITH_TRENDS }) });
+    expect(driven.outcome.status).toBe("done");
+  });
+
+  it("makes the report when the month has posts", async () => {
+    const { driven } = await run({ mode: "app", reportStatus: "running", request: scheduled() });
+    expect(driven.outcome.status).toBe("done");
+  });
+
+  it("makes the report a person asked for", async () => {
+    const { driven } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), deps: deps({ quiet: true }) });
+    expect(driven.outcome.status).toBe("done");
+  });
+
+  it("counts the posts in the period, none for a skipped read, and knows its own stop", () => {
+    expect(postsInPeriod({ skipped: true })).toBe(0);
+    expect(postsInPeriod(null)).toBe(0);
+    expect(postsInPeriod({ platform_breakdown: [{ post_count: 0 }, { post_count: 3 }] })).toBe(3);
+    expect(isNoActivity("no_activity: nothing")).toBe(true);
+    expect(isNoActivity("Step fetch did not finish in 5 tries")).toBe(false);
+    expect(isNoActivity(null)).toBe(false);
   });
 });
