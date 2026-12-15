@@ -12,6 +12,8 @@ export interface FakeState {
   spend: boolean;
   /** Tables whose reads have not answered yet (they never resolve while listed). */
   slow?: Set<string>;
+  /** Tables whose reads answer with an error. */
+  failing?: Set<string>;
   /** Calls to the function (other than the sweep) are recorded and never answer: a paid or slow action in flight. */
   hang?: boolean;
 }
@@ -41,7 +43,7 @@ export function makeSupabase(state: FakeState) {
       limit: (n: number) => { limit = n; return q; },
       maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
       single: async () => ({ data: rows()[0] ?? null, error: null }),
-      then: (ok: any, bad: any) => (state.slow?.has(table) ? new Promise(() => undefined) : Promise.resolve({ data: rows(), error: null })).then(ok, bad),
+      then: (ok: any, bad: any) => (state.slow?.has(table) ? new Promise(() => undefined) : state.failing?.has(table) ? Promise.resolve({ data: null, error: new Error("offline") }) : Promise.resolve({ data: rows(), error: null })).then(ok, bad),
     };
     return q;
   };

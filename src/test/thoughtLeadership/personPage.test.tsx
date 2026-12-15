@@ -568,6 +568,24 @@ describe("a person's page", () => {
       ]);
     };
 
+    it("says why Extend the plan is held while the person's posts are still being read", async () => {
+      who.auth = staff;
+      who.db.slow = new Set(["tl_person_posts"]);
+      open();
+      const extend = await screen.findByRole("button", { name: "Extend the plan" });
+      expect(extend).toBeDisabled();
+      expect(extend).toHaveAccessibleDescription("Checking what the plan holds.");
+    });
+
+    it("says why Extend the plan stays held when the posts could not be read", async () => {
+      who.auth = staff;
+      who.db.failing = new Set(["tl_person_posts"]);
+      open();
+      const extend = await screen.findByRole("button", { name: "Extend the plan" });
+      await waitFor(() => expect(extend).toHaveAccessibleDescription("The plan could not be read. Reload the page to try again."));
+      expect(extend).toBeDisabled();
+    });
+
     it("holds Extend the plan when every date in the next four weeks is planned", async () => {
       who.auth = staff;
       who.db.tables.tl_pieces = fullPlan();
