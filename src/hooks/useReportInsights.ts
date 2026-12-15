@@ -34,7 +34,7 @@ export function useReportsInsights(reportIds: string[]) {
           .order("confirmed_at", { ascending: false });
         if (error) throw new Error(error.message);
         const newest: Record<string, ShownInsightsRow> = {};
-        for (const row of (data ?? []) as ShownInsightsRow[]) {
+        for (const row of (data ?? []) as unknown as ShownInsightsRow[]) {
           if (!newest[row.report_id] || row.confirmed_at > newest[row.report_id].confirmed_at) newest[row.report_id] = row;
         }
         return newest;
