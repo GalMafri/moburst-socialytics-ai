@@ -83,6 +83,7 @@ function inThisMonth(iso: string | null | undefined, now = new Date()): boolean 
 }
 
 type Filter = "all" | "idea" | "draft" | "waiting" | "approved";
+const FILTER_TRACK = { all: "person.filter.all", idea: "person.filter.idea", draft: "person.filter.draft", waiting: "person.filter.waiting", approved: "person.filter.approved" } as const;
 const FILTERS: Array<[Filter, string]> = [["all", "All"], ["idea", "Ideas"], ["draft", "Drafts"], ["waiting", "Waiting"], ["approved", "Approved"]];
 const matches = (f: Filter, p: TlPiece) => f === "all"
   || (f === "idea" && p.status === "idea")
@@ -224,7 +225,7 @@ export default function ThoughtLeadershipPerson() {
   const readItem = !p || !spend ? null
     : p.status === "reading" ? <DropdownMenuItem disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />Reading posts now</DropdownMenuItem>
     : readAgainOn ? <DropdownMenuItem disabled><RefreshCw className="h-4 w-4 mr-2" aria-hidden />{`Read posts again on ${formatDate(readAgainOn, { year: false })}`}</DropdownMenuItem>
-    : <DropdownMenuItem onSelect={async () => { if (await run("person.read", { person_id: p.id })) { readAsk.ask(); watch(); } }}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>;
+    : <DropdownMenuItem data-track="person.read" onSelect={async () => { if (await run("person.read", { person_id: p.id })) { readAsk.ask(); watch(); } }}><RefreshCw className="h-4 w-4 mr-2" aria-hidden />Read posts again</DropdownMenuItem>;
 
   // Change photo: a LinkedIn photo shown only to signed-in members cannot be read, so the team sets it (no spend).
   const changePhoto = async (f: File | undefined) => {
@@ -234,7 +235,7 @@ export default function ThoughtLeadershipPerson() {
   };
 
   const deleteItem = isAdmin && (
-    <DropdownMenuItem className="text-destructive" onSelect={() => setDeleting(true)}>
+    <DropdownMenuItem data-track="person.delete" className="text-destructive" onSelect={() => setDeleting(true)}>
       <Trash2 className="h-4 w-4 mr-2" aria-hidden />Delete person
     </DropdownMenuItem>
   );
@@ -257,13 +258,13 @@ export default function ThoughtLeadershipPerson() {
           {isPerson && waiting > 0 && <Badge>{`${waiting} waiting for ${first}`}</Badge>}
         </span>
       ) : undefined}
-      back={<Button asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
+      back={<Button data-track="person.back" asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
       actions={p && !p.archived_at ? (
         <>
           {spend && (extending.waiting ? (
             <Button size="sm" disabled><Loader2 className="animate-spin" aria-hidden />Extending the plan</Button>
           ) : (
-            <HeldButton
+            <HeldButton data-track="person.extend"
               size="sm"
               disabled={!!busy || !plan}
               why={extendWhy}
@@ -279,18 +280,18 @@ export default function ThoughtLeadershipPerson() {
             </HeldButton>
           ))}
           <input ref={photoInput} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Photo to upload" onChange={(e) => { void changePhoto(e.target.files?.[0]); e.target.value = ""; }} />
-          <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
+          <MoreMenu track="person.more" label={`More actions for ${name}`} disabled={!!busy}>
             {readItem}
-            <DropdownMenuItem onSelect={() => photoInput.current?.click()}><Camera className="h-4 w-4 mr-2" aria-hidden />Change photo</DropdownMenuItem>
-            {isMoburstStaff && !isCompanyPage(p) && <DropdownMenuItem onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
+            <DropdownMenuItem data-track="person.photo" onSelect={() => photoInput.current?.click()}><Camera className="h-4 w-4 mr-2" aria-hidden />Change photo</DropdownMenuItem>
+            {isMoburstStaff && !isCompanyPage(p) && <DropdownMenuItem data-track="person.link-account" onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
             <LinkedInMenuItems person={p} viewer={viewer} li={linkedin} onDisconnect={() => setDisconnecting(true)} />
-            <DropdownMenuItem onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
+            <DropdownMenuItem data-track="person.archive" onSelect={() => setArchiving(true)}><Archive className="h-4 w-4 mr-2" aria-hidden />Archive</DropdownMenuItem>
             {deleteItem && <DropdownMenuSeparator />}
             {deleteItem}
           </MoreMenu>
         </>
       ) : p && isAdmin ? (
-        <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>{deleteItem}</MoreMenu>
+        <MoreMenu track="person.more-delete" label={`More actions for ${name}`} disabled={!!busy}>{deleteItem}</MoreMenu>
       ) : undefined}
     >
       {person.isLoading || pieces.isLoading ? (
@@ -320,7 +321,7 @@ export default function ThoughtLeadershipPerson() {
                 <p className="t-h4 line-clamp-2 break-words">{pieceHeadline(next.piece)}</p>
                 <p className="t-label">{when(next.piece)}</p>
               </div>
-              <Button size="sm" onClick={() => setOpenId(next.piece.id)}>Open<ArrowRight aria-hidden /></Button>
+              <Button data-track="person.open-next" size="sm" onClick={() => setOpenId(next.piece.id)}>Open<ArrowRight aria-hidden /></Button>
             </section>
           )}
           <section aria-label="Figures">
@@ -335,16 +336,16 @@ export default function ThoughtLeadershipPerson() {
           </section>
           <Tabs defaultValue="plan">
             <TabsList>
-              <TabsTrigger value="plan">Plan</TabsTrigger>
-              <TabsTrigger value="published">Published</TabsTrigger>
-              <TabsTrigger value="voice">Voice and topics</TabsTrigger>
+              <TabsTrigger data-track="person.tab.plan" value="plan">Plan</TabsTrigger>
+              <TabsTrigger data-track="person.tab.published" value="published">Published</TabsTrigger>
+              <TabsTrigger data-track="person.tab.voice" value="voice">Voice and topics</TabsTrigger>
             </TabsList>
             <TabsContent value="plan" className="space-y-section mt-section">
               {planned.length === 0 ? <EmptyState compact title="Nothing planned yet" /> : (
                 <>
                   <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
                     {FILTERS.map(([f, label]) => (
-                      <Button key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} aria-pressed={filter === f} onClick={() => setFilter(f)}
+                      <Button data-track={FILTER_TRACK[f]} key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} aria-pressed={filter === f} onClick={() => setFilter(f)}
                         className={cn("rounded-full", filter === f && "!text-white")}>
                         {label}<span className="t-label tabular-nums">{count(f)}</span>
                       </Button>
@@ -415,6 +416,7 @@ export default function ThoughtLeadershipPerson() {
       <ConfirmDialog
         open={discarding}
         onOpenChange={setDiscarding}
+        track="person.discard-changes"
         title="Discard your changes?"
         description="You typed changes that are not saved. Cancel to keep editing, or discard them and close."
         confirmLabel="Discard changes"
@@ -426,6 +428,7 @@ export default function ThoughtLeadershipPerson() {
         <ConfirmDialog
           open={archiving}
           onOpenChange={setArchiving}
+          track="person.archive-dialog"
           title={`Archive ${p.full_name || "this person"}?`}
           description="Their plan stops and they leave the list. Their pieces are kept, and they can be added again."
           confirmLabel="Archive"
@@ -442,6 +445,7 @@ export default function ThoughtLeadershipPerson() {
         <ConfirmDialog
           open={deleting}
           onOpenChange={setDeleting}
+          track="person.delete-dialog"
           title={`Delete ${p.full_name || p.linkedin_slug}?`}
           description={`This removes ${p.full_name || "this person"} with their posts, drafts and images. It cannot be undone.`}
           onConfirm={async () => {

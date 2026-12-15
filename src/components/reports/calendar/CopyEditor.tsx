@@ -291,7 +291,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
             placeholder={story ? "Edit the message..." : "Edit post copy..."}
           />
           <div className="flex items-center gap-2">
-            <Button
+            <Button data-track="post.copy.save"
               size="sm"
               onClick={handleSaveEdit}
               disabled={isSavingEdit || !editedCopy.trim()}
@@ -300,7 +300,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
               {isSavingEdit ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : null}
               Save
             </Button>
-            <Button
+            <Button data-track="post.copy.cancel"
               variant="ghost"
               size="sm"
               onClick={() => {
@@ -334,6 +334,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
           {learnedLine && <LearnedNote text={learnedLine.text} onUndo={learnedLine.undo ? () => void undoNote() : undefined} undoing={undoing} notUndone={notUndone} />}
           {clientId && noteOpen && (
             <NoteBox
+              track="post.copy.note"
               value={note}
               onChange={setNote}
               onSubmit={() => void handleRegenerate()}
@@ -345,7 +346,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
           )}
           {clientId && !noteOpen && (
             <div className="flex gap-2">
-              <Button
+              <Button data-track="post.copy.edit"
                 variant="outline"
                 size="sm"
                 onClick={() => {
@@ -356,7 +357,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
               >
                 <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
               </Button>
-              <Button
+              <Button data-track="post.copy.regenerate"
                 variant="ghost"
                 size="sm"
                 onClick={() => setNoteOpen(true)}
@@ -370,7 +371,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
           {displayVisual && <PanelPoints title="Visual" text={displayVisual} />}
           {clientId && (
             <div className="flex items-center gap-2 flex-wrap">
-              <Button
+              <Button data-track="post.copy.regenerate-visual"
                 variant="ghost"
                 size="sm"
                 onClick={() => void handleRegenerateVisual()}

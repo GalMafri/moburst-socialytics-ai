@@ -13,8 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { LOGO_SPOT_CHOICES, NOTE_MAX } from "@/lib/postNotes";
+import { trackSub } from "@/lib/trackSub";
 
-export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, placeholder, logoSpot }: {
+export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, placeholder, logoSpot, track }: {
   value: string;
   onChange: (note: string) => void;
   onSubmit: () => void;
@@ -28,6 +29,8 @@ export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, place
    * Client setup's own spot is not changed by it.
    */
   logoSpot?: { value: string; onChange: (spot: string) => void };
+  /** The fixed telemetry name of this box, such as "post.copy.note"; its buttons add their own word. */
+  track?: string;
 }) {
   const id = useId();
   const spotId = useId();
@@ -65,11 +68,11 @@ export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, place
         </div>
       )}
       <div className="flex items-center gap-2 flex-wrap">
-        <Button size="sm" onClick={onSubmit} disabled={busy}>
+        <Button data-track={trackSub(track, "regenerate")} size="sm" onClick={onSubmit} disabled={busy}>
           {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
           {busy ? "Regenerating..." : "Regenerate"}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button data-track={trackSub(track, "cancel")} size="sm" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
         {kept && <span role="status" className="t-secondary">{kept}</span>}
       </div>
     </div>
@@ -84,7 +87,7 @@ export function LearnedNote({ text, onUndo, undoing, notUndone }: { text: string
       {onUndo && (
         <>
           {" "}
-          <button type="button" onClick={onUndo} disabled={undoing} className="underline underline-offset-2 hover:!text-white disabled:opacity-60">
+          <button data-track="post.note.undo" type="button" onClick={onUndo} disabled={undoing} className="underline underline-offset-2 hover:!text-white disabled:opacity-60">
             Undo
           </button>
         </>

@@ -90,34 +90,34 @@ export function PieceImageActions({ piece, person, onQueued }: { piece: TlPiece;
       {ask ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending}>
+            <Button data-track="person.piece.image-menu" size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending}>
               <ImagePlus aria-hidden />{label}<ChevronDown aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-[18rem]">
-            <DropdownMenuItem onSelect={() => void make("photo")} className="items-start gap-3 py-2">
+            <DropdownMenuItem data-track="person.piece.image-photo" onSelect={() => void make("photo")} className="items-start gap-3 py-2">
               <Camera className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
               <span className="min-w-0">
                 <span className="block font-medium">AI photo in {first}'s style</span>
                 <span className="t-label block text-muted-foreground">{photo}</span>
               </span>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void make("card")} className="gap-3 py-2">
+            <DropdownMenuItem data-track="person.piece.image-card" onSelect={() => void make("card")} className="gap-3 py-2">
               <LayoutTemplate className="h-4 w-4 shrink-0" aria-hidden />Designed card
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => file.current?.click()} className="gap-3 py-2">
+            <DropdownMenuItem data-track="person.piece.image-upload" onSelect={() => file.current?.click()} className="gap-3 py-2">
               <Upload className="h-4 w-4 shrink-0" aria-hidden />Use my own photo
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : canMake && (
-        <Button size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending} onClick={() => make()}>
+        <Button data-track="person.piece.image-make" size="sm" variant={hasDesign ? "outline" : "default"} disabled={busy || pending} onClick={() => make()}>
           <ImagePlus aria-hidden />{label}
         </Button>
       )}
       {!ask && (
-        <Button size="sm" variant="outline" disabled={busy || pending} onClick={() => file.current?.click()}>
+        <Button data-track="person.piece.image-upload-button" size="sm" variant="outline" disabled={busy || pending} onClick={() => file.current?.click()}>
           <Upload aria-hidden />Upload image
         </Button>
       )}
@@ -161,12 +161,13 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   };
 
   const discard = (
-    <DropdownMenuItem className="text-destructive" onSelect={() => setAsk("discard")} disabled={!!busy}>
+    <DropdownMenuItem data-track="person.piece.discard" className="text-destructive" onSelect={() => setAsk("discard")} disabled={!!busy}>
       <Trash2 className="h-4 w-4 mr-2" aria-hidden />Discard
     </DropdownMenuItem>
   );
   const discardDialog = (
     <ConfirmDialog
+      track="person.piece.discard-dialog"
       open={ask === "discard"}
       onOpenChange={(o) => { if (!o) setAsk(null); }}
       title="Discard this piece?"
@@ -183,11 +184,11 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
         {spend && (writing.waiting ? (
           <Button size="sm" disabled><Loader2 className="animate-spin" aria-hidden />Writing the draft</Button>
         ) : (
-          <HeldButton size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy} why={person.status === "ready" ? null : `Drafts are written once ${first}'s posts are read.`}>
+          <HeldButton data-track="person.piece.draft" size="sm" onClick={() => void queue("piece.draft")} disabled={!!busy} why={person.status === "ready" ? null : `Drafts are written once ${first}'s posts are read.`}>
             <Sparkles aria-hidden />Write the draft
           </HeldButton>
         ))}
-        <MoreMenu label="More actions for this piece" disabled={!!busy}>{discard}</MoreMenu>
+        <MoreMenu track="person.piece.more-discard" label="More actions for this piece" disabled={!!busy}>{discard}</MoreMenu>
         {discardDialog}
       </div>
     );
@@ -204,20 +205,20 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   return (
     <div className="flex flex-wrap items-center gap-2">
       {approve ? (
-        <Button size="sm" onClick={() => void run("piece.approve", { ...ids, version_id: piece.current_version_id }, { done: "Approved" })} disabled={!!busy || piece.image_source === "pending"} why={!busy && piece.image_source === "pending" ? "The image is still being made. Approve once it is ready." : null}><CheckCircle2 aria-hidden />Approve</Button>
+        <Button data-track="person.piece.approve" size="sm" onClick={() => void run("piece.approve", { ...ids, version_id: piece.current_version_id }, { done: "Approved" })} disabled={!!busy || piece.image_source === "pending"} why={!busy && piece.image_source === "pending" ? "The image is still being made. Approve once it is ready." : null}><CheckCircle2 aria-hidden />Approve</Button>
       ) : send ? (
-        <Button size="sm" onClick={() => void run("piece.send", ids, { done: `Sent to ${first} for approval` })} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
+        <Button data-track="person.piece.send" size="sm" onClick={() => void run("piece.send", ids, { done: `Sent to ${first} for approval` })} disabled={!!busy}><Send aria-hidden />Send to {first}</Button>
       ) : toLinkedIn ? (
         <PostToLinkedIn piece={piece} person={person} li={linkedin} />
       ) : postedLeads ? (
-        <Button size="sm" onClick={() => setAsk("posted")} disabled={!!busy}><Link2 aria-hidden />Mark as posted</Button>
+        <Button data-track="person.piece.mark-posted" size="sm" onClick={() => setAsk("posted")} disabled={!!busy}><Link2 aria-hidden />Mark as posted</Button>
       ) : null}
       {children}
-      <MoreMenu label="More actions for this piece" disabled={!!busy}>
+      <MoreMenu track="person.piece.more" label="More actions for this piece" disabled={!!busy}>
         {spend && (writing.waiting
           ? <DropdownMenuItem disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />Writing new copy</DropdownMenuItem>
-          : <DropdownMenuItem onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>)}
-        {posted && !postedLeads && <DropdownMenuItem onSelect={() => setAsk("posted")}><Link2 className="h-4 w-4 mr-2" aria-hidden />Mark as posted</DropdownMenuItem>}
+          : <DropdownMenuItem data-track="person.piece.new-copy" onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>)}
+        {posted && !postedLeads && <DropdownMenuItem data-track="person.piece.mark-posted-menu" onSelect={() => setAsk("posted")}><Link2 className="h-4 w-4 mr-2" aria-hidden />Mark as posted</DropdownMenuItem>}
         {(spend || (posted && !postedLeads)) && <DropdownMenuSeparator />}
         {discard}
       </MoreMenu>
@@ -232,8 +233,8 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
           </DialogHeader>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={2000} aria-label="What should change" placeholder="For example: shorter, and open with the number" />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
-            <Button disabled={!!busy} onClick={async () => { const a = await queue("piece.new_copy", note.trim() ? { note: note.trim() } : {}); if (a) { setAsk(null); setNote(""); } }}>Write new copy</Button>
+            <Button data-track="person.piece.new-copy-cancel" variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
+            <Button data-track="person.piece.new-copy-confirm" disabled={!!busy} onClick={async () => { const a = await queue("piece.new_copy", note.trim() ? { note: note.trim() } : {}); if (a) { setAsk(null); setNote(""); } }}>Write new copy</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -246,8 +247,8 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
           </DialogHeader>
           <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://www.linkedin.com/feed/update/..." aria-label="The post's link on LinkedIn" />
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
-            <Button disabled={!!busy || !isLinkedInUrl(link)} why={!isLinkedInUrl(link) ? "Paste the post's LinkedIn link first." : null} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() }, { done: "Marked as posted" })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
+            <Button data-track="person.piece.mark-posted-cancel" variant="outline" onClick={() => setAsk(null)} disabled={!!busy}>Cancel</Button>
+            <Button data-track="person.piece.mark-posted-confirm" disabled={!!busy || !isLinkedInUrl(link)} why={!isLinkedInUrl(link) ? "Paste the post's LinkedIn link first." : null} onClick={async () => { if (await run("piece.mark_posted", { ...ids, url: link.trim() }, { done: "Marked as posted" })) { setAsk(null); setLink(""); } }}>Mark as posted</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -52,12 +52,13 @@ export function DesignProgressCard({ request, replacing = false, brand }: { requ
         </div>
         <div className="shrink-0 flex items-center gap-1">
           <span className="t-label tabular-nums">{elapsedLabel(since, now)}</span>
-          <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setConfirming(true)} aria-label={`Stop preparing this ${noun}`}>
+          <Button data-track="post.design.stop-preparing" size="sm" variant="ghost" className="h-8 px-2" onClick={() => setConfirming(true)} aria-label={`Stop preparing this ${noun}`}>
             <X className="h-3.5 w-3.5 mr-1" aria-hidden />Cancel
           </Button>
         </div>
       </div>
       <ConfirmDialog
+        track="post.design.stop-preparing"
         open={confirming}
         onOpenChange={setConfirming}
         title={`Stop preparing this ${noun}?`}
