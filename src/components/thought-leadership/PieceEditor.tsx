@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { JobProgress } from "./JobProgress";
 import { OutsideSource } from "./ProofLibrary";
 import { PieceActions, PieceImageActions, writingKey } from "./PieceActions";
+import { postText, useEditSession } from "./editSession";
 
 export interface EditorProps { piece: TlPiece; person: TlPerson; proof: Pick<TlProof, "id" | "url" | "title" | "outside_domain"> | null; ownPost?: TlOwnPost | null; viewer: TlViewer; onQueued?: () => void; onUnsaved?: (unsaved: boolean) => void }
 
@@ -184,12 +185,12 @@ function LinkedInBar() {
   );
 }
 
-export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQueued }: EditorProps) {
-  const [editing, setEditing] = useState(false);
-  // The version the editor opened on: a Save names it, and the server refuses it once the piece has moved on (QA 8 Dec 2026, A8-02).
-  const [base, setBase] = useState<string | null>(null);
+export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQueued, onUnsaved }: EditorProps) {
   const [hook, setHook] = useState(piece.hook ?? "");
   const [body, setBody] = useState(piece.body ?? "");
+  // The version the editor opened on: a Save names it, and the server refuses it once the piece has moved on (QA 8 Dec 2026, A8-02).
+  // It follows the piece when only the image changed, and says so when someone else changed the words (QA 15 Dec 2026, TL1).
+  const { editing, base, changedByOthers, begin, end } = useEditSession(piece, postText, JSON.stringify([hook, body]), onUnsaved);
   const { run, busy } = useTlAction();
   const writing = useAsked(writingKey(piece));
   const name = person.full_name || person.linkedin_slug;
@@ -199,9 +200,9 @@ export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQu
   const hasImage = !!piece.image_path || piece.image_source === "pending";
 
   const save = async () => {
-    if (await run("piece.edit", { piece_id: piece.id, version_id: base, hook, body }, { done: "Saved" })) setEditing(false);
+    if (await run("piece.edit", { piece_id: piece.id, version_id: base, hook, body }, { done: "Saved" })) end();
   };
-  const startEdit = () => { setHook(piece.hook ?? ""); setBody(piece.body ?? ""); setBase(piece.current_version_id ?? null); setEditing(true); };
+  const startEdit = () => { setHook(piece.hook ?? ""); setBody(piece.body ?? ""); begin(); };
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-[960px] flex-col gap-section" data-testid="piece-workspace">
@@ -211,7 +212,7 @@ export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQu
         {editing ? (
           <>
             <Button size="sm" onClick={() => void save()} disabled={!!busy}>{busy ? <Loader2 className="animate-spin" aria-hidden /> : null}Save</Button>
-            <Button size="sm" variant="outline" onClick={() => setEditing(false)} disabled={!!busy}>Cancel</Button>
+            <Button size="sm" variant="outline" onClick={end} disabled={!!busy}>Cancel</Button>
           </>
         ) : (
           <PieceActions piece={piece} person={person} viewer={viewer} onQueued={onQueued} writing={writing}>
@@ -238,6 +239,7 @@ export function PieceEditor({ piece, person, proof, ownPost = null, viewer, onQu
             <div className="space-y-3 px-4 py-3">
               {editing ? (
                 <div className="space-y-2">
+                  {changedByOthers && <p role="status" className="t-secondary">Someone changed this piece while you were editing, so Save will be refused. Copy what you wrote, press Cancel, then Edit to start from their version.</p>}
                   <Label htmlFor={`hook-${piece.id}`}>Opening line</Label>
                   <Textarea id={`hook-${piece.id}`} value={hook} onChange={(e) => setHook(e.target.value)} rows={2} maxLength={1000} autoGrow />
                   <Label htmlFor={`body-${piece.id}`}>Body</Label>

@@ -29,6 +29,7 @@ import {
 import { JobProgress } from "./JobProgress";
 import { PieceActions, PieceImageActions, writingKey } from "./PieceActions";
 import { PieceContext, PieceImage, SummaryRow, type EditorProps } from "./PieceEditor";
+import { articleText, useEditSession } from "./editSession";
 
 /** The longest opening the server keeps: a drafted one runs up to this (actions/pieces.ts ARTICLE_OPENING_MAX). QA 2 Dec 2026, T1-01. */
 const ARTICLE_OPENING_MAX = 3000;
@@ -78,13 +79,13 @@ function Body({ text }: { text: string }) {
   );
 }
 
-export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, onQueued }: EditorProps) {
-  const [editing, setEditing] = useState(false);
-  // The version the editor opened on: a Save names it, and the server refuses it once the piece has moved on (QA 8 Dec 2026, A8-02).
-  const [base, setBase] = useState<string | null>(null);
+export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, onQueued, onUnsaved }: EditorProps) {
   const [title, setTitle] = useState(piece.title ?? "");
   const [hook, setHook] = useState(piece.hook ?? "");
   const [sections, setSections] = useState<Section[]>(sectionsOf(piece));
+  // The version the editor opened on: a Save names it, and the server refuses it once the piece has moved on (QA 8 Dec 2026, A8-02).
+  // It follows the piece when only the cover changed, and says so when someone else changed the words (QA 15 Dec 2026, TL1).
+  const { editing, base, changedByOthers, begin, end } = useEditSession(piece, articleText, JSON.stringify([title, hook, sections.map((s) => [s.heading, s.body])]), onUnsaved);
   const [live, setLive] = useState("");
   const { run, busy } = useTlAction();
   const cover = tlImageUrl(piece.image_path);
@@ -92,7 +93,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
   const writing = useAsked(writingKey(piece));
 
   const save = async () => {
-    if (await run("piece.edit", { piece_id: piece.id, version_id: base, title, hook, sections }, { done: "Saved" })) setEditing(false);
+    if (await run("piece.edit", { piece_id: piece.id, version_id: base, title, hook, sections }, { done: "Saved" })) end();
   };
   const copy = async () => {
     try {
@@ -120,11 +121,11 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
         {editing ? (
           <>
             <Button size="sm" onClick={() => void save()} disabled={!!busy}>Save</Button>
-            <Button size="sm" variant="outline" onClick={() => setEditing(false)} disabled={!!busy}>Cancel</Button>
+            <Button size="sm" variant="outline" onClick={end} disabled={!!busy}>Cancel</Button>
           </>
         ) : (
           <PieceActions piece={piece} person={person} viewer={viewer} markPosted={false} onQueued={onQueued} writing={writing}>
-            {!idea && piece.status !== "drafting" && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setHook(piece.hook ?? ""); setSections(sectionsOf(piece)); setBase(piece.current_version_id ?? null); setEditing(true); }}><Pencil aria-hidden />Edit</Button>}
+            {!idea && piece.status !== "drafting" && <Button size="sm" variant="outline" onClick={() => { setTitle(piece.title ?? ""); setHook(piece.hook ?? ""); setSections(sectionsOf(piece)); begin(); }}><Pencil aria-hidden />Edit</Button>}
           </PieceActions>
         )}
         {/* The ways to post it: not for an idea, a draft being written or an article put aside (owner, 2 Dec 2026). */}
@@ -155,6 +156,7 @@ export function ArticleEditor({ piece, person, proof, ownPost = null, viewer, on
             <div className="space-y-5 px-4 py-6 sm:px-8">
               {editing ? (
                 <div className="space-y-3">
+                  {changedByOthers && <p role="status" className="t-secondary">Someone changed this piece while you were editing, so Save will be refused. Copy what you wrote, press Cancel, then Edit to start from their version.</p>}
                   <Label htmlFor={`title-${piece.id}`}>Title</Label>
                   <Input id={`title-${piece.id}`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} />
                   <Label htmlFor={`hook-${piece.id}`}>Opening</Label>
