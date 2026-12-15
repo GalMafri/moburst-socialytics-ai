@@ -42,7 +42,7 @@ TL2: `ThoughtLeadershipPerson.tsx` closes the workspace on any `onOpenChange(fal
 - Test: `src/test/thoughtLeadership/pieceEditor.test.tsx`, `src/test/thoughtLeadership/articleEditor.test.tsx`
 
 **Interfaces:**
-- Produces: `useEditSession(piece: TlPiece, textOf: (p: TlPiece) => string, current: string, onUnsaved?: (unsaved: boolean) => void): { editing: boolean; base: string | null; moved: boolean; begin: () => void; end: () => void }`
+- Produces: `useEditSession(piece: TlPiece, textOf: (p: TlPiece) => string, current: string, onUnsaved?: (unsaved: boolean) => void): { editing: boolean; base: string | null; changedByOthers: boolean; begin: () => void; end: () => void }`
 - Produces: `postText(p)`, `articleText(p)` helpers and `EditorProps.onUnsaved?: (unsaved: boolean) => void`.
 
 - [ ] Write the failing tests (see test files): image-only change keeps Save working, a changed text shows a status line, `onUnsaved` reports typing and clears on Cancel.

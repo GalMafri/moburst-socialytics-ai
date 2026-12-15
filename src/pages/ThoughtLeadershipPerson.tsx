@@ -146,6 +146,9 @@ export default function ThoughtLeadershipPerson() {
   // Words typed in an open piece and not saved (QA 15 Dec 2026, TL2): closing the workspace asks first.
   const [unsaved, setUnsaved] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  // The workspace closed another way (the browser's Back): no question is left hanging.
+  const workspaceOpen = !!params.get("piece");
+  useEffect(() => { if (!workspaceOpen) setDiscarding(false); }, [workspaceOpen]);
   const { run, busy } = useTlAction();
   const extending = useAsked(String((pieces.data ?? []).length));
   const postCount = useTlPostCount(personId);

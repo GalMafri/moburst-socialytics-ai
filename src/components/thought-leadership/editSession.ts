@@ -30,11 +30,12 @@ export function useEditSession(piece: TlPiece, textOf: (p: TlPiece) => string, c
   const version = piece.current_version_id ?? null;
   const pieceText = textOf(piece);
   const moved = editing && version !== base;
-
-  // The piece moved on with the words the editor opened on: follow it.
+  // The piece moved on with the words the editor opened on: follow it. Worked out in the render, so a Save pressed in the
+  // same render the piece changed already names the new version; the effect keeps the state in step.
+  const follows = moved && pieceText === opened;
   useEffect(() => {
-    if (moved && pieceText === opened) setBase(version);
-  }, [moved, pieceText, opened, version]);
+    if (follows) setBase(version);
+  }, [follows, version]);
 
   const unsaved = editing && current !== opened;
   const tell = useRef(onUnsaved);
@@ -44,7 +45,7 @@ export function useEditSession(piece: TlPiece, textOf: (p: TlPiece) => string, c
 
   return {
     editing,
-    base,
+    base: follows ? version : base,
     /** Someone else's words are now the piece's: Save will be refused. */
     changedByOthers: moved && pieceText !== opened,
     begin: () => { setOpened(textOf(piece)); setBase(version); setEditing(true); },
