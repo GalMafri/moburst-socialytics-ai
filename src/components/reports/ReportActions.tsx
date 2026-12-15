@@ -74,6 +74,28 @@ export function ReportActions({ report, kind = "monthly", onDeleted }: ReportAct
   const [dateStart, setDateStart] = useState(report.date_range_start || "");
   const [dateEnd, setDateEnd] = useState(report.date_range_end || "");
   const [gammaUrl, setGammaUrl] = useState(report.gamma_url || "");
+  // The report as it was when the dialog opened: the fields start from it, and a save sends only what the person
+  // changed from it, so a field they never touched (a presentation link that arrived while the page was open) is
+  // never written away (QA 15 Dec 2026, R3).
+  const [opened, setOpened] = useState({ start: "", end: "", link: "" });
+  const openEdit = () => {
+    const now = { start: report.date_range_start || "", end: report.date_range_end || "", link: report.gamma_url || "" };
+    setOpened(now);
+    setDateStart(now.start);
+    setDateEnd(now.end);
+    setGammaUrl(now.link);
+    setNotSaved(false);
+    setEditOpen(true);
+  };
+  const startChanged = dateStart !== opened.start;
+  const endChanged = dateEnd !== opened.end;
+  const linkChanged = gammaUrl !== opened.link;
+  const anyChange = startChanged || endChanged || linkChanged;
+  // A period the person touched needs both dates, in order; a report that never had dates can still have its link edited.
+  const periodProblem = !(startChanged || endChanged) ? null
+    : !dateStart || !dateEnd ? "Give both dates."
+    : dateStart > dateEnd ? "The start date is after the end date."
+    : null;
 
   // Writing the same fields again is harmless, so an edit that does not get through is sent again quietly.
   const handleEdit = async () => {
@@ -82,9 +104,9 @@ export function ReportActions({ report, kind = "monthly", onDeleted }: ReportAct
     const { error } = await sendQuietly(() => supabase
       .from("reports")
       .update({
-        date_range_start: dateStart || null,
-        date_range_end: dateEnd || null,
-        gamma_url: gammaUrl || null,
+        ...(startChanged ? { date_range_start: dateStart || null } : {}),
+        ...(endChanged ? { date_range_end: dateEnd || null } : {}),
+        ...(linkChanged ? { gamma_url: gammaUrl || null } : {}),
       })
       .eq("id", report.id), { again: writeResendable });
     setSaving(false);
@@ -147,7 +169,7 @@ export function ReportActions({ report, kind = "monthly", onDeleted }: ReportAct
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
           {kind === "monthly" && (
-            <DropdownMenuItem onClick={() => setEditOpen(true)}>
+            <DropdownMenuItem onClick={openEdit}>
               <Pencil className="h-4 w-4 mr-2" /> Edit
             </DropdownMenuItem>
           )}
@@ -180,7 +202,7 @@ export function ReportActions({ report, kind = "monthly", onDeleted }: ReportAct
           {notSaved && <p role="status" className="t-secondary">Not saved yet. Your changes are kept here.</p>}
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditOpen(false)}>Cancel</Button>
-            <Button onClick={handleEdit} disabled={saving}>
+            <Button onClick={handleEdit} disabled={saving || !anyChange || !!periodProblem} why={periodProblem ?? (!anyChange ? "Nothing has changed yet." : null)}>
               {saving ? "Saving" : "Save"}
             </Button>
           </DialogFooter>
