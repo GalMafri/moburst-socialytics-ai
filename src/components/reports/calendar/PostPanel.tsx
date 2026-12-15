@@ -771,12 +771,13 @@ function MediaTileCard({
           #{index + 1}
         </span>
         <div className="flex flex-wrap items-center justify-end gap-1">
-          {canUse && (tile.isSelected ? (
+          {/* The label shows on any tile in use; only a design option can be put in use. */}
+          {!!tile.iterationId && !!onUse && tile.isSelected ? (
             <span className="inline-flex items-center gap-1 px-2 text-sm text-primary">
               <Check className="h-3 w-3" aria-hidden />
               In use for this post
             </span>
-          ) : (
+          ) : canUse && (
             <Button
               variant="ghost"
               size="sm"
@@ -787,7 +788,7 @@ function MediaTileCard({
               {using ? <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> : <Check className="h-3 w-3" aria-hidden />}
               Use
             </Button>
-          ))}
+          )}
           {canReview && (
             <>
               <Button variant="ghost" size="sm" aria-label="Not right: tell us why" onClick={() => setRejecting(true)} disabled={busy}>
