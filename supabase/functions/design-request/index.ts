@@ -75,7 +75,6 @@ import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { brandBookRules, brandGuideLines } from "./design/brandGuide.ts";
 import { strategyDocLook } from "./strategyDocLook.ts";
 import { designStrategyBlock } from "../_shared/strategy/prompt.ts";
-import { makeCards } from "../_shared/satellite/cards/make.ts";
 import { CARD_REQUEST, designedAsCards, isAdminUser, makeRequestCards, SATELLITE_ADMIN_ONLY } from "./satelliteCards.ts";
 
 const corsHeaders = {
@@ -591,7 +590,8 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
 
   if (cards) {
     // The cards are written and drawn in a minute or so; the caller already has the request, shown as being prepared.
-    const made = makeRequestCards({ db: admin, make: (post, opts) => makeCards(admin, post, opts), now: () => new Date() }, created);
+    // The card maker (and its renderer) is loaded only here, as canva/jobs.ts loads the imaging module.
+    const made = makeRequestCards({ db: admin, make: async (post, opts) => (await import("../_shared/satellite/cards/make.ts")).makeCards(admin, post, opts), now: () => new Date() }, created);
     // deno-lint-ignore no-explicit-any
     const edge = (globalThis as any).EdgeRuntime;
     if (edge?.waitUntil) edge.waitUntil(made); else await made;

@@ -29,7 +29,7 @@ export function designedAsCards(client: { satellite_site_id?: number | null } | 
 }
 
 /** What a person who is not an admin is told when they ask for a Satellite site's design in Socialytics. */
-export const SATELLITE_ADMIN_ONLY = "Only an admin designs a Satellite site's posts here. The Satellites team designs them in Satellites.";
+export const SATELLITE_ADMIN_ONLY = "Only an admin designs a Satellite site's posts here. Its own team designs them in Satellites.";
 
 /** Whether this person has the admin role (user_roles, read with the service role). */
 export async function isAdminUser(db: Db, userId: string | null | undefined): Promise<boolean> {
