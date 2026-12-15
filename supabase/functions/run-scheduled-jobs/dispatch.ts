@@ -113,6 +113,7 @@ import { RETRY_MINUTES } from "./worker.ts";
 export const PROFILES_NOT_READ = "Waiting for this set's first profile reads.";
 export const PROFILES_NEVER_READ = "This client's profiles are never read (a demo or test client), so its set has nothing to report from.";
 import { STRATEGY_ONLY_JOB_REASON } from "../_shared/sprout/strategyOnly.ts";
+import { isNoActivity } from "../_shared/pipelines/social/noActivity.ts";
 import { profilesNeverRead } from "../_shared/strategy/competitorSet.ts";
 import type { Engine, PipelineDefinition } from "../_shared/pipelines/types.ts";
 import type { ReportPipelineStart } from "./pipelines/shadow.ts";
@@ -142,7 +143,9 @@ export type RunEnd =
   | "app_stopped" | "app_gone" | "app_stopped_answering" | "app_ended_without_report" | "app_not_queued"
   | "no_pipeline" | "engine_unreadable" | "report_removed" | "interrupted" | "n8n" | "held" | "still_running" | "error"
   /** The run stopped on a fact about the selection: its competitors are not tracked yet. The occurrence waits; it is not made again. */
-  | "needs_tracking";
+  | "needs_tracking"
+  /** The scheduled run stopped because its month had no post and no stored trend (pipelines/social/noActivity.ts). The occurrence closes; nothing is made. */
+  | "no_activity";
 
 /** Each code in the plain words the Slack alert uses; never raw error text. */
 export const PLAIN_REASONS: Readonly<Record<RunEnd, string>> = {
@@ -160,7 +163,16 @@ export const PLAIN_REASONS: Readonly<Record<RunEnd, string>> = {
   still_running: "it is still running",
   error: "the run ended without a recorded reason",
   needs_tracking: "tracking for the confirmed competitors has not started",
+  no_activity: "nothing was posted and no trends were stored in the period",
 };
+
+/**
+ * Why a demo copy's scheduled social occurrence ends without a report. The
+ * demo makes its own social report, a manual run; a demo copy's monthly
+ * schedule makes none (Natural Intelligence and Aranelli, 7 Dec 2026: empty
+ * reports, each with a deck).
+ */
+export const DEMO_COPY_JOB_REASON = "A demo copy gets no scheduled social report; the demo makes its own.";
 
 /** The plain words for a code; a run with none on record (kept before codes existed) reads as an error. */
 export function plainReason(end: RunEnd | undefined): string {
@@ -610,6 +622,21 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     if (memory.engine === "app" && d.pipelineRun) {
       // Made in the app: the run's own heartbeat, not the report's age, says whether it is stuck.
       const app = await d.pipelineRun(reportId);
+      // A scheduled month with nothing in it: the run stopped on purpose, so no report is made, now or later. The
+      // occurrence closes with the reason on the schedule; no retry and no alert (pipelines/social/noActivity.ts).
+      if (app?.status === "stopped" && isNoActivity(app.outcome)) {
+        const open = runs.find((r) => r.report_id === reportId && !r.ended_at);
+        if (open) Object.assign(open, { ended_at: now.toISOString(), outcome: "stopped" as const, end: "no_activity" as const });
+        const range = period();
+        const why = `No report for ${range.start} to ${range.end}: no posts and no industry trends in the period.`;
+        if (d.dryRun) return { status: "skipped", reason: `dry run: ${why}`, result: keep() };
+        await noRedoComes(runs, d);
+        await d.store.dropReport(table, reportId);
+        if (schedule) await d.store.advance(schedule, moved ? schedule.next_run_at : followingRun(schedule, occurrence, now), why);
+        const kept = keep();
+        await d.saveJob({ phase: null, report_id: null, result: kept });
+        return { status: "skipped", reason: why, result: kept };
+      }
       const seen = Date.parse(app?.heartbeat_at ?? "");
       const alive = app?.status === "running" && Number.isFinite(seen) && now.getTime() - seen < STUCK_AFTER_MINUTES * MINUTE;
       if (run && inProgress(run.status) && alive) return stillRunning();
@@ -639,6 +666,15 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
   if (manual && !job.report_id && now.getTime() >= Date.parse(deadline)) {
     await noRedoComes(runs, d);
     return { status: "skipped", reason: `The manual run was asked for ${MANUAL_RUN_DAYS} days ago and could not start.` };
+  }
+
+  // A demo copy's schedule makes no social report: the demo makes its own, a manual run, which goes on below. Its
+  // mark does not come and go the way Sprout accounts can, so the occurrence closes at once, quietly and unalerted.
+  if (!job.report_id && !competitive && !manual && client.demo_job_id) {
+    if (d.dryRun) return { status: "skipped", reason: `dry run: ${DEMO_COPY_JOB_REASON}` };
+    await noRedoComes(runs, d);
+    if (schedule) await d.store.close(schedule, moved ? schedule.next_run_at : deadline);
+    return { status: "skipped", reason: DEMO_COPY_JOB_REASON };
   }
 
   // A strategy-only client gets no monthly social report (its competitive report runs). Nothing was made for this run, so
