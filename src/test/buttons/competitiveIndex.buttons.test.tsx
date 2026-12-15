@@ -26,7 +26,7 @@ import CompetitiveIndex from "@/pages/CompetitiveIndex";
 
 beforeEach(() => {
   who.b = backend(); who.toasts = []; who.auth = staffAuth;
-  who.b.tables.clients = [{ id: "c1", name: "Acme", logo_url: null, archived_at: null }, { id: "c2", name: "Beta", logo_url: null, archived_at: null }];
+  who.b.tables.clients = [{ id: "c1", name: "Acme", logo_url: null, archived_at: null, tl_only: false, satellite_site_id: null }, { id: "c2", name: "Beta", logo_url: null, archived_at: null, tl_only: false, satellite_site_id: null }];
   who.b.tables.competitor_sets = [
     { id: "s1", client_id: "c1", status: "confirmed", created_at: "2026-09-01T00:00:00Z", confirmed_at: "2026-09-01T00:00:00Z", rivaliq_landscape_id: "612909", tracked_since: "2026-09-02T00:00:00Z" },
     { id: "s2", client_id: "c2", status: "confirmed", created_at: "2026-09-01T00:00:00Z", confirmed_at: "2026-09-01T00:00:00Z", rivaliq_landscape_id: null, tracked_since: null },
