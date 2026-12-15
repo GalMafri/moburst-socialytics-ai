@@ -237,6 +237,13 @@ export default function CompetitiveRun() {
           </ol>
         </Section>
 
+        {/* Until one profile is read the section is not offered; the page says why (QA 15 Dec 2026, C-R1). */}
+        {publicSet && !canRun && run.view.state === "idle" && (
+          <p className="t-secondary" role="status">
+            The analysis runs once one of these profiles has been read.{profiles.detail ? ` ${profiles.detail}` : ""}
+          </p>
+        )}
+
         {/* A set Socialytics reads itself runs once a profile is read: no period to pick before then. */}
         {(!publicSet || canRun || run.view.state !== "idle") && (
         <Section

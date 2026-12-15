@@ -451,7 +451,9 @@ export default function ReportView() {
   const insightsBasis = shown.insights.map((i) => i.basedOn);
   const summary: string | null = shown.summary?.text ?? null;
   const summaryBasis = shown.summary?.basedOn;
-  const pillarLists = aiAnalysis?.sprout_performance_analysis?.pillar_alignment;
+  const storedPillarLists = aiAnalysis?.sprout_performance_analysis?.pillar_alignment;
+  // Two empty lists are no pillar analysis: the section would read "0 pillars well represented, 0 need attention" over an empty card (QA 15 Dec 2026, R2).
+  const pillarLists = storedPillarLists && ((storedPillarLists.well_represented || []).length + (storedPillarLists.underrepresented || []).length) > 0 ? storedPillarLists : undefined;
   // QA 22 Nov 2026 (P21-01): the recommendations come from the insights row
   // when it has them (shownSocial), and the analysis need not hold pillar
   // lists; the section is there whenever it has something to list, so "See
@@ -468,6 +470,8 @@ export default function ReportView() {
     ["posts", topPosts.length > 0],
     ["pillars", !!pillars],
   ];
+  // A completed report can hold nothing for the Overview (a month with no posts); the tab says so instead of showing nothing (R1).
+  const overviewEmpty = overviewShown.every(([, shownHere]) => !shownHere);
   const sectionNo = (sectionId: keyof typeof OVERVIEW_TITLES) => overviewShown.filter(([, shownHere]) => shownHere).findIndex(([k]) => k === sectionId) + 1;
   const pillarsLine = pillarLists
     ? `${(pillarLists.well_represented || []).length} pillars well represented, ${(pillarLists.underrepresented || []).length} need attention, ${pillarRecs.length} recommendations.`
@@ -547,7 +551,7 @@ export default function ReportView() {
               </Button>
             )}
             <ExportPdfButton contentRef={reportContentRef} filename={`${clientName}-report-${new Date(report.created_at).toISOString().slice(0, 10)}`} />
-            <ReportActions report={report} />
+            <ReportActions report={report} onDeleted={() => navigate(`/clients/${id}/reports`)} />
           </div>
           }
         />
@@ -568,6 +572,8 @@ export default function ReportView() {
           <TabsContent value="overview" className="space-y-section">
             {/* Reading order follows the report convention: numbers, the story, the field,
                 then detail, and the recommendations to close. The nav jumps to any of them. */}
+
+            {overviewEmpty && <EmptyState compact icon={FileText} title="This report has no figures, posts or insights to show yet." />}
 
             {monthComparison?.changes && (
               <Section id="glance" index={sectionNo("glance")} title={OVERVIEW_TITLES.glance} description={glanceLine}>
@@ -746,8 +752,8 @@ export default function ReportView() {
                     {counts.postsAnalyzed != null && <li className="flex items-center gap-2"><span>Posts analyzed</span><span className="font-semibold tabular-nums">{counts.postsAnalyzed}</span></li>}
                     {/* The trend counts and the recommendations wait for the themes (reportTrends' held). */}
                     {trends.source === "industry" && !trends.held && counts.industryTrends > 0 && <li className="flex items-center gap-2"><span>Industry trends</span><span className="font-semibold tabular-nums">{counts.industryTrends}</span></li>}
-                    {trends.source === "own" && counts.tiktokTrends > 0 && <li className="flex items-center gap-2"><span>TikTok trends</span><span className="font-semibold tabular-nums">{counts.tiktokTrends}</span></li>}
-                    {trends.source === "own" && counts.instagramTrends > 0 && <li className="flex items-center gap-2"><span>Instagram trends</span><span className="font-semibold tabular-nums">{counts.instagramTrends}</span></li>}
+                    {trends.source === "own" && counts.tiktokTrends > 0 && !!tiktokTrends?.posts?.length && <li className="flex items-center gap-2"><span>TikTok trends</span><span className="font-semibold tabular-nums">{counts.tiktokTrends}</span></li>}
+                    {trends.source === "own" && counts.instagramTrends > 0 && !!instagramTrends?.posts?.length && <li className="flex items-center gap-2"><span>Instagram trends</span><span className="font-semibold tabular-nums">{counts.instagramTrends}</span></li>}
                     {!trends.held && <li className="flex items-center gap-2"><span>Recommendations</span><span className="font-semibold tabular-nums">{counts.recommendations}</span></li>}
                     {counts.calendarPosts > 0 && <li className="flex items-center gap-2"><span>Calendar posts</span><span className="font-semibold tabular-nums">{counts.calendarPosts}</span></li>}
                     {latestCompetitive && <li className="t-secondary">Latest competitive analysis included</li>}
