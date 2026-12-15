@@ -42,6 +42,7 @@ describe("CompetitiveReportView: every button shows it worked", () => {
     const mount = mountPage(who as Who, <CompetitiveReportView />, "/clients/:id/competitive/reports/:reportId", "/clients/c1/competitive/reports/cr1");
     const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
+    console.log("PRESSES", "competitiveReportView", mode, report.length, report.map((p) => p.label).join(" | "));
     expect(report.length).toBeGreaterThan(0);
     // The "Compared with" company names jump to that company's card: the page scrolls, which the harness cannot see.
     expect(silent(report, /^(TopDog Law|Morgan & Morgan P\.A\.|Reyes Law)$/).map((p) => p.path.join(" > "))).toEqual([]);

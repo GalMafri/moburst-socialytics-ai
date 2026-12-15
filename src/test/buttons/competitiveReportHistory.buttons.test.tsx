@@ -41,6 +41,7 @@ describe("CompetitiveReportHistory: every button shows it worked", () => {
     const mount = mountPage(who as Who, <CompetitiveReportHistory />, "/clients/:id/competitive/reports", "/clients/c1/competitive/reports");
     const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
+    console.log("PRESSES", "competitiveReportHistory", mode, report.length, report.map((p) => p.label).join(" | "));
     expect(report.length).toBeGreaterThan(0);
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);

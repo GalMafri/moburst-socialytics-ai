@@ -62,6 +62,7 @@ describe("Analytics: every button shows it worked", () => {
     const mount = mountPage(who as Who, <Analytics />, "/clients/:id/analytics", "/clients/c1/analytics");
     const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
+    console.log("PRESSES", "analytics", mode, report.length, report.map((p) => p.label).join(" | "));
     expect(report.length).toBeGreaterThan(0);
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
