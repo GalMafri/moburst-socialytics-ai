@@ -8,7 +8,7 @@ import CompetitiveRun from '@/pages/CompetitiveRun';
 // QA 15 Dec 2026, C-R1: a publicly read set with no profile read yet showed nothing where the Period and Run section would be.
 
 type Request = { job_id: string; status: string; requested_at: string; range_start: string; range_end: string; report_id: string | null; open: boolean; runs: number; next_at: string };
-const f=vi.hoisted(()=>({running:false,started:'',request:null as null | Request,invokes:vi.fn(),profiles:"ready",noRead:false,setsError:false,zone:'UTC',past:[] as Array<Record<string,unknown>>}));
+const f=vi.hoisted(()=>({running:false,started:'',request:null as null | Request,invokes:vi.fn(),profiles:"ready",noRead:false,readsError:false,setsError:false,zone:'UTC',past:[] as Array<Record<string,unknown>>}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({canRunAnalysis:true})}));
 vi.mock('@/hooks/useRealtimeReport',()=>({useRealtimeReports:()=>{}}));
 vi.mock('@/lib/telemetry',()=>({track:vi.fn()}));
@@ -28,7 +28,7 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{
    :table==='competitors'?['One','Two','Three'].map((name,i)=>({id:String(i),name,selected_rank:i+1,competitor_handles:f.profiles==='missing'&&i===0?[]:[{is_active:true,source:f.profiles==='weak'&&i===0?'auto':'rivaliq',detection_confidence:0.4}]}))
    :table==='reports'&&!one?f.past
    :one?(filters.status==='running'?(f.running?report:null):null):[];
-  return Promise.resolve({data,error:(f.setsError&&table==='competitor_sets')?new Error('offline'):null}).then(resolve);
+  return Promise.resolve({data,error:((f.setsError&&table==='competitor_sets')||(f.readsError&&table==='social_profiles'))?new Error('offline'):null}).then(resolve);
  }};return q;
 }}}));
 const clients:QueryClient[]=[];
@@ -38,7 +38,7 @@ function mount() {
   return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/client']}><Routes><Route path='/:id' element={<CompetitiveRun />} /></Routes></MemoryRouter></QueryClientProvider>);
 }
 async function tick(ms = 20) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
-beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-09-17T12:00:00Z')); f.started = new Date().toISOString(); f.running = false; f.request = null; f.profiles = 'ready'; f.noRead = false; f.setsError = false; f.zone = 'UTC'; f.past = []; f.invokes.mockReset(); });
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-09-17T12:00:00Z')); f.started = new Date().toISOString(); f.running = false; f.request = null; f.profiles = 'ready'; f.noRead = false; f.readsError = false; f.setsError = false; f.zone = 'UTC'; f.past = []; f.invokes.mockReset(); });
 afterEach(() => { cleanup(); clients.splice(0).forEach((c) => c.clear()); vi.useRealTimers(); });
 
 describe('the Run page of a publicly read set', () => {
@@ -52,5 +52,10 @@ describe('the Run page of a publicly read set', () => {
     mount(); await tick(); await tick();
     expect(screen.queryByText(/once one of these profiles has been read/)).toBeNull();
     expect(screen.getByRole('button', { name: /Run competitive analysis/ })).toBeInTheDocument();
+  });
+  it('says nothing about profiles not being read when the read of them failed', async () => {
+    f.noRead = true; f.readsError = true;
+    mount(); await tick(); await tick();
+    expect(screen.queryByText(/once one of these profiles has been read/)).toBeNull();
   });
 });

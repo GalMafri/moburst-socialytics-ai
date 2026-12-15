@@ -238,9 +238,9 @@ export default function CompetitiveRun() {
         </Section>
 
         {/* Until one profile is read the section is not offered; the page says why (QA 15 Dec 2026, C-R1). */}
-        {publicSet && !canRun && run.view.state === "idle" && (
+        {publicSet && readProfiles.isSuccess && !canRun && run.view.state === "idle" && (
           <p className="t-secondary" role="status">
-            The analysis runs once one of these profiles has been read.{profiles.detail ? ` ${profiles.detail}` : ""}
+            The analysis runs once one of these profiles has been read.
           </p>
         )}
 

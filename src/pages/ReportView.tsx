@@ -744,7 +744,7 @@ export default function ReportView() {
               </div>
             )}
 
-            {rd?.data_counts && (
+            {rd?.data_counts && !overviewEmpty && (
               <Card>
                 <CardContent className="flex items-center gap-x-8 gap-y-3 flex-wrap">
                   <p className="t-subhead">In this report</p>

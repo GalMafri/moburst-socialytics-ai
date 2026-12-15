@@ -136,6 +136,12 @@ describe("R1: a completed report with nothing for the Overview", () => {
     mount(); await settle();
     expect(screen.getByText("This report has no figures, posts or insights to show yet.")).toBeInTheDocument();
   });
+  it("hides the In this report card beside it, which would list zeros", async () => {
+    f.report = reportRow({ sprout_performance: {}, ai_analysis: {}, data_counts: { total_recommendations: 0 } });
+    mount(); await settle();
+    expect(screen.getByText("This report has no figures, posts or insights to show yet.")).toBeInTheDocument();
+    expect(screen.queryByText("In this report")).toBeNull();
+  });
   it("says nothing of the kind for a report that has sections", async () => {
     mount(); await settle();
     expect(screen.queryByText("This report has no figures, posts or insights to show yet.")).toBeNull();
