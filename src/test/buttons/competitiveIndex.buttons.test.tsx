@@ -45,6 +45,7 @@ describe("CompetitiveIndex: every button shows it worked", () => {
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
     expect(report.length).toBeGreaterThanOrEqual(6);
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Latest report", "Run competitive analysis"]));
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);

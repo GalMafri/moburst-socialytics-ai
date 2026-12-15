@@ -33,7 +33,8 @@ beforeEach(() => {
     { id: "cr0", client_id: "c1", status: "complete", created_at: "2026-09-07T09:00:00Z", date_range_start: "2026-08-01", date_range_end: "2026-08-31", duration_minutes: 12, gamma_url: null, report_data: BADER_REPORT },
   ];
   who.b.tables.report_insights = [];
-  who.b.tables.insight_feedback = [];
+  who.b.tables.competitive_insight_feedback = [];
+  who.b.tables.competitive_learnings = [{ id: "l1", client_id: "c1", kind: "avoid", text: "Giveaways", created_at: "2026-10-01T00:00:00Z" }];
 });
 
 describe("CompetitiveReportView: every button shows it worked", () => {
@@ -44,6 +45,7 @@ describe("CompetitiveReportView: every button shows it worked", () => {
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
     expect(report.length).toBeGreaterThanOrEqual(30);
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Implement", "Delete"]));
     // The "Compared with" company names jump to that company's card: the page scrolls, which the harness cannot see.
     expect(silent(report, /^(TopDog Law|Morgan & Morgan P\.A\.|Reyes Law)$/).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);

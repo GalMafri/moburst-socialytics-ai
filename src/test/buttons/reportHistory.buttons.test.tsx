@@ -39,10 +39,11 @@ describe("ReportHistory: every button shows it worked", () => {
   it.each(["hang", "fail"] as const)("shows a person something within 300ms of each press, and says so when it is refused (backend: %s)", async (mode) => {
     who.b.hang = mode === "hang"; who.b.fail = mode === "fail";
     const mount = mountPage(who as Who, <ReportHistory />, "/clients/:id/reports", "/clients/c1/reports");
-    const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
+    const report = await pressEvery(mount, probeOf(who as Who), { depth: 3, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
     expect(report.length).toBeGreaterThanOrEqual(11);
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["View", "Report actions"]));
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);

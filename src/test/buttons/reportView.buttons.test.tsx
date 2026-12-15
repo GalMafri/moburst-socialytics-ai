@@ -59,7 +59,7 @@ beforeEach(() => {
   }];
   who.b.tables.competitive_reports = [];
   who.b.tables.report_insights = [];
-  who.b.tables.insight_feedback = [];
+  who.b.tables.competitive_insight_feedback = [];
   who.b.rpcs = { trend_themes_in_range: { collected: true, themes: [] } };
 });
 
@@ -71,6 +71,7 @@ describe("ReportView: every button shows it worked", () => {
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
     expect(report.length).toBeGreaterThanOrEqual(5);
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Open presentation", "Report actions"]));
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);

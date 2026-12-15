@@ -21,22 +21,21 @@ vi.mock("@/integrations/supabase/client", async () => {
 });
 vi.mock("@/lib/telemetry", () => ({ track: vi.fn(), editDistancePct: () => 0 }));
 vi.mock("@/hooks/useRealtimeReport", () => ({ useRealtimeReports: () => {} }));
-vi.mock("@/hooks/useTrackView", () => ({ useTrackView: () => {} }));
 vi.mock("@/lib/nextRun", () => ({ useNextRun: () => ({ data: null }) }));
 vi.mock("@/components/competitive/PostVisual", () => ({ usePostPreviews: () => ({ previews: {} }), PostVisual: () => null, postType: () => null }));
 vi.mock("@/components/reports/ExportPdfButton", () => ({ ExportPdfButton: () => null }));
-vi.mock("@/components/reports/ReportDecks", () => ({ ReportDecks: () => null }));
 vi.mock("@/components/competitive/CompetitiveSnapshot", () => ({ CompetitiveSnapshot: () => null }));
-vi.mock("@/components/calendar/NewPostDialog", () => ({ NewPostDialog: () => null }));
 import Analytics from "@/pages/Analytics";
 
 
 beforeEach(() => {
   who.b = backend(); who.toasts = []; who.auth = staffAuth;
   who.b.tables.clients = [{ id: "c1", name: "Bench Co", timezone: "UTC" }];
+  // Periods counted back from today, so the default 30-day window holds a report whatever day this runs.
+  const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
   who.b.tables.reports = [
-    { id: "r1", client_id: "c1", status: "completed", created_at: "2026-10-07T07:20:00Z", date_range_start: "2026-09-01", date_range_end: "2026-09-30", report_data: { ai_analysis: { summary_only: true } } },
-    { id: "r2", client_id: "c1", status: "completed", created_at: "2026-11-07T07:20:00Z", date_range_start: "2026-10-01", date_range_end: "2026-10-31", report_data: { ai_analysis: { summary_only: true } } },
+    { id: "r1", client_id: "c1", status: "completed", created_at: `${day(40)}T07:20:00Z`, date_range_start: day(70), date_range_end: day(41), report_data: { ai_analysis: { summary_only: true } } },
+    { id: "r2", client_id: "c1", status: "completed", created_at: `${day(10)}T07:20:00Z`, date_range_start: day(40), date_range_end: day(11), report_data: { ai_analysis: { summary_only: true } } },
   ];
   who.b.tables.sprout_profiles = [{ id: "p1", client_id: "c1", profile_name: "Bench Facebook", native_name: "Bench", network_type: "facebook", is_active: true }];
   who.b.tables.report_insights = [];
@@ -64,6 +63,7 @@ describe("Analytics: every button shows it worked", () => {
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
     expect(report.length).toBeGreaterThanOrEqual(12);
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Last 30 days", "Trends"]));
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);
