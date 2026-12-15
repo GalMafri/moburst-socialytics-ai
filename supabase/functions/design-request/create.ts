@@ -17,6 +17,7 @@ import { designKind } from "./design/weekRules.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { cleanLogoSpot } from "../_shared/design/logoSpot.ts";
 import { postTimeOf } from "./postTime.ts";
+import { designedAsCards, isAdminUser, SATELLITE_ADMIN_ONLY } from "./satelliteCards.ts";
 
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,13 +48,17 @@ export async function createDesign(d: CreateDeps, body: Row): Promise<Answer> {
   if (!clientId || !postKey || !copy) return { status: 400, body: { error: "client_id, calendar_post_key and post_copy are required." } };
   const userId = await d.requireMember(clientId);
 
-  const { data: client } = await d.db.from("clients").select("id, archived_at").eq("id", clientId).maybeSingle();
+  const { data: client } = await d.db.from("clients").select("id, archived_at, satellite_site_id").eq("id", clientId).maybeSingle();
   if (!client) return { status: 404, body: { error: "No such client." } };
   if (client.archived_at) return { status: 409, body: { error: "This client is archived." } };
 
   const { data: settings } = await d.db.from("design_brand_settings").select("*").eq("client_id", clientId).maybeSingle();
+  // A Satellite site's still or carousel is made as text cards from the site's brand colors, with no design setup
+  // to confirm (satelliteCards.ts).
+  const cards = designedAsCards(client, body.format, body.platform);
   // Answered as a 200 so the screen can read the code (invoke() hides non-2xx bodies).
-  if (!settings?.confirmed_at) return { body: { code: "not_set_up" } };
+  if (!settings?.confirmed_at && !cards) return { body: { code: "not_set_up" } };
+  if (cards && !(await isAdminUser(d.db, userId))) return { status: 403, body: { error: SATELLITE_ADMIN_ONLY } };
 
   const visual = typeof body.visual_direction === "string" ? body.visual_direction.trim().slice(0, 600) : "";
   // Chosen in the Video tab instead of filming: a video in the look of the client's posts.
@@ -74,7 +79,7 @@ export async function createDesign(d: CreateDeps, body: Row): Promise<Answer> {
   const note = cleanNote(body.note);
   // The logo spot chosen for this design (team sync, 2 Dec 2026): kept on the request, never on Client setup.
   const logoSpot = video ? null : cleanLogoSpot(body.logo_spot);
-  const request = await d.start(settings, {
+  const request = await d.start(settings ?? {}, {
     clientId, postKey, copy, reportId: body.report_id || null, platform: body.platform || null, format: body.format || null, requestedBy: userId, visual: visual || null, route: routeNow,
     note: note || null, learnNote: true, logoSpot,
   });

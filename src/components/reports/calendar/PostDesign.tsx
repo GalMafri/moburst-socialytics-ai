@@ -70,9 +70,11 @@ interface Props {
   onAskShotBrief?: () => void;
   /** A Story: posted by hand, its design downloaded under this name ("brand-story-2026-11-05.png"). */
   storyFileName?: string | null;
+  /** Why this person cannot ask for a design here (a Satellite site's posts are designed by an admin): the buttons say so, turned off. */
+  heldWhy?: string | null;
 }
 
-export function PostDesign({ versions, preparing, notMade, isStaff, aspect, filenameStub, onCreate, onRegenerate, brand, creating, onUse, usingId, onFeedback, feedbackLine, waitingForCopy, onCamera, textOnly, onUploadClip, uploadingClip, onMakeFromPosts, filmedReason, shotBrief, shotBriefMissing, onAskShotBrief, storyFileName }: Props) {
+export function PostDesign({ versions, preparing, notMade, isStaff, aspect, filenameStub, onCreate, onRegenerate, brand, creating, onUse, usingId, onFeedback, feedbackLine, waitingForCopy, onCamera, textOnly, onUploadClip, uploadingClip, onMakeFromPosts, filmedReason, shotBrief, shotBriefMissing, onAskShotBrief, storyFileName, heldWhy }: Props) {
   const clipInput = useRef<HTMLInputElement>(null);
   const requests = useDesignRequests()?.requests;
   /** Regenerate's note box: open, its note, and whether the last press did not start. */
@@ -145,7 +147,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
             ) : (
               <>
                 <p className="t-secondary">No design for this post yet.</p>
-                <Button size="sm" onClick={onCreate} disabled={creating}>
+                <Button size="sm" onClick={onCreate} disabled={creating || !!heldWhy} why={heldWhy ?? null}>
                   {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
                   Create design
                 </Button>
@@ -192,7 +194,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         <Hint text={`Makes a new ${noun} from the current copy. This one stays until it's ready.`}>
           {/* The wrapper keeps the tooltip working while the button is disabled. */}
           <span className="inline-flex">
-            <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen} why={noteOpen ? "Say what to change in the note above, or close it." : preparing ? "The shot brief is being prepared." : null}>
+            <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen || !!heldWhy} why={heldWhy ? heldWhy : noteOpen ? "Say what to change in the note above, or close it." : preparing ? "The shot brief is being prepared." : null}>
               {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
               Regenerate
             </Button>

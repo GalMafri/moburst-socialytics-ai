@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fakeDb, type FakeDb } from "../support/lifecycleFakeDb";
 import { AuthzError } from "../../functions/_shared/auth/authz";
 import { type CreateDeps, createDesign } from "../../functions/design-request/create";
+import { SATELLITE_ADMIN_ONLY } from "../../functions/design-request/satelliteCards";
 
 // A person's "Create design": who may press it, for which client, and what a
 // video does when its idea is a person on camera.
@@ -11,8 +12,9 @@ type Row = Record<string, any>;
 const NOW = new Date("2026-11-03T12:00:00Z");
 const body = (over: Row = {}): Row => ({ client_id: "c1", calendar_post_key: "post:1", post_copy: "Captains pay last.", platform: "Instagram", format: "Single image", ...over });
 
-function setup(over: { client?: Row; settings?: Row | null; postDate?: string } = {}) {
+function setup(over: { client?: Row; settings?: Row | null; postDate?: string; roles?: Row[] } = {}) {
   const db: FakeDb = fakeDb({
+    user_roles: over.roles ?? [],
     clients: [{ id: "c1", name: "Pay The Pyper", timezone: "UTC", archived_at: null, ...over.client }],
     design_brand_settings: over.settings === null ? [] : [{ client_id: "c1", confirmed_at: "2026-10-20T10:00:00Z", ...over.settings }],
     calendar_posts: [{ client_id: "c1", post_key: "post:1", post_date: over.postDate ?? "2026-11-10", posting_time: "9:00 AM" }],
@@ -47,6 +49,27 @@ describe("create", () => {
   it("makes nothing for an archived client", async () => {
     const { d } = setup({ client: { archived_at: "2026-10-30T10:00:00Z" } });
     expect(await createDesign(d, body())).toMatchObject({ status: 409 });
+    expect(d.start).not.toHaveBeenCalled();
+  });
+
+  it("starts a Satellite site's still for an admin with no design setup confirmed: it is made as text cards", async () => {
+    const { d } = setup({ client: { satellite_site_id: 26 }, settings: null, roles: [{ user_id: "person-1", role: "admin" }] });
+    const answer = await createDesign(d, body({ platform: "LinkedIn", format: "Single image" }));
+    expect(d.start).toHaveBeenCalledTimes(1);
+    expect(answer.body.request).toMatchObject({ id: "req-1" });
+  });
+
+  it("refuses a Satellite site's design to anyone who is not an admin, and starts nothing", async () => {
+    for (const roles of [[], [{ user_id: "person-1", role: "moburst_user" }], [{ user_id: "someone-else", role: "admin" }]]) {
+      const { d } = setup({ client: { satellite_site_id: 26 }, roles });
+      expect(await createDesign(d, body({ platform: "LinkedIn", format: "Single image" }))).toEqual({ status: 403, body: { error: SATELLITE_ADMIN_ONLY } });
+      expect(d.start).not.toHaveBeenCalled();
+    }
+  });
+
+  it("still answers not_set_up for a Satellite site's video until its designs are confirmed", async () => {
+    const { d } = setup({ client: { satellite_site_id: 26 }, settings: null });
+    expect(await createDesign(d, body({ platform: "Instagram", format: "Reel" }))).toEqual({ body: { code: "not_set_up" } });
     expect(d.start).not.toHaveBeenCalled();
   });
 
