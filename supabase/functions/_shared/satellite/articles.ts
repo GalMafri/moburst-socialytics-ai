@@ -33,16 +33,72 @@ function ageDays(createdAt: string, today: string): number {
  * Score is sessions in the last 14 days plus max(0, 10 - age in days). Equal
  * scores go to the newer article, then to the higher id, so the order never
  * changes between runs.
+ *
+ * Then the week keeps to one article per subject: walking the ranked list, an
+ * article on the same subject (sameSubject) as one already kept, or as a title
+ * the site posted about recently, waits behind the others. The skipped ones
+ * fill the week, in rank order, only when there are not n distinct subjects.
  */
-export function pickArticles(articles: SatelliteArticle[], sessions: Map<string, number>, usedIds: Set<number>, n: number, today: string): PickedArticle[] {
-  return articles
+export function pickArticles(articles: SatelliteArticle[], sessions: Map<string, number>, usedIds: Set<number>, n: number, today: string, recentTitles: string[] = []): PickedArticle[] {
+  const ranked = articles
     .filter((a) => !usedIds.has(a.article_id) && ageDays(a.created_at, today) <= MAX_AGE_DAYS)
     .map((a) => {
       const s = sessions.get(`/${a.slug}/`) ?? 0;
       return { ...a, sessions: s, score: s + Math.max(0, FRESH_BONUS_DAYS - ageDays(a.created_at, today)) };
     })
-    .sort((a, b) => b.score - a.score || Date.parse(b.created_at) - Date.parse(a.created_at) || b.article_id - a.article_id)
-    .slice(0, Math.max(0, n));
+    .sort((a, b) => b.score - a.score || Date.parse(b.created_at) - Date.parse(a.created_at) || b.article_id - a.article_id);
+  const want = Math.max(0, n);
+  const common = commonWords(ranked.map((a) => a.title));
+  const taken = recentTitles.map((t) => subjectOf(t, common));
+  const kept: PickedArticle[] = [];
+  const waiting: PickedArticle[] = [];
+  for (const a of ranked) {
+    if (kept.length >= want) break;
+    const subject = subjectOf(a.title, common);
+    if (taken.some((t) => sameSubject(t, subject))) { waiting.push(a); continue; }
+    kept.push(a);
+    taken.push(subject);
+  }
+  return [...kept, ...waiting].slice(0, want);
+}
+
+/** An article title's subject: its lead phrase before a colon (if any) and its key words. */
+export interface Subject { lead: string | null; words: Set<string> }
+
+/** Words that say nothing about a subject. */
+const FILLER = new Set([
+  "the", "and", "for", "with", "from", "into", "your", "you", "our", "how", "why", "what", "when", "who", "that", "this", "these", "those",
+  "are", "was", "were", "will", "can", "get", "its", "not", "but", "all", "any", "new", "more", "most", "than", "about", "out", "use", "using",
+  "best", "top", "guide", "tips", "ways", "work", "works", "make", "made", "need", "know", "every", "here", "there",
+]);
+/** A word in at least this share of a site's candidate titles is the site's own vocabulary, not a subject. */
+const COMMON_SHARE = 0.5;
+/** The common-word rule needs at least this many candidates to tell a site's vocabulary apart. */
+const COMMON_MIN_TITLES = 4;
+
+const tokens = (text: string) => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !/^\d+$/.test(w) && !FILLER.has(w));
+
+/** Key words used by half or more of the titles, when there are at least four titles. */
+function commonWords(titles: string[]): Set<string> {
+  if (titles.length < COMMON_MIN_TITLES) return new Set();
+  const counts = new Map<string, number>();
+  for (const t of titles) for (const w of new Set(tokens(t))) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return new Set([...counts].filter(([, c]) => c / titles.length >= COMMON_SHARE).map(([w]) => w));
+}
+
+/** The title's subject. `common` words (the site's own vocabulary) are left out of its key words. */
+export function subjectOf(title: string, common: Set<string> = new Set()): Subject {
+  const colon = title.indexOf(":");
+  const lead = colon > 0 ? (title.slice(0, colon).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ") : "";
+  return { lead: lead || null, words: new Set(tokens(title).filter((w) => !common.has(w))) };
+}
+
+/** The same subject: the same lead phrase before a colon, or two or more key words in common. */
+export function sameSubject(a: Subject, b: Subject): boolean {
+  if (a.lead && a.lead === b.lead) return true;
+  let shared = 0;
+  for (const w of a.words) if (b.words.has(w) && ++shared >= 2) return true;
+  return false;
 }
 
 /**
