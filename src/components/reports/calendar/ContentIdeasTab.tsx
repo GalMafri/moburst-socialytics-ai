@@ -288,7 +288,7 @@ export function ContentIdeasTab({
         />
 
         <div id="ideas-calendar" className="scroll-mt-[156px]">
-          {notApproved && <NotYet className="mb-2">{NOT_YET.feedback}</NotYet>}
+          {notApproved && <div data-print="hide"><NotYet className="mb-2">{NOT_YET.feedback}</NotYet></div>}
           {iterationsFailed || scheduledPostsFailed ? <LoadRetry context="saved post changes and scheduled posts" error={scheduledPostsError} label="Loading the calendar" onRetry={() => { if (iterationsFailed) void reloadIterations(); if (scheduledPostsFailed) void reloadScheduledPosts(); }} /> : iterationsLoading || scheduledPostsLoading ? <Loading label="Loading the calendar" /> : <CalendarKanban
             contentCalendar={revisedCalendar}
             postIterations={postIterations as any}

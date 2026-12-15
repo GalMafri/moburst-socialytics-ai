@@ -1135,14 +1135,14 @@ export default function CompetitiveReportView() {
                       )}
                       {g.based_on && <BasedOn text={g.based_on} />}
                       {isMoburstStaff && (
-                        <div data-print="hide" className="flex items-center gap-2 pt-1">
+                        <div data-print="hide" className="flex flex-wrap items-center gap-2 pt-1">
                           <Button size="sm" variant={v === "up" ? "default" : "outline"} onClick={() => castVote(g, "up")} aria-pressed={v === "up"}>
                             <ThumbsUp className="h-4 w-4 mr-1.5" /> {v === "up" ? "Implementing" : "Implement"}
                           </Button>
                           <Button size="sm" variant="ghost" onClick={() => castVote(g, "down")} aria-label="Hide this suggestion">
                             <ThumbsDown className="h-4 w-4 mr-1.5" /> Not for us
                           </Button>
-                          {notVoted === g.gap && <NotYet>{NOT_YET.feedback}</NotYet>}
+                          {notVoted === g.gap && <NotYet className="basis-full">{NOT_YET.feedback}</NotYet>}
                           <SuggestionEditor
                             reportId={report.id}
                             originalGap={g.gap}
@@ -1187,7 +1187,7 @@ export default function CompetitiveReportView() {
                       <div key={i} className="flex items-center justify-between gap-3 t-body">
                         <span className="text-muted-foreground line-through">{editedSuggestion(g, editFor(g.gap)).gap}</span>
                         <span className="flex shrink-0 items-center gap-2">
-                          {notVoted === g.gap && <NotYet>{NOT_YET.feedback}</NotYet>}
+                          {notVoted === g.gap && <span data-print="hide"><NotYet>{NOT_YET.feedback}</NotYet></span>}
                           <Button size="sm" variant="ghost" onClick={() => castVote(g, "down")}><RotateCcw className="h-3.5 w-3.5 mr-1" /> Restore</Button>
                         </span>
                       </div>
