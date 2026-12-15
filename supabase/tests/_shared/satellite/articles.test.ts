@@ -66,18 +66,22 @@ describe("pickArticles subjects", () => {
     expect(pick(titles, 3)).toEqual(titles);
   });
 
-  it("does not count a word that half or more of the candidates use", () => {
-    expect(pick([
-      "Social video budgets for small teams",
-      "Social listening tools compared",
-      "Social commerce checkout trends",
-      "Social audio rooms revisited",
-    ], 4)).toEqual([
-      "Social video budgets for small teams",
-      "Social listening tools compared",
-      "Social commerce checkout trends",
-      "Social audio rooms revisited",
-    ]);
+  it("does not count words that more than half of the candidates use", () => {
+    const titles = ["Social media video budgets", "Social media listening tools", "Social media commerce checkout", "Social media audio rooms"];
+    expect(pick(titles, 4)).toEqual(titles);
+  });
+
+  it("still sees a repeated subject that only two of four candidates share", () => {
+    expect(pick(["Instagram Reels hooks that convert", "Instagram Reels audio trends", "TikTok Shop launch checklist", "Email newsletter design"], 2))
+      .toEqual(["Instagram Reels hooks that convert", "TikTok Shop launch checklist"]);
+  });
+
+  it("fills from articles distinct within the week before repeating a subject", () => {
+    expect(pick(
+      ["Instagram Reels: Hooks", "Instagram Reels: Audio", "TikTok Shop: Launch", "Email Newsletters: Subject lines"],
+      3,
+      ["Instagram Reels: Captions", "Email Newsletters: Design"],
+    )).toEqual(["TikTok Shop: Launch", "Instagram Reels: Hooks", "Email Newsletters: Subject lines"]);
   });
 
   it("moves an article on a recently posted subject behind a distinct one, and keeps it to fill n", () => {
@@ -100,7 +104,17 @@ describe("sameSubject", () => {
   });
 
   it("does not count years or short tokens as key words", () => {
-    expect(same("Best 2026 tips for 8x growth", "Top 2026 tricks for 8x reach")).toBe(false);
+    expect(same("2026 Reels budgets", "2026 Reels hooks")).toBe(false);
+    expect(same("8x Reels budgets", "8x Reels hooks")).toBe(false);
+  });
+
+  it("does not take a year or a clock time before a colon as a lead phrase", () => {
+    expect(same("2026: Reels grew up", "2026: LinkedIn budgets")).toBe(false);
+    expect(same("9:00 AM posting times", "9:30 PM posting windows")).toBe(false);
+  });
+
+  it("reads an accented letter the same whether it is one character or two", () => {
+    expect(same("Cafe\u0301 menus", "Caf\u00e9 menus")).toBe(true);
   });
 
   it("does not match on one shared key word", () => {
