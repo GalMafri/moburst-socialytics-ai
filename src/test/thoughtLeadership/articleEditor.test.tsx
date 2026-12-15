@@ -163,6 +163,38 @@ describe("the article editor", () => {
     }));
   });
 
+  // QA 15 Dec 2026, TL1: a new cover gives the article a new version with the same words; Save must follow it.
+  it("keeps saving after only the cover changed under the open editor", async () => {
+    const view = show();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Opening"), { target: { value: "A new opening." } });
+    const qc = new QueryClient();
+    view.rerender(<QueryClientProvider client={qc}><MemoryRouter><ArticleEditor piece={{ ...article, current_version_id: "v2", image_path: "c1/tl/a1-2.png" }} person={person} proof={null} viewer={{ id: "u-staff", staff: true }} /></MemoryRouter></QueryClientProvider>);
+    expect((screen.getByLabelText("Opening") as HTMLTextAreaElement).value).toBe("A new opening.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({ piece_id: "a1", version_id: "v2", hook: "A new opening." }));
+  });
+
+  it("says so when someone else changed the article while the editor was open", () => {
+    const view = show();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const qc = new QueryClient();
+    view.rerender(<QueryClientProvider client={qc}><MemoryRouter><ArticleEditor piece={{ ...article, current_version_id: "v2", hook: "Someone else's opening." }} person={person} proof={null} viewer={{ id: "u-staff", staff: true }} /></MemoryRouter></QueryClientProvider>);
+    expect(screen.getByText(/changed this piece while you were editing/i)).toHaveAttribute("role", "status");
+  });
+
+  it("tells its page when there are typed words that are not saved, and when there are not", () => {
+    const seen: boolean[] = [];
+    const qc = new QueryClient();
+    render(<QueryClientProvider client={qc}><MemoryRouter><ArticleEditor piece={article} person={person} proof={null} viewer={{ id: "u-staff", staff: true }} onUnsaved={(u: boolean) => seen.push(u)} /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(seen.at(-1)).toBe(false);
+    fireEvent.change(screen.getByLabelText("Opening"), { target: { value: "Typed but not saved." } });
+    expect(seen.at(-1)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(seen.at(-1)).toBe(false);
+  });
+
   it("puts the cover's own actions beside it and keeps Save and Cancel in view while editing", async () => {
     show();
     const design = await screen.findByRole("group", { name: "Image" });

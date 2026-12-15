@@ -143,6 +143,12 @@ export default function ThoughtLeadershipPerson() {
   const proof = useTlProof(id);
   const waiting = useTlWaiting(personId);
   const [archiving, setArchiving] = useState(false);
+  // Words typed in an open piece and not saved (QA 15 Dec 2026, TL2): closing the workspace asks first.
+  const [unsaved, setUnsaved] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  // The workspace closed another way (the browser's Back): no question is left hanging.
+  const workspaceOpen = !!params.get("piece");
+  useEffect(() => { if (!workspaceOpen) setDiscarding(false); }, [workspaceOpen]);
   const { run, busy } = useTlAction();
   const extending = useAsked(String((pieces.data ?? []).length));
   const postCount = useTlPostCount(personId);
@@ -384,7 +390,7 @@ export default function ThoughtLeadershipPerson() {
         </div>
       )}
 
-      <Dialog open={!!open} onOpenChange={(o) => { if (!o) setOpenId(null); }}>
+      <Dialog open={!!open} onOpenChange={(o) => { if (!o) { if (unsaved) setDiscarding(true); else setOpenId(null); } }}>
         <DialogContent className="h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-[1280px] gap-0 p-0 sm:h-[calc(100dvh-3rem)] sm:w-[calc(100%-3rem)]">
           {open && p && (
             <div className="flex min-h-0 flex-1 flex-col">
@@ -396,14 +402,22 @@ export default function ThoughtLeadershipPerson() {
               {/* No top padding here: the actions bar carries it, so the bar sticks at the very top and no text shows above it (6 Dec 2026). */}
               <div className="min-h-0 flex-1 overflow-y-auto px-inner pb-section sm:px-section" data-testid="piece-scroll">
                 {open.kind === "article"
-                  ? <ArticleEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} />
-                  : <PieceEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} />}
+                  ? <ArticleEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} onUnsaved={setUnsaved} />
+                  : <PieceEditor key={open.id} piece={open} person={p} proof={proofOf(open)} ownPost={ownPost.data ?? null} viewer={viewer} onQueued={watch} onUnsaved={setUnsaved} />}
               </div>
             </div>
           )}
         </DialogContent>
       </Dialog>
 
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Discard your changes?"
+        description="You typed changes that are not saved. Cancel to keep editing, or discard them and close."
+        confirmLabel="Discard changes"
+        onConfirm={() => { setDiscarding(false); setUnsaved(false); setOpenId(null); }}
+      />
       {p && isMoburstStaff && !isCompanyPage(p) && <LinkPersonDialog person={p} open={linking} onOpenChange={setLinking} />}
       {p && linkedin.available && <DisconnectLinkedIn person={p} open={disconnecting} onOpenChange={setDisconnecting} />}
       {p && (
