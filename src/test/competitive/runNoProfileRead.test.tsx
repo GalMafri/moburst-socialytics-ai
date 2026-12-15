@@ -9,6 +9,7 @@ import CompetitiveRun from '@/pages/CompetitiveRun';
 
 type Request = { job_id: string; status: string; requested_at: string; range_start: string; range_end: string; report_id: string | null; open: boolean; runs: number; next_at: string };
 const f=vi.hoisted(()=>({running:false,started:'',request:null as null | Request,invokes:vi.fn(),profiles:"ready",noRead:false,setsError:false,zone:'UTC',past:[] as Array<Record<string,unknown>>}));
+vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({canRunAnalysis:true})}));
 vi.mock('@/hooks/useRealtimeReport',()=>({useRealtimeReports:()=>{}}));
 vi.mock('@/lib/telemetry',()=>({track:vi.fn()}));
 vi.mock('@/components/layout/AppLayout',()=>({AppLayout:({children}:any)=><main>{children}</main>}));
