@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { MOBURST, moburstPages, moburstRequest } from "../../../../fixtures/pipelines/social";
 import { aggregateSprout, buildPresentationContent, combineBrief, generateRunSummary, prepareBriefText, workflowConfiguration } from "../../../../functions/_shared/pipelines/social/nodes";
+import { reportCounts, reportTrends as pageReportTrends } from "../../../../../src/lib/reportFigures";
 import { shownWarnings } from "../../../../functions/_shared/reports/shownWarnings";
 import { reportTopPosts } from "../../../../functions/_shared/reports/topPosts";
 
@@ -45,6 +46,51 @@ describe("Generate Run Summary on stored trends", () => {
       expect(r.warnings.filter((w: string) => /trend/i.test(w))).toEqual([]);
       expect(r).not.toHaveProperty("tiktok_trends");
     }
+  });
+});
+
+describe("Generate Run Summary: the recommendations count", () => {
+  const analysis = (extra: Any = {}): Any => ({
+    competitive_takeaways: ["t1", "t2"],
+    sprout_performance_analysis: { pillar_alignment: { recommendations: ["r1", "r2", "r3"] } },
+    ...extra,
+  });
+  const themes = (...angles: string[]): Any => ({
+    themes: angles.map((angle, i) => ({ week_start: "2026-10-05", title: `T${i}`, happening: "h", why_it_matters: "w", angle, platforms: ["tiktok"], post_urls: [] })),
+    posts: [],
+  });
+  const summary = (ai: Any, industryTrends: Any = null): Any => generateRunSummary({
+    gamma: {}, presentation: { total_recommendations: 0 }, clientData: { client_name: "Acme" }, combined: {}, config: {}, sprout: null, ai, prepared: {},
+    industryTrends, startedAt: new Date("2026-11-01T00:00:00.000Z"), now: new Date("2026-11-01T00:05:00.000Z"),
+  });
+
+  it("stores the actions the report recommends, not calendar posts (the report writes no calendar)", () => {
+    const out = summary(analysis(), themes("x", "y"));
+    expect(out.data_counts.total_recommendations).toBe(7);
+    expect(out.data_counts.content_calendar_days).toBe(0);
+  });
+
+  it("counts the analysis' own opportunities instead of the themes' angles when it has them", () => {
+    const ai = analysis({ industry_trends_analysis: { overview: "o", opportunities_for_client: ["p", "q"] } });
+    expect(summary(ai, themes("x")).data_counts.total_recommendations).toBe(7);
+  });
+
+  it("counts a repeated angle once, as the report page lists it", () => {
+    expect(summary(analysis(), themes("x", "y", "x")).data_counts.total_recommendations).toBe(7);
+  });
+
+  it("counts takeaways and pillar recommendations alone when no trends were read", () => {
+    expect(summary(analysis()).data_counts.total_recommendations).toBe(5);
+  });
+
+  it("stores 0 for a report that recommends nothing", () => {
+    expect(summary({ sprout_performance_analysis: {} }).data_counts.total_recommendations).toBe(0);
+  });
+
+  it("stores the same number the report page counts", () => {
+    const out = summary(analysis(), themes("x", "y"));
+    const trends = pageReportTrends(out.ai_analysis, out.industry_trends.themes);
+    expect(reportCounts(out, null, trends).recommendations).toBe(out.data_counts.total_recommendations);
   });
 });
 
