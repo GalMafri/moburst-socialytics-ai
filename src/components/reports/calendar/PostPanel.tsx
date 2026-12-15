@@ -416,22 +416,22 @@ export function PostPanel({
           {notYet.line && <NotYet className="mt-4">{notYet.line}</NotYet>}
           <Tabs value={tab === "schedule" && !showScheduleTab ? "copy" : tab} onValueChange={setTab} className="mt-4">
             <TabsList className={`grid ${TAB_COLUMNS[2 + (showVideoTab ? 1 : 0) + (showScheduleTab ? 1 : 0)]}`}>
-              <TabsTrigger value="copy">{story ? "Message" : "Copy"}</TabsTrigger>
+              <TabsTrigger data-track="post.tab.copy" value="copy">{story ? "Message" : "Copy"}</TabsTrigger>
               {/* A video post's design is made as a video, so its one media tab is Video. */}
-              <TabsTrigger value="design">{videoDesigns ? "Video" : plannedVideo ? "Cover" : "Design"}</TabsTrigger>
+              <TabsTrigger data-track="post.tab.design" value="design">{videoDesigns ? "Video" : plannedVideo ? "Cover" : "Design"}</TabsTrigger>
               {showVideoTab && (
-                <TabsTrigger value="video" className="gap-1.5">
+                <TabsTrigger data-track="post.tab.video" value="video" className="gap-1.5">
                   Video
                   {plannedVideo && <span className="h-1.5 w-1.5 rounded-full bg-[#b9e045]" aria-hidden />}
                 </TabsTrigger>
               )}
-              {showScheduleTab && <TabsTrigger value="schedule">Schedule</TabsTrigger>}
+              {showScheduleTab && <TabsTrigger data-track="post.tab.schedule" value="schedule">Schedule</TabsTrigger>}
             </TabsList>
 
             {/* Copy tab */}
             <TabsContent value="copy" className="mt-4 space-y-4">
               {designThumb && (
-                <button
+                <button data-track="post.copy.open-design"
                   type="button"
                   onClick={() => setTab("design")}
                   aria-label="Open the design"
@@ -452,7 +452,7 @@ export function PostPanel({
               {pendingClip && !uploadingClip && (
                 <div className="glass-inner p-inner flex items-center justify-between gap-3" role="status">
                   <p className="t-secondary min-w-0 break-words">{pendingClip.name} is not uploaded yet.</p>
-                  <Button size="sm" variant="outline" className="shrink-0" onClick={() => void uploadClip(pendingClip)}>Upload</Button>
+                  <Button data-track="post.video.upload-clip" size="sm" variant="outline" className="shrink-0" onClick={() => void uploadClip(pendingClip)}>Upload</Button>
                 </div>
               )}
               {designsReady ? (
@@ -620,7 +620,7 @@ export function PostPanel({
                 <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>
                 {clientId ? (
                   <>
-                    <Button onClick={() => setScheduleOpen(true)}>Send to Sprout</Button>
+                    <Button data-track="post.schedule.send-to-sprout" onClick={() => setScheduleOpen(true)}>Send to Sprout</Button>
                     <SchedulePostModal
                       open={scheduleOpen}
                       onOpenChange={setScheduleOpen}
@@ -744,7 +744,7 @@ function MediaTileCard({
         tile.isSelected ? "border-primary/60 ring-1 ring-primary/40" : "border-white/5"
       }`}
     >
-      <button
+      <button data-track="post.design.open-tile"
         type="button"
         onClick={onPreview}
         className={`block w-full bg-black relative group ${shaped ? "" : tileAspect || (isVideo ? "aspect-[9/16]" : "aspect-square")}`}
@@ -778,7 +778,7 @@ function MediaTileCard({
               In use for this post
             </span>
           ) : canUse && (
-            <Button
+            <Button data-track="post.design.use-tile"
               variant="ghost"
               size="sm"
               onClick={(e) => { e.stopPropagation(); onUse!(tile.iterationId!); }}
@@ -791,15 +791,15 @@ function MediaTileCard({
           )}
           {canReview && (
             <>
-              <Button variant="ghost" size="sm" aria-label="Not right: tell us why" onClick={() => setRejecting(true)} disabled={busy}>
+              <Button data-track="post.design.reject-tile" variant="ghost" size="sm" aria-label="Not right: tell us why" onClick={() => setRejecting(true)} disabled={busy}>
                 <ThumbsDown className="h-3.5 w-3.5" />Not right
               </Button>
-              <Button variant="ghost" size="icon-sm" aria-label={`Delete this ${noun}`} onClick={() => setDeleteOpen(true)} disabled={busy}>
+              <Button data-track="post.design.delete-tile" variant="ghost" size="icon-sm" aria-label={`Delete this ${noun}`} onClick={() => setDeleteOpen(true)} disabled={busy}>
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
             </>
           )}
-          <Button asChild variant="ghost" size="sm">
+          <Button data-track="post.design.download-tile" asChild variant="ghost" size="sm">
             <a
               href={tile.url}
               download={`${filenameStub}-${index + 1}.${isVideo ? "mp4" : "png"}`}

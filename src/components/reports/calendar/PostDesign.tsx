@@ -135,7 +135,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
                   <div className="glass-inner p-4 space-y-3 flex flex-col">
                     <p className="t-h4">Make it from your posts</p>
                     <p className="t-secondary flex-1">A generated video in the look of your static posts, with the post's hook, your logo and sound. Nobody needs to film.</p>
-                    <Button size="sm" variant="outline" onClick={onMakeFromPosts} disabled={creating}>
+                    <Button data-track="post.design.make-video" size="sm" variant="outline" onClick={onMakeFromPosts} disabled={creating}>
                       {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
                       Make this video
                     </Button>
@@ -147,7 +147,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
             ) : (
               <>
                 <p className="t-secondary">No design for this post yet.</p>
-                <Button size="sm" onClick={onCreate} disabled={creating || !!heldWhy} why={heldWhy ?? null}>
+                <Button data-track="post.design.create" size="sm" onClick={onCreate} disabled={creating || !!heldWhy} why={heldWhy ?? null}>
                   {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
                   Create design
                 </Button>
@@ -186,7 +186,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
             <Check className="h-3.5 w-3.5" aria-hidden /> In use for this post
           </span>
         ) : (
-          <Button size="sm" className="h-9" onClick={() => onUse(design.iterationId)} disabled={usingId === design.iterationId}>
+          <Button data-track="post.design.use" size="sm" className="h-9" onClick={() => onUse(design.iterationId)} disabled={usingId === design.iterationId}>
             {usingId === design.iterationId ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
             Use this {noun}
           </Button>
@@ -194,7 +194,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         <Hint text={`Makes a new ${noun} from the current copy. This one stays until it's ready.`}>
           {/* The wrapper keeps the tooltip working while the button is disabled. */}
           <span className="inline-flex">
-            <Button size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen || !!heldWhy} why={heldWhy ? heldWhy : preparing ? `A new ${noun} is being prepared.` : noteOpen ? "Say what to change in the note below, or close it." : null}>
+            <Button data-track="post.design.regenerate" size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen || !!heldWhy} why={heldWhy ? heldWhy : preparing ? `A new ${noun} is being prepared.` : noteOpen ? "Say what to change in the note below, or close it." : null}>
               {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
               Regenerate
             </Button>
@@ -204,10 +204,10 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         {/* A filmed post keeps the way to film it after a video was made from the posts. */}
         {filmedReason && onUploadClip && <ClipUpload input={clipInput} onUploadClip={onUploadClip} uploadingClip={uploadingClip} compact />}
         <div className="ml-auto flex items-center gap-1">
-          <Button size="sm" variant="ghost" className="h-9" onClick={() => setRejecting(design.iterationId)} aria-label="Not right: tell us why">
+          <Button data-track="post.design.reject" size="sm" variant="ghost" className="h-9" onClick={() => setRejecting(design.iterationId)} aria-label="Not right: tell us why">
             <ThumbsDown className="h-3.5 w-3.5 mr-1.5" />Not right
           </Button>
-          <Button size="icon" variant="ghost" className="h-9 w-9 text-muted-foreground hover:text-white" onClick={() => setDeleting(design.iterationId)} aria-label={`Delete this ${noun}`}>
+          <Button data-track="post.design.delete" size="icon" variant="ghost" className="h-9 w-9 text-muted-foreground hover:text-white" onClick={() => setDeleting(design.iterationId)} aria-label={`Delete this ${noun}`}>
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
@@ -230,7 +230,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
 
       {earlier.length > 0 && (
         <div className="space-y-2">
-          <button
+          <button data-track="post.design.toggle-earlier"
             type="button"
             onClick={() => setShowEarlier((v) => !v)}
             className="inline-flex items-center gap-1.5 t-label hover:!text-white transition-colors"
@@ -243,7 +243,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {earlier.map((v) => (
                 <div key={v.iterationId} className="glass-inner overflow-hidden border border-white/5">
-                  <button
+                  <button data-track="post.design.open-earlier"
                     type="button"
                     onClick={() => setLightbox({ urls: v.urls, index: 0 })}
                     className={`relative block w-full bg-black group ${aspect}`}
@@ -260,11 +260,11 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
                   <div className="p-2 space-y-1.5 bg-[rgba(0,0,0,0.4)]">
                     <div className="flex items-center justify-between gap-1">
                       <p className="t-label">{dateLabel(v.createdAt)}</p>
-                      <button type="button" onClick={() => setDeleting(v.iterationId)} className="text-muted-foreground hover:text-white p-1 rounded" aria-label={`Delete the design from ${dateLabel(v.createdAt)}`}>
+                      <button data-track="post.design.delete-earlier" type="button" onClick={() => setDeleting(v.iterationId)} className="text-muted-foreground hover:text-white p-1 rounded" aria-label={`Delete the design from ${dateLabel(v.createdAt)}`}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                    <Button size="sm" variant="outline" className="w-full h-8" onClick={() => onUse(v.iterationId)} disabled={usingId === v.iterationId}>
+                    <Button data-track="post.design.use-earlier" size="sm" variant="outline" className="w-full h-8" onClick={() => onUse(v.iterationId)} disabled={usingId === v.iterationId}>
                       {usingId === v.iterationId ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : null}
                       Use this one
                     </Button>
@@ -348,7 +348,7 @@ export function FeedbackDialog({ open, isCurrent, noun, line, onOpenChange, onSu
           {sent && !busy && line && <NotYet>{line}</NotYet>}
         </div>
         <DialogFooter>
-          <Button className="w-full" onClick={submit} disabled={busy}>
+          <Button data-track="post.design.send-feedback" className="w-full" onClick={submit} disabled={busy}>
             {busy ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <ThumbsDown className="h-4 w-4 mr-2" />}
             Send feedback
           </Button>
@@ -406,7 +406,7 @@ function SlideViewer({ urls, aspect, onOpen }: { urls: string[]; aspect: string;
         className={`relative mx-auto w-full max-w-[440px] ${ratio ? "" : aspect} rounded-[12px] overflow-hidden bg-black border border-white/[0.06]`}
         style={ratio ? { aspectRatio: String(ratio) } : undefined}
       >
-        <button type="button" onClick={() => onOpen(index)} className="block w-full h-full group" aria-label={carousel ? `Slide ${index + 1} of ${count}, open full screen` : "Open full screen"}>
+        <button data-track="post.design.open-fullscreen" type="button" onClick={() => onOpen(index)} className="block w-full h-full group" aria-label={carousel ? `Slide ${index + 1} of ${count}, open full screen` : "Open full screen"}>
           <img
             src={urls[index]}
             alt={carousel ? `Slide ${index + 1} of ${count}` : "Post design"}
@@ -428,7 +428,7 @@ function SlideViewer({ urls, aspect, onOpen }: { urls: string[]; aspect: string;
       {carousel && (
         <div className="flex justify-center gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Slides">
           {urls.map((u, i) => (
-            <button
+            <button data-track="post.design.slide"
               key={`${u}:${i}`}
               type="button"
               role="tab"
@@ -450,7 +450,7 @@ function SlideViewer({ urls, aspect, onOpen }: { urls: string[]; aspect: string;
 function ArrowButton({ side, disabled, onClick }: { side: "left" | "right"; disabled: boolean; onClick: () => void }) {
   const Icon = side === "left" ? ChevronLeft : ChevronRight;
   return (
-    <button
+    <button data-track="post.design.slide-arrow"
       type="button"
       onClick={onClick}
       disabled={disabled}
@@ -525,7 +525,7 @@ function DownloadButton({ urls, filenameStub }: { urls: string[]; filenameStub: 
   };
   return (
     <>
-      <Button size="sm" variant="ghost" className="h-9" onClick={download} disabled={busy}>
+      <Button data-track="post.design.download" size="sm" variant="ghost" className="h-9" onClick={download} disabled={busy}>
         {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Download className="h-3.5 w-3.5 mr-1.5" />}
         {urls.length > 1 ? "Download slides" : "Download"}
       </Button>
@@ -537,7 +537,7 @@ function DownloadButton({ urls, filenameStub }: { urls: string[]; filenameStub: 
 /** A Story's design, saved under its own name through the storage address's download option. */
 function StoryDownload({ url, filename }: { url: string; filename: string }) {
   return (
-    <Button asChild size="sm" variant="ghost" className="h-9">
+    <Button data-track="post.design.download-link" asChild size="sm" variant="ghost" className="h-9">
       <a href={storageDownloadUrl(url, filename)} download={filename}>
         <Download className="h-3.5 w-3.5 mr-1.5" />Download
       </a>
@@ -566,7 +566,7 @@ function ClipUpload({ input, onUploadClip, uploadingClip, compact }: { input: Re
           if (file) onUploadClip(file);
         }}
       />
-      <Button size="sm" variant={compact ? "outline" : "default"} className={compact ? "h-9" : undefined} onClick={() => input.current?.click()} disabled={uploadingClip}>
+      <Button data-track="post.video.upload-clip" size="sm" variant={compact ? "outline" : "default"} className={compact ? "h-9" : undefined} onClick={() => input.current?.click()} disabled={uploadingClip}>
         {uploadingClip ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Upload className="h-3.5 w-3.5 mr-1.5" />}
         {uploadingClip ? "Uploading the clip" : compact ? "Upload a filmed clip" : "Upload the filmed clip"}
       </Button>
@@ -581,14 +581,14 @@ function ShotBriefCard({ brief, missing, onAsk }: { brief: ShotBrief | null; mis
     return (
       <p role="status" className="t-label inline-flex flex-wrap items-center gap-1.5">
         No shot brief yet.
-        {onAsk && <button type="button" onClick={onAsk} className="underline underline-offset-2 hover:!text-white">Ask for the shot brief again</button>}
+        {onAsk && <button data-track="post.video.ask-brief" type="button" onClick={onAsk} className="underline underline-offset-2 hover:!text-white">Ask for the shot brief again</button>}
       </p>
     );
   }
   if (!brief) return <p className="t-label inline-flex items-center gap-1.5"><Loader2 className="h-3 w-3 animate-spin" aria-hidden />Writing the shot brief</p>;
   return (
     <div className="rounded-[12px] border border-white/10 p-3 space-y-2">
-      <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+      <button data-track="post.video.toggle-brief" type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span className="t-h4">Shot brief <span className="t-label font-normal">(Moburst only)</span></span>
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>

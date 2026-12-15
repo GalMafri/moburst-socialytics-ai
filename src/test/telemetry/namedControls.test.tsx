@@ -37,7 +37,7 @@ export function unnamedControls(file: string, text: string, prefix: string): Unn
           : init && ts.isJsxExpression(init) && init.expression && ts.isStringLiteralLike(init.expression) && !ts.isTemplateExpression(init.expression) ? init.expression.text : null;
         if (!track) out.push({ file, line, tag, why: "no data-track" });
         else if (literal === null) out.push({ file, line, tag, why: "data-track is not a plain string" });
-        else if (!NAME.test(literal) || !literal.startsWith(prefix)) out.push({ file, line, tag, why: `"${literal}" is not a ${prefix}... lowercase dotted name` });
+        else if (!NAME.test(literal) || !literal.startsWith(prefix)) out.push({ file, line, tag, why: `"${literal}" is not a lowercase dotted name starting with ${prefix}` });
       }
     }
     ts.forEachChild(n, visit);
@@ -63,8 +63,8 @@ describe("a clickable control is named for telemetry", () => {
     expect(unnamedControls("x.tsx", src, "post.").map((h) => `${h.line}:${h.why}`)).toEqual([
       "2:no data-track",
       "4:data-track is not a plain string",
-      "5:\"Save\" is not a post... lowercase dotted name",
-      "8:\"person.extend\" is not a post... lowercase dotted name",
+      "5:\"Save\" is not a lowercase dotted name starting with post.",
+      "8:\"person.extend\" is not a lowercase dotted name starting with post.",
     ]);
   });
 
@@ -82,14 +82,17 @@ describe("a clickable control is named for telemetry", () => {
 
   it("reaches the page's element through Button, HeldButton and a menu item", async () => {
     render(
-      <DropdownMenu open>
-        <DropdownMenuTrigger asChild><Button data-track="post.test.button">One</Button></DropdownMenuTrigger>
-        <DropdownMenuContent><DropdownMenuItem data-track="post.test.item">Two</DropdownMenuItem></DropdownMenuContent>
+      <div>
+        <Button data-track="post.test.button">One</Button>
         <HeldButton data-track="person.test.held">Three</HeldButton>
-      </DropdownMenu>,
+        <DropdownMenu open>
+          <DropdownMenuTrigger asChild><span>Trigger</span></DropdownMenuTrigger>
+          <DropdownMenuContent><DropdownMenuItem data-track="post.test.item">Two</DropdownMenuItem></DropdownMenuContent>
+        </DropdownMenu>
+      </div>,
     );
     expect(screen.getByRole("button", { name: "One" })).toHaveAttribute("data-track", "post.test.button");
-    expect(screen.getByRole("menuitem", { name: "Two" })).toHaveAttribute("data-track", "post.test.item");
     expect(screen.getByRole("button", { name: "Three" })).toHaveAttribute("data-track", "person.test.held");
+    expect(screen.getByRole("menuitem", { name: "Two" })).toHaveAttribute("data-track", "post.test.item");
   });
 });

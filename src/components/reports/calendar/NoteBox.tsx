@@ -65,11 +65,11 @@ export function NoteBox({ value, onChange, onSubmit, onCancel, busy, kept, place
         </div>
       )}
       <div className="flex items-center gap-2 flex-wrap">
-        <Button size="sm" onClick={onSubmit} disabled={busy}>
+        <Button data-track="post.note.regenerate" size="sm" onClick={onSubmit} disabled={busy}>
           {busy ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
           {busy ? "Regenerating..." : "Regenerate"}
         </Button>
-        <Button size="sm" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
+        <Button data-track="post.note.cancel" size="sm" variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
         {kept && <span role="status" className="t-secondary">{kept}</span>}
       </div>
     </div>
@@ -84,7 +84,7 @@ export function LearnedNote({ text, onUndo, undoing, notUndone }: { text: string
       {onUndo && (
         <>
           {" "}
-          <button type="button" onClick={onUndo} disabled={undoing} className="underline underline-offset-2 hover:!text-white disabled:opacity-60">
+          <button data-track="post.note.undo" type="button" onClick={onUndo} disabled={undoing} className="underline underline-offset-2 hover:!text-white disabled:opacity-60">
             Undo
           </button>
         </>
