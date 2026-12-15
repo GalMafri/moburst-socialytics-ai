@@ -29,7 +29,7 @@ import { JobProgress } from "./JobProgress";
 import { OutsideSource } from "./ProofLibrary";
 import { PieceActions, PieceImageActions, writingKey } from "./PieceActions";
 
-export interface EditorProps { piece: TlPiece; person: TlPerson; proof: Pick<TlProof, "id" | "url" | "title" | "outside_domain"> | null; ownPost?: TlOwnPost | null; viewer: TlViewer; onQueued?: () => void }
+export interface EditorProps { piece: TlPiece; person: TlPerson; proof: Pick<TlProof, "id" | "url" | "title" | "outside_domain"> | null; ownPost?: TlOwnPost | null; viewer: TlViewer; onQueued?: () => void; onUnsaved?: (unsaved: boolean) => void }
 
 /** How long the work usually takes, for the progress bar. */
 export const DRAFT_MS = 120_000;
