@@ -77,7 +77,7 @@ export async function satelliteGather(admin: Db, client: Record<string, any>, no
     deps.sessionsByPath(domain, addDays(today, -SESSION_DAYS), addDays(today, -1)),
     usedArticles(admin, client.id, today),
   ]);
-  const picked = pickArticles(articles, sessions, used.ids, perWeek + SPARE_ARTICLES, today);
+  const picked = pickArticles(articles, sessions, used.ids, perWeek + SPARE_ARTICLES, today, used.titles);
   const material = await articleMaterial(domain, picked, perWeek, deps);
   const count = material.length;
   const rhythm: RhythmLine[] = platforms.map((platform) => ({ platform, perWeek: count, days: [], time: null, average: count, source: "setting" }));
