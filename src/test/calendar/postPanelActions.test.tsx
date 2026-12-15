@@ -138,13 +138,13 @@ const toastSuccess = f.toastSuccess;
 describe('an older media tile', () => {
   const older = () => design({ id: 'it-old', variant_angle: 'Reference creative 0', media_urls: [URL_B], is_selected: false, variant_group_id: 'old', created_at: '2026-11-04T10:00:00Z' });
 
-  it('uses the same words and reasons as the design: Not right, Delete, Use for this post', async () => {
+  it('uses the same words and reasons as the design: Not right and Delete, and no Use (the server only puts a design option in use)', async () => {
     const onFeedback = vi.fn(async () => {});
     panel([design(), older()], { onFeedback });
     const tile = (await screen.findByText('Other media for this post')).parentElement as HTMLElement;
     expect(tile.querySelector('[aria-label="Not right: tell us why"]')).not.toBeNull();
     expect(tile.querySelector('[aria-label="Delete this design"]')).not.toBeNull();
-    expect(tile.querySelector('[aria-label="Use for this post"]')).not.toBeNull();
+    expect(tile.querySelector('[aria-label="Use for this post"]')).toBeNull();
     expect(tile.textContent).not.toMatch(/Reject and learn|Archive|favorite/i);
     expect(tile.innerHTML).not.toMatch(/Reject and learn|Archive|favorite/i);
   });
@@ -200,13 +200,6 @@ describe('an older media tile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
     expect(await within(screen.getByRole('dialog')).findByText('Not saved yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send feedback' })).toBeInTheDocument();
-  });
-
-  it('Use goes through the design Use for that iteration and never writes the row itself', async () => {
-    panel([design(), older()], { onFeedback: vi.fn(async () => {}) });
-    const tile = (await screen.findByText('Other media for this post')).parentElement as HTMLElement;
-    fireEvent.click(tile.querySelector('[aria-label="Use for this post"]')!);
-    await waitFor(() => expect(f.invokes).toContainEqual({ name: 'design-request', action: 'use', iteration_id: 'it-old' }));
   });
 
   it('a tile in use says In use for this post and has no button to undo it', async () => {

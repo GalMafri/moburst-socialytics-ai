@@ -61,12 +61,12 @@ describe("F2-02 the calendar's controls follow the shared rule", () => {
       expect(!!(await screen.findByRole("button", { name: "Use this design" }).catch(() => null))).toBe(canAct("design", viewer, { designsReady: true }));
     });
 
-    it(`offers ${who} an older design's "Use" exactly when the rule says they can choose one (designs not set up)`, async () => {
+    it(`offers ${who} no "Use" on an older design, which the server never puts in use (designs not set up)`, async () => {
       f.isClient = isClient;
       f.settings = false;
       panel([olderDesign]);
       await screen.findByText("1 design");
-      expect(!!screen.queryByRole("button", { name: "Use for this post" })).toBe(canAct("design", viewer, { designsReady: false }));
+      expect(screen.queryByRole("button", { name: "Use for this post" })).toBeNull();
     });
   }
 });
