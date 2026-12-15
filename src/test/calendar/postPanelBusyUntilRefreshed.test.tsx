@@ -118,6 +118,7 @@ describe('the reason Regenerate is held says what is true', () => {
     panel([design()]);
     fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
     await screen.findByRole('textbox');
-    expect(screen.getByRole('button', { name: 'Regenerate' })).toHaveAccessibleDescription('Say what to change in the note below, or close it.');
+    // The note box has its own Regenerate button, below the one that opened it.
+    expect(screen.getAllByRole('button', { name: 'Regenerate' })[0]).toHaveAccessibleDescription('Say what to change in the note below, or close it.');
   });
 });

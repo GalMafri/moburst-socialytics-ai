@@ -89,7 +89,8 @@ export function PostPanel({
 }: Props) {
   const { isClient, isMoburstStaff, isAdmin } = useAuth();
   const queryClient = useQueryClient();
-  const refreshMedia = () => { void queryClient.invalidateQueries({ queryKey: ["post-iterations", clientId] }); };
+  // Settles once the posts' designs were read again: a press keeps its button busy until then (QA 15 Dec 2026, D3).
+  const refreshMedia = () => queryClient.invalidateQueries({ queryKey: ["post-iterations", clientId] });
   // What the design controls say when a press got no answer (src/components/ui/not-yet.tsx).
   const notYet = useNotYet();
   const clearNotYet = notYet.clear;
@@ -209,11 +210,11 @@ export function PostPanel({
     try {
       // A client whose settings are still being worked out gets its design once they are.
       const started = await createDesigns({ clientId, reportId, post, route: route ?? (filmedReason ? "posts" : undefined), note, logoSpot });
-      designRequests?.refresh();
+      await designRequests?.refresh();
       return !!started.request;
     } catch {
       // Nothing is shown: the panel shows a design being prepared once one is.
-      designRequests?.refresh();
+      await designRequests?.refresh();
       return false;
     } finally {
       setStartingFor((k) => (k === postKey ? null : k));
@@ -259,7 +260,7 @@ export function PostPanel({
       // The design shown in use is the one the server has.
       notYet.say(NOT_YET.use);
     } finally {
-      refreshMedia();
+      await refreshMedia();
       setUsingId(null);
     }
   };
@@ -274,8 +275,7 @@ export function PostPanel({
       notYet.say(verdict === "deleted" ? NOT_YET.delete : NOT_YET.feedback);
       return false;
     } finally {
-      refreshMedia();
-      designRequests?.refresh();
+      await Promise.all([refreshMedia(), designRequests?.refresh()]);
     }
   };
   // Older media tiles: the parent only sends and throws when the send got no
@@ -715,7 +715,8 @@ function MediaTileCard({
   using,
   feedbackLine,
 }: TileCardProps) {
-  const canUse = !!tile.iterationId && !!onUse;
+  // Only a design option goes in use: the server answers "no longer available" to anything else (QA 15 Dec 2026, D1).
+  const canUse = !!tile.iterationId && !!onUse && isDesignOption({ variant_angle: tile.variantAngle });
   const canReview = !!tile.iterationId && !!onFeedback;
   const [rejecting, setRejecting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
