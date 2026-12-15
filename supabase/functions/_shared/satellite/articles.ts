@@ -48,7 +48,7 @@ export function pickArticles(articles: SatelliteArticle[], sessions: Map<string,
       return { ...a, sessions: s, score: s + Math.max(0, FRESH_BONUS_DAYS - ageDays(a.created_at, today)) };
     })
     .sort((a, b) => b.score - a.score || Date.parse(b.created_at) - Date.parse(a.created_at) || b.article_id - a.article_id);
-  const want = Math.max(0, n);
+  const want = Math.max(0, Math.floor(n)) || 0;
   const common = commonWords(ranked.map((a) => a.title));
   const recent = recentTitles.map((t) => subjectOf(t, common));
   const candidates = ranked.map((a) => ({ a, subject: subjectOf(a.title, common) }));
