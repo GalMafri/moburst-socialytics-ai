@@ -145,13 +145,16 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
    */
   const runSummary = async (ctx: StepContext, deck: { gamma: Any; presentation: Any } | null) => {
     // The Sprout item, with each post's thumbnail stamped on (Attach Post Thumbnails), is what the report keeps; the aggregate only says whether the brand had profiles.
-    const [config, combined, prepared, normalized, aggregate, stamped, analysis, kept] = await Promise.all([
+    const [config, combined, prepared, normalized, aggregate, stamped, analysis, kept, insights] = await Promise.all([
       need(ctx, "config"), need(ctx, "combined"), need(ctx, "prepared"), need(ctx, "normalized"), need(ctx, "sprout.aggregate"), need(ctx, "sprout.item"), need(ctx, KEPT.analysis),
       ctx.payloads.get<KeptTrends>(KEPT.trends),
+      // The report's insights once the insights step has them: the recommendations count reads them as the page does.
+      ctx.payloads.get<{ row: InsightsRow | null }>("insights"),
     ]);
     const summary = generateRunSummary({
       gamma: deck?.gamma ?? {}, presentation: deck?.presentation ?? {}, clientData: normalized, combined, config,
       sprout: aggregate.skipped ? null : stamped, ai: analysis, prepared, industryTrends: kept?.trends ?? null,
+      insights: (insights?.row ?? null) as unknown as ShownInsightsRow | null,
       startedAt: new Date(ctx.run.started_at), now: ctx.now(),
     });
     // QA 2 Dec 2026, R1-03: the competitive analysis this report was built on

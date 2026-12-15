@@ -296,7 +296,8 @@ function withoutTrends(o: Any): Any {
 /** The run summary without its trends (generateRunSummary says what the port keeps in their place). */
 function summaryWithoutTrends(r: Any): Any {
   const { tiktok_trends: _a, instagram_trends: _b, industry_trends: _c, trend_status: _d, data_counts, ai_analysis, ...rest } = r;
-  const { tiktok_trends: _e, instagram_trends: _f, industry_trend_themes: _g, industry_trend_posts: _h, ...counts } = data_counts ?? {};
+  // n8n counted the posts of the calendar it wrote; the port counts what the report recommends (nodes.test.ts pins that figure).
+  const { tiktok_trends: _e, instagram_trends: _f, industry_trend_themes: _g, industry_trend_posts: _h, total_recommendations: _l, ...counts } = data_counts ?? {};
   const { tiktok_trends_analysis: _i, instagram_trends_analysis: _j, industry_trends_analysis: _k, ...ai } = ai_analysis ?? {};
   return { ...rest, data_counts: counts, ai_analysis: ai };
 }

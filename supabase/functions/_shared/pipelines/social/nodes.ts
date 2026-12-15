@@ -35,6 +35,8 @@
 
 import { REPORT_TREND_THEMES, strongestThemes, themeKey, trendsForModel, type IndustryTrends, type ReportTrendPost, type ReportTrendTheme } from "./storedTrends.ts";
 import { isWholeMonth, periodWords } from "../../reports/facts.ts";
+import { recommendationCount, reportTrends } from "../../reports/reportTrends.ts";
+import { clientSafeAnalysis, reportCompanyNames, type ShownInsightsRow } from "../../reports/shownFields.ts";
 import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING, DECK_INCOMPLETE_WARNING, DECK_TIMED_OUT_WARNING } from "../../reports/shownWarnings.ts";
 import { POST_COUNT_RULE, publishedPosts } from "../../sprout/postTypes.ts";
 
@@ -1268,6 +1270,8 @@ export interface SummaryInput {
   prepared: Any;
   /** The period's stored industry trends (storedTrends.ts), or null when none were read. */
   industryTrends: IndustryTrends | null;
+  /** The report's insights row, once the run has it (left out before the insights step): its recommendations are counted as the page counts them. */
+  insights?: ShownInsightsRow | null;
   /** When the run started and now. */
   startedAt: Date;
   now: Date;
@@ -1356,6 +1360,11 @@ export function generateRunSummary(a: SummaryInput): Any {
     ? { ...aiAnalysis, ...withPillars, industry_trends_analysis: industry ? aiAnalysis.industry_trends_analysis ?? null : null }
     : aiAnalysis;
   const calendar: Any[] = aiAnalysis.content_calendar || [];
+  // What the report recommends, counted as its page counts it (reports/reportTrends.ts): the page reads the analysis
+  // through clientSafeAnalysis and the report's insights where it has them. The report writes no calendar since
+  // 19 Oct 2026, so calendar posts are no longer the figure.
+  const companyNames = reportCompanyNames(presentationData.client_name || clientData.client_name || config.client_name);
+  const recommendations = recommendationCount(analysis, a.insights ?? null, reportTrends(clientSafeAnalysis(analysis, companyNames), industry?.themes), companyNames);
   return {
     report_id: reportId,
     status: isSuccess ? "success" : "failed",
@@ -1409,7 +1418,7 @@ export function generateRunSummary(a: SummaryInput): Any {
     ...(gammaSuccess && typeof presentationData.deck_source === "string" ? { deck_source: presentationData.deck_source } : {}),
     warnings,
     data_counts: {
-      total_recommendations: calendar.reduce((sum, day) => sum + (day.posts || []).length, 0) || presentationData.total_recommendations || 0,
+      total_recommendations: recommendations,
       content_calendar_days: calendar.length,
       tiktok_trends: onPlatform("tiktok"),
       instagram_trends: onPlatform("instagram"),
