@@ -91,8 +91,8 @@ describe("a clickable control is named for telemetry", () => {
         </DropdownMenu>
       </div>,
     );
-    expect(screen.getByRole("button", { name: "One" })).toHaveAttribute("data-track", "post.test.button");
-    expect(screen.getByRole("button", { name: "Three" })).toHaveAttribute("data-track", "person.test.held");
+    expect(screen.getByRole("button", { name: "One", hidden: true })).toHaveAttribute("data-track", "post.test.button");
+    expect(screen.getByRole("button", { name: "Three", hidden: true })).toHaveAttribute("data-track", "person.test.held");
     expect(screen.getByRole("menuitem", { name: "Two" })).toHaveAttribute("data-track", "post.test.item");
   });
 });
