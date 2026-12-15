@@ -292,11 +292,11 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info, onDirtyC
                       if (e.key === "Escape") setEditingHandle(null);
                     }}
                   />
-                  <Button type="button" size="sm" disabled={busy || handleSave.isPending || !readTypedHandle(handleText, editing.platform)} why={!readTypedHandle(handleText, editing.platform) ? "Type the profile's @handle or link first." : null} onClick={() => handleSave.mutate(editing)}>
+                  <Button type="button" size="sm" disabled={busy || handleSave.isPending || !readTypedHandle(handleText, editing.platform)} why={lockedWhy ?? (!readTypedHandle(handleText, editing.platform) ? "Type the profile's @handle or link first." : null)} onClick={() => handleSave.mutate(editing)}>
                     Save
                   </Button>
                   {editingState?.handle && (
-                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove the ${prettyPlatformName(editing.platform)} profile`} disabled={busy || handleSave.isPending}
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove the ${prettyPlatformName(editing.platform)} profile`} disabled={busy || handleSave.isPending} why={lockedWhy}
                       onClick={() => handleSave.mutate({ ...editing, remove: editingState.handle!.id })}>
                       <Trash2 />
                     </Button>
@@ -359,7 +359,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info, onDirtyC
 
       {changed && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN} why={chosenAfterSave(rows, shown) !== MAX_CHOSEN ? `Keep ${MAX_CHOSEN} competitors in the set to save.` : null}>
+          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN} why={lockedWhy ?? (chosenAfterSave(rows, shown) !== MAX_CHOSEN ? `Keep ${MAX_CHOSEN} competitors in the set to save.` : null)}>
             {save.isPending && <Loader2 className="animate-spin" />}
             Save competitors
           </Button>
