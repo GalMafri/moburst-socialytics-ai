@@ -577,12 +577,12 @@ describe("a person's page", () => {
       expect(extend).toHaveAccessibleDescription("Checking what the plan holds.");
     });
 
-    it("says why Extend the plan stays held when the posts could not be read", async () => {
+    it("says why Extend the plan stays held when the posts did not load", async () => {
       who.auth = staff;
       who.db.failing = new Set(["tl_person_posts"]);
       open();
       const extend = await screen.findByRole("button", { name: "Extend the plan" });
-      await waitFor(() => expect(extend).toHaveAccessibleDescription("The plan could not be read. Reload the page to try again."));
+      await waitFor(() => expect(extend).toHaveAccessibleDescription("The plan is not loaded yet. Reload the page to try again."));
       expect(extend).toBeDisabled();
     });
 
