@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Eye, Heart, Percent, ListChecks, Loader2 } from "lucide-react";
 import { reportCounts, reportTrends, themesInPeriod } from "@/lib/reportFigures";
 import { THEME_WAIT_MS, useTrendThemes, useWaitedOut } from "@/hooks/useTrendThemes";
+import { useReportsInsights } from "@/hooks/useReportInsights";
 import { engagementRate } from "@/lib/competitiveMetrics";
 import { countOf } from "@/lib/display";
 import { formatCount } from "@/lib/platformMeasures";
@@ -43,8 +44,15 @@ export function AIDeepInsights({ clientId, reports, chartData }: Props) {
   const reportTrendRows = useMemo(() => reports.map((r) => {
     const rd = Array.isArray(r.report_data) ? r.report_data[0] : r.report_data;
     const themes = themesInPeriod(storedThemes.data?.themes, r.date_range_start, r.date_range_end);
-    return { rd, trends: reportTrends(rd?.ai_analysis, themes, { pending: themesPending && !!(r.date_range_start && r.date_range_end) }) };
+    return { id: String(r.id), rd, trends: reportTrends(rd?.ai_analysis, themes, { pending: themesPending && !!(r.date_range_start && r.date_range_end) }) };
   }), [reports, storedThemes.data, themesPending]);
+  // A report page counts its recommendations from its insights where it has them, so Analytics reads the same
+  // rows (QA 15 Dec 2026, R7). The count is held while they are read, for as long as the themes are, then each
+  // report's own figures count; a read that answers later replaces them.
+  const shownInsights = useReportsInsights(reports.map((r) => String(r.id)));
+  const insightsPending = reports.length > 0 && shownInsights.isPending;
+  const insightsWaitedOut = useWaitedOut(insightsPending, THEME_WAIT_MS);
+  const recsHeld = insightsPending && !insightsWaitedOut;
 
   const insights = useMemo(() => {
     const result: { text: string; type: "up" | "down" | "neutral"; icon?: string }[] = [];
@@ -135,9 +143,9 @@ export function AIDeepInsights({ clientId, reports, chartData }: Props) {
     const totalImpr = chartData.reduce((t, d) => t + d.impressions, 0);
     const totalEng = chartData.reduce((t, d) => t + d.engagements, 0);
     let recs = 0, industry = 0, tiktok = 0, ig = 0;
-    for (const { rd, trends } of reportTrendRows) {
+    for (const { id, rd, trends } of reportTrendRows) {
       // Recommendations means the actions a report recommends, as on the report page.
-      recs += reportCounts(rd, null, trends).recommendations;
+      recs += reportCounts(rd, shownInsights.data?.[id] ?? null, trends).recommendations;
       // A report with stored themes shows its industry trends, not its own TikTok and Instagram ones.
       if (trends.source === "industry") industry++;
       if (trends.source === "own" && rd?.ai_analysis?.tiktok_trends_analysis) tiktok++;
@@ -145,7 +153,7 @@ export function AIDeepInsights({ clientId, reports, chartData }: Props) {
     }
     const held = reportTrendRows.some((row) => row.trends.held);
     return { bestImpr, bestEng, avgRate: (engagementRate(totalEng, totalImpr) ?? 0) * 100, recs, industry, tiktok, ig, held };
-  }, [reportTrendRows, chartData]);
+  }, [reportTrendRows, chartData, shownInsights.data]);
   const compact = formatCount;
   const trends = insights.filter((x) => x.type !== "neutral").map((x) => x.text);
   if (!facts) return null;
@@ -159,7 +167,7 @@ export function AIDeepInsights({ clientId, reports, chartData }: Props) {
         <StatCard label="Peak impressions" icon={<Eye className="h-3.5 w-3.5" />} value={compact(facts.bestImpr.impressions)} sub={`on ${facts.bestImpr.date}`} />
         <StatCard label="Peak engagement" icon={<Heart className="h-3.5 w-3.5" />} value={compact(facts.bestEng.engagements)} sub={`on ${facts.bestEng.date}`} />
         <StatCard label="Average reported engagement rate" icon={<Percent className="h-3.5 w-3.5" />} value={`${facts.avgRate.toFixed(2)}%`} sub={SPROUT_RATE_NOTE} />
-        {facts.held ? (
+        {facts.held || recsHeld ? (
           // Held until the themes are read, so the count never changes on screen; never printed while held.
           <div data-print="hide" className="contents">
             <StatCard label="Recommendations" icon={<ListChecks className="h-3.5 w-3.5" />} value={<span className="inline-flex"><Loader2 className="h-5 w-5 animate-spin text-[#b1b7c1]" aria-hidden /><span className="sr-only">Loading</span></span>} sub={`across ${n} ${n === 1 ? "report" : "reports"}`} />
