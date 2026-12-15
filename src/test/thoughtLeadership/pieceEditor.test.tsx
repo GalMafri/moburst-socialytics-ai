@@ -75,6 +75,52 @@ describe("the piece editor", () => {
     await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({ piece_id: "pc1", version_id: "v2" }));
   });
 
+  // QA 15 Dec 2026, TL1: an image upload or an image job gives the piece a new version with the same words. Save then
+  // named the old version and the server refused every try. The words are unchanged, so the editor follows the piece.
+  it("keeps saving after only the image changed under the open editor", async () => {
+    const view = show({ viewer: { id: "u-staff", staff: true } });
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    fireEvent.change(screen.getByLabelText("Body"), { target: { value: "My new body." } });
+    const qc = new QueryClient();
+    view.rerender(
+      <QueryClientProvider client={qc}><MemoryRouter>
+        <PieceEditor piece={{ ...piece, current_version_id: "v3", image_path: "c1/tl/pc1-2.png" }} person={person} proof={proof} ownPost={null} viewer={{ id: "u-staff", staff: true }} />
+      </MemoryRouter></QueryClientProvider>,
+    );
+    expect((screen.getByLabelText("Body") as HTMLTextAreaElement).value).toBe("My new body.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(who.db.invoked.find((c) => c.body.action === "piece.edit")?.body).toMatchObject({ piece_id: "pc1", version_id: "v3", body: "My new body." }));
+  });
+
+  it("says so when someone else changed the words while the editor was open", () => {
+    const view = show({ viewer: { id: "u-staff", staff: true } });
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.queryByText(/changed this piece while you were editing/i)).toBeNull();
+    const qc = new QueryClient();
+    view.rerender(
+      <QueryClientProvider client={qc}><MemoryRouter>
+        <PieceEditor piece={{ ...piece, current_version_id: "v3", body: "Someone else's newer words." }} person={person} proof={proof} ownPost={null} viewer={{ id: "u-staff", staff: true }} />
+      </MemoryRouter></QueryClientProvider>,
+    );
+    expect(screen.getByText(/changed this piece while you were editing/i)).toHaveAttribute("role", "status");
+  });
+
+  it("tells its page when there are typed words that are not saved, and when there are not", () => {
+    const seen: boolean[] = [];
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}><MemoryRouter>
+        <PieceEditor piece={piece} person={person} proof={proof} ownPost={null} viewer={{ id: "u-staff", staff: true }} onUnsaved={(u: boolean) => seen.push(u)} />
+      </MemoryRouter></QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(seen.at(-1)).toBe(false);
+    fireEvent.change(screen.getByLabelText("Body"), { target: { value: "Typed but not saved." } });
+    expect(seen.at(-1)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(seen.at(-1)).toBe(false);
+  });
+
   it("labels proof from outside the company's own site", () => {
     show();
     expect(screen.getByText("outside source")).toBeInTheDocument();
