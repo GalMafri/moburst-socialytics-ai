@@ -87,7 +87,7 @@ export function PostPanel({
   onFeedback,
   initialTab,
 }: Props) {
-  const { isClient, isMoburstStaff } = useAuth();
+  const { isClient, isMoburstStaff, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const refreshMedia = () => { void queryClient.invalidateQueries({ queryKey: ["post-iterations", clientId] }); };
   // What the design controls say when a press got no answer (src/components/ui/not-yet.tsx).
@@ -125,6 +125,17 @@ export function PostPanel({
     },
   });
   const designsReady = !!designSettings?.confirmed_at;
+  // A Satellite site's posts are designed by an admin in Socialytics (design-request/satelliteCards.ts); everyone else is told why.
+  const { data: satelliteSite } = useQuery({
+    queryKey: ["satellite-site", clientId],
+    enabled: !!clientId && open && !isAdmin,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("clients").select("satellite_site_id").eq("id", clientId).maybeSingle();
+      if (error) throw error;
+      return (data as { satellite_site_id?: number | null } | null)?.satellite_site_id != null;
+    },
+  });
+  const designHeldWhy = !isAdmin && satelliteSite ? "Only an admin designs a Satellite site's posts here. The Satellites team designs them in Satellites." : null;
   // What the client's design setup still waits for, said to staff in the Design tab (the same sentence the week band uses).
   const postDay = typeof post?.date_label === "string" && /^\d{4}-\d{2}-\d{2}/.test(post.date_label) ? post.date_label.slice(0, 10) : null;
   const { data: waitingText } = useQuery({
@@ -477,6 +488,7 @@ export function PostPanel({
                     feedbackLine={notYet.line === NOT_YET.feedback ? notYet.line : null}
                     waitingForCopy={!postCopyOf(post).trim()}
                     storyFileName={story ? storyFileName(clientContext?.client_name, String(post.date_label || "")) : null}
+                    heldWhy={designHeldWhy}
                   />
                   {!isClient && otherTiles.length > 0 && (
                     <div className="space-y-2 pt-2">

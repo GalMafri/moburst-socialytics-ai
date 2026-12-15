@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { CARD_REQUEST, designedAsCards, makeRequestCards } from "../../functions/design-request/satelliteCards";
+import { fakeDb } from "../support/lifecycleFakeDb";
+import { CARD_REQUEST, designedAsCards, isAdminUser, makeRequestCards } from "../../functions/design-request/satelliteCards";
 
 // A Satellite site's design button in Socialytics makes the same text cards Satellites gets (15 Dec 2026).
 
@@ -44,6 +45,16 @@ describe("designedAsCards", () => {
 
   it("starts the request past planning, so the picture planner never takes it", () => {
     expect(CARD_REQUEST).toEqual({ options_wanted: 1, stage: "designing" });
+  });
+});
+
+describe("isAdminUser", () => {
+  it("is a person with the admin role, and nobody else", async () => {
+    const db = fakeDb({ user_roles: [{ user_id: "a", role: "admin" }, { user_id: "m", role: "moburst_user" }] });
+    expect(await isAdminUser(db, "a")).toBe(true);
+    expect(await isAdminUser(db, "m")).toBe(false);
+    expect(await isAdminUser(db, "nobody")).toBe(false);
+    expect(await isAdminUser(db, null)).toBe(false);
   });
 });
 

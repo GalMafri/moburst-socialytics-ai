@@ -17,7 +17,7 @@ import { designKind } from "./design/weekRules.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { cleanLogoSpot } from "../_shared/design/logoSpot.ts";
 import { postTimeOf } from "./postTime.ts";
-import { designedAsCards } from "./satelliteCards.ts";
+import { designedAsCards, isAdminUser, SATELLITE_ADMIN_ONLY } from "./satelliteCards.ts";
 
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -58,6 +58,7 @@ export async function createDesign(d: CreateDeps, body: Row): Promise<Answer> {
   const cards = designedAsCards(client, body.format, body.platform);
   // Answered as a 200 so the screen can read the code (invoke() hides non-2xx bodies).
   if (!settings?.confirmed_at && !cards) return { body: { code: "not_set_up" } };
+  if (cards && !(await isAdminUser(d.db, userId))) return { status: 403, body: { error: SATELLITE_ADMIN_ONLY } };
 
   const visual = typeof body.visual_direction === "string" ? body.visual_direction.trim().slice(0, 600) : "";
   // Chosen in the Video tab instead of filming: a video in the look of the client's posts.

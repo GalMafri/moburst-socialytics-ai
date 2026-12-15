@@ -76,7 +76,7 @@ import { brandBookRules, brandGuideLines } from "./design/brandGuide.ts";
 import { strategyDocLook } from "./strategyDocLook.ts";
 import { designStrategyBlock } from "../_shared/strategy/prompt.ts";
 import { makeCards } from "../_shared/satellite/cards/make.ts";
-import { CARD_REQUEST, designedAsCards, makeRequestCards } from "./satelliteCards.ts";
+import { CARD_REQUEST, designedAsCards, isAdminUser, makeRequestCards, SATELLITE_ADMIN_ONLY } from "./satelliteCards.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -556,6 +556,8 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
   // A Satellite site's still or carousel is made as text cards in the site's brand colors (satelliteCards.ts).
   const { data: site } = await admin.from("clients").select("satellite_site_id").eq("id", p.clientId).maybeSingle();
   const cards = designedAsCards(site, p.format, p.platform, p.footagePath);
+  // Only an admin designs a Satellite site's posts in Socialytics, however the design was asked for.
+  if (cards && !(await isAdminUser(admin, p.requestedBy))) throw new AuthzError(403, SATELLITE_ADMIN_ONLY);
   // The size the post's platform is uploaded in, read now and kept on the request (17 Nov 2026,
   // _shared/design/platformSize.ts; a video's since 18 Nov 2026, _shared/video/videoSize.ts). A post with no row
   // has none and is made as before: a still on the 4:5 page, a video vertical.
