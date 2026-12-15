@@ -34,6 +34,7 @@ import { useToast } from "@/hooks/use-toast";
 import { PostVisual, usePostPreviews, normalizePlatform, platformLabel } from "@/components/competitive/PostVisual";
 import { PlatformIcon } from "@/lib/platform-config";
 import { partitionGaps, useCompetitiveLearnings, useInsightFeedback } from "@/hooks/useInsightFeedback";
+import { NOT_YET, NotYet } from "@/components/ui/not-yet";
 import { useReportInsights } from "@/hooks/useReportInsights";
 import { shownCompetitive } from "../../supabase/functions/_shared/reports/shownFields";
 import { toast as sonnerToast } from "sonner";
@@ -241,6 +242,9 @@ export default function CompetitiveReportView() {
   const { toast } = useToast();
   const [plat, setPlat] = useState("all");
   const [showHidden, setShowHidden] = useState(false);
+  // The suggestion whose last vote was refused, and whether the last Remove on a learning was.
+  const [notVoted, setNotVoted] = useState<string | null>(null);
+  const [notRemoved, setNotRemoved] = useState(false);
   const [now, setNow] = useState(Date.now);
   const printRef = useRef<HTMLDivElement>(null);
   const { rows: feedback, verdictFor, vote, editFor, saveEdit, resetEdit } = useInsightFeedback(clientId);
@@ -570,6 +574,7 @@ export default function CompetitiveReportView() {
 
 
   const castVote = async (g: any, verdict: "up" | "down") => {
+    setNotVoted(null);
     try {
       await vote({ gapText: g.gap, platform: g.platform || null, verdict, reportId: report.id });
       if (verdict === "down" && verdictFor(g.gap) !== "down") {
@@ -578,8 +583,9 @@ export default function CompetitiveReportView() {
         toast({ title: "Marked to implement", description: "The next monthly report and the weekly calendar plans will address this gap." });
       }
     } catch (e: any) {
-      // Sent again quietly already; the suggestion shows the verdict that is stored.
+      // Sent again quietly already; the suggestion shows the verdict that is stored, and says this one is not saved.
       console.warn("[suggestion feedback] not saved yet", e);
+      setNotVoted(g.gap);
     }
   };
 
@@ -1136,6 +1142,7 @@ export default function CompetitiveReportView() {
                           <Button size="sm" variant="ghost" onClick={() => castVote(g, "down")} aria-label="Hide this suggestion">
                             <ThumbsDown className="h-4 w-4 mr-1.5" /> Not for us
                           </Button>
+                          {notVoted === g.gap && <NotYet>{NOT_YET.feedback}</NotYet>}
                           <SuggestionEditor
                             reportId={report.id}
                             originalGap={g.gap}
@@ -1162,10 +1169,11 @@ export default function CompetitiveReportView() {
                   {learnings.map((l) => (
                     <li key={l.id} className="flex items-start justify-between gap-3 t-body">
                       <span><span className="font-semibold">{l.kind === "avoid" ? "Avoid: " : "Prefer: "}</span>{l.text}</span>
-                      <Button size="sm" variant="ghost" className="shrink-0" onClick={() => void removeLearning(l.id)}>Remove</Button>
+                      <Button size="sm" variant="ghost" className="shrink-0" onClick={async () => { setNotRemoved(false); if (!(await removeLearning(l.id))) setNotRemoved(true); }}>Remove</Button>
                     </li>
                   ))}
                 </ul>
+                {notRemoved && <NotYet>{NOT_YET.remove}</NotYet>}
               </div>
             )}
             {isMoburstStaff && showHidden && hiddenGaps.length > 0 && (
@@ -1178,7 +1186,10 @@ export default function CompetitiveReportView() {
                     {hiddenGaps.map((g: any, i: number) => (
                       <div key={i} className="flex items-center justify-between gap-3 t-body">
                         <span className="text-muted-foreground line-through">{editedSuggestion(g, editFor(g.gap)).gap}</span>
-                        <Button size="sm" variant="ghost" onClick={() => castVote(g, "down")}><RotateCcw className="h-3.5 w-3.5 mr-1" /> Restore</Button>
+                        <span className="flex shrink-0 items-center gap-2">
+                          {notVoted === g.gap && <NotYet>{NOT_YET.feedback}</NotYet>}
+                          <Button size="sm" variant="ghost" onClick={() => castVote(g, "down")}><RotateCcw className="h-3.5 w-3.5 mr-1" /> Restore</Button>
+                        </span>
                       </div>
                     ))}
                   </CardContent>

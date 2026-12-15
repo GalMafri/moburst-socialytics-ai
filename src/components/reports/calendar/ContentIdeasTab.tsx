@@ -19,6 +19,7 @@ import { applyCopyRevisions, calendarWithRevisions, iterationMatchesPost } from 
 import { useAuth } from "@/hooks/useAuth";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { mondayOf } from "@/lib/calendarPosts";
+import { NOT_YET, NotYet } from "@/components/ui/not-yet";
 
 interface Props {
   contentCalendar: any[];
@@ -128,6 +129,8 @@ export function ContentIdeasTab({
   // undo the first. The read and the write each repeat safely, so either one
   // that does not get through is sent again quietly; the board is read again
   // either way, so the chip ends on the approval as it is stored.
+  // The line a refused approval leaves: the chip goes back to what is stored, and this says why it did.
+  const [notApproved, setNotApproved] = useState(false);
   const toggleApproved = useMutation({
     mutationFn: async ({ iterationId, approve }: { iterationId: string; approve: boolean }) => {
       if (!clientId) return;
@@ -159,6 +162,7 @@ export function ContentIdeasTab({
       if (writeErr) throw writeErr;
     },
     onMutate: async ({ iterationId, approve }) => {
+      setNotApproved(false);
       // A board read already on its way would draw the old approval over this one.
       await qc.cancelQueries({ queryKey: ["post-iterations", clientId] });
       qc.setQueryData<any[]>(["post-iterations", clientId], (rows) => {
@@ -167,7 +171,7 @@ export function ContentIdeasTab({
         return rows.map((r) => (r.id === iterationId || (group && r.variant_group_id === group) ? { ...r, is_approved: approve } : r));
       });
     },
-    onError: (err: any) => console.warn("[approval] not changed yet", err),
+    onError: (err: any) => { console.warn("[approval] not changed yet", err); setNotApproved(true); },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["post-iterations", clientId] });
     },
@@ -284,6 +288,7 @@ export function ContentIdeasTab({
         />
 
         <div id="ideas-calendar" className="scroll-mt-[156px]">
+          {notApproved && <NotYet className="mb-2">{NOT_YET.feedback}</NotYet>}
           {iterationsFailed || scheduledPostsFailed ? <LoadRetry context="saved post changes and scheduled posts" error={scheduledPostsError} label="Loading the calendar" onRetry={() => { if (iterationsFailed) void reloadIterations(); if (scheduledPostsFailed) void reloadScheduledPosts(); }} /> : iterationsLoading || scheduledPostsLoading ? <Loading label="Loading the calendar" /> : <CalendarKanban
             contentCalendar={revisedCalendar}
             postIterations={postIterations as any}
