@@ -67,8 +67,15 @@ describe("pickArticles subjects", () => {
   });
 
   it("does not count words that more than half of the candidates use", () => {
-    const titles = ["Social media video budgets", "Social media listening tools", "Social media commerce checkout", "Social media audio rooms"];
-    expect(pick(titles, 4)).toEqual(titles);
+    // Without the rule, "social media" would make the four social titles one subject and pull in the TikTok one.
+    expect(pick(["Social media video budgets", "Social media listening tools", "Social media commerce checkout", "Social media audio rooms", "TikTok Shop launch checklist"], 2))
+      .toEqual(["Social media video budgets", "Social media listening tools"]);
+  });
+
+  it("returns none for an n that is not a number, and rounds a fractional n down", () => {
+    const titles = ["Reels hooks", "LinkedIn budgets", "Email design"];
+    expect(pick(titles, Number.NaN)).toEqual([]);
+    expect(pick(titles, 2.5)).toHaveLength(2);
   });
 
   it("still sees a repeated subject that only two of four candidates share", () => {
@@ -111,6 +118,10 @@ describe("sameSubject", () => {
   it("does not take a year or a clock time before a colon as a lead phrase", () => {
     expect(same("2026: Reels grew up", "2026: LinkedIn budgets")).toBe(false);
     expect(same("9:00 AM posting times", "9:30 PM posting windows")).toBe(false);
+  });
+
+  it("keeps Hebrew vowel points inside a word", () => {
+    expect(same("מִבְצָעִים חגיגיים לחנוכה", "מִבְצָעִים חגיגיים בחורף")).toBe(true);
   });
 
   it("reads an accented letter the same whether it is one character or two", () => {

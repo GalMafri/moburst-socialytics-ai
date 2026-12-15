@@ -17,7 +17,7 @@ A week's articles cover different subjects whenever the site has enough articles
 
 ## The rule (owner's call, approved by "don't wait for my approvals", 15 Dec)
 - Two titles share a subject when their lead phrases before a colon are the same, or when they share two or more key words.
-- Key words: lowercase letters and digits, three characters or more, not a filler word, not only digits (years), and not a word in more than half of the candidate titles when there are four or more candidates (a site's own vocabulary, such as "social" on a social media site). Text before a colon is a lead phrase only when it has a key word, so a year or a clock time is not one. Accents are compared in one form (NFC).
+- Key words: lowercase letters and digits, three characters or more, not a filler word, not only digits (years), and not a word in more than half of the candidate titles when there are four or more candidates (a site's own vocabulary, such as "social" on a social media site). Text before a colon is a lead phrase only when it has a key word, so a year or a clock time is not one. Accents are compared in one form (NFC). A lead phrase is compared whole, site words included, so "Social Media: X" and "Social Media: Y" are one subject.
 - The picker fills the week in three passes over the ranked list: articles whose subject is new to the week and to the titles posted in the last 60 days, then articles new to the week only, then the rest. Each pass keeps rank order. (Changed after review: one waiting list could still put two same-subject articles in a week when recent titles held back several.)
 
 ## Approaches considered
