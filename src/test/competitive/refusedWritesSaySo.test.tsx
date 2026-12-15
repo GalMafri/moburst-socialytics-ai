@@ -60,7 +60,12 @@ async function mount() {
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/clients/client/reports/report']}><Routes><Route path='/clients/:id/reports/:reportId' element={<CompetitiveReportView />} /></Routes></MemoryRouter></QueryClientProvider>);
   await tick(20); await tick(20);
 }
-const card = (text: string) => screen.getByText(text).closest('.glass-accent, [class*="rounded"]') as HTMLElement;
+/** The nearest ancestor of a suggestion's text that holds its buttons: its card, never the other suggestion's. */
+const card = (text: string) => {
+  let el: HTMLElement | null = screen.getByText(text);
+  while (el && !within(el).queryByRole('button', { name: /Implement/ })) el = el.parentElement;
+  return el as HTMLElement;
+};
 
 it('Implement says Not saved yet in its own card when the vote is refused, and Not for us does the same', async () => {
   fixture.vote = vi.fn(async () => { throw new Error('refused'); });
