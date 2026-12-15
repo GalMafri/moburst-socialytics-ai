@@ -155,13 +155,13 @@ it("saves a handle a person types as manual, after marking the set as theirs", a
   expect(f.writes[1]).toMatchObject({ table: "competitor_handles", verb: "upsert", payload: { competitor_id: "c-toast", platform: "facebook", handle: "toasttab", source: "manual" } });
 });
 
-it("is read-only while a report runs on the set, with nothing said about it", async () => {
+it("is read-only while a report runs on the set, and each held control says why", async () => {
   f.sets = [{ ...f.sets[0], status: "analyzing" }];
   mountEditor();
   await screen.findByRole("button", { name: "Toast on Instagram: @toasttab, read" });
   expect(chosenNames()).toEqual(["Toast", "ChowNow", "Square"]);
   for (const name of ["Replace Toast", "Remove Toast", "Move Toast down", "Toast on Instagram: @toasttab, read"]) expect(screen.getByRole("button", { name })).toBeDisabled();
-  expect(document.body.textContent).not.toMatch(/report|running|analy|locked|cannot/i);
+  for (const name of ["Replace Toast", "Remove Toast", "Move Toast down"]) expect(screen.getByRole("button", { name })).toHaveAccessibleDescription("A competitive analysis is running on these competitors. They can be changed once it finishes.");
   expect(f.writes).toEqual([]);
 });
 

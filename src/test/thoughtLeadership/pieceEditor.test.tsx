@@ -284,6 +284,11 @@ describe("the piece editor", () => {
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
   });
 
+  it("says why Approve is held while the new image is being made", () => {
+    show({ viewer: { id: "u-dana", staff: false }, piece: { ...piece, image_source: "pending" } });
+    expect(screen.getByRole("button", { name: "Approve" })).toHaveAccessibleDescription("The image is still being made. Approve once it is ready.");
+  });
+
   it("has no Discard on a posted piece", () => {
     show({ piece: { ...piece, status: "published", published_url: "https://www.linkedin.com/feed/update/1" } });
     expect(screen.queryByRole("button", { name: "More actions for this piece" })).toBeNull();

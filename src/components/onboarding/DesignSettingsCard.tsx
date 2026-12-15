@@ -137,7 +137,11 @@ function originSentence(settings: { source?: string; derived?: Record<string, un
   return `Set by your team${on ? ` on ${on}` : ""}. Automatic updates leave these as they are.`;
 }
 
-export function DesignSettingsCard({ clientId }: { clientId: string }) {
+export function DesignSettingsCard({ clientId, onDirtyChange }: {
+  clientId: string;
+  /** Told when the card holds a change not saved yet (its own Save), and false when it goes away. */
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const qc = useQueryClient();
   const { data, isLoading } = useQuery({
     queryKey: ["design-settings-full", clientId],
@@ -167,6 +171,10 @@ export function DesignSettingsCard({ clientId }: { clientId: string }) {
   const [notSaved, setNotSaved] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [refusedLogo, setRefusedLogo] = useState<string | null>(null);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
 
   const logoUrl = useMemo(() => (logoPath ? supabase.storage.from("generated-media").getPublicUrl(logoPath).data.publicUrl : null), [logoPath]);
   const edit = <T,>(set: (v: T) => void) => (v: T) => { set(v); setDirty(true); setNotSaved(false); };

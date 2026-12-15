@@ -299,6 +299,18 @@ export default function ClientSetup() {
   const profilesChanged = selectedProfiles !== null && (selectedProfiles.length !== assignedIds.size || selectedProfiles.some((p) => !assignedIds.has(String(p.id))));
   const fieldsChanged = Object.keys(isNew ? changedColumns(EMPTY_FORM, form) : loaded.current ? changedColumns(loaded.current, form) : {}).length > 0;
   const dirty = fieldsChanged || profilesChanged;
+  // The competitor editor and the design settings keep their own Save; edits there are unsaved too.
+  const [competitorsDirty, setCompetitorsDirty] = useState(false);
+  const [designsDirty, setDesignsDirty] = useState(false);
+  const unsavedElsewhere = competitorsDirty || designsDirty;
+  const anyUnsaved = dirty || unsavedElsewhere;
+  // Closing or reloading the tab drops the same edits.
+  useEffect(() => {
+    if (!anyUnsaved) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [anyUnsaved]);
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -420,7 +432,7 @@ export default function ClientSetup() {
   };
 
   // This page's buttons that open another page ask first when edits are not saved yet: leaving drops them.
-  const leave = (path: string) => (dirty ? setLeaveTo(path) : navigate(path));
+  const leave = (path: string) => (anyUnsaved ? setLeaveTo(path) : navigate(path));
 
   const set = <K extends keyof SetupForm>(key: K, value: SetupForm[K]) => setForm((f) => ({ ...f, [key]: value }));
   const toggleIn = (key: "primary_platforms" | "geo" | "language", value: string) =>
@@ -498,7 +510,7 @@ export default function ClientSetup() {
             </Button>
           )}
           <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || !!refusedNow || (!isNew && !dirty)}
-            why={!form.name.trim() ? "Add the client's name first." : siteProblem ? "Fix the website address first." : sameClient ? "A client with this name or website already exists." : refusedNow ? "This name and website were just refused. Change one of them first." : (!isNew && !dirty) ? "Nothing has changed yet." : null}>
+            why={!form.name.trim() ? "Add the client's name first." : siteProblem ? "Fix the website address first." : sameClient ? "A client with this name or website already exists." : refusedNow ? "This name and website were just refused. Change one of them first." : (!isNew && !dirty) ? (unsavedElsewhere ? "The competitors and design settings have their own Save." : "Nothing has changed yet.") : null}>
             {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
             Save
           </Button>
@@ -826,6 +838,7 @@ export default function ClientSetup() {
                     clientId={clientId}
                     clientName={form.name}
                     canEdit={canManageClients}
+                    onDirtyChange={setCompetitorsDirty}
                     info={facts.competitors.tracking ? <Origin about="the competitors">{facts.competitors.tracking}</Origin> : undefined}
                   />
                 )}
@@ -936,7 +949,7 @@ export default function ClientSetup() {
 
           {clientId && (
             <TabsContent value="designs" className="space-y-section mt-section">
-              <DesignSettingsCard clientId={clientId} />
+              <DesignSettingsCard clientId={clientId} onDirtyChange={setDesignsDirty} />
               <LearnedDesignPreferences clientId={clientId} />
             </TabsContent>
           )}

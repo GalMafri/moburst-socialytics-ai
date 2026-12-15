@@ -39,13 +39,15 @@ const STATE_LOOK: Record<ProfileState, { word: string; tone: "success" | "neutra
 };
 const STATE_LABEL: Record<ProfileState, string> = { read: "read", waiting: "waiting for its first read", not_found: "not found" };
 
-export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
+export function CompetitorEditor({ clientId, clientName, canEdit, info, onDirtyChange }: {
   clientId: string;
   clientName?: string;
   /** Moburst staff (admin, moburst_user). Anyone else sees nothing here. */
   canEdit: boolean;
   /** An info icon beside the heading. */
   info?: ReactNode;
+  /** Told when the editor holds a change not saved yet (its own Save), and false when it goes away. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const [slots, setSlots] = useState<Slot[] | null>(null);
@@ -105,6 +107,10 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
 
   const shown = slots ?? slotsFrom(rows);
   const changed = slots !== null && slotsDiffer(rows, slots);
+  useEffect(() => {
+    onDirtyChange?.(changed);
+    return () => onDirtyChange?.(false);
+  }, [changed, onDirtyChange]);
   const byId = new Map(rows.map((r) => [r.id, r]));
 
   const refresh = () => {
@@ -175,6 +181,8 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
   if (rowsQuery.isError) return <LoadRetry context="competitors" error={rowsQuery.error} label="Loading competitors" onRetry={() => void rowsQuery.refetch()} />;
 
   const busy = readonly || save.isPending || identify.isPending;
+  // A report running on the set holds every control; the person is told why (QA 15 Dec 2026, S4).
+  const lockedWhy = readonly ? "A competitive analysis is running on these competitors. They can be changed once it finishes." : null;
   const nameOf = (s: Slot) => (s.kind === "existing" ? displayCompanyName(byId.get(s.id)?.name ?? "") : s.name);
   const siteOf = (s: Slot) => (s.kind === "existing" ? byId.get(s.id)?.website_url ?? null : s.website_url);
   const change = (next: Slot[]) => { setSlots(next); setPanel(null); setTypedName(""); setTypedSite(""); };
@@ -193,7 +201,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
           {info}
         </div>
         {target.mode === "pick" && (
-          <Button type="button" variant="outline" size="sm" onClick={() => setAskPick(true)} disabled={busy}>
+          <Button type="button" variant="outline" size="sm" onClick={() => setAskPick(true)} disabled={busy} why={lockedWhy}>
             {identify.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
             Pick automatically
           </Button>
@@ -210,7 +218,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
               <li key={`open-${index}`} className="rounded-[12px] border border-dashed border-white/10 p-inner flex items-center gap-3 min-h-[96px]">
                 <Badge variant="outline" className="shrink-0">#{index + 1}</Badge>
                 {first && (
-                  <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setPanel({ kind: "add" })}>
+                  <Button type="button" variant="ghost" size="sm" disabled={busy} why={lockedWhy} onClick={() => setPanel({ kind: "add" })}>
                     <Plus /> Add
                   </Button>
                 )}
@@ -284,11 +292,11 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
                       if (e.key === "Escape") setEditingHandle(null);
                     }}
                   />
-                  <Button type="button" size="sm" disabled={busy || handleSave.isPending || !readTypedHandle(handleText, editing.platform)} why={!readTypedHandle(handleText, editing.platform) ? "Type the profile's @handle or link first." : null} onClick={() => handleSave.mutate(editing)}>
+                  <Button type="button" size="sm" disabled={busy || handleSave.isPending || !readTypedHandle(handleText, editing.platform)} why={lockedWhy ?? (!readTypedHandle(handleText, editing.platform) ? "Type the profile's @handle or link first." : null)} onClick={() => handleSave.mutate(editing)}>
                     Save
                   </Button>
                   {editingState?.handle && (
-                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove the ${prettyPlatformName(editing.platform)} profile`} disabled={busy || handleSave.isPending}
+                    <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove the ${prettyPlatformName(editing.platform)} profile`} disabled={busy || handleSave.isPending} why={lockedWhy}
                       onClick={() => handleSave.mutate({ ...editing, remove: editingState.handle!.id })}>
                       <Trash2 />
                     </Button>
@@ -299,10 +307,10 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
               )}
 
               <div className="flex flex-wrap items-center gap-1">
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} up`} disabled={busy || index === 0} why={index === 0 ? "Already first." : null} onClick={() => change(moveSlot(shown, index, -1))}><ArrowUp /></Button>
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} down`} disabled={busy || index === shown.length - 1} why={index === shown.length - 1 ? "Already last." : null} onClick={() => change(moveSlot(shown, index, 1))}><ArrowDown /></Button>
-                <Button type="button" size="sm" variant="ghost" aria-label={`Replace ${name}`} disabled={busy} onClick={() => setPanel({ kind: "replace", index })}><Replace /> Replace</Button>
-                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} className="hover:text-destructive" disabled={busy} onClick={() => change(removeSlot(shown, index))}><Trash2 /></Button>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} up`} disabled={busy || index === 0} why={lockedWhy ?? (index === 0 ? "Already first." : null)} onClick={() => change(moveSlot(shown, index, -1))}><ArrowUp /></Button>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Move ${name} down`} disabled={busy || index === shown.length - 1} why={lockedWhy ?? (index === shown.length - 1 ? "Already last." : null)} onClick={() => change(moveSlot(shown, index, 1))}><ArrowDown /></Button>
+                <Button type="button" size="sm" variant="ghost" aria-label={`Replace ${name}`} disabled={busy} why={lockedWhy} onClick={() => setPanel({ kind: "replace", index })}><Replace /> Replace</Button>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Remove ${name}`} className="hover:text-destructive" disabled={busy} why={lockedWhy} onClick={() => change(removeSlot(shown, index))}><Trash2 /></Button>
               </div>
             </li>
           );
@@ -351,7 +359,7 @@ export function CompetitorEditor({ clientId, clientName, canEdit, info }: {
 
       {changed && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN} why={chosenAfterSave(rows, shown) !== MAX_CHOSEN ? `Keep ${MAX_CHOSEN} competitors in the set to save.` : null}>
+          <Button type="button" onClick={() => save.mutate()} disabled={busy || chosenAfterSave(rows, shown) !== MAX_CHOSEN} why={lockedWhy ?? (chosenAfterSave(rows, shown) !== MAX_CHOSEN ? `Keep ${MAX_CHOSEN} competitors in the set to save.` : null)}>
             {save.isPending && <Loader2 className="animate-spin" />}
             Save competitors
           </Button>

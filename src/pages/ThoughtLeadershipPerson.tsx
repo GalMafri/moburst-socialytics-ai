@@ -215,6 +215,8 @@ export default function ThoughtLeadershipPerson() {
   const plan = p && pieces.data && typeof postCount.data === "number" ? planDates(p, all, postCount.data) : null;
   const extendWhy = !p ? null
     : p.status !== "ready" ? `Plans are made once ${first}'s posts are read.`
+    : !plan && (pieces.isError || postCount.isError) ? "The plan is not loaded yet. Reload the page to try again."
+    : !plan ? "Checking what the plan holds."
     : plan && plan.open === 0 ? "Every date in the next four weeks is planned."
     : plan && plan.dates === 0 ? `The next four weeks hold the ${THIN_PIECES} pieces a short posting history allows.`
     : null;
