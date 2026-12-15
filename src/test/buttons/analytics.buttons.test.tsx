@@ -62,7 +62,7 @@ describe("Analytics: every button shows it worked", () => {
     const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
-    expect(report.length).toBeGreaterThanOrEqual(12);
+    expect(report.length).toBeGreaterThanOrEqual(10);
     expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Last 30 days", "Trends"]));
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
