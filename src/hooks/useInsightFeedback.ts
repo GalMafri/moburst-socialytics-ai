@@ -188,11 +188,13 @@ export function useCompetitiveLearnings(clientId: string | undefined, enabled = 
     },
     enabled: !!clientId && enabled,
   });
-  const remove = useCallback(async (id: string) => {
-    // Sent again quietly; the list then shows what is stored either way.
+  /** Answers whether the delete was accepted; the list then shows what is stored either way. */
+  const remove = useCallback(async (id: string): Promise<boolean> => {
+    // Sent again quietly. The row comes back: a delete the row-level rules filter away answers with no error and no rows.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await sendQuietly(() => (supabase.from("competitive_learnings" as never) as any).delete().eq("id", id), { again: writeResendable });
+    const { data, error } = await sendQuietly<{ data: unknown; error: unknown }>(() => (supabase.from("competitive_learnings" as never) as any).delete().eq("id", id).select("id"), { again: writeResendable });
     await qc.invalidateQueries({ queryKey: ["competitive-learnings", clientId] });
+    return !error && Array.isArray(data) && data.length > 0;
   }, [clientId, qc]);
   return { learnings: query.data || [], remove };
 }
