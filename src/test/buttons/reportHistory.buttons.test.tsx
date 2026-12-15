@@ -41,8 +41,8 @@ describe("ReportHistory: every button shows it worked", () => {
     const mount = mountPage(who as Who, <ReportHistory />, "/clients/:id/reports", "/clients/c1/reports");
     const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
-    console.log("PRESSES", "reportHistory", mode, report.length, report.map((p) => p.label).join(" | "));
-    expect(report.length).toBeGreaterThan(0);
+    // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
+    expect(report.length).toBeGreaterThanOrEqual(11);
     expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
     expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);
