@@ -12,6 +12,7 @@ const f = vi.hoisted(() => ({
   invokes: [] as any[],
   answers: {} as Record<string, any>,
   gate: null as Promise<void> | null,
+  requests: [] as any[],
   toastSuccess: vi.fn(),
 }));
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -30,12 +31,12 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
       select: () => q, eq: () => q, neq: () => q, in: () => q, order: () => q, limit: () => q, is: () => q,
       maybeSingle: async () => ({ data: table === 'design_brand_settings' ? { confirmed_at: '2026-10-20T10:00:00Z' } : null, error: null }),
       // The design requests read waits on the gate while a test holds the refresh.
-      then: (resolve: any) => (table === 'design_requests' && f.gate ? f.gate : Promise.resolve()).then(() => ({ data: [], error: null })).then(resolve),
+      then: (resolve: any) => (table === 'design_requests' && f.gate ? f.gate : Promise.resolve()).then(() => ({ data: table === 'design_requests' ? f.requests : [], error: null })).then(resolve),
     };
     return q;
   },
 } }));
-afterEach(() => { cleanup(); f.invokes = []; f.answers = {}; f.gate = null; f.toastSuccess.mockClear(); });
+afterEach(() => { cleanup(); f.invokes = []; f.answers = {}; f.gate = null; f.requests = []; f.toastSuccess.mockClear(); });
 
 const URL_A = 'https://project.supabase.co/storage/v1/object/public/generated-media/c1/a.png';
 const URL_B = 'https://project.supabase.co/storage/v1/object/public/generated-media/c1/b.png';
@@ -101,5 +102,22 @@ describe('Use is offered only where the server can put a design in use', () => {
     expect(tile.querySelector('[aria-label="Use for this post"]')).toBeNull();
     expect(tile.querySelector('[aria-label="Not right: tell us why"]')).not.toBeNull();
     expect(tile.querySelector('[aria-label="Delete this design"]')).not.toBeNull();
+  });
+});
+
+describe('the reason Regenerate is held says what is true', () => {
+  it('says a new design is being prepared while one is, not a shot brief', async () => {
+    f.requests = [{ id: 'req-1', client_id: 'c1', calendar_post_key: 'post:p1', status: 'preparing', stage: 'designing', kind: 'single', options_wanted: 1, options_ready: 0, created_at: '2026-11-03T11:00:00Z', updated_at: '2026-11-03T11:00:00Z', note: null, note_learned: null }];
+    panel([design()]);
+    const regenerate = await screen.findByRole('button', { name: 'Regenerate' });
+    await waitFor(() => expect(regenerate).toBeDisabled());
+    expect(regenerate).toHaveAccessibleDescription('A new design is being prepared.');
+  });
+
+  it('points to the note below, where the note box is', async () => {
+    panel([design()]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
+    await screen.findByRole('textbox');
+    expect(screen.getByRole('button', { name: 'Regenerate' })).toHaveAccessibleDescription('Say what to change in the note below, or close it.');
   });
 });
