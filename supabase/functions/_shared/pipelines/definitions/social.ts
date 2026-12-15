@@ -51,7 +51,8 @@
 import { claudeBatchStep } from "../claude.ts";
 import { replyStopped } from "../../anthropicReply.ts";
 import { ANTHROPIC_API_KEY, GAMMA_API_KEY, SPROUT_CLIENT_ID, SPROUT_CLIENT_SECRET } from "../secrets.ts";
-import type { PipelineDefinition, StepContext, StepResult } from "../types.ts";
+import { SelectionFact, type PipelineDefinition, type StepContext, type StepResult } from "../types.ts";
+import { NO_ACTIVITY, noActivityMessage, postsInPeriod } from "../social/noActivity.ts";
 import { analysisExemptions, briefAnswer, briefRequest, parseAnswer, repairRequest, synthesisProblems, synthesisRequest } from "../social/analysis.ts";
 import {
   aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, checkGammaState, combineBrief,
@@ -255,6 +256,8 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
 
       async stored_trends(ctx) {
         const [config, combined] = await Promise.all([need(ctx, "config"), need(ctx, "combined")]);
+        const start = String(combined.date_ranges?.current_month?.start || config.current_month_start);
+        const end = String(combined.date_ranges?.current_month?.end || config.current_month_end);
         let kept: KeptTrends;
         let detail: Record<string, unknown>;
         if (!readsTrends(combined)) {
@@ -265,10 +268,17 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
           kept = (await keptAnswer<KeptTrends>(ctx, KEPT.trends)) ?? { trends: null };
           detail = { trends: "replayed" };
         } else {
-          kept = { trends: await readStoredTrends(ctx.db, ctx.run.client_id, String(combined.date_ranges?.current_month?.start || config.current_month_start), String(combined.date_ranges?.current_month?.end || config.current_month_end)) };
+          kept = { trends: await readStoredTrends(ctx.db, ctx.run.client_id, start, end) };
           detail = { trends: kept.trends ? "stored" : "none" };
         }
         await ctx.payloads.put(KEPT.trends, kept, KEEP);
+        // A scheduled month with no post on the client's accounts and no stored trend has nothing to report: the run
+        // stops here, before the analysis and the deck, and the dispatch closes the occurrence (social/noActivity.ts).
+        // A run a person asked for, and a replay, are made as before.
+        const scheduled = requestOf(ctx).scheduled === true;
+        if (scheduled && !replayOf(ctx) && !(kept.trends?.themes.length || kept.trends?.posts.length) && postsInPeriod(await need(ctx, "sprout.aggregate")) === 0) {
+          throw new SelectionFact(NO_ACTIVITY, noActivityMessage(start, end));
+        }
         return { type: "next", step: "normalize", detail: { ...detail, themes: kept.trends?.themes.length ?? 0, posts: kept.trends?.posts.length ?? 0 } };
       },
 
