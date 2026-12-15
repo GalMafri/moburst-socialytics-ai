@@ -334,6 +334,7 @@ export function CopyEditor({ post, clientId, reportId, brand, onCopySaved }: Pro
           {learnedLine && <LearnedNote text={learnedLine.text} onUndo={learnedLine.undo ? () => void undoNote() : undefined} undoing={undoing} notUndone={notUndone} />}
           {clientId && noteOpen && (
             <NoteBox
+              track="post.copy.note"
               value={note}
               onChange={setNote}
               onSubmit={() => void handleRegenerate()}

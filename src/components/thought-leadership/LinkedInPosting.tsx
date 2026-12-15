@@ -61,7 +61,7 @@ export function PostToLinkedIn({ piece, person, li }: { piece: TlPiece; person: 
   const image = tlImageUrl(piece.image_path);
   return (
     <>
-      <HeldButton size="sm" why={why} disabled={!!busy} onClick={() => setAsking(true)}>
+      <HeldButton data-track="person.piece.post-linkedin" size="sm" why={why} disabled={!!busy} onClick={() => setAsking(true)}>
         <PlatformIcon platform="linkedin" />Post to LinkedIn
       </HeldButton>
       <Dialog open={asking} onOpenChange={(o) => { if (!o && !busy) setAsking(false); }}>
@@ -75,8 +75,9 @@ export function PostToLinkedIn({ piece, person, li }: { piece: TlPiece; person: 
             <p className="t-body whitespace-pre-wrap break-words">{postPlain(piece)}</p>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAsking(false)} disabled={!!busy}>Cancel</Button>
+            <Button data-track="person.piece.post-linkedin-cancel" variant="outline" onClick={() => setAsking(false)} disabled={!!busy}>Cancel</Button>
             <Button
+              data-track="person.piece.post-linkedin-confirm"
               disabled={!!busy || !!linkedInHold(piece, person, li)}
               why={linkedInHold(piece, person, li)}
               onClick={async () => { if (await run("piece.post_linkedin", { piece_id: piece.id, version_id: piece.current_version_id }, { done: "Posting to LinkedIn now" })) setAsking(false); }}
@@ -102,10 +103,10 @@ export function LinkedInMenuItems({ person, viewer, li, onDisconnect }: { person
     <>
       {/* A company page is written as the company: no member's sign-in is connected to it (QA 8 Dec 2026, B8-05). */}
       {!li.connected && !isCompanyPage(person) && (
-        <DropdownMenuItem disabled={!!busy} onSelect={() => void connect()}><PlatformIcon platform="linkedin" className="h-4 w-4 mr-2" />Connect LinkedIn</DropdownMenuItem>
+        <DropdownMenuItem data-track="person.linkedin-connect" disabled={!!busy} onSelect={() => void connect()}><PlatformIcon platform="linkedin" className="h-4 w-4 mr-2" />Connect LinkedIn</DropdownMenuItem>
       )}
       {(li.connected || li.expired) && (
-        <DropdownMenuItem onSelect={onDisconnect}><Link2Off className="h-4 w-4 mr-2" aria-hidden />Disconnect LinkedIn</DropdownMenuItem>
+        <DropdownMenuItem data-track="person.linkedin-disconnect" onSelect={onDisconnect}><Link2Off className="h-4 w-4 mr-2" aria-hidden />Disconnect LinkedIn</DropdownMenuItem>
       )}
     </>
   );
@@ -116,6 +117,7 @@ export function DisconnectLinkedIn({ person, open, onOpenChange }: { person: TlP
   const first = firstName(person.full_name);
   return (
     <ConfirmDialog
+      track="person.linkedin-disconnect-dialog"
       open={open}
       onOpenChange={onOpenChange}
       title={`Disconnect ${first}'s LinkedIn?`}

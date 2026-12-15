@@ -167,6 +167,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
   );
   const discardDialog = (
     <ConfirmDialog
+      track="person.piece.discard-dialog"
       open={ask === "discard"}
       onOpenChange={(o) => { if (!o) setAsk(null); }}
       title="Discard this piece?"
@@ -187,7 +188,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
             <Sparkles aria-hidden />Write the draft
           </HeldButton>
         ))}
-        <MoreMenu label="More actions for this piece" disabled={!!busy}>{discard}</MoreMenu>
+        <MoreMenu track="person.piece.more-discard" label="More actions for this piece" disabled={!!busy}>{discard}</MoreMenu>
         {discardDialog}
       </div>
     );
@@ -213,7 +214,7 @@ export function PieceActions({ piece, person, viewer, markPosted = true, onQueue
         <Button data-track="person.piece.mark-posted" size="sm" onClick={() => setAsk("posted")} disabled={!!busy}><Link2 aria-hidden />Mark as posted</Button>
       ) : null}
       {children}
-      <MoreMenu label="More actions for this piece" disabled={!!busy}>
+      <MoreMenu track="person.piece.more" label="More actions for this piece" disabled={!!busy}>
         {spend && (writing.waiting
           ? <DropdownMenuItem disabled><Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden />Writing new copy</DropdownMenuItem>
           : <DropdownMenuItem data-track="person.piece.new-copy" onSelect={() => setAsk("copy")}><PenLine className="h-4 w-4 mr-2" aria-hidden />New copy</DropdownMenuItem>)}

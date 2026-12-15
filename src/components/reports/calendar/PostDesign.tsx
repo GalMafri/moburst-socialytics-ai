@@ -214,6 +214,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
       </div>
       {noteOpen && !preparing && (
         <NoteBox
+          track="post.design.note"
           value={note}
           onChange={changeNote}
           // A video's logo follows the client's own videos: no spot is offered for it.
@@ -286,6 +287,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         onSubmit={async (reason, note, makeNew) => { if (rejecting && await onFeedback(rejecting, "rejected", reason, note, makeNew)) setRejecting(null); }}
       />
       <ConfirmDialog
+        track="post.design.delete"
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete this ${noun}?`}
@@ -330,7 +332,7 @@ export function FeedbackDialog({ open, isCurrent, noun, line, onOpenChange, onSu
           <RadioGroup value={reason} onValueChange={setReason} className="grid gap-2">
             {DESIGN_FEEDBACK_REASONS.map((r) => (
               <div key={r.value} className="flex items-center gap-2">
-                <RadioGroupItem value={r.value} id={`design-reason-${r.value}`} />
+                <RadioGroupItem data-track="post.design.feedback-reason" value={r.value} id={`design-reason-${r.value}`} />
                 <Label htmlFor={`design-reason-${r.value}`} className="font-normal">{r.label}</Label>
               </div>
             ))}
@@ -342,7 +344,7 @@ export function FeedbackDialog({ open, isCurrent, noun, line, onOpenChange, onSu
           {isCurrent && (
             <div className="flex items-center justify-between gap-3">
               <Label htmlFor="design-feedback-new" className="font-normal">Make a new {noun} with this feedback</Label>
-              <Switch id="design-feedback-new" checked={makeNew} onCheckedChange={setMakeNew} />
+              <Switch data-track="post.design.feedback-new" id="design-feedback-new" checked={makeNew} onCheckedChange={setMakeNew} />
             </div>
           )}
           {sent && !busy && line && <NotYet>{line}</NotYet>}

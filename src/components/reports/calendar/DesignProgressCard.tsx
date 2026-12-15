@@ -58,6 +58,7 @@ export function DesignProgressCard({ request, replacing = false, brand }: { requ
         </div>
       </div>
       <ConfirmDialog
+        track="post.design.stop-preparing"
         open={confirming}
         onOpenChange={setConfirming}
         title={`Stop preparing this ${noun}?`}

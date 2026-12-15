@@ -1,3 +1,4 @@
+import { trackSub } from "@/lib/trackSub";
 import { useState } from "react";
 import {
   AlertDialog,
@@ -29,6 +30,7 @@ export function ConfirmDialog({
   destructive = true,
   typedConfirm,
   onConfirm,
+  track,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,6 +41,8 @@ export function ConfirmDialog({
   /** When set, the confirm button stays disabled until this exact text is typed. */
   typedConfirm?: string;
   onConfirm: () => void | Promise<void>;
+  /** The fixed telemetry name of the dialog, such as "post.design.delete"; its two buttons add ".cancel" and ".confirm". */
+  track?: string;
 }) {
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -78,7 +82,7 @@ export function ConfirmDialog({
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy} data-track={trackSub(track, "cancel")}>Cancel</AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
               // Keep the dialog up while the work runs; the caller closes it.
@@ -86,6 +90,7 @@ export function ConfirmDialog({
               if (armed && !busy) void run();
             }}
             disabled={!armed || busy}
+            data-track={trackSub(track, "confirm")}
             className={destructive ? "bg-destructive text-destructive-foreground hover:bg-destructive/90" : undefined}
           >
             {busy ? "Working…" : confirmLabel}

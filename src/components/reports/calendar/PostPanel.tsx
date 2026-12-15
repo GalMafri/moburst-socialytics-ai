@@ -811,6 +811,7 @@ function MediaTileCard({
             </a>
           </Button>
           <ConfirmDialog
+            track="post.design.delete-tile"
             open={deleteOpen}
             onOpenChange={setDeleteOpen}
             title={`Delete this ${noun}?`}

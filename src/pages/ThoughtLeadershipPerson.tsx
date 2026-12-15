@@ -83,6 +83,7 @@ function inThisMonth(iso: string | null | undefined, now = new Date()): boolean 
 }
 
 type Filter = "all" | "idea" | "draft" | "waiting" | "approved";
+const FILTER_TRACK = { all: "person.filter.all", idea: "person.filter.idea", draft: "person.filter.draft", waiting: "person.filter.waiting", approved: "person.filter.approved" } as const;
 const FILTERS: Array<[Filter, string]> = [["all", "All"], ["idea", "Ideas"], ["draft", "Drafts"], ["waiting", "Waiting"], ["approved", "Approved"]];
 const matches = (f: Filter, p: TlPiece) => f === "all"
   || (f === "idea" && p.status === "idea")
@@ -279,7 +280,7 @@ export default function ThoughtLeadershipPerson() {
             </HeldButton>
           ))}
           <input ref={photoInput} type="file" accept="image/png,image/jpeg" className="hidden" aria-label="Photo to upload" onChange={(e) => { void changePhoto(e.target.files?.[0]); e.target.value = ""; }} />
-          <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>
+          <MoreMenu track="person.more" label={`More actions for ${name}`} disabled={!!busy}>
             {readItem}
             <DropdownMenuItem data-track="person.photo" onSelect={() => photoInput.current?.click()}><Camera className="h-4 w-4 mr-2" aria-hidden />Change photo</DropdownMenuItem>
             {isMoburstStaff && !isCompanyPage(p) && <DropdownMenuItem data-track="person.link-account" onSelect={() => setLinking(true)}><Link2 className="h-4 w-4 mr-2" aria-hidden />Link to an account</DropdownMenuItem>}
@@ -290,7 +291,7 @@ export default function ThoughtLeadershipPerson() {
           </MoreMenu>
         </>
       ) : p && isAdmin ? (
-        <MoreMenu label={`More actions for ${name}`} disabled={!!busy}>{deleteItem}</MoreMenu>
+        <MoreMenu track="person.more-delete" label={`More actions for ${name}`} disabled={!!busy}>{deleteItem}</MoreMenu>
       ) : undefined}
     >
       {person.isLoading || pieces.isLoading ? (
@@ -344,7 +345,7 @@ export default function ThoughtLeadershipPerson() {
                 <>
                   <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
                     {FILTERS.map(([f, label]) => (
-                      <Button data-track="person.filter" key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} aria-pressed={filter === f} onClick={() => setFilter(f)}
+                      <Button data-track={FILTER_TRACK[f]} key={f} size="sm" variant={filter === f ? "secondary" : "ghost"} aria-pressed={filter === f} onClick={() => setFilter(f)}
                         className={cn("rounded-full", filter === f && "!text-white")}>
                         {label}<span className="t-label tabular-nums">{count(f)}</span>
                       </Button>
@@ -415,6 +416,7 @@ export default function ThoughtLeadershipPerson() {
       <ConfirmDialog
         open={discarding}
         onOpenChange={setDiscarding}
+        track="person.discard-changes"
         title="Discard your changes?"
         description="You typed changes that are not saved. Cancel to keep editing, or discard them and close."
         confirmLabel="Discard changes"
@@ -426,6 +428,7 @@ export default function ThoughtLeadershipPerson() {
         <ConfirmDialog
           open={archiving}
           onOpenChange={setArchiving}
+          track="person.archive-dialog"
           title={`Archive ${p.full_name || "this person"}?`}
           description="Their plan stops and they leave the list. Their pieces are kept, and they can be added again."
           confirmLabel="Archive"
@@ -442,6 +445,7 @@ export default function ThoughtLeadershipPerson() {
         <ConfirmDialog
           open={deleting}
           onOpenChange={setDeleting}
+          track="person.delete-dialog"
           title={`Delete ${p.full_name || p.linkedin_slug}?`}
           description={`This removes ${p.full_name || "this person"} with their posts, drafts and images. It cannot be undone.`}
           onConfirm={async () => {

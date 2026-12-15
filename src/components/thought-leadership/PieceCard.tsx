@@ -88,7 +88,7 @@ export function PieceCard({ piece, first, late, canRedate, onOpen }: { piece: Tl
   return (
     <li className="min-w-0" data-kind={idea ? "idea" : "written"}>
       <div className="glass-inner hover-lift flex min-w-0 items-center gap-3 rounded-[16px] p-3 focus-within:ring-2 focus-within:ring-primary sm:gap-4">
-        <button type="button" onClick={onOpen} aria-label={`Open ${title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-[12px] text-left focus-visible:outline-none sm:gap-4">
+        <button data-track="person.piece.open" type="button" onClick={onOpen} aria-label={`Open ${title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-[12px] text-left focus-visible:outline-none sm:gap-4">
           <DateTile iso={piece.planned_for} late={late} />
           <MediaTile piece={piece} idea={idea} />
           <span className="flex min-w-0 flex-1 flex-col gap-1">
