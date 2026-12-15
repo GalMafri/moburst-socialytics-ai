@@ -59,9 +59,14 @@ describe("Generate Run Summary: the recommendations count", () => {
     themes: angles.map((angle, i) => ({ week_start: "2026-10-05", title: `T${i}`, happening: "h", why_it_matters: "w", angle, platforms: ["tiktok"], post_urls: [] })),
     posts: [],
   });
-  const summary = (ai: Any, industryTrends: Any = null): Any => generateRunSummary({
+  const summary = (ai: Any, industryTrends: Any = null, insights: Any = null): Any => generateRunSummary({
     gamma: {}, presentation: { total_recommendations: 0 }, clientData: { client_name: "Acme" }, combined: {}, config: {}, sprout: null, ai, prepared: {},
-    industryTrends, startedAt: new Date("2026-11-01T00:00:00.000Z"), now: new Date("2026-11-01T00:05:00.000Z"),
+    industryTrends, insights, startedAt: new Date("2026-11-01T00:00:00.000Z"), now: new Date("2026-11-01T00:05:00.000Z"),
+  });
+  // The report's insights row (report_insights): its recommendations stand in for the analysis' own pillar recommendations.
+  const insightsRow = (...recommendations: string[]): Any => ({
+    report_id: "r1", facts: [], confirmed_at: "2026-11-01T00:04:00.000Z",
+    fields: { kind: "social", summary: null, insights: [], recommendations: recommendations.map((text) => ({ text, facts: [] })) },
   });
 
   it("stores the actions the report recommends, not calendar posts (the report writes no calendar)", () => {
@@ -81,6 +86,28 @@ describe("Generate Run Summary: the recommendations count", () => {
 
   it("counts takeaways and pillar recommendations alone when no trends were read", () => {
     expect(summary(analysis()).data_counts.total_recommendations).toBe(5);
+  });
+
+  it("counts the insights' recommendations in place of the analysis' own pillar recommendations, as the page does", () => {
+    // 2 takeaways + 1 insights recommendation + 2 trends; the 3 own pillar recommendations are not shown.
+    expect(summary(analysis(), themes("x", "y"), insightsRow("i1")).data_counts.total_recommendations).toBe(5);
+  });
+
+  it("keeps the analysis' own pillar recommendations when the insights row has none", () => {
+    expect(summary(analysis(), themes("x", "y"), insightsRow()).data_counts.total_recommendations).toBe(7);
+  });
+
+  it("leaves out a trend opportunity the page does not show (a sentence about the team's review)", () => {
+    const ai = analysis({ industry_trends_analysis: { overview: "o", opportunities_for_client: ["p", "The account team endorsed no gaps this period."] } });
+    expect(summary(ai, themes("x")).data_counts.total_recommendations).toBe(6);
+  });
+
+  it("stores the same number the page counts for a report with insights", () => {
+    const row = insightsRow("i1", "i2");
+    const out = summary(analysis(), themes("x", "y"), row);
+    const trends = pageReportTrends(out.ai_analysis, out.industry_trends.themes);
+    expect(reportCounts(out, row, trends).recommendations).toBe(out.data_counts.total_recommendations);
+    expect(out.data_counts.total_recommendations).toBe(6);
   });
 
   it("stores 0 for a report that recommends nothing", () => {

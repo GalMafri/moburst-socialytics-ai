@@ -53,10 +53,10 @@ const PERIOD_NUMBER = /^(metrics_summary\.[a-z_]+_change|sprout_performance\.(ov
 const PERIOD_TEXT = /^sprout_performance\.(month_comparison\.summary\.\d+|metric_scope)$/;
 const ORGANIC_ADDED = /^sprout_performance\.(page_totals|metric_scope|count_rule)\b|^sprout_performance\.platform_breakdown\..*\.followers\b|\.impressions_organic$/;
 // The stored recommendations figure: n8n counted the posts of the calendar it wrote (11, a 7-day calendar). Reports since
-// 19 Oct 2026 write no calendar and count what they recommend, as the page does (reports/reportTrends.ts): the 7 actions in
-// this report's takeaways, pillar recommendations and trends.
+// 19 Oct 2026 write no calendar and count what they recommend, as the page does (reports/reportTrends.ts): this report's
+// 4 takeaways and the 1 recommendation of its insights (which stand in for its 3 own pillar recommendations); it has no trends.
 const RECOMMENDATIONS_COUNT = /^data_counts\.total_recommendations$/;
-const RECOMMENDATIONS_EDIT = [{ path: "data_counts.total_recommendations", real: 11, shadow: 7, delta: -4 }];
+const RECOMMENDATIONS_EDIT = [{ path: "data_counts.total_recommendations", real: 11, shadow: 5, delta: -6 }];
 function onlyPeriodFiguresDiffer(c: Any, real: Any, made: Any) {
   expect(c.figures.differences.length).toBeGreaterThan(0);
   expect(c.figures.differences.filter((d: Any) => !PERIOD_FIGURE.test(d.key))).toEqual([]);
