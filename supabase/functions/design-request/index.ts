@@ -75,6 +75,8 @@ import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { brandBookRules, brandGuideLines } from "./design/brandGuide.ts";
 import { strategyDocLook } from "./strategyDocLook.ts";
 import { designStrategyBlock } from "../_shared/strategy/prompt.ts";
+import { makeCards } from "../_shared/satellite/cards/make.ts";
+import { CARD_REQUEST, designedAsCards, makeRequestCards } from "./satelliteCards.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -551,6 +553,9 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
   if (open) return open;
 
   const kind = designKind(p.format, p.platform);
+  // A Satellite site's still or carousel is made as text cards in the site's brand colors (satelliteCards.ts).
+  const { data: site } = await admin.from("clients").select("satellite_site_id").eq("id", p.clientId).maybeSingle();
+  const cards = designedAsCards(site, p.format, p.platform, p.footagePath);
   // The size the post's platform is uploaded in, read now and kept on the request (17 Nov 2026,
   // _shared/design/platformSize.ts; a video's since 18 Nov 2026, _shared/video/videoSize.ts). A post with no row
   // has none and is made as before: a still on the 4:5 page, a video vertical.
@@ -573,12 +578,22 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
     // Reel, short or any video post gets a video: footage in the client's own
     // video style with the hook and logo over it.
     kind, options_wanted: OPTIONS_WANTED, upload_size: uploadSize,
+    ...(cards ? CARD_REQUEST : {}),
   }).select("*").single();
   if (error) {
     // Two starts at once: the unique index let one through; answer with it.
     const { data: raced } = await admin.from("design_requests").select("*").eq("client_id", p.clientId).eq("calendar_post_key", p.postKey).eq("status", "preparing").maybeSingle();
     if (raced) return raced;
     throw new Error(error.message);
+  }
+
+  if (cards) {
+    // The cards are written and drawn in a minute or so; the caller already has the request, shown as being prepared.
+    const made = makeRequestCards({ db: admin, make: (post, opts) => makeCards(admin, post, opts), now: () => new Date() }, created);
+    // deno-lint-ignore no-explicit-any
+    const edge = (globalThis as any).EdgeRuntime;
+    if (edge?.waitUntil) edge.waitUntil(made); else await made;
+    return created as DesignRequest;
   }
 
   // The note's lasting part teaches the brand's design memory beside the

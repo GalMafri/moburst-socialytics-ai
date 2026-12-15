@@ -50,6 +50,19 @@ describe("create", () => {
     expect(d.start).not.toHaveBeenCalled();
   });
 
+  it("starts a Satellite site's still with no design setup confirmed: it is made as text cards", async () => {
+    const { d } = setup({ client: { satellite_site_id: 26 }, settings: null });
+    const answer = await createDesign(d, body({ platform: "LinkedIn", format: "Single image" }));
+    expect(d.start).toHaveBeenCalledTimes(1);
+    expect(answer.body.request).toMatchObject({ id: "req-1" });
+  });
+
+  it("still answers not_set_up for a Satellite site's video until its designs are confirmed", async () => {
+    const { d } = setup({ client: { satellite_site_id: 26 }, settings: null });
+    expect(await createDesign(d, body({ platform: "Instagram", format: "Reel" }))).toEqual({ body: { code: "not_set_up" } });
+    expect(d.start).not.toHaveBeenCalled();
+  });
+
   it("answers not_set_up, starting nothing, until the client's designs are confirmed", async () => {
     for (const settings of [null, { confirmed_at: null }]) {
       const { d } = setup({ settings });
