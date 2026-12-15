@@ -26,7 +26,8 @@ interface Ctx {
   openDesigns: (calendarPostKey: string) => void;
   /** The signed-in user's id, to tell their own requests from other people's. */
   myId: string | null;
-  refresh: () => void;
+  /** Reads the requests again; the promise settles once they were read. */
+  refresh: () => Promise<void>;
 }
 
 const DesignRequestsCtx = createContext<Ctx | null>(null);
@@ -118,7 +119,7 @@ export function DesignRequestsProvider({ clientId, onOpenPost, children }: { cli
       weekRuns,
       openDesigns: onOpenPost,
       myId,
-      refresh: () => { void qc.invalidateQueries({ queryKey: ["design-requests", clientId] }); },
+      refresh: () => qc.invalidateQueries({ queryKey: ["design-requests", clientId] }),
     };
   }, [requests, weekRuns, onOpenPost, qc, clientId, myId]);
 

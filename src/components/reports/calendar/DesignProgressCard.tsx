@@ -30,7 +30,7 @@ export function DesignProgressCard({ request, replacing = false, brand }: { requ
     // Sent again quietly; when it still gets no answer the card says so and keeps Cancel.
     if (await cancelDesign(request.id)) toast.success(`The ${request.kind === "carousel" ? "carousel" : request.kind === "video" ? "video" : "design"} was stopped`);
     else notYet.say(NOT_YET.stop);
-    ctx?.refresh();
+    await ctx?.refresh();
   };
   const current = stageIndex(request);
   const pct = progressPercent(request);

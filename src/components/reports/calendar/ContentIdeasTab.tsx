@@ -326,7 +326,8 @@ export function ContentIdeasTab({
             const { data, error } = await sendQuietly(() => supabase.functions.invoke("record-design-feedback", {
               body: { iteration_id: iterationId, verdict, reason, note },
             }));
-            qc.invalidateQueries({ queryKey: ["post-iterations", clientId] });
+            // The tile keeps its busy state until the board dropped the row.
+            await qc.invalidateQueries({ queryKey: ["post-iterations", clientId] });
             if (error || data?.error) throw new Error("feedback not recorded");
           }}
         />
