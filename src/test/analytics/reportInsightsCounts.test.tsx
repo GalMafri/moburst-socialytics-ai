@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AIDeepInsights } from "@/components/analytics/AIDeepInsights";
+import { THEME_WAIT_MS } from "@/hooks/useTrendThemes";
 
 const f = vi.hoisted(() => ({ rows: [] as any[], hang: false, fail: false, reads: [] as any[] }));
 vi.mock("@/integrations/supabase/client", () => ({
@@ -78,5 +79,19 @@ describe("Analytics: recommendations as each report page counts them", () => {
     f.fail = true;
     mount();
     await waitFor(() => expect(tile("Recommendations")).toHaveTextContent("0"));
+  });
+
+  it("shows each report's own figures once a read that never answers has been waited out", async () => {
+    vi.useFakeTimers();
+    try {
+      f.hang = true;
+      mount();
+      await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+      expect(tile("Recommendations")).not.toHaveTextContent(/\d/);
+      await act(async () => { await vi.advanceTimersByTimeAsync(THEME_WAIT_MS + 50); });
+      expect(tile("Recommendations")).toHaveTextContent("0");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
