@@ -39,7 +39,7 @@ import { decode as base64Decode, encode as base64Encode } from "https://deno.lan
 import { accessTokenFor } from "../../_shared/higgsfield/oauth.ts";
 import { McpClient } from "../../_shared/higgsfield/mcp.ts";
 import { VIDEO_MODEL, awaitJobs, creditBalance, importReferences, submitVideo } from "../../_shared/higgsfield/generate.ts";
-import { CLIP, CLIP_LOST_MS, FRAME_REJECTIONS_KEPT, type ClipOrder, OLD_STEPS, REASONS, clipOrderOf, clipOutcome, footageRules, framePrompt, quoteClip } from "../../_shared/video/clip.ts";
+import { CLIP, CLIP_LOST_MS, FRAME_REJECTIONS_KEPT, placeOnly, type ClipOrder, OLD_STEPS, REASONS, clipOrderOf, clipOutcome, footageRules, framePrompt, quoteClip } from "../../_shared/video/clip.ts";
 import { runClip } from "./clipStep.ts";
 import { BUCKET, renewJobLease, saveJobProgress } from "../../_shared/canva/jobs.ts";
 import { canvasLogoRect } from "../../_shared/canva/brief.ts";
@@ -56,7 +56,7 @@ import { FOOTAGE_STILLS, STYLE_FRAMES, audioScript, captionWeight, captionsAss, 
 import { callPicture, signedRead, signedWrite } from "../../_shared/picture/client.ts";
 import { heldWork } from "../../_shared/canva/hold.ts";
 import { VIDEO_LIMITS } from "./advance.ts";
-import { type TitleDeps, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
+import { type TitleDeps, loadWeights, pickFace, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
 import { fontFamily, palette } from "../../_shared/satellite/cards/layout.ts";
 import { orientationOf, videoFormat } from "../../_shared/video/formats.ts";
 import { runFrame } from "./frame.ts";
@@ -66,7 +66,7 @@ import { isVertical, jobVideoFrame } from "../../_shared/video/videoSize.ts";
 import { pagePlacement } from "../../_shared/design/platformSize.ts";
 import { type GroundDeps, type VideoLogoPick, centeredIn, groundRect, pickVideoLogo, readGrounds } from "../../_shared/video/logoGround.ts";
 import { headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "./readable.ts";
-import { type Made, parseFrameLine, reviewVideo } from "./review.ts";
+import { type Made, reviewVideo } from "./review.ts";
 import { pngSize } from "../../_shared/picture/headers.ts";
 import type { Rgb } from "../../_shared/picture/contract.ts";
 
@@ -264,7 +264,7 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       s.frame_check = { writing: seen, marks };
       if (seen.writing || marks.marks) {
         console.warn(`[video-worker] job ${job.id}: the opening frame has ${seen.writing ? `writing (${seen.where})` : `other brands' marks (${marks.where})`}; drawing it again.`);
-        const why = seen.writing ? `it showed writing${seen.where ? ` (${seen.where})` : ""}` : `it showed another brand's mark${marks.where ? ` (${marks.where})` : ""}`;
+        const why = seen.writing ? `it showed writing${placeOnly(seen.where)}` : `it showed another brand's mark${placeOnly(marks.where)}`;
         const kept: string[] = Array.isArray(s.frame_rejections) ? s.frame_rejections : [];
         s.frame_rejections = [...kept.filter((r) => r !== why), why].slice(-FRAME_REJECTIONS_KEPT);
         delete s.frame_path;
@@ -416,17 +416,19 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       // The headline set as type on this frame, clear of the logo (titleStep.ts setTitle), once; then the footage
       // behind it is read, and it is set again on its backing when white type would not read there (readable.ts).
       if (setAsType(s) && input.copy?.length) {
-        const logoBox = input.show_logo === false ? null : { x: box.x, y: box.y, width: box.width, height: Math.round(box.width * lh / lw) };
-        const set = (backing: { color: string } | null) => setTitle(titleDeps(admin, job), job, { frame: F, format: videoFormat({}, orientationOf(F)), logo: logoBox, backing });
+        // A closing logo comes in as the headline leaves (compose.ts), so it does not move the headline.
+        const logoBox = input.show_logo === false || box.end ? null : { x: box.x, y: box.y, width: box.width, height: Math.round(box.width * lh / lw) };
+        const deps = titleDeps(admin, job);
+        const set = (backing: { color: string } | null) => setTitle(deps, job, { frame: F, format: videoFormat({}, orientationOf(F)), logo: logoBox, backing });
         if (!s.hook_path) await set(null);
-        if (s.title_backing_read !== true) {
+        // The footage behind it is read once; what it showed is kept, so a later pass never reads it again.
+        if (s.title_needs_backing === undefined) {
           const rect = groundRect(s.hook_box, s.hook_box.height, F);
           const read = rect ? await readGrounds(groundDeps(admin, job, "title_ground"), s, "title_ground", rect, F, false) : { unread: "unread" as const, why: "the headline's place is off the frame" };
           if (!read) return "wait";
           s.title_needs_backing = headlineNeedsBacking(read);
-          if (s.title_needs_backing) await set({ color: (await titleDeps(admin, job).faces()).panel });
-          s.title_backing_read = true;
         }
+        if (s.title_needs_backing && !s.title_backing) await set({ color: (await deps.faces(input.copy.join(" "))).panel });
       }
       // The logo's plate and the headline's backing are decided (the final check holds the video to them).
       s.repairs = true;
@@ -497,7 +499,7 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
           s.compose_errors = [...(Array.isArray(s.compose_errors) ? s.compose_errors : []), String(why ?? "").slice(0, 300)].slice(-3);
           job.step = "assemble"; return "next";
         }
-        s.composed = { ...got, ...(parseFrameLine(r.reply) ?? {}) };
+        s.composed = got;
         await saveJobProgress(admin, job);
         await endScript(jobCost(job, "assemble"), s.compose_session);
       }
@@ -586,10 +588,12 @@ async function makePlate(admin: any, job: VideoJob, logoPath: string, width: num
 
 /** The headline's services (titleStep.ts): the client's font, the renderer and storage. */
 function titleDeps(admin: any, job: VideoJob): TitleDeps {
+  // Loaded once for the pass: the fonts are fetched and parsed only when a headline is first set.
+  let got: Promise<{ faces: any; used: string; asked: string; panel: string }> | null = null;
   return {
-    // The client's font (brand_identity.font_family, its first family), at the weights the headline uses; Inter
-    // when Google Fonts cannot serve it. The job keeps which was used (title_font).
-    faces: async () => {
+    // The client's font (brand_identity.font_family, its first family), at the weights the headline uses, else one
+    // for the text's script, else Inter (titleStep.ts pickFace). The job keeps which was used (title_font).
+    faces: (text) => got ??= (async () => {
       const { data: client } = await admin.from("clients").select("brand_identity").eq("id", job.client_id).maybeSingle();
       const asked = fontFamily(client?.brand_identity);
       // The renderer and its fonts are loaded when a headline is set, so the steps load without them (as imagescript is).
@@ -597,14 +601,10 @@ function titleDeps(admin: any, job: VideoJob): TitleDeps {
       const { fontBytes } = await import("../../_shared/render/fonts.ts");
       // The headline's backing is the client's darkest brand color white reads on, as the Satellite cards' (layout.ts palette).
       const panel = palette(client?.brand_identity ?? {}).background;
-      const load = async (family: string) => new Faces(family, { [family]: { 400: await fontBytes(admin, family, 400), 700: await fontBytes(admin, family, 700) } });
-      try {
-        return { faces: await load(asked), used: asked, asked, panel };
-      } catch (e) {
-        console.warn(`[video-worker] job ${job.id}: the font ${asked} could not be loaded (${e instanceof Error ? e.message : e}); setting the headline in Inter.`);
-        return { faces: await load("Inter"), used: "Inter", asked, panel };
-      }
-    },
+      const { faces, used } = await pickFace(text, asked, async (family) => new Faces(family, { [family]: await loadWeights((w) => fontBytes(admin, family, w)) }));
+      if (used !== asked) console.warn(`[video-worker] job ${job.id}: the headline is set in ${used}, not ${asked}.`);
+      return { faces, used, asked, panel };
+    })(),
     render: async (spec, faces) => (await import("../../_shared/render/layers.ts")).renderLayers(admin, spec, faces),
     store: async (path, png) => {
       const { error } = await admin.storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: true });

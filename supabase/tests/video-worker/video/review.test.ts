@@ -1,7 +1,8 @@
 // @vitest-environment node
 // The finished video checked before it reaches a post (16 Dec 2026).
 import { describe, expect, it } from "vitest";
-import { REVIEW_REASONS, parseFrameLine, reviewVideo } from "../../../functions/video-worker/video/review";
+import { REVIEW_REASONS, reviewVideo } from "../../../functions/video-worker/video/review";
+import { parseComposed } from "../../../functions/_shared/video/compose";
 import { REASONS } from "../../../functions/_shared/video/clip";
 
 const want = { width: 1080, height: 1920, seconds: 8 };
@@ -9,11 +10,11 @@ const made = { seconds: 8.02, audio: 1, width: 1080, height: 1920 };
 const input = { copy: ["Fresh every morning"], show_logo: true };
 const typed = { hook_kind: "type", hook_path: "c1/canva-finish/job-1/title-1.png", hook_box: { x: 100, y: 1200, width: 800, height: 200 }, title_backing_read: true, repairs: true, logo_pick: { file: "other", path: "c/logo-dark.png", size: [600, 200], by: "grounds", shows: { other: 5.1 } } };
 
-describe("reading the join's frame line", () => {
-  it("reads FRAME 1080x1920 and FRAME 1080 1920", () => {
-    expect(parseFrameLine("FRAME 1080x1920\nCOMPOSED 500000 8.0 1")).toEqual({ width: 1080, height: 1920 });
-    expect(parseFrameLine("FRAME 1080 1920")).toEqual({ width: 1080, height: 1920 });
-    expect(parseFrameLine("COMPOSED 500000 8.0 1")).toBeNull();
+describe("the frame the join reports", () => {
+  it("is read from the last line alone, as the sandbox hands it back", () => {
+    const got = parseComposed("COMPOSED 500000 8.02 1 1088x1936")!;
+    expect(reviewVideo(got, want, typed, input)).toEqual({ ok: false, reason: REVIEW_REASONS.size });
+    expect(reviewVideo(parseComposed("COMPOSED 500000 8.02 1 1080x1920")!, want, typed, input)).toEqual({ ok: true });
   });
 });
 
@@ -38,6 +39,9 @@ describe("the final check", () => {
   it("a headline that was not set is not used", () => {
     const { hook_path: _p, ...unset } = typed;
     expect(reviewVideo(made, want, unset, input)).toEqual({ ok: false, reason: REVIEW_REASONS.type });
+  });
+  it("a headline whose letters no font could draw is not used", () => {
+    expect(reviewVideo(made, want, { ...typed, title_missing_letters: true }, input)).toEqual({ ok: false, reason: REVIEW_REASONS.letters });
   });
   it("a headline that needed a backing and has none is not used", () => {
     expect(reviewVideo(made, want, { ...typed, title_needs_backing: true, title_backing: false }, input)).toEqual({ ok: false, reason: REVIEW_REASONS.backing });

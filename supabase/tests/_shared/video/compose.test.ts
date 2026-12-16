@@ -23,6 +23,8 @@ describe("video assembly", () => {
   });
   it("accepts only a real finished file, and reports its sound", () => {
     expect(parseComposed("COMPOSED 7006274 8.000000 1")).toEqual({ bytes: 7006274, seconds: 8, audio: 1 });
+    // 16 Dec 2026: the finished frame ends the line, the only line the sandbox hands back (sandbox.ts).
+    expect(parseComposed("COMPOSED 7006274 8.000000 1 1080x1920")).toEqual({ bytes: 7006274, seconds: 8, audio: 1, width: 1080, height: 1920 });
     expect(parseComposed("FAILED: curl: (22)")).toBeNull();
     expect(parseComposed("COMPOSED 12 0.1 0")).toBeNull();
   });

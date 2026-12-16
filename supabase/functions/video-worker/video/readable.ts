@@ -7,8 +7,8 @@
 // Free of Deno and network imports.
 import type { Rgb } from "../../_shared/picture/contract.ts";
 import type { Raster } from "../../_shared/design/logoTone.ts";
-import { showsWhole, SHOWS } from "../../_shared/design/logoTone.ts";
-import { NEUTRAL_DARK } from "../../_shared/lifecycle/designSettings.ts";
+import { SHOWS } from "../../_shared/design/logoTone.ts";
+import { NEUTRAL_DARK, weakestContrast } from "../../_shared/lifecycle/designSettings.ts";
 import type { Spec } from "../../_shared/render/layers.ts";
 import type { GroundRead, VideoLogoPick } from "../../_shared/video/logoGround.ts";
 
@@ -53,9 +53,11 @@ export function logoNeedsPlate(pick: VideoLogoPick): boolean {
   return typeof shows === "number" && shows < SHOWS;
 }
 
-/** The plate's color: white when the logo's every part shows on white, else the dark neutral. */
+const DARK_PLATE: Rgb = [0x0b, 0x0e, 0x1a];
+
+/** The plate's color: white or the dark neutral, whichever the logo's weakest part shows on more strongly (white when equal). */
 export function plateColor(inks: Rgb[]): string {
-  return showsWhole(inks, WHITE) ? "#ffffff" : NEUTRAL_DARK.toLowerCase();
+  return weakestContrast(inks, WHITE) >= weakestContrast(inks, DARK_PLATE) ? "#ffffff" : NEUTRAL_DARK.toLowerCase();
 }
 
 /**

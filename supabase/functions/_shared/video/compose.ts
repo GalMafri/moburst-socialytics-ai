@@ -16,11 +16,12 @@
 // takes the frame's size, and is given VIDEO_SIZE, the vertical frame every
 // video had before, when it is not told another.
 
-/** The vertical frame: every video before 18 Nov 2026, and every video with no stored size (videoSize.ts VERTICAL). */
 import { videoFormat } from "./formats.ts";
 
 /** Caption sizes depend on neither the post nor the frame's shape (formats.ts). */
 const CAPTION_SIZES = videoFormat({}, "vertical").captions;
+
+/** The vertical frame: every video before 18 Nov 2026, and every video with no stored size (videoSize.ts VERTICAL). */
 
 export const VIDEO_SIZE = { width: 1080, height: 1920 } as const;
 /** The hook layer is drawn at this size (multiples of 16, nearest to 9:16) and scaled to VIDEO_SIZE. */
@@ -122,7 +123,7 @@ function sameOrientation(f: FrameSize): string {
 
 /**
  * The bash script that downloads the parts, joins them and uploads the result.
- * Its last line is "COMPOSED <bytes> <seconds> <audio streams>" on success;
+ * Its last line is "COMPOSED <bytes> <seconds> <audio streams> <width>x<height>" on success;
  * any failing command stops it (set -e) with a non-zero exit.
  */
 export function composeScript(input: ComposeInput): string {
@@ -205,9 +206,8 @@ export function composeScript(input: ComposeInput): string {
       `$MAPS -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -r 30 -c:a aac -b:a 160k${input.endCard ? "" : " -shortest"} -movflags +faststart out.mp4`,
     ].join(" "),
     `curl -fsS --retry 3 -X PUT -H 'Content-Type: video/mp4' -H 'x-upsert: true' --data-binary @out.mp4 ${shellQuote(input.uploadUrl)} >/dev/null`,
-    // The finished file's frame, read back for the final check (review.ts).
-    `echo "FRAME $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"`,
-    `echo "COMPOSED $(stat -c %s out.mp4) $(ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4) $(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 out.mp4 | wc -l)"`,
+    // The finished file's frame ends the line, for the final check (review.ts): the sandbox hands back only the last line (sandbox.ts).
+    `echo "COMPOSED $(stat -c %s out.mp4) $(ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4) $(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 out.mp4 | wc -l) $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"`,
   ].join("\n");
 }
 
@@ -246,12 +246,17 @@ export function parseFrames(reply: string, count: number): boolean {
   return !!m && Number(m[1]) === count;
 }
 
-/** The sandbox's reply, read: the finished file's size, length and audio streams, or null when it did not finish. */
-export function parseComposed(reply: string): { bytes: number; seconds: number; audio: number } | null {
-  const m = /COMPOSED\s+(\d+)\s+([\d.]+)\s+(\d+)/.exec(reply);
+/**
+ * The sandbox's reply, read: the finished file's size, length and audio
+ * streams, and its frame when the join reported it (a join started before 16
+ * Dec 2026 did not), or null when it did not finish.
+ */
+export function parseComposed(reply: string): { bytes: number; seconds: number; audio: number; width?: number; height?: number } | null {
+  const m = /COMPOSED\s+(\d+)\s+([\d.]+)\s+(\d+)(?:\s+(\d+)x(\d+))?/.exec(reply);
   if (!m) return null;
   const bytes = Number(m[1]), seconds = Number(m[2]), audio = Number(m[3]);
-  return bytes > 10_000 && seconds > 3 ? { bytes, seconds, audio } : null;
+  if (!(bytes > 10_000 && seconds > 3)) return null;
+  return m[4] ? { bytes, seconds, audio, width: Number(m[4]), height: Number(m[5]) } : { bytes, seconds, audio };
 }
 
 /** How many stills of the footage are read for stray writing. */

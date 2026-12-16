@@ -138,3 +138,14 @@ describe("footageRules", () => {
     expect(footageRules.length).toBe(1);
   });
 });
+
+// 16 Dec 2026: a redrawn frame is told where the writing was, never the words read there.
+import { placeOnly } from "../../../functions/_shared/video/clip";
+describe("placeOnly", () => {
+  it("keeps the place and leaves out the words read", () => {
+    expect(placeOnly('a sign reading "SALE" on the wall')).toBe(" (a sign)");
+    expect(placeOnly("a menu board behind the cook")).toBe(" (a menu board behind the cook)");
+    expect(placeOnly("a bottle labelled Heinz")).toBe(" (a bottle)");
+    expect(placeOnly("")).toBe("");
+  });
+});

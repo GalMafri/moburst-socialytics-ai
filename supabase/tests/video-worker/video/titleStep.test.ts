@@ -3,7 +3,7 @@
 // draws; the headline is set on the frame while the video is put together, in the client's font or Inter.
 import { describe, expect, it, vi } from "vitest";
 import { advanceVideoJob } from "../../../functions/video-worker/video/advance";
-import { type TitleDeps, runTitle, runTitleCheck, setAsType, setTitle } from "../../../functions/video-worker/video/titleStep";
+import { type TitleDeps, loadWeights, pickFace, runTitle, runTitleCheck, scriptFamily, setAsType, setTitle } from "../../../functions/video-worker/video/titleStep";
 import { videoFormat } from "../../../functions/_shared/video/formats";
 import type { VideoJob } from "../../../functions/video-worker/video/steps";
 import { jobRow } from "../../_shared/canva/jobRow";
@@ -16,7 +16,7 @@ const faces = { advance: (t: string, s: number) => [...t].length * s * 0.5, draw
 function fakes(over: Partial<TitleDeps> = {}) {
   const calls: string[] = [];
   const deps: TitleDeps = {
-    faces: async () => { calls.push("faces"); return { faces, used: "Poppins", asked: "Poppins" }; },
+    faces: async () => { calls.push("faces"); return { faces, used: "Poppins", asked: "Poppins", panel: "#16162a" }; },
     render: async (spec) => { calls.push(`render:${spec.width}x${spec.height}`); return new Uint8Array([1]); },
     store: async (path) => { calls.push(`store:${path}`); },
     ...over,
@@ -83,7 +83,7 @@ describe("setting the headline on the frame", () => {
     expect(j.state.title_backing).toBe(true);
   });
   it("keeps the font it was asked for and the one it used when they differ", async () => {
-    const { deps } = fakes({ faces: async () => ({ faces, used: "Inter", asked: "Brand Sans" }) });
+    const { deps } = fakes({ faces: async () => ({ faces, used: "Inter", asked: "Brand Sans", panel: "#16162a" }) });
     const j = job();
     await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null });
     expect(j.state.title_font).toEqual({ asked: "Brand Sans", used: "Inter" });
@@ -93,5 +93,36 @@ describe("setting the headline on the frame", () => {
     const j = job();
     await expect(setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null })).rejects.toThrow("resvg could not load");
     expect(j.state.hook_path).toBeUndefined();
+  });
+});
+
+// A face that draws Latin letters only, as a Latin-only brand font or Inter does.
+const latinOnly = { advance: faces.advance, drawable: (t: string) => t.replace(/[^\p{Script=Latin}\s\d\p{P}]/gu, "") } as any;
+
+describe("the font a headline is set in", () => {
+  it("a family served in one weight only stands in for the other", async () => {
+    const one = new Uint8Array([7]);
+    expect(await loadWeights(async (w) => { if (w === 700) throw new Error("Google Fonts has no Bebas Neue 700"); return one; })).toEqual({ 400: one, 700: one });
+    await expect(loadWeights(async () => { throw new Error("no such family"); })).rejects.toThrow("no such family");
+  });
+  it("the client's font is used when it draws every letter", async () => {
+    const got = await pickFace("Fresh every morning", "Poppins", async () => latinOnly);
+    expect(got.used).toBe("Poppins");
+  });
+  it("a Hebrew headline the brand font cannot draw is set in a Hebrew font", async () => {
+    expect(scriptFamily("פגיעה בעבודה?")).toBe("Noto Sans Hebrew");
+    expect(scriptFamily("مرحبا")).toBe("Noto Sans Arabic");
+    const got = await pickFace("פגיעה בעבודה?", "Poppins", async (family) => (family === "Noto Sans Hebrew" ? faces : latinOnly));
+    expect(got.used).toBe("Noto Sans Hebrew");
+  });
+  it("a brand font that cannot be loaded gives way to Inter", async () => {
+    const got = await pickFace("Fresh every morning", "Brand Sans", async (family) => { if (family === "Brand Sans") throw new Error("Google Fonts has no Brand Sans 400"); return latinOnly; });
+    expect(got.used).toBe("Inter");
+  });
+  it("a headline whose letters no font draws is marked, so the final check stops it", async () => {
+    const { deps } = fakes({ faces: async () => ({ faces: latinOnly, used: "Inter", asked: "Poppins", panel: "#16162a" }) });
+    const j = { id: "job-1", client_id: "c1", step: "assemble", input: { copy: ["פגיעה בעבודה"], brand_name: "Acme", text_style: "" }, state: { hook_kind: "type" } } as unknown as VideoJob;
+    await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null });
+    expect(j.state.title_missing_letters).toBe(true);
   });
 });

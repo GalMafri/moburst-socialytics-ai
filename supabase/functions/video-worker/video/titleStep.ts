@@ -14,12 +14,57 @@ import type { VideoFormatSpec } from "../../_shared/video/formats.ts";
 import type { VideoJob, VideoStepResult } from "./steps.ts";
 
 export interface TitleDeps {
-  /** The client's font, loaded; Inter when the client's family cannot be loaded (`used` says which). */
-  faces(): Promise<{ faces: Faces; used: string; asked: string; panel: string }>;
+  /** A font that draws `text`: the client's, else one for its script, else Inter (`used` says which; pickFace). */
+  faces(text: string): Promise<{ faces: Faces; used: string; asked: string; panel: string }>;
   /** The layer rendered to a transparent PNG. */
   render(spec: Spec, faces: Faces): Promise<Uint8Array>;
   /** Stores the layer. */
   store(path: string, png: Uint8Array): Promise<void>;
+}
+
+/** The letters of a text (emoji, digits and punctuation left out). */
+export const lettersOf = (text: string) => [...text].filter((c) => /\p{L}/u.test(c)).length;
+
+/** A Google Fonts family for a script the brand font and Inter may not draw. */
+export function scriptFamily(text: string): string | null {
+  if (/\p{Script=Hebrew}/u.test(text)) return "Noto Sans Hebrew";
+  if (/\p{Script=Arabic}/u.test(text)) return "Noto Sans Arabic";
+  return null;
+}
+
+/**
+ * Both weights a headline uses, each standing in for the other when Google
+ * Fonts serves the family in one weight only (Bebas Neue, Anton); throws only
+ * when neither loads.
+ */
+export async function loadWeights(load: (weight: number) => Promise<Uint8Array>): Promise<Record<number, Uint8Array>> {
+  const [r, b] = await Promise.allSettled([load(400), load(700)]);
+  const regular = r.status === "fulfilled" ? r.value : null, bold = b.status === "fulfilled" ? b.value : null;
+  if (!regular && !bold) throw (r as PromiseRejectedResult).reason;
+  return { 400: (regular ?? bold)!, 700: (bold ?? regular)! };
+}
+
+/**
+ * The face a headline is set in: the client's family when it draws every
+ * letter of the text, else a family for the text's script (Hebrew, Arabic),
+ * else Inter; when none draws every letter, the one that draws the most.
+ * A family that cannot be loaded is passed over.
+ */
+export async function pickFace(text: string, asked: string, open: (family: string) => Promise<Faces>): Promise<{ faces: Faces; used: string }> {
+  const script = scriptFamily(text);
+  const tries = [asked, ...(script ? [script] : []), "Inter"].filter((f, i, all) => all.indexOf(f) === i);
+  const want = lettersOf(text);
+  let best: { faces: Faces; used: string; kept: number } | null = null;
+  let failure: unknown = null;
+  for (const family of tries) {
+    let faces: Faces;
+    try { faces = await open(family); } catch (e) { failure = e; continue; }
+    const kept = lettersOf(faces.drawable(text, 700, family));
+    if (kept === want) return { faces, used: family };
+    if (!best || kept > best.kept) best = { faces, used: family, kept };
+  }
+  if (best) return best;
+  throw failure ?? new Error("No font could be loaded for the headline.");
 }
 
 const baseOf = (job: VideoJob) => `${job.client_id}/canva-finish/${job.id}`;
@@ -60,9 +105,11 @@ export async function setTitle(
   args: { frame: { width: number; height: number }; format: VideoFormatSpec; logo: Box | null; backing: { color: string } | null },
 ): Promise<string> {
   const s = job.state;
-  const { faces, used, asked } = await deps.faces();
+  const style = titleStyleOf(job.input.text_style ?? "");
+  const text = job.input.copy.join(" ");
+  const { faces, used, asked } = await deps.faces(text);
   const laid = layTitle({
-    copy: job.input.copy, frame: args.frame, spec: args.format, style: titleStyleOf(job.input.text_style ?? ""),
+    copy: job.input.copy, frame: args.frame, spec: args.format, style,
     measure: faces, family: used, logo: args.logo, backing: args.backing,
   });
   const png = await deps.render(laid.spec, faces);
@@ -76,5 +123,7 @@ export async function setTitle(
   s.title_size = laid.size;
   s.title_at_floor = laid.atFloor;
   s.title_backing = !!args.backing;
+  // Letters no font could draw would leave the headline short or blank: the final check stops such a video.
+  s.title_missing_letters = lettersOf(faces.drawable(text, style.weight, used)) < lettersOf(text);
   return path;
 }

@@ -45,6 +45,20 @@ describe("the headline set as type", () => {
     expect(words(lay(["Fresh every morning"], { style: titleStyleOf("bold uppercase, lower third") }))).toBe("FRESH EVERY MORNING");
     expect(titleStyleOf("upper-case serif, centered").place).toBe("middle");
   });
+  it("reads weight from type words, never from a color or an outline", () => {
+    expect(titleStyleOf("bold white text with a thin black outline").weight).toBe(700);
+    expect(titleStyleOf("light cream lettering, centered").weight).toBe(700);
+    expect(titleStyleOf("white with a soft shadow").weight).toBe(700);
+    expect(titleStyleOf("clean light sans-serif, lower third").weight).toBe(400);
+    expect(titleStyleOf("thin type in white").weight).toBe(400);
+    expect(titleStyleOf("regular weight, bold accent words").weight).toBe(700);
+  });
+  it("a copy too long for the safe area at the floor still stays inside the frame", () => {
+    const r = lay(Array.from({ length: 12 }, () => "Every AI budget line needs one metric to scale."));
+    expect(r.box.y).toBeGreaterThanOrEqual(0);
+    expect(r.box.y + r.box.height).toBeLessThanOrEqual(1920);
+    expect(r.box.x + r.box.width).toBeLessThanOrEqual(1080);
+  });
   it("white type has a dark outline, and a backing panel is drawn behind the rows when asked", () => {
     const plain = lay(["Fresh every morning"]);
     expect(textLayer(plain)).toMatchObject({ color: "#ffffff", outline: { color: "#000000" } });

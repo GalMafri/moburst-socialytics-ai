@@ -52,6 +52,8 @@ describe("the logo's plate", () => {
   it("a dark logo goes on white, a white logo on the dark neutral", () => {
     expect(plateColor([[22, 22, 26], [200, 30, 40]])).toBe("#ffffff");
     expect(plateColor([[255, 255, 255]])).toBe("#0b0e1a");
+    // White and pale-yellow parts with a mid-grey mark: the dark plate shows its weakest part better.
+    expect(plateColor([[255, 255, 255], [250, 230, 120], [128, 128, 128]])).toBe("#0b0e1a");
   });
   it("the plate holds the logo at its size, padded on every side", () => {
     const { spec, pad } = plateSpec({ href: "data:image/png;base64,AA", width: 300, height: 100 }, "#ffffff");

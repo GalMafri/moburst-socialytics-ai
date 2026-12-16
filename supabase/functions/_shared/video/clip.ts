@@ -165,6 +165,19 @@ export function framePrompt(brief: string, rules: string, frame: VideoFrame = VE
   ].join(" ");
 }
 
+/**
+ * Where a check saw something, for the next opening frame's prompt, without
+ * the words it read: quoted text and what follows "reading" or "saying" are
+ * left out, so the image model is never shown them.
+ */
+export function placeOnly(where: string | undefined): string {
+  const place = String(where ?? "")
+    .replace(/["“][^"“”]*["”]/g, "")
+    .replace(/\b(that\s+)?(reads?|reading|says?|saying|spelling|with the words?|labell?ed)\b.*$/i, "")
+    .replace(/\s+/g, " ").replace(/[\s,:;(]+$/, "").trim();
+  return place ? ` (${place})` : "";
+}
+
 /** The reasons kept for the next drawing of the opening frame: the last few, each said once. */
 export const FRAME_REJECTIONS_KEPT = 3;
 

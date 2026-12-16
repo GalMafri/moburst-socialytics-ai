@@ -38,12 +38,23 @@ const OUTLINE_COLOR = "#000000";
 /**
  * How the plan's description of the headline (text_style) places and sets it:
  * the place words as hookPlacement read them ("upper" only as a place, not
- * upper case), upper case only when asked, bold unless it says regular or light.
+ * upper case), upper case only when asked, bold unless it asks for a light weight.
  */
 export function titleStyleOf(textStyle: string): TitleStyle {
   const s = String(textStyle ?? "").toLowerCase();
   const place = /lower third|bottom|lower part|lower half/.test(s) ? "lower" : /\btop\b|\bupper\b(?![- ]?case)/.test(s) ? "top" : "middle";
-  return { place, upper: /upper ?case|all caps|capitals/.test(s), weight: /\b(regular|light|thin)\b/.test(s) ? 400 : 700 };
+  return { place, upper: /upper ?case|all caps|capitals/.test(s), weight: lightWeight(s) ? 400 : 700 };
+}
+
+/**
+ * Whether a style asks for light type: "regular", "light" or "thin" said of
+ * the type itself ("light sans-serif", "thin weight", "regular type"), never
+ * of a color or an outline ("light cream", "a thin black outline"). A bold
+ * word wins.
+ */
+function lightWeight(s: string): boolean {
+  if (/\b(bold|heavy|extra ?bold|semi ?bold|chunky|thick)\b/.test(s)) return false;
+  return /\b(regular|light|thin)[\s-]*(weight|type|typeface|font|sans|serif|lettering|letters|text|words)\b/.test(s);
 }
 
 /** A word too wide for the width at this size, broken at characters into pieces that fit. */
@@ -122,8 +133,10 @@ export function layTitle(args: {
     // A logo in the frame's upper half pushes the headline below it; one in the lower half, above it.
     y = clamp(logo.y + logo.height / 2 < H / 2 ? logo.y + logo.height + gap : logo.y - gap - boxH);
   }
-  const x = Math.round(left + (width - boxW) / 2);
-  const box: Box = { x, y, width: boxW, height: boxH };
+  // A block taller than the safe area still stays inside the frame, so the join can always cut it out.
+  y = Math.max(0, Math.min(y, H - boxH));
+  const x = Math.max(0, Math.round(left + (width - boxW) / 2));
+  const box: Box = { x, y, width: Math.min(boxW, W - x), height: Math.min(boxH, H - y) };
 
   const layers: Layer[] = [];
   if (args.backing) {
