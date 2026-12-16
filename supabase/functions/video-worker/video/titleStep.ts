@@ -9,7 +9,7 @@
 // The services (fonts, the renderer, storage) are passed in, so the steps run
 // in a test; steps.ts gives them the real ones. Free of Deno and network imports.
 import type { Faces, Spec } from "../../_shared/render/layers.ts";
-import { layTitle, titleStyleOf, type Box } from "../../_shared/video/titleLayer.ts";
+import { layTitle, titleStyleOf, type Box } from "./titleLayer.ts";
 import type { VideoFormatSpec } from "../../_shared/video/formats.ts";
 import type { VideoJob, VideoStepResult } from "./steps.ts";
 

@@ -57,8 +57,6 @@ import { callPicture, signedRead, signedWrite } from "../../_shared/picture/clie
 import { heldWork } from "../../_shared/canva/hold.ts";
 import { VIDEO_LIMITS } from "./advance.ts";
 import { type TitleDeps, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
-import { Faces, renderLayers } from "../../_shared/render/layers.ts";
-import { fontBytes } from "../../_shared/render/fonts.ts";
 import { fontFamily, palette } from "../../_shared/satellite/cards/layout.ts";
 import { orientationOf, videoFormat } from "../../_shared/video/formats.ts";
 import { runFrame } from "./frame.ts";
@@ -67,8 +65,8 @@ import { type ScriptState, checkScript, endScript, startScript } from "./sandbox
 import { isVertical, jobVideoFrame } from "../../_shared/video/videoSize.ts";
 import { pagePlacement } from "../../_shared/design/platformSize.ts";
 import { type GroundDeps, type VideoLogoPick, centeredIn, groundRect, pickVideoLogo, readGrounds } from "../../_shared/video/logoGround.ts";
-import { headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "../../_shared/video/readable.ts";
-import { type Made, parseFrameLine, reviewVideo } from "../../_shared/video/review.ts";
+import { headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "./readable.ts";
+import { type Made, parseFrameLine, reviewVideo } from "./review.ts";
 import { pngSize } from "../../_shared/picture/headers.ts";
 import type { Rgb } from "../../_shared/picture/contract.ts";
 
@@ -578,6 +576,7 @@ async function makePlate(admin: any, job: VideoJob, logoPath: string, width: num
   const { logoWhole } = await import("../../_shared/lifecycle/imaging.ts");
   const inks = ((await logoWhole(bytes))?.inks ?? []) as Rgb[];
   const { spec, pad } = plateSpec({ href: `data:image/png;base64,${base64Encode(bytes as unknown as ArrayBuffer)}`, width, height }, plateColor(inks));
+  const { Faces, renderLayers } = await import("../../_shared/render/layers.ts");
   const png = await renderLayers(admin, spec, new Faces("Inter", {}));
   const path = `${job.client_id}/canva-finish/${job.id}/logo-plate.png`;
   const { error: upError } = await admin.storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: true });
@@ -593,6 +592,9 @@ function titleDeps(admin: any, job: VideoJob): TitleDeps {
     faces: async () => {
       const { data: client } = await admin.from("clients").select("brand_identity").eq("id", job.client_id).maybeSingle();
       const asked = fontFamily(client?.brand_identity);
+      // The renderer and its fonts are loaded when a headline is set, so the steps load without them (as imagescript is).
+      const { Faces } = await import("../../_shared/render/layers.ts");
+      const { fontBytes } = await import("../../_shared/render/fonts.ts");
       // The headline's backing is the client's darkest brand color white reads on, as the Satellite cards' (layout.ts palette).
       const panel = palette(client?.brand_identity ?? {}).background;
       const load = async (family: string) => new Faces(family, { [family]: { 400: await fontBytes(admin, family, 400), 700: await fontBytes(admin, family, 700) } });
@@ -603,7 +605,7 @@ function titleDeps(admin: any, job: VideoJob): TitleDeps {
         return { faces: await load("Inter"), used: "Inter", asked, panel };
       }
     },
-    render: (spec, faces) => renderLayers(admin, spec, faces),
+    render: async (spec, faces) => (await import("../../_shared/render/layers.ts")).renderLayers(admin, spec, faces),
     store: async (path, png) => {
       const { error } = await admin.storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: true });
       if (error) throw new Error(`Could not store the headline: ${error.message}`);

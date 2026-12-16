@@ -9,9 +9,9 @@
 //
 // Free of Deno and network imports: the layout is measured with the
 // renderer's faces, or a test's stand-in.
-import type { Layer, Span, Spec, Weight } from "../render/layers.ts";
-import { balancedLines, type Measure } from "../satellite/cards/layout.ts";
-import type { VideoFormatSpec } from "./formats.ts";
+import type { Layer, Span, Spec, Weight } from "../../_shared/render/layers.ts";
+import { balancedLines, type Measure } from "../../_shared/satellite/cards/layout.ts";
+import type { VideoFormatSpec } from "../../_shared/video/formats.ts";
 
 export type Box = { x: number; y: number; width: number; height: number };
 

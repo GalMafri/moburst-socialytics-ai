@@ -214,7 +214,7 @@ describe("pickVideoLogo", () => {
   it("a client with one file: its file is carried, and how it shows on the footage is read", async () => {
     const f = fake({ ground: WHITE_DESK });
     const { got } = await settle(f, {}, { logo_path: "c/logo.png", logo_size: [600, 200], stamp: [{ file: "stored", path: "c/logo.png" }] });
-    expect(got).toMatchObject({ file: null, path: "c/logo.png", size: [600, 200], by: "one", grounds: [WHITE_DESK] });
+    expect(got).toMatchObject({ file: null, path: "c/logo.png", size: [600, 200], by: "one", grounds: Array(GROUND_FRAMES).fill(WHITE_DESK) });
     expect(got.shows!.stored).toBeLessThan(3);
     expect(f.calls.filter((c) => c === "start")).toHaveLength(1);
   });
@@ -246,7 +246,7 @@ describe("pickVideoLogo", () => {
   it("a settings row that cannot be read leaves the job's own file, still read on the footage", async () => {
     const f = fake({ fail: "row", ground: DARK_ROOM });
     const { got } = await settle(f);
-    expect(got).toMatchObject({ path: "c/logo.png", by: "one", grounds: [DARK_ROOM] });
+    expect(got).toMatchObject({ path: "c/logo.png", by: "one", grounds: Array(GROUND_FRAMES).fill(DARK_ROOM) });
     expect(got.shows!.stored).toBeGreaterThanOrEqual(3);
   });
 

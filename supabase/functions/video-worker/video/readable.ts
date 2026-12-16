@@ -5,12 +5,12 @@
 // video is put together, so a video is never made again for this.
 //
 // Free of Deno and network imports.
-import type { Rgb } from "../picture/contract.ts";
-import type { Raster } from "../design/logoTone.ts";
-import { showsWhole, SHOWS } from "../design/logoTone.ts";
-import { NEUTRAL_DARK } from "../lifecycle/designSettings.ts";
-import type { Spec } from "../render/layers.ts";
-import type { GroundRead, VideoLogoPick } from "./logoGround.ts";
+import type { Rgb } from "../../_shared/picture/contract.ts";
+import type { Raster } from "../../_shared/design/logoTone.ts";
+import { showsWhole, SHOWS } from "../../_shared/design/logoTone.ts";
+import { NEUTRAL_DARK } from "../../_shared/lifecycle/designSettings.ts";
+import type { Spec } from "../../_shared/render/layers.ts";
+import type { GroundRead, VideoLogoPick } from "../../_shared/video/logoGround.ts";
 
 /** White type reads on a pixel whose contrast with white is at least this (WCAG large text). */
 export const READ_CONTRAST = 3;

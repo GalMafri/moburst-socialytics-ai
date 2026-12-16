@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Whether the headline and the logo can be read on the footage behind them (16 Dec 2026).
 import { describe, expect, it } from "vitest";
-import { BRIGHT_LIMIT, brightShare, headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "../../../functions/_shared/video/readable";
+import { BRIGHT_LIMIT, brightShare, headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "../../../functions/video-worker/video/readable";
 
 /** A frame cut whose first `share` of pixels are `a` and the rest `b`. */
 function cut(a: [number, number, number], b: [number, number, number], share: number) {

@@ -10,9 +10,9 @@
 // at the picture.
 //
 // Free of Deno and network imports.
-import { REASONS } from "./clip.ts";
+import { REASONS } from "../../_shared/video/clip.ts";
 import { logoNeedsPlate } from "./readable.ts";
-import type { VideoLogoPick } from "./logoGround.ts";
+import type { VideoLogoPick } from "../../_shared/video/logoGround.ts";
 
 /** What the join reports about the file it made. `width` and `height` are missing from a join started before the FRAME line. */
 export interface Made { seconds: number; audio: number; width?: number; height?: number }

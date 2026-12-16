@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The headline set as real type (16 Dec 2026): size, rows, safe area, logo, backing and the words exactly.
 import { describe, expect, it } from "vitest";
-import { layTitle, titleStyleOf } from "../../../functions/_shared/video/titleLayer";
+import { layTitle, titleStyleOf } from "../../../functions/video-worker/video/titleLayer";
 import { videoFormat } from "../../../functions/_shared/video/formats";
 import type { Measure } from "../../../functions/_shared/satellite/cards/layout";
 

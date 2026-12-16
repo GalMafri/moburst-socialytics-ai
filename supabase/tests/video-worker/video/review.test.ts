@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The finished video checked before it reaches a post (16 Dec 2026).
 import { describe, expect, it } from "vitest";
-import { REVIEW_REASONS, parseFrameLine, reviewVideo } from "../../../functions/_shared/video/review";
+import { REVIEW_REASONS, parseFrameLine, reviewVideo } from "../../../functions/video-worker/video/review";
 import { REASONS } from "../../../functions/_shared/video/clip";
 
 const want = { width: 1080, height: 1920, seconds: 8 };
