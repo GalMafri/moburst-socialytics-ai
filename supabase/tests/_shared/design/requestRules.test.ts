@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { REQUEST_MAX_MINUTES, canFilm, filmingOutcome, planningStalled, postInstant, requestOverdue, weekDecision } from "../../../functions/_shared/design/requestRules";
+import { FAILED_PLAN_MINUTES, REQUEST_MAX_MINUTES, canFilm, filmingOutcome, planningStalled, postInstant, requestOverdue, weekDecision } from "../../../functions/_shared/design/requestRules";
 
 const NOW = new Date("2026-10-19T12:00:00Z");
 const h = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
@@ -40,6 +40,26 @@ describe("planningStalled", () => {
     expect(planningStalled({ status: "preparing", stage: "planning", updated_at: at(10) }, NOW)).toBe(false);
     expect(planningStalled({ status: "preparing", stage: "designing", updated_at: at(90) }, NOW)).toBe(false);
     expect(planningStalled({ status: "ready", stage: "planning", updated_at: at(90) }, NOW)).toBe(false);
+  });
+});
+
+describe("planningStalled after a plan that failed", () => {
+  const at = (m: number) => new Date(NOW.getTime() - m * 60000).toISOString();
+  const planning = (m: number, error: string | null) => ({ status: "preparing", stage: "planning", updated_at: at(m), error });
+  it("plans again 10 minutes after the plan reported its failure", () => {
+    expect(FAILED_PLAN_MINUTES).toBe(10);
+    expect(planningStalled(planning(11, "The options could not be planned."), NOW)).toBe(true);
+    expect(planningStalled(planning(9, "The options could not be planned."), NOW)).toBe(false);
+  });
+  it("still waits 30 minutes for a plan that has not reported anything, so a slow plan is not paid for twice", () => {
+    expect(planningStalled(planning(11, null), NOW)).toBe(false);
+    expect(planningStalled(planning(29, null), NOW)).toBe(false);
+    expect(planningStalled(planning(31, null), NOW)).toBe(true);
+    expect(planningStalled(planning(11, ""), NOW)).toBe(false);
+  });
+  it("leaves a request that is past planning alone, whatever its error says", () => {
+    expect(planningStalled({ status: "preparing", stage: "designing", updated_at: at(90), error: "x" }, NOW)).toBe(false);
+    expect(planningStalled({ status: "ready", stage: "planning", updated_at: at(90), error: "x" }, NOW)).toBe(false);
   });
 });
 

@@ -290,6 +290,23 @@ describe("week_continue", () => {
     expect(d.started.map((s) => s.post_key)).toEqual(["sooner", "later"]);
   });
 
+  it("stops holding a client for a plan that failed 10 minutes ago, but keeps holding it for one still running", async () => {
+    const db = world({ calendar_posts: [calendarPost("later", { post_date: "2026-11-07" }), calendarPost("sooner", { post_date: "2026-11-04" })] });
+    await weekStart(deps(db), { client_id: "c1", week_start: WEEK });
+    const d = deps(db);
+    await weekContinue(d);
+    expect(d.started).toHaveLength(1);
+    const minutesAgo = (m: number) => new Date(NOW.getTime() - m * 60000).toISOString();
+    // Still running: no error written, 11 minutes without news. The client stays held.
+    db.tables.design_requests[0].updated_at = minutesAgo(11);
+    await weekContinue(d);
+    expect(d.started).toHaveLength(1);
+    // The plan reported its failure 11 minutes ago: the next post may start.
+    db.tables.design_requests[0].error = "The options could not be planned.";
+    await weekContinue(d);
+    expect(d.started.map((s) => s.post_key)).toEqual(["sooner", "later"]);
+  });
+
   it("starts a queued post from its copy as it is when it starts", async () => {
     const db = world({ calendar_posts: [calendarPost("a")] });
     await weekStart(deps(db), { client_id: "c1", week_start: WEEK });
