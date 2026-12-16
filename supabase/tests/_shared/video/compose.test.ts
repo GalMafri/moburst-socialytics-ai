@@ -328,7 +328,7 @@ describe("a filmed clip edited the way the client's filmed videos are", () => {
     expect(ass).toContain("Style: Cap,Montserrat ExtraBold,100,");
     expect(ass).toContain("{\\c&H002B00E4&}money");
     expect(ass).toContain("Dialogue: 0,0:00:00.20,0:00:00.70,Cap,,0,0,0,,{\\c&H002B00E4&}Rent?");
-    const marginV = Math.round((1 - 0.76) * 1920 - 78 * 0.6);
+    const marginV = Math.round((1 - 0.76) * 1920 - 100 * 0.6);
     expect(ass).toContain(`,2,90,90,${marginV},1`);
   });
   it("never runs a caption across a sentence", () => {
