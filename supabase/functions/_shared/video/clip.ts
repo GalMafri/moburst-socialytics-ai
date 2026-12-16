@@ -153,15 +153,20 @@ export function clipOutcome(
  * kept to the footage's rules (no writing, no marks, people as the client's
  * videos have them). The clip starts from this frame.
  */
-export function framePrompt(brief: string, rules: string, frame: VideoFrame = VERTICAL): string {
+export function framePrompt(brief: string, rules: string, frame: VideoFrame = VERTICAL, rejected: string[] = []): string {
   return [
     `Draw the opening frame of a ${frame.word} ${frame.label} social video: the very first moment of this video, as one photograph.`,
     `The video: ${brief.trim()}`,
     "When reference images are given, they are stills from the brand's own videos (no people in them): match their places, products, materials, light, color and grade, without copying any one of them.",
     "The frame is a whole scene that fills the picture edge to edge, with no border, band, panel or empty area.",
+    // 16 Dec 2026: a frame drawn again was asked for exactly as before, so it failed the same way.
+    ...(rejected.length ? [`Earlier opening frames were rejected: ${rejected.join("; ")}. Choose a setting and framing where that cannot appear.`] : []),
     rules.trim(),
   ].join(" ");
 }
+
+/** The reasons kept for the next drawing of the opening frame: the last few, each said once. */
+export const FRAME_REJECTIONS_KEPT = 3;
 
 /** What all footage keeps to, the opening frame and the clip alike; people as the client's own videos show them (made-up characters, or nobody). */
 export function footageRules(people: string | undefined, frame: VideoFrame = VERTICAL): string {

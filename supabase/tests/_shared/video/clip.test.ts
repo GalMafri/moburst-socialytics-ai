@@ -98,6 +98,13 @@ describe("framePrompt", () => {
     expect(p).toContain("opening frame");
     expect(p).toContain("9:16");
   });
+  // 16 Dec 2026: a frame drawn again is told why the earlier ones were turned down, before the rules.
+  it("a frame drawn again names why the earlier ones were rejected; a first frame is asked for as before", () => {
+    expect(framePrompt("a shrimp frying", "RULES", undefined, [])).toBe(framePrompt("a shrimp frying", "RULES"));
+    const p = framePrompt("a shrimp frying", "RULES", undefined, ["it showed writing (a menu board behind the cook)", "it showed another brand's mark (a sauce bottle)"]);
+    expect(p).toContain("Earlier opening frames were rejected: it showed writing (a menu board behind the cook); it showed another brand's mark (a sauce bottle). Choose a setting and framing where that cannot appear.");
+    expect(p.indexOf("Earlier opening frames")).toBeLessThan(p.indexOf("RULES"));
+  });
 });
 
 describe("REASONS", () => {

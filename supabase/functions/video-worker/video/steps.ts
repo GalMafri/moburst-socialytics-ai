@@ -39,7 +39,7 @@ import { decode as base64Decode, encode as base64Encode } from "https://deno.lan
 import { accessTokenFor } from "../../_shared/higgsfield/oauth.ts";
 import { McpClient } from "../../_shared/higgsfield/mcp.ts";
 import { VIDEO_MODEL, awaitJobs, creditBalance, importReferences, submitVideo } from "../../_shared/higgsfield/generate.ts";
-import { CLIP, CLIP_LOST_MS, type ClipOrder, OLD_STEPS, REASONS, clipOrderOf, clipOutcome, footageRules, framePrompt, quoteClip } from "../../_shared/video/clip.ts";
+import { CLIP, CLIP_LOST_MS, FRAME_REJECTIONS_KEPT, type ClipOrder, OLD_STEPS, REASONS, clipOrderOf, clipOutcome, footageRules, framePrompt, quoteClip } from "../../_shared/video/clip.ts";
 import { runClip } from "./clipStep.ts";
 import { BUCKET, renewJobLease, saveJobProgress } from "../../_shared/canva/jobs.ts";
 import { canvasLogoRect } from "../../_shared/canva/brief.ts";
@@ -226,7 +226,8 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       // Drawn, or taken up again from the PNG already paid for, and made a JPEG (frame.ts), in the
       // video's own frame (videoSize.ts): the clip starts from it, so it has the clip's shape.
       const frame = jobVideoFrame(input);
-      const prompt = framePrompt(input.video.prompt, footageRules(input.people, frame), frame);
+      // A frame drawn again is told why the earlier ones were turned down (frame_check, frame_rejections).
+      const prompt = framePrompt(input.video.prompt, footageRules(input.people, frame), frame, Array.isArray(s.frame_rejections) ? s.frame_rejections : []);
       const size: [number, number] = [frame.card.width, frame.card.height];
       return runFrame({
         draw: async () => {
@@ -265,6 +266,9 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       s.frame_check = { writing: seen, marks };
       if (seen.writing || marks.marks) {
         console.warn(`[video-worker] job ${job.id}: the opening frame has ${seen.writing ? `writing (${seen.where})` : `other brands' marks (${marks.where})`}; drawing it again.`);
+        const why = seen.writing ? `it showed writing${seen.where ? ` (${seen.where})` : ""}` : `it showed another brand's mark${marks.where ? ` (${marks.where})` : ""}`;
+        const kept: string[] = Array.isArray(s.frame_rejections) ? s.frame_rejections : [];
+        s.frame_rejections = [...kept.filter((r) => r !== why), why].slice(-FRAME_REJECTIONS_KEPT);
         delete s.frame_path;
         job.step = "frame"; return "next";
       }
