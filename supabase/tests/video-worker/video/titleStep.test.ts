@@ -196,3 +196,18 @@ describe("a title that shows the copy's words passes the check, however its lett
     expect(await check(copy, read)).toBe("title");
   });
 });
+
+describe("a title whose lettering covers most of its layer", () => {
+  // 2 Dec 2026: a see-through white wash over Bader Law's whole title layer (box 0,0 to 1088x1936) greyed every frame of the video.
+  it("is drawn again when the service could not clean it to its lettering", async () => {
+    const deps: TitleDeps = {
+      draw: async () => new Uint8Array(), store: async () => undefined, renewLease: async () => undefined,
+      locate: async () => ({ result: { layer: { width: 1088, height: 1936 }, box: { x: 0, y: 0, width: 1088, height: 1936 }, read: { width: 544, height: 968 }, clean: false }, ms: 100 }),
+      read: async () => COPY, save: async () => undefined,
+    };
+    const job = { id: "j", client_id: "c", step: "title_check", state: { hooks: 1, hook_path: "c/canva-finish/j/hook-1.png" }, input: { copy: COPY }, design_request_id: null, option_index: 0 } as unknown as VideoJob;
+    await runTitleCheck(deps, job, "frame");
+    expect(job.step).toBe("title");
+    expect(job.state.hook_path).toBeUndefined();
+  });
+});

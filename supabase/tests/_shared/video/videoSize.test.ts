@@ -4,7 +4,7 @@
 // exactly as before. The vertical outputs are compared with what the code
 // gave before this change (supabase/fixtures/video-sizes/vertical-before.json,
 // written from the code at c7ed32fc with the same inputs).
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { functionsDir } from "../../paths.ts";
@@ -195,7 +195,7 @@ describe("a landscape video", () => {
     const ass = captionsAss([{ word: "Hi", start: 0, end: 1 }], { captions: "lines", caption_style: "", caption_font: "Inter", caption_color: "#ffffff", highlight_color: "", caption_position: "bottom" }, [], wide.size);
     expect(ass).toContain("PlayResX: 1920");
     expect(ass).toContain("PlayResY: 1080");
-    expect(ass).toContain("Style: Cap,Inter,62,");
+    expect(ass).toContain("Style: Cap,Inter,80,");
   });
 
   it("orders, prices and prompts its clip at 16:9", async () => {
@@ -215,5 +215,34 @@ describe("a landscape video", () => {
     expect(callTool.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual(["estimate_video_cost", "estimate_video_cost"]);
     expect(sent[0]).toMatchObject({ aspect_ratio: "16:9", duration: 8, resolution: "1080p" });
     expect(sent[1]).toMatchObject({ aspect_ratio: "9:16" });
+  });
+});
+
+// 16 Dec 2026: every generated video is one 8-second clip (clip.ts CLIP), so a post whose format asks for a long
+// video (Bader Law's "Long video explainer", 19 Nov, came out 8 seconds) is refused instead of made short.
+import { isLongVideoFormat } from "../../../functions/_shared/video/videoSize";
+describe("isLongVideoFormat", () => {
+  it("a YouTube long_video or Long video explainer is longer than the 8-second clip", () => {
+    for (const format of ["long_video", "Long video explainer", "Long-form video", "Explainer video", "Standard video", "Tutorial", "Webinar recording", "Podcast episode"]) {
+      expect(isLongVideoFormat({ platform: "YouTube", format }), format).toBe(true);
+    }
+    expect(isLongVideoFormat({ platform: "LinkedIn", format: "Long video" })).toBe(true);
+  });
+  it("Shorts, Reels, TikToks and plain video posts are not", () => {
+    for (const [platform, format] of [["YouTube", "Short"], ["YouTube", "short video"], ["Instagram", "Reel/Video"], ["TikTok", "TikTok short video"], ["LinkedIn", "Video"], ["Instagram", "Instagram short video"], ["YouTube", null]] as const) {
+      expect(isLongVideoFormat({ platform, format }), `${platform} ${format}`).toBe(false);
+    }
+  });
+});
+
+// 16 Dec 2026: every Moburst LinkedIn video came out 1080x1920, from a seed row; LinkedIn's feed shows a square.
+describe("LinkedIn videos are square", () => {
+  it("the latest migration that sets LinkedIn's video row makes it 1080x1080", () => {
+    const dir = join(functionsDir, "..", "migrations");
+    const files = readdirSync(dir).filter((f: string) => f.endsWith(".sql")).sort();
+    const setting = files.filter((f: string) => /platform_sizes[\s\S]*linkedin[\s\S]*video|linkedin[\s\S]*video[\s\S]*platform_sizes/i.test(readFileSync(join(dir, f), "utf8")));
+    const last = readFileSync(join(dir, setting[setting.length - 1]), "utf8");
+    expect(last).toMatch(/width\s*=\s*1080\s*,\s*height\s*=\s*1080/i);
+    expect(checkVideoSize({ width: 1080, height: 1080 })).toMatchObject({ ok: true, frame: { aspect: "1:1" } });
   });
 });

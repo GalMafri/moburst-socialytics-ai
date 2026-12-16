@@ -59,7 +59,7 @@ import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
 import { needsClipPrice, quoteClip } from "../_shared/video/clip.ts";
 import { readVideoSize } from "./video/videoSizeDb.ts";
-import { videoFrameOf, type VideoUploadSize } from "../_shared/video/videoSize.ts";
+import { LONG_VIDEO_NOT_YET, isLongVideoFormat, videoFrameOf, type VideoUploadSize } from "../_shared/video/videoSize.ts";
 import { type WeekDeps, weekContinue, weekPreview, weekStart, weekStop } from "./week.ts";
 import { designStory } from "./story.ts";
 import { plannerLibrary } from "./library.ts";
@@ -557,6 +557,8 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
   if (open) return open;
 
   const kind = designKind(p.format, p.platform);
+  // Every generated video is one 8-second clip: a post that asks for a long video is refused, never made short (16 Dec 2026).
+  if (kind === "video" && !p.footagePath && isLongVideoFormat({ platform: p.platform, format: p.format })) throw new AuthzError(422, LONG_VIDEO_NOT_YET);
   // A Satellite site's still or carousel is made as text cards in the site's brand colors (satelliteCards.ts).
   const { data: site } = await admin.from("clients").select("satellite_site_id").eq("id", p.clientId).maybeSingle();
   const cards = designedAsCards(site, p.format, p.platform, p.footagePath);
