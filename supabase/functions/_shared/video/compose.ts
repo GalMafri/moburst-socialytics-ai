@@ -17,6 +17,11 @@
 // video had before, when it is not told another.
 
 /** The vertical frame: every video before 18 Nov 2026, and every video with no stored size (videoSize.ts VERTICAL). */
+import { videoFormat } from "./formats.ts";
+
+/** Caption sizes depend on neither the post nor the frame's shape (formats.ts). */
+const CAPTION_SIZES = videoFormat({}, "vertical").captions;
+
 export const VIDEO_SIZE = { width: 1080, height: 1920 } as const;
 /** The hook layer is drawn at this size (multiples of 16, nearest to 9:16) and scaled to VIDEO_SIZE. */
 export const CARD_SIZE = { width: 1088, height: 1936 } as const;
@@ -379,8 +384,8 @@ export function captionsAss(words: SpokenWord[], f: { captions: "none" | "words"
     current.push(w);
   }
   if (current.length) chunks.push(current);
-  // Read on a phone (16 Dec 2026): Moburst's 62px lines were too small; a line is about 4% of a vertical frame's height.
-  const size = Math.round((f.captions === "lines" ? 80 : 100) * across);
+  // Read on a phone (16 Dec 2026): the sizes are the format table's, as shares of the frame's shorter side (formats.ts).
+  const size = Math.round((f.captions === "lines" ? CAPTION_SIZES.lines : CAPTION_SIZES.words) * Math.min(W, H));
   // Where the client's own captions sit, when measured; else from where they are said to sit.
   const [alignment, marginV] = typeof f.caption_y === "number"
     ? [2, Math.max(Math.round(60 * down), Math.round((1 - f.caption_y) * H - size * 0.6))]

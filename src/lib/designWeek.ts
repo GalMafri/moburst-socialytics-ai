@@ -19,7 +19,7 @@ export type WeekKind = "single" | "carousel" | "video";
 
 /** Why a post of the week is not designed by the button (design-request/design/weekRules.ts LeftOut). */
 export type WeekLeftOut =
-  | "designed" | "preparing" | "filming" | "media_in_use" | "text_only" | "passed" | "removed" | "ended" | "stopped" | "not_set_up"
+  | "designed" | "preparing" | "filming" | "media_in_use" | "text_only" | "not_made" | "passed" | "removed" | "ended" | "stopped" | "not_set_up"
   /** The video price could not be read at the press; the post is counted again at the next press. */
   | "no_price";
 

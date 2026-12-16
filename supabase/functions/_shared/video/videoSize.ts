@@ -91,21 +91,8 @@ export function videoSizeKey(post: { platform?: string | null; format?: string |
   return { platform, format: "video" };
 }
 
-/** A format that asks for a long video: longer than the one 8-second clip every generated video is (clip.ts CLIP). */
-const LONG_FORMAT = /\blong\b|\blong[\s_-]*(form|video)|explainer|\bstandard[\s_-]*video|tutorial|webinar|podcast|episode|full[\s_-]*length/i;
-
-/**
- * Whether a post's format asks for a long video (16 Dec 2026). Every
- * generated video is one 8-second clip, so a long one cannot be made: Bader
- * Law's "Long video explainer" (19 Nov 2026) came out 8 seconds. Such a post
- * is refused at its press, never made short.
- */
-export function isLongVideoFormat(post: { platform?: string | null; format?: string | null }): boolean {
-  return LONG_FORMAT.test(String(post.format ?? "").replace(/_/g, " "));
-}
-
-/** What staff see when a long video's press is refused. */
-export const LONG_VIDEO_NOT_YET = "Not made yet: this post asks for a long video, and Socialytics makes 8-second videos. Make it a Short or a Reel, or film it and add the footage.";
+// The long-video rule and its words live in the format table (formats.ts); kept here for its callers.
+export { LONG_VIDEO_NOT_YET, isLongVideoFormat } from "./formats.ts";
 
 const whole = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n);
 const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
