@@ -214,20 +214,20 @@ describe("the backfill", () => {
     for (const name of ["made before 19 Oct", "failed", "already counted", "has calendar days", "no stored count"]) expect(byId.has(ids.get(name)!), name).toBe(false);
   });
 
+  it("a second run changes nothing", async () => {
+    const shot = async () => JSON.stringify([
+      (await db.query(`select id, report_data from public.reports order by id`)).rows,
+      (await db.query(`select report_id, old_value, new_value, outcome from public.recommendation_count_backfill order by report_id`)).rows,
+    ]);
+    const first = await shot();
+    await db.exec(migration);
+    expect(await shot()).toBe(first);
+  });
+
   it("the record undoes the change", async () => {
     await db.exec(`update public.reports r set report_data = jsonb_set(r.report_data, '{data_counts,total_recommendations}', to_jsonb(b.old_value))
       from public.recommendation_count_backfill b where b.report_id = r.id and b.outcome = 'corrected'`);
     for (const [name, id] of ids) expect(await state(id), name).toEqual(before.get(name));
-  });
-
-  it("a second run changes nothing the first run did not", async () => {
-    // Re-apply: the reports are back at 0, so the migration corrects them again, and the record has one row per report.
-    await db.exec(migration);
-    const { rows } = await db.query<{ n: string; d: string }>(`select count(*) n, count(distinct report_id) d from public.recommendation_count_backfill`);
-    expect(Number(rows[0].n)).toBe(Number(rows[0].d));
-    const again = await db.query(`select 1`);
-    expect(again.rows).toHaveLength(1);
-    for (const s of SCENARIOS) expect((await state(ids.get(s.name)!)).data_counts.total_recommendations, s.name).toBe(expectedCount(s));
   });
 
   it("leaves no helper function behind and no access for the app's roles", async () => {
