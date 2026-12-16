@@ -990,7 +990,7 @@ function nextSeventh(): string {
   return next.toISOString();
 }
 
-function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZone?: string }) {
+export function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZone?: string }) {
   const queryClient = useQueryClient();
   const KINDS = [
     { kind: "social", noun: "monthly" as const, label: "Monthly social report", description: "Sprout performance and trends for last month. Feeds the weekly plans." },
