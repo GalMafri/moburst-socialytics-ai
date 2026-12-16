@@ -175,7 +175,7 @@ export function parseCarouselBriefs(text: string, slideCount = CAROUSEL_SLIDES, 
   for (const o of raw) {
     const list = (o as { slides?: unknown })?.slides;
     if (!Array.isArray(list)) continue;
-    const slides = list.map(cleanSlide);
+    const slides = list.map((s) => cleanSlide(s));
     if (slides.length !== slideCount || slides.some((x) => !x)) continue;
     const clean = slides as Slide[];
     out.push(withChoice({ ...clean[0], slides: clean }, o, library));

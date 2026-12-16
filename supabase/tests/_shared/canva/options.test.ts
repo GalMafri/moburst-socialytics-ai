@@ -289,6 +289,15 @@ describe("no blank surfaces in planned options", () => {
     ] });
     expect(parseCarouselBriefs(text)).toHaveLength(1);
   });
+  it("drops a carousel option whose cover slide asks for a blank panel (the 9 Dec Moburst documents)", () => {
+    const slide = (picture: string) => ({ headline: ["One point"], picture });
+    const fine = "A silver shuttle docks with a glass station above Earth, in sharp focus.";
+    const text = JSON.stringify({ options: [
+      { slides: [slide(MOBURST_PANEL), slide(fine), slide(fine), slide(fine), slide(fine)] },
+      { slides: [slide(fine), slide(fine), slide(fine), slide(fine), slide(fine)] },
+    ] });
+    expect(parseCarouselBriefs(text)).toHaveLength(1);
+  });
   it("tells the planner not to plan empty surfaces for words, for single designs and carousels", () => {
     const args = { brand: "Moburst", platform: "LinkedIn", copy: "Flat 2027 budget?", voice: null, count: 3, postCount: 4, recent: "" };
     expect(plannerPrompt(args)).toContain(NO_BLANK_SURFACES);
