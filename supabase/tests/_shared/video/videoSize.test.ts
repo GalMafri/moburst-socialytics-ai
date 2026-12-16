@@ -23,11 +23,11 @@ const saved = JSON.parse(readFileSync(join(functionsDir, "..", "fixtures", "vide
 // 78px to 100px, which moves a measured caption's margin) and the video planner chooses settings where signs do not
 // belong. The headline is no longer drawn by the image model (titleLayer.ts), so its prompt is gone. The join reports the
 // finished file's frame for the final check (review.ts). Everything else is pinned as it was.
-const WITH_FRAME = '| wc -l) $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"';
+const WITH_FRAME = 'out.mp4 | wc -l) $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"';
 const before = {
   ...saved,
-  composeFull: saved.composeFull.replace('| wc -l)"', WITH_FRAME),
-  composeBare: saved.composeBare.replace('| wc -l)"', WITH_FRAME),
+  composeFull: saved.composeFull.replace('out.mp4 | wc -l)"', WITH_FRAME),
+  composeBare: saved.composeBare.replace('out.mp4 | wc -l)"', WITH_FRAME),
   captionsA: saved.captionsA.replace("Montserrat ExtraBold,78,", "Montserrat ExtraBold,100,"),
   captionsB: saved.captionsB.replace("Inter,62,", "Inter,80,").replace(",90,90,539,1", ",90,90,528,1"),
   captionsC: saved.captionsC.replace("Inter,62,", "Inter,80,"),
