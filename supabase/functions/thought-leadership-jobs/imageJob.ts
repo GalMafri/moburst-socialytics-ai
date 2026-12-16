@@ -140,7 +140,9 @@ const sameWords = (a: string, b: string | null) => !!b && a.toLowerCase().replac
  * (6 Dec 2026, owner: images "fully off-brand"; most carried a topic label such as "Agency model").
  */
 export function imageHeadline(piece: Pick<PieceRow, "kind" | "title" | "hook" | "topic">): string | null {
-  const first = (v: unknown) => cleanWords(String(v ?? "").split(/(?<=[.!?])\s+|\n+/)[0]);
+  // A sentence ends only where a new one starts (a capital, a figure, a quote or an emoji): "Monopoly GO! from ..." is one
+  // sentence. 16 Dec 2026: Neria Baruch's image read "Scaling Monopoly GO".
+  const first = (v: unknown) => cleanWords(String(v ?? "").split(/(?<=[.!?])\s+(?=[\p{Lu}\p{Lo}\p{N}"“'‘(\p{Extended_Pictographic}])|\n+/u)[0]);
   const lead = first(piece.kind === "article" ? piece.title : piece.hook);
   return lead && within(lead, 2, HEADLINE_WORDS) && !sameWords(lead, piece.topic) ? lead : null;
 }

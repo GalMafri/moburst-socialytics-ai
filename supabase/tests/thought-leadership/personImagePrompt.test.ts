@@ -120,6 +120,16 @@ describe("the words in the image", () => {
     expect(imageHeadline(p({ kind: "article", title: "The case for fewer pitches", hook: "Long hook that is not used for articles at all today." }))).toBe("The case for fewer pitches");
     expect(imageHeadline(p({ hook: "#launch 🚀🚀", topic: null }))).toBeNull();
   });
+
+  // 16 Dec 2026: Neria Baruch's image read "Scaling Monopoly GO", the hook cut at the "!" of the game's name.
+  it("imageHeadline ends a sentence only where a new one starts, never at a '!' inside a name", () => {
+    const p = (o: Record<string, unknown>) => ({ kind: "post" as const, title: null, hook: null, topic: null, ...o });
+    expect(imageHeadline(p({ hook: "Scaling Monopoly GO! from under 1 million to over 15 million followers convinced me that growth lives in the community." }))).toBeNull();
+    expect(imageHeadline(p({ hook: "It works for us. Really." }))).toBe("It works for us");
+    expect(imageHeadline(p({ hook: "Why? Because nobody asked the residents first." }))).toBeNull();
+    // A script with no capitals still splits at its first sentence.
+    expect(imageHeadline(p({ hook: "דיור בר השגה הוא תשתית. כך אנחנו מודדים אותו היום בכל פרויקט שלנו." }))).toBe("דיור בר השגה הוא תשתית");
+  });
 });
 
 describe("the frame fits the kind", () => {
