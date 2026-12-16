@@ -132,6 +132,7 @@
         "npm:lucide-react@0.462",
         "npm:mp4-muxer@^5.2.2",
         "npm:next-themes@0.3",
+        "npm:playwright@^1.65.2",
         "npm:postcss@^8.5.6",
         "npm:postgres@^3.4.9",
         "npm:react-day-picker@^8.10.1",
