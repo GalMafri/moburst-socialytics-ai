@@ -233,8 +233,14 @@ it('a client reads a report with no pipeline, developer or internal-rule wording
   // The figures' description says what they are, in one short sentence.
   expect(document.body.textContent).toMatch(/Totals for the period[^.]*\. Followers are the latest count\./);
   expect(document.body.textContent).not.toMatch(/tracked accounts|competitors\b.*\bcompetitor\b/);
-  // The empty list says there is nothing to show, not who hid what.
-  expect(screen.getByText('No suggestions to show')).toBeInTheDocument();
+  // QA 15 Dec 2026 (C-R4): when the team hid every suggestion a client has nothing to read there, so the section is not
+  // drawn at all (it was an empty "Suggested tests" box). Staff still see it, with the count of hidden ones.
+  expect(screen.queryByText('No suggestions to show')).toBeNull();
+  expect(screen.queryByText(/Suggested tests/)).toBeNull();
+  cleanup(); fixture.staff = true;
+  mount(<CompetitiveReportView />); await tick(20); await tick(20);
+  expect(screen.getByText(/Suggested tests/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /hidden suggestion/ })).toBeInTheDocument();
 });
 
 it('a report with no per-platform data shows no note about when per-platform data began', async () => {

@@ -18,6 +18,7 @@ import { toast } from "@/hooks/use-toast";
 import { describeInvokeError, safeToResend } from "@/lib/invokeError";
 import { readAll } from "@/lib/readAll";
 import { sendQuietly } from "@/lib/quietSend";
+import { untilRead } from "@/lib/untilRead";
 import { postsWithText, type TlOwnPost, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
 
 export type TlActionName =
@@ -67,17 +68,27 @@ export async function callTl(action: TlActionName, fields: Record<string, unknow
  * so when `done` is given (2 Dec 2026, "the buttons don't do anything": an
  * approval or a queued job changed nothing a person could see at once).
  */
+/** Actions that only read or hand back an address: nothing changed, so nothing is read again for them. */
+const READS_ONLY = new Set<TlActionName>(["person.linkable_users", "linkedin.status", "linkedin.connect", "company.find"]);
+
 export function useTlAction() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const run = async (action: TlActionName, fields: Record<string, unknown> = {}, opts: { done?: string } = {}): Promise<Record<string, unknown> | null> => {
     setBusy(action);
-    const answer = await callTl(action, fields);
-    setBusy(null);
-    if (!answer.ok && answer.message) toast({ title: answer.message });
-    if (answer.ok && opts.done) toast({ title: opts.done });
-    void qc.invalidateQueries({ queryKey: ["tl"] });
-    return answer.data;
+    try {
+      const answer = await callTl(action, fields);
+      if (!answer.ok && answer.message) toast({ title: answer.message });
+      if (answer.ok && opts.done) toast({ title: opts.done });
+      // A change that went through keeps the control busy until the rows have been read again, so it never shows its
+      // old value as free (QA 15 Dec 2026, TL5). A refusal changed nothing, and an action that only reads has
+      // nothing to wait for: both are free at once.
+      const read = qc.invalidateQueries({ queryKey: ["tl"] });
+      if (answer.ok && !READS_ONLY.has(action)) await untilRead(read);
+      return answer.data;
+    } finally {
+      setBusy(null);
+    }
   };
   return { run, busy };
 }

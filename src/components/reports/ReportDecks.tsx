@@ -70,7 +70,7 @@ function DeckRow({ deck, staff, timeZone }: { deck: ReportDeck; staff: boolean; 
         <p className="t-label">{deckAddedLine(deck, { staff, timeZone })}</p>
         {notOpened && <NotYet>Not opened yet.</NotYet>}
       </div>
-      <Button size="sm" variant="outline" onClick={() => void open()} aria-label={`Open ${deck.title}`}>
+      <Button size="sm" variant="outline" onClick={() => open()} aria-label={`Open ${deck.title}`}>
         <ExternalLink aria-hidden /> Open
       </Button>
     </li>

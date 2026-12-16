@@ -40,6 +40,7 @@ import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import { clientOriginLine, countryNames, declinedBrandLine, formatDate, languageNames, locationOrigin, onboardingFacts, platformName, scheduleAwaitsTracking, scheduleLines, timeZoneName, type OnboardingStep } from "@/lib/display";
 import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, existingClient, rebaseForm, setByOf, websiteProblem, type SetupForm } from "@/lib/clientSetupForm";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
+import { untilRead } from "@/lib/untilRead";
 import { useLifecycleStep } from "@/hooks/useLifecycleStep";
 import { type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
 import { newestReadyReport } from "../../supabase/functions/_shared/competitive/reportEvidence";
@@ -990,7 +991,7 @@ function nextSeventh(): string {
   return next.toISOString();
 }
 
-function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZone?: string }) {
+export function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZone?: string }) {
   const queryClient = useQueryClient();
   const KINDS = [
     { kind: "social", noun: "monthly" as const, label: "Monthly social report", description: "Sprout performance and trends for last month. Feeds the weekly plans." },
@@ -1030,7 +1031,8 @@ function ReportScheduleManager({ clientId, timeZone }: { clientId: string; timeZ
       if (error) throw error;
     },
     // The switch shows what the schedule is in the database.
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["report-schedules", clientId] }),
+    // Returned, so the switch stays busy until the schedules have been read again (QA 15 Dec 2026, TL5).
+    onSettled: () => untilRead(queryClient.invalidateQueries({ queryKey: ["report-schedules", clientId] })),
   });
 
   if (isLoading || strategyOnly.isLoading) return <Loading label="Loading schedules" />;
