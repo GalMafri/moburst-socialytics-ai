@@ -379,7 +379,8 @@ export function captionsAss(words: SpokenWord[], f: { captions: "none" | "words"
     current.push(w);
   }
   if (current.length) chunks.push(current);
-  const size = Math.round((f.captions === "lines" ? 62 : 78) * across);
+  // Read on a phone (16 Dec 2026): Moburst's 62px lines were too small; a line is about 4% of a vertical frame's height.
+  const size = Math.round((f.captions === "lines" ? 80 : 100) * across);
   // Where the client's own captions sit, when measured; else from where they are said to sit.
   const [alignment, marginV] = typeof f.caption_y === "number"
     ? [2, Math.max(Math.round(60 * down), Math.round((1 - f.caption_y) * H - size * 0.6))]

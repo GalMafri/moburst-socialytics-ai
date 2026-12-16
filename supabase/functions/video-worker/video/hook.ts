@@ -16,7 +16,7 @@ import { VERTICAL, type VideoFrame } from "../../_shared/video/videoSize.ts";
 export function hookPrompt(brand: string, headline: string[], textStyle: string, frame: VideoFrame = VERTICAL): string {
   const lines = headline.map((l, i) => `${i === 0 ? "First line" : "Second line"}, spelled exactly: "${l}"`).join(". ");
   return `The on-screen title of a ${frame.word} (${frame.label}) social video by ${brand}, drawn alone on a fully transparent background. ` +
-    `${lines}. ${textStyle}. The letters are crisp and in sharp focus, with enough glow or shadow to read over moving footage. ` +
+    `${lines}. ${textStyle}. The letters are crisp and in sharp focus, with enough glow or shadow to read over moving footage. The letters are large enough to read on a phone: capital letters at least a twentieth of the frame's height; a line too long for that wraps onto another row rather than shrinking. ` +
     "Nothing else in the image: no logo, no other text, no shapes, panels or background. " +
     "If the style above mentions a card, box, band, panel, pill or sticker behind the words, leave it out: only the letters are drawn.";
 }

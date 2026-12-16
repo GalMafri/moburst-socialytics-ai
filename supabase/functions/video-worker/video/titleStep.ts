@@ -113,6 +113,8 @@ export async function runTitleCheck(deps: TitleDeps, job: VideoJob, after: strin
   // The box and the read-back are the cleaned layer's, so the video lays that layer over the footage.
   if (found.result.clean) s.hook_path = cleanPath;
   const { box, layer } = hookBoxOf(found.result);
+  // Lettering over most of its layer, not cleaned to the words, is a wash the image model left: it would grey the whole video.
+  if (!found.result.clean && box.width * box.height > 0.5 * layer.width * layer.height) return again("the title layer is covered, not just lettered");
   s.hook_box = box;
   s.hook_layer = layer;
   const lines = await deps.read(readPath);
