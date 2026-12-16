@@ -56,6 +56,11 @@ describe("contrasts", () => {
     expect(countContrasts("Whether or not it works, we ship. This is not fine and I do not agree.")).toBe(0);
   });
 
+  it("counts fragments in a row, and leaves a one-word reply such as 'Not yet.' alone", () => {
+    expect(countContrasts("Not a pitch. Not a promo. A real story.")).toBe(2);
+    expect(countContrasts("Is it ready? Not yet. We ship in May.")).toBe(0);
+  });
+
   it("measures how many of their posts use one", () => {
     const plain = posts.slice(0, 9);
     const one = words(120, " Build it for the residents, not for the board.");
@@ -70,7 +75,7 @@ describe("contrasts", () => {
     const out = styleProblems("Gilad", draft("The real audience is the boss, not the user."), withShare(0.1));
     expect(out.length).toBe(1);
     expect(out[0]).toMatch(/"X, not Y" contrast/);
-    expect(out[0]).toMatch(/at most 0/);
+    expect(out[0]).toMatch(/use none/);
   });
 
   it("lets a post keep one when the person often writes that way, and passes a post with none", () => {

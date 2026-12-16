@@ -127,6 +127,8 @@ describe("the words in the image", () => {
     expect(imageHeadline(p({ hook: "Scaling Monopoly GO! from under 1 million to over 15 million followers convinced me that growth lives in the community." }))).toBeNull();
     expect(imageHeadline(p({ hook: "It works for us. Really." }))).toBe("It works for us");
     expect(imageHeadline(p({ hook: "Why? Because nobody asked the residents first." }))).toBeNull();
+    // A script with no capitals still splits at its first sentence.
+    expect(imageHeadline(p({ hook: "דיור בר השגה הוא תשתית. כך אנחנו מודדים אותו היום בכל פרויקט שלנו." }))).toBe("דיור בר השגה הוא תשתית");
   });
 });
 

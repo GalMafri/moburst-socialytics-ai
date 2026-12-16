@@ -97,6 +97,28 @@ describe("TLS-02", () => {
     expect(screen.getByRole("button", { name: /^Drafts/ }).textContent).toMatch(/0$/);
   });
 
+  // Only ideas and drafts are set aside, and only a new date clears the mark: a set-aside piece someone took further
+  // (written, sent for approval) is back on the board under Date passed, never hidden in the closed list.
+  it("puts a set-aside piece back on the board once it moved past a draft", async () => {
+    seed({ ...base, user_id: "u-g" }, [{ ...old, status: "waiting_approval", title: "Sent for approval", angle: "Sent for approval" }, live]);
+    page();
+    const late = await screen.findByRole("region", { name: "Date passed" });
+    expect(within(late).getByRole("button", { name: /Open Sent for approval/ })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Set aside" })).toBeNull();
+  });
+
+  it("keeps the toggle out of the list's heading and says what it opens", async () => {
+    seed({ ...base, user_id: "u-g" }, [old, { ...old, id: "i9", title: "Second old idea", angle: "Second old idea" }, live]);
+    page();
+    const aside = await screen.findByRole("region", { name: "Set aside" });
+    expect(aside.textContent).toMatch(/2 pieces/);
+    const toggle = within(aside).getByRole("button", { name: /Show the set-aside pieces/ });
+    expect(toggle.closest("h3")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBeTruthy();
+  });
+
   it("shows no set-aside list when nothing was set aside", async () => {
     seed({ ...base, user_id: "u-g" }, [lateDraft, live]);
     page();
