@@ -333,3 +333,39 @@ describe("asksForBlankSurface after review", () => {
     expect(parseVideoBriefs(text)).toHaveLength(1);
   });
 });
+
+// 16 Dec 2026: Bader Law's 18 Nov video planned "a multi-lane Atlanta interstate at blue hour"; the image model drew
+// the freeway's guide signs with garbled lettering on all 3 opening frames, and the video ended with no clip.
+import { NO_SIGNAGE_SCENES, asksForSignageScene } from "../../../functions/_shared/canva/options";
+describe("no settings full of signs in planned videos", () => {
+  const vArgs = { brand: "Bader Law", platform: "YouTube", copy: "Hurt at work? Report it in writing.", voice: null, count: 3, postCount: 4, recent: "" };
+  const vStyle = { format: "cinematic reels", subjects: "offices", shots: "slow push-ins", camera: "steady", look: "warm", people: "none" as const, on_screen_text: "titles" as const, text_style: "bold white", logo: "shown" as const, sound: "music", other_formats: "" };
+  it("tells the video planner, with and without a learned style, to choose settings where signs do not belong", () => {
+    expect(videoPlannerPrompt(vArgs)).toContain(NO_SIGNAGE_SCENES);
+    expect(videoPlannerPrompt({ ...vArgs, style: vStyle, videos: 3, framesPer: 8 })).toContain(NO_SIGNAGE_SCENES);
+  });
+  it("catches the 18 Nov freeway and other street scenes, and passes interiors, objects and nature", () => {
+    for (const footage of [
+      "A slow aerial drift over a multi-lane Atlanta interstate at blue hour, the skyline silhouetted behind an overpass railing.",
+      "Rain falls on a busy downtown street as taxis pass a row of shop fronts.",
+      "A city skyline at night with lit towers reflected in the river.",
+      "A subway platform as the train pulls in.",
+    ]) expect(asksForSignageScene(footage), footage).toBe(true);
+    for (const footage of [
+      "A gloved hand sets a white hard hat on a worn workbench under a desk lamp.",
+      "Cleats lace up on wet grass under stadium floodlights at dusk.",
+      "A slow push-in on a glass of water on a bright conference table.",
+      "Waves roll onto an empty beach at sunrise.",
+    ]) expect(asksForSignageScene(footage), footage).toBe(false);
+  });
+  it("drops a planned video whose footage is a freeway scene and keeps the rest", () => {
+    const opt = (footage: string) => ({ headline: ["Hurt at work?"], text: "White bold words low on the frame.", footage });
+    const text = JSON.stringify({ options: [
+      opt("A slow aerial drift over a multi-lane Atlanta interstate at blue hour, the skyline silhouetted behind an overpass railing."),
+      opt("A gloved hand sets a white hard hat on a worn workbench under a desk lamp, the camera pushing in slowly."),
+    ] });
+    const briefs = parseVideoBriefs(text);
+    expect(briefs).toHaveLength(1);
+    expect(briefs[0].footage).toContain("hard hat");
+  });
+});

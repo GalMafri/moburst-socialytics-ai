@@ -217,3 +217,20 @@ describe("a landscape video", () => {
     expect(sent[1]).toMatchObject({ aspect_ratio: "9:16" });
   });
 });
+
+// 16 Dec 2026: every generated video is one 8-second clip (clip.ts CLIP), so a post whose format asks for a long
+// video (Bader Law's "Long video explainer", 19 Nov, came out 8 seconds) is refused instead of made short.
+import { isLongVideoFormat } from "../../../functions/_shared/video/videoSize";
+describe("isLongVideoFormat", () => {
+  it("a YouTube long_video or Long video explainer is longer than the 8-second clip", () => {
+    for (const format of ["long_video", "Long video explainer", "Long-form video", "Explainer video", "Standard video", "Tutorial", "Webinar recording", "Podcast episode"]) {
+      expect(isLongVideoFormat({ platform: "YouTube", format }), format).toBe(true);
+    }
+    expect(isLongVideoFormat({ platform: "LinkedIn", format: "Long video" })).toBe(true);
+  });
+  it("Shorts, Reels, TikToks and plain video posts are not", () => {
+    for (const [platform, format] of [["YouTube", "Short"], ["YouTube", "short video"], ["Instagram", "Reel/Video"], ["TikTok", "TikTok short video"], ["LinkedIn", "Video"], ["Instagram", "Instagram short video"], ["YouTube", null]] as const) {
+      expect(isLongVideoFormat({ platform, format }), `${platform} ${format}`).toBe(false);
+    }
+  });
+});
