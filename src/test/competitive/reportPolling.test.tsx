@@ -6,7 +6,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import CompetitiveReportView from '@/pages/CompetitiveReportView';
 import { CompetitiveSnapshot } from '@/components/competitive/CompetitiveSnapshot';
 
-const fixture = vi.hoisted(() => ({ status: 'running', reads: 0, createdAt: '', data: null as any }));
+const fixture = vi.hoisted(() => ({ status: 'running', reads: 0, createdAt: '', data: null as any, listed: false }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isMoburstStaff: true, canRunAnalysis: true }) }));
 vi.mock('@/hooks/useInsightFeedback', () => ({ useInsightFeedback: () => ({ rows: [], verdictFor: () => null, vote: vi.fn(), editFor: () => null, saveEdit: vi.fn(), resetEdit: vi.fn() }), useCompetitiveLearnings: () => ({ learnings: [], remove: vi.fn() }), partitionGaps: () => ({ visible: [], hidden: [] }) }));
 vi.mock('@/components/competitive/PostVisual', () => ({ usePostPreviews: () => ({ previews: {} }), PostVisual: () => null, normalizePlatform: (x: string) => x, platformLabel: (x: string) => x }));
@@ -15,18 +15,19 @@ vi.mock('@/components/reports/ReportActions', () => ({ ReportActions: () => null
 vi.mock('@/components/reports/ExportPdfButton', () => ({ ExportPdfButton: () => <button>Export PDF</button> }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: string) => {
   let single = false;
-  const query: any = { select: () => query, eq: () => query, neq: () => query, order: () => query, limit: () => query,
+  const query: any = { select: () => query, eq: () => query, neq: () => query, not: () => query, order: () => query, limit: () => query, range: () => query,
     maybeSingle() { single = true; return query; },
     then(resolve: any) {
       if (table === 'clients') return Promise.resolve({ data: { name: 'QA client' } }).then(resolve);
-      if (!single) return Promise.resolve({ data: [] }).then(resolve);
+      // A list read answers nothing, except when a test asks for the withheld analysis as the only complete one (it is not ready, so the snapshot has none to show).
+      if (!single) return Promise.resolve({ data: table === 'competitive_reports' && fixture.listed ? [{ id: 'report', status: 'complete', created_at: fixture.createdAt, date_range_start: '2026-08-24', date_range_end: '2026-09-22', report_data: fixture.data }] : [] }).then(resolve);
       fixture.reads++;
       return Promise.resolve({ data: { id: 'report', status: fixture.status, created_at: fixture.createdAt, date_range_start: '2026-08-24', date_range_end: '2026-09-22', report_data: fixture.data || (fixture.status === 'failed' ? { error: 'Observed provider failure' } : {}) } }).then(resolve);
     },
   }; return query;
 } } }));
 let client: QueryClient;
-beforeEach(() => { vi.useFakeTimers(); fixture.status = 'running'; fixture.reads = 0; fixture.data = null; fixture.createdAt = new Date().toISOString(); client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } }); });
+beforeEach(() => { vi.useFakeTimers(); fixture.status = 'running'; fixture.listed = false; fixture.reads = 0; fixture.data = null; fixture.createdAt = new Date().toISOString(); client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } }); });
 afterEach(() => { cleanup(); client.clear(); vi.useRealTimers(); });
 async function tick(ms: number) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
 function mount() { render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/clients/client/report']}><Routes><Route path='/clients/:id/:reportId' element={<CompetitiveReportView />} /></Routes></MemoryRouter></QueryClientProvider>); }
@@ -73,6 +74,7 @@ it('shows nothing of a competitive attempt that did not finish: no failure, no r
  expect(screen.queryByText(/still collecting|failed|did not pass/i)).toBeNull();
 });
 it('keeps a withheld analysis out of the analytics summary and monthly-report context', async () => {
+ fixture.listed = true;
  fixture.status='complete'; fixture.data={quality_check:{state:'needs_review',reasons:['Verify source period']},ai_analysis:{executive_summary:'Unsupported summary',gaps_for_client:[{gap:'Unsupported gap'}]}};
  render(<QueryClientProvider client={client}><MemoryRouter><CompetitiveSnapshot clientId='client' takeaways={['Unsupported takeaway']} /></MemoryRouter></QueryClientProvider>);
  await tick(20);

@@ -76,10 +76,8 @@ export function CompetitiveSnapshot({
 
   if (!latest) {
     // What exists: when the first analysis runs, if one is scheduled. Never a setup step.
-    // Never a blank tab (QA 15 Dec 2026, C-R2): when nothing is scheduled either, it says so in a sentence.
-    if (nextRun.isLoading) return <Loading label="Loading competitive analysis" />;
     const first = firstRunSentence("competitive", nextRun.data);
-    return <EmptyState icon={Crosshair} title="No competitive analysis yet" description={first || "It appears here once one is ready."} />;
+    return first ? <EmptyState icon={Crosshair} title="No competitive analysis yet" description={first} /> : null;
   }
   // Read as every reader reads it: its insights where it has them, through the evidence limits (shownFields.ts).
   const shown = shownCompetitive(latest.report_data, insightsRow, { staff: isMoburstStaff });
