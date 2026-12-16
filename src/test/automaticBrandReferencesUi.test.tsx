@@ -7,7 +7,8 @@ import { checkedLine, chosenLine, copyLines, lookLine, OCCASION_WORDS, ownerLine
 
 // The references refresh themselves (design: docs/superpowers/specs/
 // 2026-11-02-design-refs-refresh-design.md): the card shows plain status and
-// each post with Keep and Leave out, and has no button to refresh.
+// each post with Keep and Leave out. Staff can also check the posts now
+// (docs/superpowers/specs/2026-12-16-design-refs-check-now-design.md).
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -42,9 +43,9 @@ const voice = { overall: { summary: 'Plain.' }, thin: { TikTok: 3 } };
 
 
 const tileIn = (row: string, platform: string) => document.querySelector(`[data-tile-row="${row}"] [data-platform-tile="${platform}"]`) as HTMLElement;
-function mount(ready = vi.fn(), over: { result?: Record<string, unknown>; client?: Record<string, unknown> } = {}) {
+function mount(ready = vi.fn(), over: { result?: Record<string, unknown>; client?: Record<string, unknown>; step?: Record<string, unknown> } = {}) {
   f.client = { harvested_design_references: library, design_style_synthesis: synthesis, social_voice: voice, design_references: ['c/upload.png'], ...over.client };
-  f.step = { status: 'done', done_at: '2026-11-02T08:00:00Z', attempted_at: '2026-11-02T08:00:00Z', result: { platforms, ...over.result } };
+  f.step = { status: 'done', done_at: '2026-11-02T08:00:00Z', attempted_at: '2026-11-02T08:00:00Z', result: { platforms, ...over.result }, ...over.step };
   f.signed.mockImplementation(async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed/${p}` })) }));
   return render(<AutomaticBrandReferences clientId="client-1" savedVersion={0} onReady={ready} />);
 }
@@ -69,10 +70,9 @@ describe('what the card says', () => {
     expect(ready).toHaveBeenCalledWith(synthesis, 3);
   });
 
-  it('has no button to refresh, starts nothing when the page opens, and uses no developer words or British spellings', async () => {
+  it('starts nothing when the page opens, and uses no developer words or British spellings', async () => {
     const view = mount();
     await screen.findByText('Checked Nov 2');
-    expect(screen.queryByRole('button', { name: /refresh/i })).toBeNull();
     expect(f.invoke).not.toHaveBeenCalled();
     expect(f.rpc).not.toHaveBeenCalled();
     const text = view.container.textContent ?? '';
@@ -348,5 +348,39 @@ describe('whose library it is', () => {
     // The check's state is badges: when the posts were checked and when the look was learned.
     expect(screen.getByText('Checked Nov 2')).toBeInTheDocument();
     expect(screen.getByText('Look learned Oct 28, 11 posts')).toBeInTheDocument();
+  });
+});
+
+// 16 Dec 2026 (docs/superpowers/specs/2026-12-16-design-refs-check-now-design.md): staff can check the client's posts now.
+describe('Check posts now', () => {
+  const COST = 'Uses AI when there are new posts: about $0.06 a check, $0.25 at most, charged to this client.';
+
+  it('says what a check costs before it is pressed', async () => {
+    mount();
+    await screen.findByRole('button', { name: 'Check posts now' });
+    expect(await tooltipOf(screen.getByRole('button', { name: 'About checking posts now' }))).toBe(COST);
+  });
+
+  it("asks the server to check the client's posts now, and follows the check", async () => {
+    f.rpc.mockResolvedValue({ data: null, error: null });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check posts now' }));
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('design_refs_refresh', { p_client: 'client-1' }));
+    expect(screen.queryByText('Not started yet.')).toBeNull();
+  });
+
+  it('is turned off while a check runs, and says why', async () => {
+    mount(vi.fn(), { step: { status: 'running', attempted_at: '2026-12-16T08:00:00Z' } });
+    const button = await screen.findByRole('button', { name: 'Check posts now' });
+    expect(button).toBeDisabled();
+    expect(screen.getByText('A check is running now.')).toBeInTheDocument();
+  });
+
+  it('says the check is not started yet when the server refuses it', async () => {
+    f.rpc.mockResolvedValue({ data: null, error: { code: '55P03', message: "A check of this client's posts is already running." } });
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Check posts now' }));
+    expect(await screen.findByText('Not started yet.')).toBeInTheDocument();
+    expect(screen.queryByText(/already running/)).toBeNull();
   });
 });
