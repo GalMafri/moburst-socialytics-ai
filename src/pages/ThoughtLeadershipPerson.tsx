@@ -8,9 +8,11 @@
  * "Drafts" list that looked the same as the plan. Published and Voice and
  * topics are their own tabs.
  *
- * A piece whose day has gone by (the plan job set it aside, or its date is before today) leaves "Planned" and the
- * Next step, shows under "Date passed" with that status, and staff give it a new date (RedatePiece). Each week is a
- * full-width agenda row on one list (BOARD_LIST, PieceCard.tsx).
+ * A piece whose day has gone by leaves "Planned" and the Next step, shows under "Date passed" with that status, and
+ * staff give it a new date (RedatePiece). A week later the plan job sets it aside (date_passed): it then leaves the
+ * plan for a closed "Set aside" list at the board's end (spec 8.5; 16 Dec 2026, owner: "stale dates remaining", every
+ * plan opened on pieces from two weeks before), still opened and given a new date there. Each week is a full-width
+ * agenda row on one list (BOARD_LIST, PieceCard.tsx).
  *
  * A piece opens in a large workspace over the page (PieceEditor, ArticleEditor)
  * and its address carries ?piece=, so a link opens it and Back closes it.
@@ -135,6 +137,7 @@ export default function ThoughtLeadershipPerson() {
   const [deleting, setDeleting] = useState(false);
   const [linking, setLinking] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
+  const [showAside, setShowAside] = useState(false);
   const viewerId = useSessionUserId();
   const { spend } = useClientSweep(id);
   const [watchUntil, setWatchUntil] = useState(0);
@@ -167,6 +170,9 @@ export default function ThoughtLeadershipPerson() {
   const name = p ? p.full_name || p.linkedin_slug : "";
   const all = pieces.data ?? [];
   const planned = all.filter((x) => x.status !== "published" && x.status !== "discarded");
+  // Set aside by the plan job a week after their date: out of the plan, the filters and the figures (spec 8.5).
+  const setAside = planned.filter((x) => x.date_passed === true);
+  const onBoard = planned.filter((x) => x.date_passed !== true);
   const today = todayIso();
   // Pieces whose day went by are not "planned" any more: they wait for a new date (QA 6 Dec 2026, TLS-02).
   const ahead = planned.filter((x) => !datePassed(x, today));
@@ -187,11 +193,11 @@ export default function ThoughtLeadershipPerson() {
   const watch = () => setWatchUntil(Date.now() + WATCH_MS);
   const proofOf = (x: TlPiece) => (proof.data ?? []).find((r) => r.id === x.proof_id) ?? null;
   const unread = [person, pieces].find((q) => q.isError && q.data === undefined);
-  const shown = planned.filter((x) => matches(filter, x));
+  const shown = onBoard.filter((x) => matches(filter, x));
   const shownLate = shown.filter((x) => datePassed(x, today));
   const shownAhead = shown.filter((x) => !datePassed(x, today));
   const next = nextStep(planned, { isPerson, staff: !!isMoburstStaff, linked: !!p?.user_id, spend }, first, today);
-  const count = (f: Filter) => planned.filter((x) => matches(f, x)).length;
+  const count = (f: Filter) => onBoard.filter((x) => matches(f, x)).length;
   const readingNow = !!p && (p.status === "reading" || readAsk.waiting);
 
   // Say when work asked for from this page lands: the read finished, or the plan grew.
@@ -341,7 +347,7 @@ export default function ThoughtLeadershipPerson() {
               <TabsTrigger data-track="person.tab.voice" value="voice">Voice and topics</TabsTrigger>
             </TabsList>
             <TabsContent value="plan" className="space-y-section mt-section">
-              {planned.length === 0 ? <EmptyState compact title="Nothing planned yet" /> : (
+              {onBoard.length === 0 ? <EmptyState compact title="Nothing planned yet" /> : (
                 <>
                   <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
                     {FILTERS.map(([f, label]) => (
@@ -375,6 +381,21 @@ export default function ThoughtLeadershipPerson() {
                     </div>
                   )}
                 </>
+              )}
+              {setAside.length > 0 && (
+                <section className="space-y-3" aria-label="Set aside">
+                  <h3 className="flex flex-wrap items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                    <span className="t-h4">Set aside</span>
+                    <span className="t-label">{setAside.length === 1 ? "1 piece" : `${setAside.length} pieces`}</span>
+                    <Button data-track="person.set-aside.toggle" size="sm" variant="ghost" className="ml-auto" aria-expanded={showAside} onClick={() => setShowAside((v) => !v)}>
+                      {showAside ? "Hide the set-aside pieces" : "Show the set-aside pieces"}
+                    </Button>
+                  </h3>
+                  <p className="t-label">
+                    {isMoburstStaff ? "Their date passed over a week ago. Give one a new date to bring it back to the plan." : "Their date passed over a week ago."}
+                  </p>
+                  {showAside && <ul className={BOARD_LIST}>{setAside.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>}
+                </section>
               )}
             </TabsContent>
             <TabsContent value="published" className="mt-section">
