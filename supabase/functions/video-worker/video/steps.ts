@@ -5,10 +5,11 @@
 //   kit          the client's kit (runKitStep, kit.ts), made first by a job
 //                that finds none; a client with too few clean stills takes
 //                the posts route instead;
-//   title        the image model draws the title on a transparent layer in
-//                the type of the client's posts (skipped when the video
-//                carries no text over its footage);
-//   title_check  the title's words are read back and must be the copy's exactly;
+//   title        marks the video's headline to be set as real type in the
+//                client's font (titleStep.ts); the headline itself is set on
+//                the frame while the video is put together (16 Dec 2026);
+//   title_check  a step of the drawn headline before that change; a job found
+//                there has its headline set as type instead;
 //   frame        the image model draws the clip's opening frame from the
 //                brief, with the kit's stills as its references (on the posts
 //                route, from the brief alone), at most MAX_FRAMES times;
@@ -49,14 +50,17 @@ import { costCtx, hasKey, paid } from "../../_shared/paid/index.ts";
 import { ModelBusy, OPENAI_IMAGE_MODEL, imageEdit } from "../../_shared/media/imageEdit.ts";
 import { KIT_MAKE_MS, KIT_MAX, KIT_MIN, MAX_KIT_TRIES, parseKitPick, kitCleanPrompt, kitStillCheckPrompt, parseKitStillCheck, kitNext, kitPaths, kitPickPrompt, type KitDone, kitClaimed, kitDoneOf, kitHolderOf, kitKeptFrom, kitState, kitTakenOver, kitWork, postsRouteInput } from "../../_shared/video/kit.ts";
 import { cleanKitStills, keepKitError } from "./kitStep.ts";
-import { marksPrompt, parseMarks, parseRead, readPrompt } from "../../_shared/design/pipeline.ts";
+import { marksPrompt, parseMarks } from "../../_shared/design/pipeline.ts";
 import { parseVideoStyle, videoStylePrompt } from "../../_shared/canva/options.ts";
 import { FOOTAGE_STILLS, STYLE_FRAMES, audioScript, captionWeight, captionsAss, framesScript, hookPlacement, parseAudio, videoLogoBox, parseFrames, composeScript, footageTextPrompt, parseComposed, parseFootageText } from "../../_shared/video/compose.ts";
-import { hookPrompt } from "./hook.ts";
-import { callPicture, notePicture, signedRead, signedWrite } from "../../_shared/picture/client.ts";
+import { callPicture, signedRead, signedWrite } from "../../_shared/picture/client.ts";
 import { heldWork } from "../../_shared/canva/hold.ts";
 import { VIDEO_LIMITS } from "./advance.ts";
-import { type TitleDeps, runTitle, runTitleCheck } from "./titleStep.ts";
+import { type TitleDeps, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
+import { Faces, renderLayers } from "../../_shared/render/layers.ts";
+import { fontBytes } from "../../_shared/render/fonts.ts";
+import { fontFamily } from "../../_shared/satellite/cards/layout.ts";
+import { orientationOf, videoFormat } from "../../_shared/video/formats.ts";
 import { runFrame } from "./frame.ts";
 import { FRAME_JPEG_QUALITY, KIT_JPEG_QUALITY } from "../../_shared/picture/contract.ts";
 import { type ScriptState, checkScript, endScript, startScript } from "./sandbox.ts";
@@ -206,8 +210,8 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       s.sentence_starts = said.sentenceStarts;
       job.step = input.filmed.title === "none" ? "assemble" : "title"; return "next";
     }
-    case "title": return runTitle(titleDeps(admin, job), job, afterTitle);
-    case "title_check": return runTitleCheck(titleDeps(admin, job), job, afterTitle);
+    case "title": return runTitle(job, afterTitle);
+    case "title_check": return runTitleCheck(job, afterTitle);
     case "frame": {
       // The kit's stills, unless the video takes the posts route; a kit learned again since the check is made first.
       let stills: string[] = [];
@@ -406,7 +410,13 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       const { data: signed, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(out, { upsert: true });
       if (error || !signed?.signedUrl) throw new Error(`Could not prepare the video's upload: ${error?.message ?? "no URL"}`);
       const logoBottom = box.end || box.y > F.height / 2 ? 0 : box.y + Math.round(box.width * lh / lw);
-      const at = s.hook_box ? hookPlacement(s.hook_box, s.hook_layer ?? frame.card, input.text_style ?? "", logoBottom, F) : null;
+      // The headline set as type on this frame, clear of the logo (titleStep.ts setTitle); free, so set on every join.
+      if (setAsType(s) && input.copy?.length) {
+        const logoBox = input.show_logo === false ? null : { x: box.x, y: box.y, width: box.width, height: Math.round(box.width * lh / lw) };
+        await setTitle(titleDeps(admin, job), job, { frame: F, format: videoFormat({}, orientationOf(F)) /* the safe area and sizes follow the frame's shape alone */, logo: logoBox, backing: null });
+      }
+      // A headline set as type is laid where it was set; one drawn before the change is placed as it always was.
+      const at = !s.hook_box ? null : setAsType(s) ? { x: s.hook_box.x, y: s.hook_box.y, width: s.hook_box.width } : hookPlacement(s.hook_box, s.hook_layer ?? frame.card, input.text_style ?? "", logoBottom, F);
       const stills: string[] = [];
       const frameUploads: string[] = [];
       // A filmed clip is used as it is: it is not read for writing.
@@ -537,38 +547,24 @@ function groundDeps(admin: any, job: VideoJob): GroundDeps {
 
 /** The title steps' services (titleStep.ts): the image model, storage, the picture service and the vision model. */
 function titleDeps(admin: any, job: VideoJob): TitleDeps {
-  const input = job.input;
   return {
-    // The title layer has the video's frame shape (videoSize.ts), so its lettering is laid out for that frame.
-    draw: async () => {
-      const frame = jobVideoFrame(input);
-      return generateImage(jobCost(job, "title"), hookPrompt(input.brand_name, input.copy, input.text_style, frame), [frame.card.width, frame.card.height], true);
+    // The client's font (brand_identity.font_family, its first family), at the weights the headline uses; Inter
+    // when Google Fonts cannot serve it. The job keeps which was used (title_font).
+    faces: async () => {
+      const { data: client } = await admin.from("clients").select("brand_identity").eq("id", job.client_id).maybeSingle();
+      const asked = fontFamily(client?.brand_identity);
+      const load = async (family: string) => new Faces(family, { [family]: { 400: await fontBytes(admin, family, 400), 700: await fontBytes(admin, family, 700) } });
+      try {
+        return { faces: await load(asked), used: asked, asked };
+      } catch (e) {
+        console.warn(`[video-worker] job ${job.id}: the font ${asked} could not be loaded (${e instanceof Error ? e.message : e}); setting the headline in Inter.`);
+        return { faces: await load("Inter"), used: "Inter", asked };
+      }
     },
+    render: (spec, faces) => renderLayers(admin, spec, faces),
     store: async (path, png) => {
       const { error } = await admin.storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: true });
-      if (error) throw new Error(`Could not store the title: ${error.message}`);
-    },
-    renewLease: () => renewJobLease(admin, job, new Date(), MODEL_LEASE_MS),
-    save: () => saveJobProgress(admin, job),
-    locate: async (layerPath, readPath, cleanPath) => callPicture(admin, "title-read", {
-      job: job.id,
-      step: "title_check",
-      layer: await signedRead(admin, BUCKET, layerPath),
-      out: await signedWrite(admin, BUCKET, readPath),
-      clean: await signedWrite(admin, BUCKET, cleanPath),
-    }),
-    read: async (readPath) => {
-      const result = await askVision({
-        cost: await visionCost(job, "title_check"),
-        body: {
-          model: "claude-opus-5-5", max_tokens: CHECK_TOKENS,
-          messages: [{ role: "user", content: [
-            ...(await jpegBlocks(admin, BUCKET, [readPath])),
-            { type: "text", text: readPrompt(input.brand_name) },
-          ] }],
-        },
-      });
-      return parseRead(answerText(result));
+      if (error) throw new Error(`Could not store the headline: ${error.message}`);
     },
   };
 }
