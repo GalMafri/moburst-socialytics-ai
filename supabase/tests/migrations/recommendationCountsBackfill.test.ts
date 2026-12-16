@@ -20,6 +20,7 @@ const C2 = "00000000-0000-4000-8000-0000000000c2";
 const NAME = "QA client";
 const SETUP = `
 create role anon; create role authenticated;
+create function public.is_oauth_session() returns boolean language sql stable as 'select false';
 create table public.reports (id uuid primary key, client_id uuid not null, report_data jsonb, report_type text default 'weekly',
   date_range_start date, date_range_end date, status text, created_at timestamptz default now());
 create table public.report_insights (id uuid primary key default gen_random_uuid(), report_table text not null, report_id uuid not null, fields jsonb, confirmed_at timestamptz not null default now());
@@ -48,6 +49,8 @@ const SCENARIOS: Scenario[] = [
   { name: "a report with nothing recommended", ai: {} },
   { name: "a takeaway that is only about the team's review is not counted, one with a real sentence is", ai: { competitive_takeaways: ["No gaps were endorsed this period.", "No gaps were endorsed or suppressed by the account team; hold the mid-afternoon window.", "Post at noon."] } },
   { name: "every shape of review sentence", ai: { competitive_takeaways: ["The account team agreed.", "Both suggested plays are open.", "Gaps are listed in suppressed_gaps.", "Unendorsed competitive gaps remain.", "The gaps were not endorsed.", "This gap was suppressed by the team.", "The play was suppressed last month.", "Endorsed gaps came from the team's list, endorsed by the team.", "The team has reviewed the gaps.", "An algorithm suppressed reach, so post earlier."] } },
+  { name: "review sentences in capitals, across lines and with a curly apostrophe", ai: { competitive_takeaways: ["THE ACCOUNT TEAM AGREED.", "No gaps were endorsed.\nBoth SUGGESTED PLAYS stay open.", "The team\u2019s review is long. Post at noon.", "No gaps were endorsed. Post at noon.\nHold Friday."] } },
+  { name: "a review sentence more than 40 characters from its verb is not one", ai: { competitive_takeaways: ["These gaps, found across six platforms over many months of posting, were endorsed.", "Gaps were endorsed."] } },
   { name: "a vendor's name is rewritten, never dropped", ai: { competitive_takeaways: ["Sprout Social shows a lift.", "RivalIQ totals rose.", "Sprout"], ...perf(["Compare with Sprout."]) } },
   { name: "blank and whitespace items are not counted", ai: { competitive_takeaways: ["", "   ", "real"], ...perf(["", "\n", "ok"]), ...trends(["", " x "], []) } },
   { name: "a repeated own trend opportunity is counted each time", ai: { ...trends(["same", "same"], ["same"]) } },
@@ -135,6 +138,19 @@ describe("the SQL count matches the TypeScript rule", () => {
     const id = await seed(db, s);
     const { rows } = await db.query<{ n: number | null }>(`select public.rc_backfill_count($1) as n`, [id]);
     expect(rows[0].n).toBe(expectedCount(s));
+  });
+
+  it("counts the review-only sentences out, by hand", () => {
+    const by = (name: string) => expectedCount(SCENARIOS.find((s) => s.name === name)!);
+    // Ten takeaways, nine of them only about the team's review: one is left.
+    expect(by("every shape of review sentence")).toBe(1);
+    // Of three takeaways, two are one sentence each about the review (the second also holds advice, in the same sentence): one is left.
+    expect(by("a takeaway that is only about the team's review is not counted, one with a real sentence is")).toBe(1);
+    // A review sentence is not one when its verb is more than 40 characters away; the sentence that is, goes.
+    expect(by("a review sentence more than 40 characters from its verb is not one")).toBe(1);
+    // Four takeaways: the capitals one and the two-line one are only review sentences and go; the curly-apostrophe one (not the team's straight 's) and the one with advice after its review sentence stay.
+    expect(by("review sentences in capitals, across lines and with a curly apostrophe")).toBe(2);
+    expect(by("a report with nothing recommended")).toBe(0);
   });
 
   it("covers counts above zero and at zero", () => {

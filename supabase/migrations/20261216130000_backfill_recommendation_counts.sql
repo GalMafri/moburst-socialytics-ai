@@ -31,6 +31,13 @@ create table if not exists public.recommendation_count_backfill (
 );
 alter table public.recommendation_count_backfill enable row level security;
 revoke all on table public.recommendation_count_backfill from public, anon, authenticated;
+-- No role of the app can touch it; the three policies are the ones every table of ours carries (schema-guards.test.ts).
+drop policy if exists "OAuth sessions cannot insert" on public.recommendation_count_backfill;
+create policy "OAuth sessions cannot insert" on public.recommendation_count_backfill as restrictive for insert to authenticated with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot update" on public.recommendation_count_backfill;
+create policy "OAuth sessions cannot update" on public.recommendation_count_backfill as restrictive for update to authenticated using (not (select public.is_oauth_session())) with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot delete" on public.recommendation_count_backfill;
+create policy "OAuth sessions cannot delete" on public.recommendation_count_backfill as restrictive for delete to authenticated using (not (select public.is_oauth_session()));
 comment on table public.recommendation_count_backfill is 'The 16 Dec 2026 correction of reports'' stored data_counts.total_recommendations: each report looked at, its old value, the value stored (null when skipped) and what happened. Staff read it with the service role only.';
 
 -- Does the text say something about the team's review of the competitive gaps? The seven patterns of PROCESS_NOTE in
@@ -188,9 +195,8 @@ from (
   from public.reports r
   where r.status = 'completed'
     and r.created_at >= '2026-10-19'
-    and jsonb_typeof(r.report_data -> 'data_counts' -> 'total_recommendations') = 'number'
-    and (r.report_data -> 'data_counts' ->> 'total_recommendations')::numeric = 0
-    and coalesce(nullif(r.report_data -> 'data_counts' ->> 'content_calendar_days', '')::numeric, 0) = 0
+    and r.report_data #> '{data_counts,total_recommendations}' = '0'::jsonb
+    and coalesce(r.report_data #> '{data_counts,content_calendar_days}', '0'::jsonb) in ('0'::jsonb, 'null'::jsonb)
 ) c
 on conflict (report_id) do nothing;
 
@@ -198,8 +204,7 @@ update public.reports r
 set report_data = jsonb_set(r.report_data, '{data_counts,total_recommendations}', to_jsonb(b.new_value))
 from public.recommendation_count_backfill b
 where b.report_id = r.id and b.outcome = 'corrected'
-  and jsonb_typeof(r.report_data -> 'data_counts' -> 'total_recommendations') = 'number'
-  and (r.report_data -> 'data_counts' ->> 'total_recommendations')::numeric = 0;
+  and r.report_data #> '{data_counts,total_recommendations}' = '0'::jsonb;
 
 drop function public.rc_backfill_count(uuid);
 drop function public.rc_counted(text);
