@@ -110,11 +110,51 @@ export const CAROUSEL_SLIDES = 5;
 
 const MAX_HEADLINE_WORDS = 12;
 
-function cleanSlide(o: unknown): Slide | null {
+/**
+ * The picture rule's line against empty surfaces kept for words (Moburst
+ * LinkedIn documents and Pay The Pyper, 9 Dec 2026: "a blank glossy
+ * frosted-glass panel", "chat bubbles ... empty of text"). The image model
+ * draws them as asked and nothing fills them later.
+ */
+export const NO_BLANK_SURFACES = "Nothing in it waits for words: no blank or empty panel, card, box, frame, chat bubble, screen, sign or page, since nothing fills it afterwards; open space for the headline is fine.";
+
+const BLANK = /^(blank|empty|textless|unmarked|unlabeled|unlabelled|wordless)$/;
+const SURFACE = /^(shapes?|panels?|cards?|box(es)?|frames?|rectangles?|bubbles?|screens?|displays?|signs?|signboards?|boards?|billboards?|whiteboards?|chalkboards?|posters?|placards?|plaques?|labels?|banners?|pages?|sheets?|documents?|modules?|tablets?|windows?|tiles?|slates?|tags?|notes?|stickers?|badges?|pills?|buttons?|overlays?|mockups?|speech|chat|message|messages)$/;
+/** Words that end the noun phrase a "blank" word describes: what follows is another thing. */
+const STOP = /^(with|beside|holding|facing|on|in|at|near|and|or|of|by|under|over|behind|next|to|from|showing|the|a|an|into|onto|across|against|for|while|as|above|below)$/;
+const OPEN = /^(space|spaces|area|areas|sky|skies|background|backdrop|room|rooms|field|fields|road|street|wall|walls|floor|floors|desk|table|bench|benches|chair|chairs|stage|beach|lot|horizon|shelf|shelves)$/;
+const LEFT = /^(left|kept|stays|stay|is|are|remains|remain)$/;
+const NO_WORDS = /\b(with no|without|empty of|free of|bare of|no)\s+(any\s+)?(text|words?|writing|lettering|copy|messages?)\b/i;
+
+/** Whether a planned picture asks for an empty surface that stands in for words. */
+export function asksForBlankSurface(picture: string): boolean {
+  for (const clause of picture.toLowerCase().split(/[.;:!?()]/)) {
+    const t = clause.match(/[a-z]+|,/g) ?? [];
+    for (let i = 0; i < t.length; i++) {
+      if (BLANK.test(t[i])) {
+        // "a blank glossy frosted-glass panel", "a blank, glossy panel": the surface the word describes.
+        for (let j = i + 1; j <= i + 5 && j < t.length; j++) {
+          if (t[j] === ",") { if (j === i + 1) continue; break; }
+          if (STOP.test(t[j]) || OPEN.test(t[j])) break;
+          if (SURFACE.test(t[j])) return true;
+        }
+      }
+      if (!SURFACE.test(t[i])) continue;
+      // "a card left blank"
+      if (LEFT.test(t[i + 1] ?? "") && BLANK.test(t[i + 2] ?? "")) return true;
+      // "chat bubbles, all shapes empty of text"
+      if (NO_WORDS.test(t.slice(i + 1, i + 9).filter((w) => w !== ",").join(" "))) return true;
+    }
+  }
+  return false;
+}
+
+/** A slide from the planner's reply; `guard` drops one whose picture asks for a blank surface (video footage has its own rules). */
+function cleanSlide(o: unknown, guard = true): Slide | null {
   const headline = Array.isArray((o as Slide)?.headline) ? (o as Slide).headline.map((l) => wordsOnly(String(l))).filter(Boolean).slice(0, 2) : [];
   const picture = String((o as Slide)?.picture ?? "").replace(/\s+/g, " ").trim();
   const words = headline.join(" ").split(" ").filter(Boolean).length;
-  if (!headline.length || !picture || words > MAX_HEADLINE_WORDS) return null;
+  if (!headline.length || !picture || words > MAX_HEADLINE_WORDS || (guard && asksForBlankSurface(picture))) return null;
   return { headline, picture };
 }
 
@@ -135,7 +175,7 @@ export function parseCarouselBriefs(text: string, slideCount = CAROUSEL_SLIDES, 
   for (const o of raw) {
     const list = (o as { slides?: unknown })?.slides;
     if (!Array.isArray(list)) continue;
-    const slides = list.map(cleanSlide);
+    const slides = list.map((s) => cleanSlide(s));
     if (slides.length !== slideCount || slides.some((x) => !x)) continue;
     const clean = slides as Slide[];
     out.push(withChoice({ ...clean[0], slides: clean }, o, library));
@@ -164,7 +204,7 @@ export function parseVideoBriefs(text: string, library: string[] = [], opts: { f
       out.push({ headline: [], picture: footage, footage, text_style: "" });
       continue;
     }
-    const hook = cleanSlide({ headline: o?.headline, picture: footage || (opts.filmed ? "the filmed clip" : "") });
+    const hook = cleanSlide({ headline: o?.headline, picture: footage || (opts.filmed ? "the filmed clip" : "") }, false);
     const textStyle = String(o?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     // A filmed clip is the footage, so a filmed plan has no footage of its own.
     if (!hook || (!opts.filmed && footage.length < 20) || textStyle.length < 10) continue;
@@ -187,7 +227,7 @@ export function parseBriefs(text: string, library: string[] = []): Brief[] {
     const headline = Array.isArray((o as Brief)?.headline) ? (o as Brief).headline.map((l) => wordsOnly(String(l))).filter(Boolean).slice(0, 2) : [];
     const picture = String((o as Brief)?.picture ?? "").replace(/\s+/g, " ").trim();
     const words = headline.join(" ").split(" ").filter(Boolean).length;
-    if (!headline.length || !picture || words > MAX_HEADLINE_WORDS) continue;
+    if (!headline.length || !picture || words > MAX_HEADLINE_WORDS || asksForBlankSurface(picture)) continue;
     out.push(withChoice({ headline, picture }, o, library));
   }
   return out;
@@ -341,7 +381,7 @@ export function carouselPlannerPrompt(args: { brand: string; platform: string; c
     CHOOSE_POSTS(args.brand),
     "- slides, and for each slide:",
     `  - headline: the words set on that slide, written in ${args.brand}'s voice from the copy, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,
-    "  - picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no lettering, numbers, signs, screens with writing, logos or brand marks, and names no brand. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. The slides of one option share one setting and look, so they read as a series, and each slide shows a different subject or moment, so no two slides repeat a picture.",
+    "  - picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no lettering, numbers, signs, screens with writing, logos or brand marks, and names no brand. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. " + NO_BLANK_SURFACES + " The slides of one option share one setting and look, so they read as a series, and each slide shows a different subject or moment, so no two slides repeat a picture.",
     "The options differ from each other in layout or setting, and in wording. Put the strongest first: it is the one that will be made, so it should be the one you would publish.",
     `Reply with JSON only: {"options":[{"posts":[2],"layout":"...","slides":[{"headline":["line one","optional line two"],"picture":"..."}]}]}`,
   ].filter(Boolean).join("\n");
@@ -683,7 +723,7 @@ export function plannerPrompt(args: { brand: string; platform: string; copy: str
     "For each option give:",
     CHOOSE_POSTS(args.brand),
     `- headline: the words that will be set on the design, written in ${args.brand}'s voice from the post's message, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,
-    "- picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no lettering, numbers, signs, screens with writing, logos or brand marks, and names no brand. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead.",
+    "- picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no lettering, numbers, signs, screens with writing, logos or brand marks, and names no brand. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. " + NO_BLANK_SURFACES,
     "The options differ from each other in layout or picture, and in headline. Put the strongest first: it is the one that will be made, so it should be the one you would publish.",
     'Reply with JSON only: {"options":[{"posts":[2],"layout":"...","headline":["line one","optional line two"],"picture":"..."}]}',
   ].filter(Boolean).join("\n");
