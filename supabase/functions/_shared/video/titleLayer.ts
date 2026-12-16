@@ -1,0 +1,138 @@
+// A video's headline set as real type (16 Dec 2026). The image model used to
+// draw the headline as a picture, and chose its size, its spelling and what
+// it left around the words: tiny headlines, a grey wash over a whole video,
+// wrong words. Here the post's copy is set in the client's font, at a size
+// read on a phone, inside the part of the frame the platform leaves clear,
+// clear of the logo, as a layer the size of the frame laid over the footage
+// where it is drawn. The size, the safe area and the rows are the format
+// table's (formats.ts).
+//
+// Free of Deno and network imports: the layout is measured with the
+// renderer's faces, or a test's stand-in.
+import type { Layer, Span, Spec, Weight } from "../render/layers.ts";
+import { balancedLines, type Measure } from "../satellite/cards/layout.ts";
+import type { VideoFormatSpec } from "./formats.ts";
+
+export type Box = { x: number; y: number; width: number; height: number };
+
+export interface TitleStyle {
+  place: "top" | "middle" | "lower";
+  upper: boolean;
+  weight: Weight;
+}
+
+/** The headline's line height, as a share of its size. */
+export const TITLE_LINE_HEIGHT = 1.15;
+/** The gap kept between the headline and the logo, as a share of the frame's height. */
+export const LOGO_GAP = 0.03;
+/** The dark outline around white type with no backing, as a share of the size. */
+export const OUTLINE = 0.06;
+/** A backing panel: padding and corner radius as shares of the size, and its opacity. */
+export const BACKING = { pad: 0.35, radius: 0.25, opacity: 0.85 };
+/** Each step down in size, as a share of the size before it. */
+const STEP = 0.98;
+
+const WHITE = "#ffffff";
+const OUTLINE_COLOR = "#000000";
+
+/**
+ * How the plan's description of the headline (text_style) places and sets it:
+ * the place words as hookPlacement read them ("upper" only as a place, not
+ * upper case), upper case only when asked, bold unless it says regular or light.
+ */
+export function titleStyleOf(textStyle: string): TitleStyle {
+  const s = String(textStyle ?? "").toLowerCase();
+  const place = /lower third|bottom|lower part|lower half/.test(s) ? "lower" : /\btop\b|\bupper\b(?![- ]?case)/.test(s) ? "top" : "middle";
+  return { place, upper: /upper ?case|all caps|capitals/.test(s), weight: /\b(regular|light|thin)\b/.test(s) ? 400 : 700 };
+}
+
+/** A word too wide for the width at this size, broken at characters into pieces that fit. */
+function breakWide(m: Measure, word: string, size: number, width: number, weight: Weight, family: string): string[] {
+  if (m.advance(word, size, weight, family) <= width) return [word];
+  const pieces: string[] = [];
+  let piece = "";
+  for (const ch of [...word]) {
+    if (piece && m.advance(piece + ch, size, weight, family) > width) { pieces.push(piece); piece = ""; }
+    piece += ch;
+  }
+  if (piece) pieces.push(piece);
+  return pieces;
+}
+
+function lineText(line: Span[]): string {
+  return line.map((s, j) => (j && s.gap ? " " : "") + s.text).join("");
+}
+
+/**
+ * The headline laid out on the frame: the layered spec to render (a frame-sized
+ * transparent layer), the headline's box on it (outline or backing included),
+ * the size it is set at, its rows, and whether it reached the floor.
+ */
+export function layTitle(args: {
+  copy: string[];
+  frame: { width: number; height: number };
+  spec: VideoFormatSpec;
+  style: TitleStyle;
+  measure: Measure;
+  family: string;
+  logo: Box | null;
+  backing: { color: string } | null;
+}): { spec: Spec; box: Box; size: number; rows: number; atFloor: boolean } {
+  const { frame, spec, style, measure: m, family } = args;
+  const W = frame.width, H = frame.height;
+  const left = Math.round(W * spec.safe.left), right = Math.round(W * (1 - spec.safe.right));
+  const top = Math.round(H * spec.safe.top), bottom = Math.round(H * (1 - spec.safe.bottom));
+  const width = right - left;
+  const paragraphs = args.copy.map((l) => String(l ?? "").trim()).filter(Boolean)
+    .map((l) => (style.upper ? l.toLocaleUpperCase() : l));
+  const weight = style.weight;
+  const floor = Math.round(H * spec.title.floor);
+
+  const setAt = (size: number, breakWords: boolean): Span[][] => paragraphs.flatMap((p) => {
+    const text = breakWords ? p.split(/\s+/).flatMap((w) => breakWide(m, w, size, width, weight, family)).join(" ") : p;
+    return balancedLines(m, [{ text }], size, width, weight, family).lines;
+  });
+  const fitsAt = (size: number): Span[][] | null => {
+    const lines = paragraphs.map((p) => balancedLines(m, [{ text: p }], size, width, weight, family));
+    const rows = lines.reduce((n, l) => n + l.lines.length, 0);
+    return lines.every((l) => l.fits) && rows <= spec.title.rows ? lines.flatMap((l) => l.lines) : null;
+  };
+
+  let size = Math.round(H * spec.title.size);
+  let lines = fitsAt(size);
+  while (!lines && size > floor) {
+    size = Math.max(floor, Math.floor(size * STEP));
+    lines = fitsAt(size);
+  }
+  const atFloor = !lines;
+  if (!lines) lines = setAt(floor, true);
+
+  const blockW = Math.min(width, Math.max(0, ...lines.map((l) => m.advance(lineText(l), size, weight, family))));
+  const blockH = Math.round(size * (1 + (lines.length - 1) * TITLE_LINE_HEIGHT));
+  const pad = args.backing ? Math.round(size * BACKING.pad) : Math.ceil(size * OUTLINE);
+  const boxW = Math.round(blockW) + 2 * pad, boxH = blockH + 2 * pad;
+
+  // Where the headline goes: its place in the safe area, then clear of the logo.
+  const gap = Math.round(H * LOGO_GAP);
+  const clamp = (y: number) => Math.min(Math.max(y, top), Math.max(top, bottom - boxH));
+  let y = style.place === "lower" ? bottom - boxH : style.place === "top" ? top : Math.round((H - boxH) / 2);
+  y = clamp(y);
+  const logo = args.logo;
+  if (logo && y < logo.y + logo.height + gap && y + boxH > logo.y - gap) {
+    // A logo in the frame's upper half pushes the headline below it; one in the lower half, above it.
+    y = clamp(logo.y + logo.height / 2 < H / 2 ? logo.y + logo.height + gap : logo.y - gap - boxH);
+  }
+  const x = Math.round(left + (width - boxW) / 2);
+  const box: Box = { x, y, width: boxW, height: boxH };
+
+  const layers: Layer[] = [];
+  if (args.backing) {
+    layers.push({ type: "panel", x, y, w: boxW, h: boxH, radius: Math.round(size * BACKING.radius), fill: args.backing.color, fillOpacity: BACKING.opacity });
+  }
+  layers.push({
+    type: "text", x: left, y: y + pad, w: width, size, lineHeight: TITLE_LINE_HEIGHT, align: "center",
+    weight, face: family, color: WHITE, lines,
+    ...(args.backing ? {} : { outline: { color: OUTLINE_COLOR, width: Math.max(1, Math.round(size * OUTLINE)) } }),
+  });
+  return { spec: { width: W, height: H, layers }, box, size, rows: lines.length, atFloor };
+}
