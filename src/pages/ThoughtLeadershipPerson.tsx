@@ -171,8 +171,10 @@ export default function ThoughtLeadershipPerson() {
   const all = pieces.data ?? [];
   const planned = all.filter((x) => x.status !== "published" && x.status !== "discarded");
   // Set aside by the plan job a week after their date: out of the plan, the filters and the figures (spec 8.5).
-  const setAside = planned.filter((x) => x.date_passed === true);
-  const onBoard = planned.filter((x) => x.date_passed !== true);
+  // Only ideas and drafts are set aside; a piece that moved on (sent, approved) stays on the board.
+  const isSetAside = (x: (typeof planned)[number]) => x.date_passed === true && (x.status === "idea" || x.status === "draft");
+  const setAside = planned.filter(isSetAside);
+  const onBoard = planned.filter((x) => !isSetAside(x));
   const today = todayIso();
   // Pieces whose day went by are not "planned" any more: they wait for a new date (QA 6 Dec 2026, TLS-02).
   const ahead = planned.filter((x) => !datePassed(x, today));
@@ -384,17 +386,19 @@ export default function ThoughtLeadershipPerson() {
               )}
               {setAside.length > 0 && (
                 <section className="space-y-3" aria-label="Set aside">
-                  <h3 className="flex flex-wrap items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
-                    <span className="t-h4">Set aside</span>
-                    <span className="t-label">{setAside.length === 1 ? "1 piece" : `${setAside.length} pieces`}</span>
-                    <Button data-track="person.set-aside.toggle" size="sm" variant="ghost" className="ml-auto" aria-expanded={showAside} onClick={() => setShowAside((v) => !v)}>
+                  <div className="flex flex-wrap items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                    <h3 className="flex flex-wrap items-baseline gap-3">
+                      <span className="t-h4">Set aside</span>
+                      <span className="t-label">{setAside.length === 1 ? "1 piece" : `${setAside.length} pieces`}</span>
+                    </h3>
+                    <Button data-track="person.set-aside.toggle" size="sm" variant="ghost" className="ml-auto" aria-expanded={showAside} aria-controls="tl-set-aside-list" onClick={() => setShowAside((v) => !v)}>
                       {showAside ? "Hide the set-aside pieces" : "Show the set-aside pieces"}
                     </Button>
-                  </h3>
+                  </div>
                   <p className="t-label">
                     {isMoburstStaff ? "Their date passed over a week ago. Give one a new date to bring it back to the plan." : "Their date passed over a week ago."}
                   </p>
-                  {showAside && <ul className={BOARD_LIST}>{setAside.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>}
+                  {showAside && <ul id="tl-set-aside-list" className={BOARD_LIST}>{setAside.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>}
                 </section>
               )}
             </TabsContent>

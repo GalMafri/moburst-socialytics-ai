@@ -16,7 +16,7 @@ const HEDGE = /\b(may|might|could|perhaps|possibly|maybe|probably)\b/gi;
 // 16 Dec 2026: 21 of 37 upcoming drafts set up an "X, not Y" contrast, against 11 of the four people's 151 own posts.
 // Two shapes: "..., not Y" and a short fragment sentence "Not the user." ("Whether or not", "is not" are not counted).
 const COMMA_NOT = /,\s+not\s+\p{L}/giu;
-const NOT_FRAGMENT = /(?:^|[.!?]\s+|\n)Not(?:\s+[^\s.!?]+){1,5}[.!?]/gu;
+const NOT_FRAGMENT = /(?<=^|[.!?]\s+|\n)Not(?:\s+[^\s.!?]+){2,5}[.!?]/gu;
 
 /** How many "X, not Y" contrasts a text sets up. */
 export function countContrasts(text: string): number {
@@ -108,7 +108,7 @@ export function styleProblems(who: string, d: Draft, s: Style | null): string[] 
   }
   const contrasts = allowedContrasts(s.contrastShare ?? 0);
   if (r.contrasts > contrasts) {
-    out.push(`It sets up ${r.contrasts} "X, not Y" contrast${r.contrasts === 1 ? "" : "s"}; ${who} uses that turn ${often(s.contrastShare ?? 0)}. State the point directly, as ${who} would, and keep at most ${contrasts}.`);
+    out.push(`It sets up ${r.contrasts} "X, not Y" contrast${r.contrasts === 1 ? "" : "s"}; ${who} uses that turn ${often(s.contrastShare ?? 0)}. State the point directly, as ${who} would, and ${contrasts === 0 ? "use none" : `keep at most ${contrasts}`}.`);
   }
   return out;
 }
