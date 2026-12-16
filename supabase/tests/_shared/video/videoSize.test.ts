@@ -4,7 +4,7 @@
 // exactly as before. The vertical outputs are compared with what the code
 // gave before this change (supabase/fixtures/video-sizes/vertical-before.json,
 // written from the code at c7ed32fc with the same inputs).
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { functionsDir } from "../../paths.ts";
@@ -239,7 +239,6 @@ describe("isLongVideoFormat", () => {
 describe("LinkedIn videos are square", () => {
   it("the latest migration that sets LinkedIn's video row makes it 1080x1080", () => {
     const dir = join(functionsDir, "..", "migrations");
-    const { readdirSync } = require("node:fs") as typeof import("node:fs");
     const files = readdirSync(dir).filter((f: string) => f.endsWith(".sql")).sort();
     const setting = files.filter((f: string) => /platform_sizes[\s\S]*linkedin[\s\S]*video|linkedin[\s\S]*video[\s\S]*platform_sizes/i.test(readFileSync(join(dir, f), "utf8")));
     const last = readFileSync(join(dir, setting[setting.length - 1]), "utf8");
