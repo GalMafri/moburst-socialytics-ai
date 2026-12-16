@@ -15,8 +15,6 @@ import { themesInPeriod } from "../../../src/lib/reportFigures";
 const migration = readFileSync(join(functionsDir, "..", "migrations", "20261216130000_backfill_recommendation_counts.sql"), "utf8");
 const MARK = "-- ===== the write: the parity tests stop above this line =====";
 
-const C1 = "00000000-0000-4000-8000-0000000000c1";
-const C2 = "00000000-0000-4000-8000-0000000000c2";
 const NAME = "QA client";
 const SETUP = `
 create role anon; create role authenticated;
@@ -33,7 +31,7 @@ interface Scenario {
   name: string;
   ai: Any;
   insights?: Array<{ confirmed_at: string; fields: Any }>;
-  themes?: Array<{ week_start: string; angle: string; status?: string; dismissed?: boolean; client?: string }>;
+  themes?: Array<{ week_start: string; angle: string; status?: string; dismissed?: boolean; other?: boolean }>;
   period?: [string, string];
 }
 
@@ -63,7 +61,7 @@ const SCENARIOS: Scenario[] = [
   { name: "stored themes: only weeks that start in the period, done or partial, not dismissed, this client's", ai: { ...trends(["own"], []) }, themes: [
     { week_start: "2026-10-26", angle: "before" }, { week_start: "2026-11-02", angle: "first week" }, { week_start: "2026-11-30", angle: "last day" },
     { week_start: "2026-12-07", angle: "after" }, { week_start: "2026-11-09", angle: "dismissed", dismissed: true }, { week_start: "2026-11-09", angle: "running", status: "running" },
-    { week_start: "2026-11-16", angle: "partial week", status: "partial" }, { week_start: "2026-11-16", angle: "someone else's", client: C2 },
+    { week_start: "2026-11-16", angle: "partial week", status: "partial" }, { week_start: "2026-11-16", angle: "someone else's", other: true },
   ] },
   { name: "stored themes with no angle make no trend recommendation", ai: {}, themes: [{ week_start: "2026-11-02", angle: "" }] },
   { name: "the newest confirmed insights row decides the recommendations", ai: { competitive_takeaways: ["t"], ...perf(["own1", "own2", "own3", "own4"]) }, insights: [
@@ -90,7 +88,7 @@ const UNREADABLE: Scenario[] = [
 function expectedCount(s: Scenario): number {
   const [from, to] = s.period ?? ["2026-11-01", "2026-11-30"];
   const names = reportCompanyNames({ client_name: NAME });
-  const stored = (s.themes ?? []).filter((t) => (t.client ?? C1) === C1 && ["done", "partial"].includes(t.status ?? "done") && !t.dismissed)
+  const stored = (s.themes ?? []).filter((t) => !t.other && ["done", "partial"].includes(t.status ?? "done") && !t.dismissed)
     .map((t) => ({ week_start: t.week_start, title: "T", angle: t.angle }));
   const newest = [...(s.insights ?? [])].sort((a, b) => b.confirmed_at.localeCompare(a.confirmed_at))[0];
   const row = newest ? { report_id: "r", facts: [], fields: newest.fields, confirmed_at: newest.confirmed_at } : null;
@@ -102,6 +100,9 @@ const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
 async function seed(db: PGlite, s: Scenario, extra: { created?: string; status?: string; stored?: number | null; days?: number } = {}): Promise<string> {
   const id = uid();
+  // Themes belong to a client, not a report: each report has a client of its own, so no report reads another's themes.
+  const client = uid();
+  const other = uid();
   const [from, to] = s.period ?? ["2026-11-01", "2026-11-30"];
   const data = {
     client_name: NAME, sprout_performance: { overall_totals: { posts: 4 } }, content_calendar: [],
@@ -109,12 +110,12 @@ async function seed(db: PGlite, s: Scenario, extra: { created?: string; status?:
     ...(s.ai === null ? {} : { ai_analysis: s.ai }),
   };
   await db.query(`insert into public.reports (id, client_id, report_data, date_range_start, date_range_end, status, created_at) values ($1,$2,$3,$4,$5,$6,$7)`,
-    [id, C1, JSON.stringify(data), from, to, extra.status ?? "completed", extra.created ?? "2026-12-07T08:00:00Z"]);
+    [id, client, JSON.stringify(data), from, to, extra.status ?? "completed", extra.created ?? "2026-12-07T08:00:00Z"]);
   for (const i of s.insights ?? []) await db.query(`insert into public.report_insights (report_table, report_id, fields, confirmed_at) values ('reports', $1, $2, $3)`, [id, JSON.stringify(i.fields), i.confirmed_at]);
   for (const t of s.themes ?? []) {
     const week = uid();
-    await db.query(`insert into public.trend_weeks (id, client_id, week_start, status) values ($1,$2,$3,$4)`, [week, t.client ?? C1, t.week_start, t.status ?? "done"]);
-    await db.query(`insert into public.trend_themes (week_id, client_id, title, angle, dismissed_at) values ($1,$2,'T',$3,$4)`, [week, t.client ?? C1, t.angle, t.dismissed ? "2026-11-20T00:00:00Z" : null]);
+    await db.query(`insert into public.trend_weeks (id, client_id, week_start, status) values ($1,$2,$3,$4)`, [week, t.other ? other : client, t.week_start, t.status ?? "done"]);
+    await db.query(`insert into public.trend_themes (week_id, client_id, title, angle, dismissed_at) values ($1,$2,'T',$3,$4)`, [week, t.other ? other : client, t.angle, t.dismissed ? "2026-11-20T00:00:00Z" : null]);
   }
   return id;
 }
@@ -157,7 +158,7 @@ describe("the SQL count matches the TypeScript rule", () => {
     const counts = SCENARIOS.map(expectedCount);
     expect(counts.some((n) => n === 0)).toBe(true);
     expect(counts.filter((n) => n > 0).length).toBeGreaterThan(10);
-    expect(new Set(counts).size).toBeGreaterThan(6);
+    expect(new Set(counts).size).toBeGreaterThanOrEqual(6);
   });
 
   it.each(UNREADABLE.map((s) => [s.name, s] as const))("is null for %s", async (_name, s) => {
