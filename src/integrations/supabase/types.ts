@@ -3593,6 +3593,31 @@ export type Database = {
         }
         Relationships: []
       }
+      recommendation_count_backfill: {
+        Row: {
+          new_value: number | null
+          old_value: number
+          outcome: string
+          recorded_at: string
+          report_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          new_value?: number | null
+          old_value: number
+          outcome: string
+          recorded_at?: string
+          report_id: string
+        }
+        Update: {
+          new_value?: number | null
+          old_value?: number
+          outcome?: string
+          recorded_at?: string
+          report_id?: string
+        }
+        Relationships: []
+      }
       report_decks: {
         Row: {
           added_by: string | null
