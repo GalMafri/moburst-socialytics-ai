@@ -339,10 +339,10 @@ export async function weekContinue(d: WeekDeps): Promise<Answer> {
     const clientIds = [...new Set(runs.map((r) => String(r.client_id)))];
 
     // Every request being prepared, across clients: week posts take places, and a client planning waits.
-    const { data: preparing } = await d.db.from("design_requests").select("id, client_id, stage, status, updated_at, batch_id").eq("status", "preparing").limit(1000);
+    const { data: preparing } = await d.db.from("design_requests").select("id, client_id, stage, status, updated_at, batch_id, error").eq("status", "preparing").limit(1000);
     const live = (preparing ?? []) as Row[];
-    const moving = live.filter((r) => r.batch_id && !planningStalled(r as { status: string; stage: string; updated_at: string }, now)).length;
-    const planning = new Set(live.filter((r) => r.stage === "planning" && !planningStalled(r as { status: string; stage: string; updated_at: string }, now)).map((r) => String(r.client_id)));
+    const moving = live.filter((r) => r.batch_id && !planningStalled(r as { status: string; stage: string; updated_at: string; error?: string | null }, now)).length;
+    const planning = new Set(live.filter((r) => r.stage === "planning" && !planningStalled(r as { status: string; stage: string; updated_at: string; error?: string | null }, now)).map((r) => String(r.client_id)));
 
     const [{ data: clients }, { data: settingsRows }, { data: plans }] = await Promise.all([
       d.db.from("clients").select("id, name, timezone, archived_at").in("id", clientIds),

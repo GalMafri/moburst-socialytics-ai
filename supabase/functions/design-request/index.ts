@@ -613,7 +613,8 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
 
 /**
  * A plan that could not be made stays planning, with the reason kept for the
- * logs. The design worker plans it again once NO_PROGRESS_MINUTES pass, and
+ * logs. The design worker plans it again FAILED_PLAN_MINUTES after this (a
+ * plan that wrote nothing waits NO_PROGRESS_MINUTES, requestRules.ts), and
  * closes it quietly after a few tries (requestRules.ts): nobody is shown a
  * request that did not finish.
  */

@@ -12,8 +12,15 @@
 // filmed post with no footage a day before its time is designed from the
 // client's posts instead; a post whose time has passed is left alone.
 
-/** A request still planning after this long has stopped and is planned again. */
+/** A request still planning after this long with nothing written has stopped and is planned again. */
 export const NO_PROGRESS_MINUTES = 30;
+/**
+ * A request whose plan reported its failure (planStopped writes `error`) is
+ * planned again after this long. A plan still running, or one whose host
+ * died, writes nothing and keeps the longer NO_PROGRESS_MINUTES, so a slow
+ * plan is not planned and paid for twice (16 Dec 2026).
+ */
+export const FAILED_PLAN_MINUTES = 10;
 /** Planning tries for one request before it is closed and made again later. */
 export const MAX_PLAN_ATTEMPTS = 3;
 /** A filmed post with no footage this close to its time gets a design instead. */
@@ -96,9 +103,11 @@ export function canFilm(postAt: Date | null, now: Date): boolean {
   return postAt === null ? true : filmingOutcome(postAt, now, false) === "keep";
 }
 
-/** Whether a request still planning has stopped moving. */
-export function planningStalled(r: { status: string; stage: string; updated_at: string }, now: Date): boolean {
-  return r.status === "preparing" && r.stage === "planning" && now.getTime() - Date.parse(r.updated_at) >= NO_PROGRESS_MINUTES * MINUTE;
+/** Whether a request still planning has stopped moving: its plan failed FAILED_PLAN_MINUTES ago, or nothing was written for NO_PROGRESS_MINUTES. */
+export function planningStalled(r: { status: string; stage: string; updated_at: string; error?: string | null }, now: Date): boolean {
+  if (r.status !== "preparing" || r.stage !== "planning") return false;
+  const idle = now.getTime() - Date.parse(r.updated_at);
+  return idle >= (r.error ? FAILED_PLAN_MINUTES : NO_PROGRESS_MINUTES) * MINUTE;
 }
 
 /**
