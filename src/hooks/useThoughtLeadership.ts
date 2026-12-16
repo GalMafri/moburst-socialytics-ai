@@ -18,6 +18,7 @@ import { toast } from "@/hooks/use-toast";
 import { describeInvokeError, safeToResend } from "@/lib/invokeError";
 import { readAll } from "@/lib/readAll";
 import { sendQuietly } from "@/lib/quietSend";
+import { untilRead } from "@/lib/untilRead";
 import { postsWithText, type TlOwnPost, type TlPerson, type TlPiece, type TlProof } from "@/lib/thoughtLeadership";
 
 export type TlActionName =
@@ -67,8 +68,8 @@ export async function callTl(action: TlActionName, fields: Record<string, unknow
  * so when `done` is given (2 Dec 2026, "the buttons don't do anything": an
  * approval or a queued job changed nothing a person could see at once).
  */
-/** How long a control stays busy for the read that follows its action. */
-const REFETCH_WAIT_MS = 8000;
+/** Actions that only read or hand back an address: nothing changed, so nothing is read again for them. */
+const READS_ONLY = new Set<TlActionName>(["person.linkable_users", "linkedin.status", "linkedin.connect", "company.find"]);
 
 export function useTlAction() {
   const qc = useQueryClient();
@@ -79,14 +80,11 @@ export function useTlAction() {
       const answer = await callTl(action, fields);
       if (!answer.ok && answer.message) toast({ title: answer.message });
       if (answer.ok && opts.done) toast({ title: opts.done });
-      // Busy until the rows have been read again, so a control never shows its old value as free (QA 15 Dec 2026, TL5).
-      // The wait is capped: a read that hangs must not hold a control for ever.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        qc.invalidateQueries({ queryKey: ["tl"] }).catch(() => undefined),
-        new Promise<void>((resolve) => { timer = setTimeout(resolve, REFETCH_WAIT_MS); }),
-      ]);
-      clearTimeout(timer);
+      // A change that went through keeps the control busy until the rows have been read again, so it never shows its
+      // old value as free (QA 15 Dec 2026, TL5). A refusal changed nothing, and an action that only reads has
+      // nothing to wait for: both are free at once.
+      const read = qc.invalidateQueries({ queryKey: ["tl"] });
+      if (answer.ok && !READS_ONLY.has(action)) await untilRead(read);
       return answer.data;
     } finally {
       setBusy(null);

@@ -40,6 +40,7 @@ import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import { clientOriginLine, countryNames, declinedBrandLine, formatDate, languageNames, locationOrigin, onboardingFacts, platformName, scheduleAwaitsTracking, scheduleLines, timeZoneName, type OnboardingStep } from "@/lib/display";
 import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, existingClient, rebaseForm, setByOf, websiteProblem, type SetupForm } from "@/lib/clientSetupForm";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
+import { untilRead } from "@/lib/untilRead";
 import { useLifecycleStep } from "@/hooks/useLifecycleStep";
 import { type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
 import { newestReadyReport } from "../../supabase/functions/_shared/competitive/reportEvidence";
@@ -1031,7 +1032,7 @@ export function ReportScheduleManager({ clientId, timeZone }: { clientId: string
     },
     // The switch shows what the schedule is in the database.
     // Returned, so the switch stays busy until the schedules have been read again (QA 15 Dec 2026, TL5).
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ["report-schedules", clientId] }),
+    onSettled: () => untilRead(queryClient.invalidateQueries({ queryKey: ["report-schedules", clientId] })),
   });
 
   if (isLoading || strategyOnly.isLoading) return <Loading label="Loading schedules" />;
