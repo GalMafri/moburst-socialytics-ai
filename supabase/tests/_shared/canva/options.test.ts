@@ -295,3 +295,32 @@ describe("no blank surfaces in planned options", () => {
     expect(carouselPlannerPrompt({ ...args, slides: 5 })).toContain(NO_BLANK_SURFACES);
   });
 });
+
+// Independent review, 16 Dec 2026: ordinary scenery must pass, other wordings of an empty
+// surface must not, and video footage is left to the video rules.
+import { parseVideoBriefs } from "../../../functions/_shared/canva/options";
+
+describe("asksForBlankSurface after review", () => {
+  it("passes ordinary scenery that only happens to use plain or empty", () => {
+    for (const picture of [
+      "An empty glass beside a birthday card on a kitchen table.",
+      "Empty hands holding a greeting card in warm window light.",
+      "A plain brown box on the doorstep in morning light.",
+      "A plain white tile floor under a single pendant lamp.",
+      "Empty shelves in a corner shop with a sale sign in the window.",
+      "Empty chairs facing a screen in a dim conference room.",
+    ]) expect(asksForBlankSurface(picture), picture).toBe(false);
+  });
+  it("catches a blank surface written with a comma, after the noun, or as a billboard or poster", () => {
+    for (const picture of [
+      "Above Earth, a blank, glossy frosted-glass panel floats at the right.",
+      "A white rounded card left blank in the lower frame, in sharp focus.",
+      "A blank billboard on a desert highway at dusk.",
+      "A blank poster taped to a brick wall.",
+    ]) expect(asksForBlankSurface(picture), picture).toBe(true);
+  });
+  it("leaves video footage to the video rules", () => {
+    const text = JSON.stringify({ options: [{ headline: ["Judge creator videos by installs"], text: "White bold words low on the frame with a soft shadow.", footage: "A slow push-in on a phone screen with no text lying on a desk, then a cut to a glowing download arrow, everything in sharp focus." }] });
+    expect(parseVideoBriefs(text)).toHaveLength(1);
+  });
+});
