@@ -169,6 +169,11 @@ Deno.serve(async (req) => {
         await endRequest(admin, request.id, "no_progress", "The client's design settings are gone.");
         return json({ skipped: true });
       }
+      // This plan is judged on its own: the earlier failure is cleared and the
+      // clock restarts, so the design worker does not plan it again at
+      // FAILED_PLAN_MINUTES while this one is still running (a second paid plan).
+      await admin.from("design_requests").update({ error: null, updated_at: new Date().toISOString() })
+        .eq("id", request.id).eq("status", "preparing").eq("stage", "planning");
       const work = plan(admin, request as DesignRequest, settings as Settings).catch((e) => planStopped(admin, request.id, e));
       // deno-lint-ignore no-explicit-any
       const runtime = (globalThis as any).EdgeRuntime;
@@ -613,7 +618,8 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
 
 /**
  * A plan that could not be made stays planning, with the reason kept for the
- * logs. The design worker plans it again once NO_PROGRESS_MINUTES pass, and
+ * logs. The design worker plans it again FAILED_PLAN_MINUTES after this (a
+ * plan that wrote nothing waits NO_PROGRESS_MINUTES, requestRules.ts), and
  * closes it quietly after a few tries (requestRules.ts): nobody is shown a
  * request that did not finish.
  */

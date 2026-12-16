@@ -40,7 +40,7 @@ import { imageEdit } from "../_shared/media/imageEdit.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
 import { claimJob, endOverdueRequests, endRequest, renewJobLease, saveJobProgress, settleRequest, BUCKET } from "../_shared/canva/jobs.ts";
-import { MAX_PLAN_ATTEMPTS, NO_PROGRESS_MINUTES, REQUEST_MAX_MINUTES } from "../_shared/design/requestRules.ts";
+import { FAILED_PLAN_MINUTES, MAX_PLAN_ATTEMPTS, REQUEST_MAX_MINUTES, planningStalled } from "../_shared/design/requestRules.ts";
 import { type GenerateInput, designPrompt } from "../_shared/canva/brief.ts";
 import { deliveredSize, pictureSize } from "../_shared/canva/finish.ts";
 import { logoCheckPrompt, marksPrompt, parseLogoCheck, parseMarks, parseReading, postReadPrompt, readingFails, removePrompt } from "../_shared/design/pipeline.ts";
@@ -205,22 +205,26 @@ async function continueWeeks(admin: any): Promise<void> {
 /**
  * Requests whose planning stopped (the request that planned them died, or
  * the plan could not be made): planned again by design-request, as the
- * system, after NO_PROGRESS_MINUTES without progress. After MAX_PLAN_ATTEMPTS
+ * system: FAILED_PLAN_MINUTES after a plan reported its failure, or
+ * NO_PROGRESS_MINUTES after a plan that wrote nothing (planningStalled; a
+ * slow plan is not planned twice). After MAX_PLAN_ATTEMPTS
  * the request closes quietly, and the week's design button counts its post
  * again the next time it is pressed.
  */
 async function replanStalled(admin: any): Promise<void> {
-  const cutoff = new Date(Date.now() - NO_PROGRESS_MINUTES * 60_000).toISOString();
-  const { data: stalled } = await admin.from("design_requests").select("id, plan_attempts, updated_at")
-    .eq("status", "preparing").eq("stage", "planning").lt("updated_at", cutoff).order("updated_at").limit(10);
-  for (const r of stalled ?? []) {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - FAILED_PLAN_MINUTES * 60_000).toISOString();
+  const { data: idle } = await admin.from("design_requests").select("id, plan_attempts, updated_at, error, status, stage")
+    .eq("status", "preparing").eq("stage", "planning").lt("updated_at", cutoff).order("updated_at").limit(50);
+  const stalled = (idle ?? []).filter((r: { status: string; stage: string; updated_at: string; error: string | null }) => planningStalled(r, now)).slice(0, 10);
+  for (const r of stalled) {
     const tries = r.plan_attempts ?? 1;
     if (tries >= MAX_PLAN_ATTEMPTS) {
       await endRequest(admin, r.id, "no_progress");
       continue;
     }
-    // Claimed by moving its clock, so two passes never plan it twice.
-    const { data: claimed } = await admin.from("design_requests").update({ plan_attempts: tries + 1, updated_at: new Date().toISOString() })
+    // Claimed by moving its clock, so two passes never plan it twice. The old failure is cleared: this plan is judged on its own.
+    const { data: claimed } = await admin.from("design_requests").update({ plan_attempts: tries + 1, error: null, updated_at: new Date().toISOString() })
       .eq("id", r.id).eq("status", "preparing").eq("updated_at", r.updated_at).select("id");
     if (!claimed?.length) continue;
     try {
