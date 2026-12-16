@@ -1030,7 +1030,8 @@ export function ReportScheduleManager({ clientId, timeZone }: { clientId: string
       if (error) throw error;
     },
     // The switch shows what the schedule is in the database.
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["report-schedules", clientId] }),
+    // Returned, so the switch stays busy until the schedules have been read again (QA 15 Dec 2026, TL5).
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["report-schedules", clientId] }),
   });
 
   if (isLoading || strategyOnly.isLoading) return <Loading label="Loading schedules" />;

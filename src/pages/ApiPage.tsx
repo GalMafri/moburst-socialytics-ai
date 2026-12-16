@@ -63,7 +63,7 @@ function Docs() {
           <Button asChild>
             <Link to="/api-access/reference">Open API reference</Link>
           </Button>
-          <Button variant="outline" onClick={() => void downloadOpenApi()}>
+          <Button variant="outline" onClick={() => downloadOpenApi()}>
             <Download aria-hidden />
             Download OpenAPI JSON
           </Button>

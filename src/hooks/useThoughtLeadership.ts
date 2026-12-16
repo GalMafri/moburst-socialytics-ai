@@ -67,17 +67,30 @@ export async function callTl(action: TlActionName, fields: Record<string, unknow
  * so when `done` is given (2 Dec 2026, "the buttons don't do anything": an
  * approval or a queued job changed nothing a person could see at once).
  */
+/** How long a control stays busy for the read that follows its action. */
+const REFETCH_WAIT_MS = 8000;
+
 export function useTlAction() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const run = async (action: TlActionName, fields: Record<string, unknown> = {}, opts: { done?: string } = {}): Promise<Record<string, unknown> | null> => {
     setBusy(action);
-    const answer = await callTl(action, fields);
-    setBusy(null);
-    if (!answer.ok && answer.message) toast({ title: answer.message });
-    if (answer.ok && opts.done) toast({ title: opts.done });
-    void qc.invalidateQueries({ queryKey: ["tl"] });
-    return answer.data;
+    try {
+      const answer = await callTl(action, fields);
+      if (!answer.ok && answer.message) toast({ title: answer.message });
+      if (answer.ok && opts.done) toast({ title: opts.done });
+      // Busy until the rows have been read again, so a control never shows its old value as free (QA 15 Dec 2026, TL5).
+      // The wait is capped: a read that hangs must not hold a control for ever.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        qc.invalidateQueries({ queryKey: ["tl"] }).catch(() => undefined),
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, REFETCH_WAIT_MS); }),
+      ]);
+      clearTimeout(timer);
+      return answer.data;
+    } finally {
+      setBusy(null);
+    }
   };
   return { run, busy };
 }

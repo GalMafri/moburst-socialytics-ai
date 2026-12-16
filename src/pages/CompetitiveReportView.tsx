@@ -555,7 +555,8 @@ export default function CompetitiveReportView() {
     field: companies.length > 0,
     audience: hasMetrics,
     rhythm: ordered.some((c) => bucketFor(c, effectivePlat).post_count > 0),
-    gaps: gaps.length > 0 || hiddenGaps.length > 0,
+    // A client has nothing to read when every suggestion was hidden, so the section is staff-only then (QA 15 Dec 2026, C-R4).
+    gaps: gaps.length > 0 || (isMoburstStaff && hiddenGaps.length > 0),
     wins: teardowns.length > 0 || (effectivePlat !== "all" && Array.isArray(ai.winner_teardown) && ai.winner_teardown.length > 0),
     moodboards: ordered.some((c) => moodPosts(c).length > 0),
     posts: ordered.some((c) => bucketFor(c, effectivePlat).top_posts?.length),
@@ -1084,7 +1085,7 @@ export default function CompetitiveReportView() {
         )}
 
         {/* Gaps */}
-        {(gaps.length > 0 || hiddenGaps.length > 0) && (
+        {(gaps.length > 0 || (isMoburstStaff && hiddenGaps.length > 0)) && (
           <Section
             id="gaps"
             index={num("gaps")}
