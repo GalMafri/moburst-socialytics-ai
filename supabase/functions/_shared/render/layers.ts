@@ -17,7 +17,7 @@ export type Layer =
   | { type: 'background'; color: string; gradient?: Gradient }
   | { type: 'image'; href: string; x: number; y: number; w: number; h: number; fit?: 'cover' | 'contain'; opacity?: number; radius?: number; clip?: { x: number; y: number; w: number; h: number; radius?: number } }
   | { type: 'panel'; x: number; y: number; w: number; h: number; radius: number; fill: string; fillOpacity?: number; gradient?: Gradient; stroke?: string; strokeOpacity?: number; strokeWidth?: number; backdrop?: string }
-  | { type: 'text'; x: number; y: number; w: number; size: number; lineHeight?: number; align?: 'left' | 'center' | 'right'; weight?: Weight; face?: string; color: string; lines: Span[][]; letterSpacing?: number }
+  | { type: 'text'; x: number; y: number; w: number; size: number; lineHeight?: number; align?: 'left' | 'center' | 'right'; weight?: Weight; face?: string; color: string; lines: Span[][]; letterSpacing?: number; outline?: { color: string; width: number } }
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; opacity?: number; width: number }
   | { type: 'frame'; inset: number; width: number; radius: number; colors: string[] };
 export interface Spec { width: number; height: number; layers: Layer[] }
@@ -114,7 +114,9 @@ export function composeLayers(spec: Spec, faces: Faces): string {
           offset += widths[j];
           return `<tspan x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="${esc(s.face || L.face || faces.defaultFamily)}" font-weight="${s.weight ?? base}" fill="${s.color ?? L.color}">${esc(s.text)}</tspan>`;
         });
-        body.push(`<text font-size="${L.size}"${L.letterSpacing ? ` letter-spacing="${L.letterSpacing}"` : ''}>${parts.join('')}</text>`);
+        // An outline (a video headline over footage) is drawn under the fill, so it shows its full width outside the letters.
+        const outline = L.outline ? ` stroke="${L.outline.color}" stroke-width="${2 * L.outline.width}" stroke-linejoin="round" paint-order="stroke"` : '';
+        body.push(`<text font-size="${L.size}"${L.letterSpacing ? ` letter-spacing="${L.letterSpacing}"` : ''}${outline}>${parts.join('')}</text>`);
       });
     } else if (L.type === 'line') {
       body.push(`<line x1="${L.x1}" y1="${L.y1}" x2="${L.x2}" y2="${L.y2}" stroke="${L.color}" stroke-opacity="${L.opacity ?? 1}" stroke-width="${L.width}"/>`);

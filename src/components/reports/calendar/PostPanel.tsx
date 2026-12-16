@@ -28,6 +28,7 @@ import { SchedulePostModal, scheduledFor, sendStateLine, useScheduledPosts, useS
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import type { ClientContext } from "@/lib/clientContext";
 import { formatLabel, isStoryPost, isTextOnlyFormat, isVideoFormat } from "@/lib/platform";
+import { videoFormat } from "../../../../supabase/functions/_shared/video/formats";
 import { storyFileName } from "@/lib/story";
 import { StoryLinks } from "./StoryLinks";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -136,7 +137,12 @@ export function PostPanel({
       return (data as { satellite_site_id?: number | null } | null)?.satellite_site_id != null;
     },
   });
-  const designHeldWhy = !isAdmin && satelliteSite ? "Only an admin designs a Satellite site's posts here. Its own team designs them in Satellites." : null;
+  const designHeldWhy = !isAdmin && satelliteSite
+    ? "Only an admin designs a Satellite site's posts here. Its own team designs them in Satellites."
+    // A video Socialytics does not make (a long video) says so at its button; footage filmed for it can still be added (formats.ts).
+    : post && isVideoFormat(post.format, post.platform) && !videoFormat({ platform: post.platform, format: post.format }, "vertical").made
+      ? videoFormat({ platform: post.platform, format: post.format }, "vertical").why
+      : null;
   // What the client's design setup still waits for, said to staff in the Design tab (the same sentence the week band uses).
   const postDay = typeof post?.date_label === "string" && /^\d{4}-\d{2}-\d{2}/.test(post.date_label) ? post.date_label.slice(0, 10) : null;
   const { data: waitingText } = useQuery({

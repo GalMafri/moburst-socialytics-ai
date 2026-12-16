@@ -13,7 +13,6 @@ import { VERTICAL, checkVideoSize, isVertical, jobVideoFrame, videoFrameOf, vide
 import { readVideoSize } from "../../../functions/design-request/video/videoSizeDb";
 import { CARD_SIZE, VIDEO_SIZE, captionsAss, composeScript, hookPlacement, videoLogoBox } from "../../../functions/_shared/video/compose";
 import { CLIP, QUOTE_PROMPT, clipRequest, footageRules, framePrompt, quoteClip } from "../../../functions/_shared/video/clip";
-import { hookPrompt } from "../../../functions/video-worker/video/hook";
 import { NO_SIGNAGE_SCENES, shotBriefPrompt, videoPlannerPrompt } from "../../../functions/_shared/canva/options";
 
 // Heavy files: give the event loop a turn between tests.
@@ -21,15 +20,18 @@ afterEach(() => new Promise<void>((r) => setImmediate(r)));
 
 const saved = JSON.parse(readFileSync(join(functionsDir, "..", "fixtures", "video-sizes", "vertical-before.json"), "utf8"));
 // What changed on purpose since the saved copy (16 Dec 2026): captions read on a phone (lines 62px to 80px, words
-// 78px to 100px, which moves a measured caption's margin), the title asks for letters large enough to read, and the
-// video planner chooses settings where signs do not belong. Everything else is pinned as it was.
+// 78px to 100px, which moves a measured caption's margin) and the video planner chooses settings where signs do not
+// belong. The headline is no longer drawn by the image model (titleLayer.ts), so its prompt is gone. The join reports the
+// finished file's frame for the final check (review.ts). Everything else is pinned as it was.
+const WITH_FRAME = 'out.mp4 | wc -l) $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"';
 const before = {
   ...saved,
+  composeFull: saved.composeFull.replace('out.mp4 | wc -l)"', WITH_FRAME),
+  composeBare: saved.composeBare.replace('out.mp4 | wc -l)"', WITH_FRAME),
   captionsA: saved.captionsA.replace("Montserrat ExtraBold,78,", "Montserrat ExtraBold,100,"),
   captionsB: saved.captionsB.replace("Inter,62,", "Inter,80,").replace(",90,90,539,1", ",90,90,528,1"),
   captionsC: saved.captionsC.replace("Inter,62,", "Inter,80,"),
   captionsD: saved.captionsD.replace("Inter,62,", "Inter,80,"),
-  hookPrompt: saved.hookPrompt.replace("moving footage. ", "moving footage. The letters are large enough to read on a phone: capital letters at least a twentieth of the frame's height; a line too long for that wraps onto another row rather than shrinking. "),
   plannerPosts: saved.plannerPosts.replace("all of it in sharp focus. It holds no lettering, numbers, signs", `all of it in sharp focus. ${NO_SIGNAGE_SCENES} It holds no lettering, numbers, signs`),
   plannerStyle: saved.plannerStyle.replace("It holds no lettering, numbers, logos or brand marks, and names no brand.", `${NO_SIGNAGE_SCENES} It holds no lettering, numbers, logos or brand marks, and names no brand.`),
 };
@@ -166,7 +168,6 @@ describe("a vertical video is made exactly as before", () => {
     expect(clipRequest(QUOTE_PROMPT, null, [])).toEqual(before.clipRequestQuote);
     expect(framePrompt("A brief.", footageRules("fictional", VERTICAL), VERTICAL)).toBe(before.framePrompt);
     expect(footageRules(undefined)).toBe(before.footageRulesNone);
-    expect(hookPrompt("Brand", ["One", "Two"], "bold white", VERTICAL)).toBe(before.hookPrompt);
   });
 
   it("plans the post in the same words", () => {
@@ -215,7 +216,6 @@ describe("a landscape video", () => {
     expect(clipRequest("p", null, [], wide.aspect).aspect).toBe("16:9");
     expect(framePrompt("A brief.", footageRules(undefined, wide), wide)).toMatch(/^Draw the opening frame of a landscape 16:9 social video/);
     expect(footageRules(undefined, wide)).toMatch(/^ Landscape 16:9, every part in sharp focus/);
-    expect(hookPrompt("Brand", ["One"], "bold", wide)).toMatch(/^The on-screen title of a landscape \(16:9\) social video/);
     const shape = { word: wide.word, label: wide.label };
     expect(videoPlannerPrompt({ brand: "B", platform: "YouTube", copy: "c", voice: null, count: 2, postCount: 5, recent: "", frame: shape })).toContain("a new YouTube landscape video post (16:9)");
     expect(shotBriefPrompt({ brand: "B", platform: "YouTube", copy: "c", reason: "r", frame: shape })).toContain("film a new YouTube landscape video (16:9) on a phone");

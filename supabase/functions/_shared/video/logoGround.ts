@@ -171,7 +171,8 @@ export type GroundScriptState = { state: "running" } | { state: "finished"; repl
 export interface GroundDeps {
   liveRow(): Promise<{ logo_path?: unknown; logo_set?: unknown } | null>;
   footageUrl(): Promise<string>;
-  prepareUploads(count: number): Promise<{ paths: string[]; uploads: string[] }>;
+  /** Upload addresses for `count` frames, their files named after `name`. */
+  prepareUploads(count: number, name: string): Promise<{ paths: string[]; uploads: string[] }>;
   start(script: string): Promise<string>;
   check(session: string): Promise<GroundScriptState>;
   end(session: string): Promise<void>;
@@ -187,60 +188,52 @@ type GroundKept = { tries?: number; session?: string; paths?: string[]; started_
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 300);
 
+/** What a read of the footage under a place gives: a frame cut of the place each, or why none was read. */
+export type GroundRead = { rasters: Raster[] } | { unread: "unread" | "timeout"; why?: string };
+
 /**
- * The logo file a video carries, decided while it is put together. Never
- * throws, so nothing here spends one of the job's tries: any failure (the
- * row, storage, the sandbox, a frame, a file) is a failed cut, the next pass
- * cuts again, and after GROUND_TRIES the video carries the job's own file. A
- * cut still running after GROUND_MAX_MS is ended and the job's own file is
- * carried. Null while a cut is under way (the step runs again on a later
- * pass). What it keeps is on `state.logo_ground`.
+ * The footage under a place of the frame, cut out of GROUND_FRAMES frames by
+ * a sandbox script (groundsScript) and read (16 Dec 2026: factored out of the
+ * logo's pick, so the headline's place is read the same way). Never throws:
+ * any failure is a failed cut, the next pass cuts again, and after
+ * GROUND_TRIES it answers unread. A cut still running after GROUND_MAX_MS is
+ * ended and answers timeout. Null while a cut is under way. What it keeps is
+ * on `state[key]`; `name` names the frames' files.
  */
-export async function pickVideoLogo(
+export async function readGrounds(
   deps: GroundDeps,
   state: Record<string, any>,
-  input: { logo_path: string; logo_size: [number, number]; stamp?: unknown },
-  box: { x: number; y: number; width: number; end: boolean },
+  key: string,
+  rect: Rect,
   frame: FrameSize,
-): Promise<VideoLogoPick | null> {
-  const own = { path: input.logo_path, size: input.logo_size };
-  const ownPick = (by: VideoLogoPick["by"], why?: string): VideoLogoPick => ({ file: null, ...own, by, ...(why ? { why } : {}) });
-  let files: StampEntry[];
-  try {
-    files = videoStampFiles(input, await deps.liveRow());
-  } catch (e) {
-    deps.log(`logo ground: settings not read: ${message(e)}`);
-    files = videoStampFiles(input, null);
-  }
-  if (files.length < 2) return ownPick("one");
-  const rect = groundRect(box, Math.round((box.width * own.size[1]) / own.size[0]), frame);
-  if (!rect) return ownPick("unread", "the logo's place is off the frame");
-  const g: GroundKept = (state.logo_ground ??= {});
-  const save = async () => { try { await deps.save(); } catch (e) { deps.log(`logo ground: state not saved: ${message(e)}`); } };
+  end: boolean,
+): Promise<GroundRead | null> {
+  const g: GroundKept = (state[key] ??= {});
+  const save = async () => { try { await deps.save(); } catch (e) { deps.log(`${key}: state not saved: ${message(e)}`); } };
   // A cut that failed: the next pass cuts again, until the tries are used.
-  const failed = (e: unknown): VideoLogoPick | null => {
+  const failed = (e: unknown): GroundRead | null => {
     const why = message(e);
-    deps.log(`logo ground: ${why}`);
+    deps.log(`${key}: ${why}`);
     g.errors = [...(g.errors ?? []), why].slice(-3);
     delete g.session; delete g.started_at; delete g.paths;
-    return (g.tries ?? 0) >= GROUND_TRIES ? ownPick("unread", why) : null;
+    return (g.tries ?? 0) >= GROUND_TRIES ? { unread: "unread", why } : null;
   };
   // The session is let go of, and that is saved, before it is ended.
   const letGo = async (): Promise<void> => {
     const session = g.session!;
     delete g.session;
     await save();
-    try { await deps.end(session); } catch (e) { deps.log(`logo ground: session not ended: ${message(e)}`); }
+    try { await deps.end(session); } catch (e) { deps.log(`${key}: session not ended: ${message(e)}`); }
   };
 
   if (!g.session) {
-    if ((g.tries ?? 0) >= GROUND_TRIES) return ownPick("unread", g.errors?.[g.errors.length - 1]);
+    if ((g.tries ?? 0) >= GROUND_TRIES) return { unread: "unread", why: g.errors?.[g.errors.length - 1] };
     g.tries = (g.tries ?? 0) + 1;
     try {
       const footageUrl = await deps.footageUrl();
-      const { paths, uploads } = await deps.prepareUploads(GROUND_FRAMES);
+      const { paths, uploads } = await deps.prepareUploads(GROUND_FRAMES, key);
       g.paths = paths;
-      g.session = await deps.start(groundsScript({ footageUrl, frame, rect, end: box.end, uploads }));
+      g.session = await deps.start(groundsScript({ footageUrl, frame, rect, end, uploads }));
       g.started_at = g.checked_at = deps.now();
     } catch (e) {
       return failed(e);
@@ -262,8 +255,8 @@ export async function pickVideoLogo(
   if (r.state === "running") {
     if (typeof g.started_at === "number" && now - g.started_at > GROUND_MAX_MS) {
       await letGo();
-      deps.log("logo ground: the frames were not cut in time");
-      return ownPick("timeout", "the frames were not cut in time");
+      deps.log(`${key}: the frames were not cut in time`);
+      return { unread: "timeout", why: "the frames were not cut in time" };
     }
     return null;
   }
@@ -273,15 +266,53 @@ export async function pickVideoLogo(
   try {
     const rasters: Raster[] = [];
     for (const p of paths) rasters.push(await deps.readFrame(p));
-    const read: Array<StampEntry & { inks: Rgb[]; size: [number, number] }> = [];
-    for (const f of files) {
-      // A file whose pixels cannot be read is left out.
-      try { read.push({ ...f, ...(await deps.readLogo(f.path)) }); } catch (e) { deps.log(`logo ground: ${f.file} file not read: ${message(e)}`); }
-    }
-    const picked = chooseVideoLogo(read, groundsOf(rasters), own);
-    deps.log(`logo file ${picked.file ?? "own"} (${picked.by}) on grounds ${JSON.stringify(picked.grounds ?? [])}`);
-    return picked;
+    return { rasters };
   } catch (e) {
     return failed(e);
   }
+}
+
+/**
+ * The logo file a video carries, decided while it is put together, from the
+ * footage under its place (readGrounds). Never throws, so nothing here spends
+ * one of the job's tries; with no ground read the video carries the job's own
+ * file. A client with one file has that file read too (16 Dec 2026), so a
+ * logo that does not show on its footage is known and given a plate
+ * (readable.ts). Null while a cut is under way.
+ */
+export async function pickVideoLogo(
+  deps: GroundDeps,
+  state: Record<string, any>,
+  input: { logo_path: string; logo_size: [number, number]; stamp?: unknown },
+  box: { x: number; y: number; width: number; end: boolean },
+  frame: FrameSize,
+): Promise<VideoLogoPick | null> {
+  const own = { path: input.logo_path, size: input.logo_size };
+  const ownPick = (by: VideoLogoPick["by"], why?: string): VideoLogoPick => ({ file: null, ...own, by, ...(why ? { why } : {}) });
+  let files: StampEntry[];
+  try {
+    files = videoStampFiles(input, await deps.liveRow());
+  } catch (e) {
+    deps.log(`logo ground: settings not read: ${message(e)}`);
+    files = videoStampFiles(input, null);
+  }
+  const rect = groundRect(box, Math.round((box.width * own.size[1]) / own.size[0]), frame);
+  if (!rect) return ownPick("unread", "the logo's place is off the frame");
+  const got = await readGrounds(deps, state, "logo_ground", rect, frame, box.end);
+  if (!got) return null;
+  if ("unread" in got) return ownPick(got.unread, got.why);
+  const grounds = groundsOf(got.rasters);
+  const read: Array<StampEntry & { inks: Rgb[]; size: [number, number] }> = [];
+  for (const f of files) {
+    // A file whose pixels cannot be read is left out.
+    try { read.push({ ...f, ...(await deps.readLogo(f.path)) }); } catch (e) { deps.log(`logo ground: ${f.file} file not read: ${message(e)}`); }
+  }
+  if (files.length < 2) {
+    // One file: nothing to choose; how it shows on the footage is kept, so it can be given a plate.
+    const shows = read.length ? pickStampOn(read.map((f) => ({ file: f.file, inks: f.inks })), grounds).shows : undefined;
+    return { ...ownPick("one"), grounds, ...(shows ? { shows } : {}) };
+  }
+  const picked = chooseVideoLogo(read, grounds, own);
+  deps.log(`logo file ${picked.file ?? "own"} (${picked.by}) on grounds ${JSON.stringify(picked.grounds ?? [])}`);
+  return picked;
 }

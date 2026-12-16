@@ -368,7 +368,7 @@ describe("each video priced in the aspect its clip is made in (18 Nov 2026)", ()
     { platform: "instagram", format: "short_video", width: 1080, height: 1920 },
   ];
   const posts = () => [
-    calendarPost("yt", { platform: "YouTube", format: "long_video" }),
+    calendarPost("yt", { platform: "YouTube", format: "Landscape video" }),
     calendarPost("reel", { platform: "Instagram", format: "Reel" }),
     calendarPost("reel2", { platform: "Instagram", format: "Reel", post_date: "2026-11-06" }),
   ];
@@ -447,5 +447,20 @@ describe("each video priced in the aspect its clip is made in (18 Nov 2026)", ()
     const r = await weekPreview(d, { client_id: "c1", week_start: WEEK });
     expect(d.quoteClip).toHaveBeenCalledTimes(1);
     expect(r.body).toMatchObject({ credits: 128 * 3, credits_per_clip: 128 });
+  });
+});
+
+// 16 Dec 2026: a long video is not made (formats.ts); the week leaves it out with its reason and prices the rest.
+describe("a long video in the week", () => {
+  it("is left out with its reason, and only the other videos are counted and priced", async () => {
+    const sizes = [{ platform: "instagram", format: "short_video", width: 1080, height: 1920 }];
+    const posts = [
+      calendarPost("long", { platform: "YouTube", format: "long_video" }),
+      calendarPost("reel", { platform: "Instagram", format: "Reel" }),
+    ];
+    const db = world({ calendar_posts: posts, platform_sizes: sizes });
+    const quote = vi.fn(async () => 128);
+    const r = await weekPreview(deps(db, { quoteClip: quote }), { client_id: "c1", week_start: WEEK });
+    expect(r.body).toMatchObject({ counts: { video: 1 }, credits: 128 });
   });
 });

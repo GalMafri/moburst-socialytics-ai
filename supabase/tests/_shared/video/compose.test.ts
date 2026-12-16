@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { describe, it, expect } from "vitest";
 import { VIDEO_SIZE, audioScript, captionFontName, captionWeight, captionsAss, framesScript, parseAudio, parseFrames, videoLogoBox, composeScript, footageTextPrompt, hookPlacement, parseComposed, parseFootageText, shellQuote, writingCounts } from "../../../functions/_shared/video/compose";
 import { filmedNeed, parseShotBrief, parseVideoBriefs, parseVideoStyle, sceneLettering, shotBriefPrompt, videoPlannerPrompt, videoStylePrompt } from "../../../functions/_shared/canva/options";
-import { hookPrompt } from "../../../functions/video-worker/video/hook";
 
 describe("video assembly", () => {
   const script = composeScript({
@@ -24,6 +23,8 @@ describe("video assembly", () => {
   });
   it("accepts only a real finished file, and reports its sound", () => {
     expect(parseComposed("COMPOSED 7006274 8.000000 1")).toEqual({ bytes: 7006274, seconds: 8, audio: 1 });
+    // 16 Dec 2026: the finished frame ends the line, the only line the sandbox hands back (sandbox.ts).
+    expect(parseComposed("COMPOSED 7006274 8.000000 1 1080x1920")).toEqual({ bytes: 7006274, seconds: 8, audio: 1, width: 1080, height: 1920 });
     expect(parseComposed("FAILED: curl: (22)")).toBeNull();
     expect(parseComposed("COMPOSED 12 0.1 0")).toBeNull();
   });
@@ -51,13 +52,6 @@ describe("video briefs", () => {
     expect(p).not.toContain("seconds\":");
     expect(p).toContain("The post's planned visual: a robot scans cards");
     expect(p).toMatch(/footage: .*no lettering.*logos.*no real or identifiable person/);
-  });
-  it("draws only the hook, exactly, on a transparent layer", () => {
-    const p = hookPrompt("Moburst", ["Search and AI visibility", "aren't the same game."], "bold white sans-serif with a soft cyan glow, lower third");
-    expect(p).toContain('"Search and AI visibility"');
-    expect(p).toContain("transparent");
-    expect(p).toContain("lower third");
-    expect(p).toMatch(/no logo/i);
   });
 });
 
@@ -406,10 +400,6 @@ describe("a video made from the posts", () => {
     expect(filmed).toContain("the way Moburst's own videos set their text: clean white sans-serif, one centered line near the bottom, with no box.");
     expect(filmed).toContain("no card, box, band, panel, sticker or paper behind it");
     expect(videoPlannerPrompt({ ...base, filmed: "the speaker" })).toContain("no card, box, band, panel, sticker or paper behind it");
-  });
-  it("draws only the letters even when the style asks for a panel", () => {
-    expect(hookPrompt("Moburst", ["Tie every AI budget line to a metric."], "white sans-serif on a dark frosted panel"))
-      .toContain("If the style above mentions a card, box, band, panel, pill or sticker behind the words, leave it out");
   });
 });
 

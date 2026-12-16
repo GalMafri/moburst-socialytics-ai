@@ -98,6 +98,13 @@ describe("framePrompt", () => {
     expect(p).toContain("opening frame");
     expect(p).toContain("9:16");
   });
+  // 16 Dec 2026: a frame drawn again is told why the earlier ones were turned down, before the rules.
+  it("a frame drawn again names why the earlier ones were rejected; a first frame is asked for as before", () => {
+    expect(framePrompt("a shrimp frying", "RULES", undefined, [])).toBe(framePrompt("a shrimp frying", "RULES"));
+    const p = framePrompt("a shrimp frying", "RULES", undefined, ["it showed writing (a menu board behind the cook)", "it showed another brand's mark (a sauce bottle)"]);
+    expect(p).toContain("Earlier opening frames were rejected: it showed writing (a menu board behind the cook); it showed another brand's mark (a sauce bottle). Choose a setting and framing where that cannot appear.");
+    expect(p.indexOf("Earlier opening frames")).toBeLessThan(p.indexOf("RULES"));
+  });
 });
 
 describe("REASONS", () => {
@@ -129,5 +136,16 @@ describe("footageRules", () => {
     expect(footageRules("fictional")).toContain("made-up characters");
     expect(footageRules("none")).toContain("No real or identifiable people");
     expect(footageRules.length).toBe(1);
+  });
+});
+
+// 16 Dec 2026: a redrawn frame is told where the writing was, never the words read there.
+import { placeOnly } from "../../../functions/_shared/video/clip";
+describe("placeOnly", () => {
+  it("keeps the place and leaves out the words read", () => {
+    expect(placeOnly('a sign reading "SALE" on the wall')).toBe(" (a sign)");
+    expect(placeOnly("a menu board behind the cook")).toBe(" (a menu board behind the cook)");
+    expect(placeOnly("a bottle labelled Heinz")).toBe(" (a bottle)");
+    expect(placeOnly("")).toBe("");
   });
 });

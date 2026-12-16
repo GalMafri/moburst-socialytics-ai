@@ -146,10 +146,11 @@ describe("room for thinking, across the functions", () => {
     const text = source("video-worker/video/steps.ts");
     expect(text).toContain("const CHECK_TOKENS = roomFor(2000);");
     // A check's call goes through askVision (a busy model is a wait, QA 22 Nov 2026), which hands it on as it is.
-    expect(count(text, "anthropicMessages({") + count(text, "askVision({")).toBe(6);
-    expect(count(text, "max_tokens: CHECK_TOKENS")).toBe(5);
+    // 16 Dec 2026: the headline is set as type, so its read-back check is gone (titleStep.ts).
+    expect(count(text, "anthropicMessages({") + count(text, "askVision({")).toBe(5);
+    expect(count(text, "max_tokens: CHECK_TOKENS")).toBe(4);
     expect(count(text, "max_tokens: roomFor(4000)")).toBe(1);
-    expect(count(text, "answerText(result)")).toBe(6);
+    expect(count(text, "answerText(result)")).toBe(5);
     expect(text).not.toContain("result.text");
   });
 

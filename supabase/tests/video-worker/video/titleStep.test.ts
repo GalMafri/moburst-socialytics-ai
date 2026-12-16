@@ -1,213 +1,128 @@
 // @vitest-environment node
-// The title and its check run through the video worker's pass over one fake
-// job row: a title is paid for once, however long the picture service is
-// away, and is drawn again only when it is known to be no good.
+// The headline set as type (16 Dec 2026): the title step only marks the video, costs nothing and never
+// draws; the headline is set on the frame while the video is put together, in the client's font or Inter.
 import { describe, expect, it, vi } from "vitest";
 import { advanceVideoJob } from "../../../functions/video-worker/video/advance";
-import { saveJobProgress } from "../../../functions/_shared/canva/jobs";
-import { MAX_HOOKS, type TitleDeps, runTitle, runTitleCheck } from "../../../functions/video-worker/video/titleStep";
-import { ModelBusy } from "../../../functions/_shared/media/modelBusy";
-import { PictureError } from "../../../functions/_shared/picture/client";
+import { type TitleDeps, loadWeights, pickFace, runTitle, runTitleCheck, scriptFamily, setAsType, setTitle } from "../../../functions/video-worker/video/titleStep";
+import { videoFormat } from "../../../functions/_shared/video/formats";
 import type { VideoJob } from "../../../functions/video-worker/video/steps";
 import { jobRow } from "../../_shared/canva/jobRow";
 
 const COPY = ["Fresh every morning"];
-const FOUND = { result: { layer: { width: 1024, height: 1536 }, box: { x: 100, y: 900, width: 800, height: 200 }, read: { width: 512, height: 768 } }, ms: 180 };
-const unavailable = () => new PictureError("The picture service did not answer: 503.", "title-read", "unavailable");
+const V = { width: 1080, height: 1920 };
+// Every character is half the size wide.
+const faces = { advance: (t: string, s: number) => [...t].length * s * 0.5, drawable: (t: string) => t } as any;
 
-/** The steps' services but their save, which is the workers' own (saveJobProgress) over the fake row. */
-type Fakes = Omit<TitleDeps, "save">;
-function fakes(over: Partial<Fakes> = {}) {
+function fakes(over: Partial<TitleDeps> = {}) {
   const calls: string[] = [];
-  const deps: Fakes = {
-    draw: async () => { calls.push("draw"); return new Uint8Array([1]); },
+  const deps: TitleDeps = {
+    faces: async () => { calls.push("faces"); return { faces, used: "Poppins", asked: "Poppins", panel: "#16162a" }; },
+    render: async (spec) => { calls.push(`render:${spec.width}x${spec.height}`); return new Uint8Array([1]); },
     store: async (path) => { calls.push(`store:${path}`); },
-    renewLease: async () => { calls.push("renewLease"); },
-    locate: async () => { calls.push("locate"); return FOUND; },
-    read: async () => { calls.push("read"); return COPY; },
     ...over,
   };
   return { calls, deps };
 }
 
-/** One pass of the video worker over the row, with the title steps only (the frame is what follows them). */
-async function pass(r: ReturnType<typeof jobRow>, fake: Fakes): Promise<boolean> {
+async function pass(r: ReturnType<typeof jobRow>): Promise<boolean> {
   const step = (job: VideoJob) => {
-    const deps: TitleDeps = { ...fake, save: () => saveJobProgress(r.admin, job) };
-    if (job.step === "title") return runTitle(deps, job, "frame");
-    if (job.step === "title_check") return runTitleCheck(deps, job, "frame");
+    if (job.step === "title") return Promise.resolve(runTitle(job, "frame"));
+    if (job.step === "title_check") return Promise.resolve(runTitleCheck(job, "frame"));
     return Promise.resolve("wait" as const);
   };
   return advanceVideoJob(r.admin, r.read() as VideoJob & { attempts: number }, step, () => true);
 }
 
-const draws = (calls: string[]) => calls.filter((c) => c === "draw").length;
-
-describe("the title through an unavailable picture service", () => {
-  it("keeps the paid title and its check's step, so no later pass draws it again", async () => {
+describe("the title step", () => {
+  it("marks the headline to be set as type and moves on, with no paid call", async () => {
     const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    const down = fakes({ locate: async () => { down.calls.push("locate"); throw unavailable(); } });
-
-    expect(await pass(r, down.deps)).toBe(false);
-    expect(r.row).toMatchObject({ status: "running", step: "title_check", attempts: 0, error: "The picture service did not answer: 503.", lease_until: null });
-    expect(r.row.state).toMatchObject({ hooks: 1, hook_path: "c1/canva-finish/job-1/hook-1.png" });
-
-    // An outage far longer than the titles a video may draw: nothing more is paid for, no try is spent.
-    for (let i = 0; i < MAX_HOOKS + 2; i++) await pass(r, down.deps);
-    expect(draws(down.calls)).toBe(1);
-    expect(r.row).toMatchObject({ status: "running", step: "title_check", attempts: 0 });
-    expect(r.row.state.hooks).toBe(1);
-
-    // The service is back: the same title is checked and the video goes on.
-    const up = fakes();
-    expect(await pass(r, up.deps)).toBe(true);
-    expect(draws(up.calls)).toBe(0);
-    expect(up.calls).toEqual(["renewLease", "locate", "read"]);
-    expect(r.row).toMatchObject({ status: "running", step: "frame", error: null });
-    expect(r.row.state).toMatchObject({ title_ok: true, hooks: 1, hook_box: FOUND.result.box, hook_layer: FOUND.result.layer, picture_ms: { "title-read": 180 } });
+    await pass(r);
+    expect(r.row).toMatchObject({ step: "frame", state: { hook_kind: "type", title_ok: true } });
+    expect(setAsType(r.row.state)).toBe(true);
   });
-
-  it("has the paid title on the job row, counted, with its check's step, before the picture service is called, so a run that dies in the call pays for no second title", async () => {
-    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    let seen: unknown = null;
-    // The pass dies inside the picture call, which never comes back: nothing after it runs and nothing more is saved.
-    const dying = fakes({ locate: () => { seen = structuredClone(r.row); return new Promise(() => {}); } });
-    void pass(r, dying.deps);
-    await vi.waitFor(() => expect(seen).not.toBeNull());
-    expect(seen).toMatchObject({ step: "title_check", state: { hooks: 1, hook_path: "c1/canva-finish/job-1/hook-1.png" } });
-
-    // The next pass goes on from the row: the same title is checked, and nothing is drawn.
-    const up = fakes();
-    expect(await pass(r, up.deps)).toBe(true);
-    expect(up.calls).toEqual(["renewLease", "locate", "read"]);
-    expect(r.row).toMatchObject({ status: "running", step: "frame" });
-    expect(r.row.state).toMatchObject({ title_ok: true, hooks: 1 });
+  it("a video with no copy carries no headline", async () => {
+    const r = jobRow({ step: "title", input: { copy: [], brand_name: "Acme" } });
+    await pass(r);
+    expect(r.row.step).toBe("frame");
+    expect(r.row.state.hook_kind).toBeUndefined();
   });
-
-  it("counts no title while the image model is busy", async () => {
-    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    const busy = fakes({ draw: async () => { throw new ModelBusy("Image model 429"); } });
-    for (let i = 0; i < MAX_HOOKS + 2; i++) await pass(r, busy.deps);
-    expect(r.row).toMatchObject({ status: "running", step: "title", attempts: 0, error: "Image model 429" });
-    expect(r.row.state.hooks).toBeUndefined();
+  it("a job left at title_check from before the change has its headline set as type instead", async () => {
+    const r = jobRow({ step: "title_check", input: { copy: COPY, brand_name: "Acme" }, state: { hooks: 1, hook_path: "c1/canva-finish/job-1/hook-1.png", hook_box: { x: 1, y: 2, width: 3, height: 4 } } });
+    await pass(r);
+    expect(r.row.step).toBe("frame");
+    expect(r.row.state).toMatchObject({ hook_kind: "type", title_ok: true });
+    expect(r.row.state.hook_path).toBeUndefined();
+    expect(r.row.state.hook_box).toBeUndefined();
+  });
+  it("a job that drew and checked its headline before the change keeps it", async () => {
+    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" }, state: { title_ok: true, hook_path: "c1/canva-finish/job-1/hook-1.png", hook_box: { x: 1, y: 2, width: 3, height: 4 } } });
+    await pass(r);
+    expect(r.row.state.hook_kind).toBeUndefined();
+    expect(r.row.state.hook_path).toBe("c1/canva-finish/job-1/hook-1.png");
   });
 });
 
-describe("a title that is no good", () => {
-  it("is drawn again when its words are not the copy's, up to MAX_HOOKS titles", async () => {
-    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    const wrong = fakes({ read: async () => ["Fresh evry morning"] });
-    await pass(r, wrong.deps);
-    expect(draws(wrong.calls)).toBe(MAX_HOOKS);
-    expect(r.row).toMatchObject({ status: "failed", error: "The video's title could not be drawn with the exact words." });
-    expect(r.row.state.hooks).toBe(MAX_HOOKS);
+describe("setting the headline on the frame", () => {
+  const job = () => ({ id: "job-1", client_id: "c1", step: "assemble", input: { copy: COPY, brand_name: "Acme", text_style: "bold white, lower third" }, state: { hook_kind: "type", title_ok: true } }) as unknown as VideoJob;
+  it("renders a frame-sized layer, stores it, and keeps its box and font with the job", async () => {
+    const { calls, deps } = fakes();
+    const j = job();
+    const path = await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null });
+    expect(path).toBe("c1/canva-finish/job-1/title-1.png");
+    expect(calls).toEqual(["faces", "render:1080x1920", "store:c1/canva-finish/job-1/title-1.png"]);
+    expect(j.state).toMatchObject({ hook_path: path, hook_layer: V, title_font: { asked: "Poppins", used: "Poppins" }, title_backing: false, title_at_floor: false });
+    expect(j.state.title_size).toBe(Math.round(0.055 * 1920));
+    expect(j.state.hook_box.y + j.state.hook_box.height).toBeLessThanOrEqual(Math.round(1920 * 0.78));
   });
-
-  it("is drawn again when it came back empty, or when the picture service could not work with it", async () => {
-    const empty = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    let first = true;
-    const once = fakes({ locate: async () => {
-      if (!first) return FOUND;
-      first = false;
-      return { result: { layer: FOUND.result.layer, box: null, read: null }, ms: 90 };
-    } });
-    await pass(empty, once.deps);
-    expect(draws(once.calls)).toBe(2);
-    expect(empty.row).toMatchObject({ step: "frame", attempts: 0 });
-    expect(empty.row.state).toMatchObject({ title_ok: true, hooks: 2, hook_path: "c1/canva-finish/job-1/hook-2.png" });
-
-    const unusable = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    let bad = true;
-    const refused = fakes({ locate: async () => {
-      if (!bad) return FOUND;
-      bad = false;
-      throw new PictureError("The picture could not be decoded.", "title-read", "unusable");
-    } });
-    await pass(unusable, refused.deps);
-    expect(draws(refused.calls)).toBe(2);
-    expect(unusable.row).toMatchObject({ step: "frame", attempts: 0 });
+  it("a second setting stores a new layer and says it has a backing", async () => {
+    const { deps } = fakes();
+    const j = job();
+    await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null });
+    const again = await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: { color: "#16162a" } });
+    expect(again).toBe("c1/canva-finish/job-1/title-2.png");
+    expect(j.state.title_backing).toBe(true);
   });
-
-  it("is kept, and a try spent, when the call was refused or the words' answer could not be read", async () => {
-    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    const refused = fakes({ locate: async () => { throw new PictureError("The picture service refused the call (401): Not allowed.", "title-read", "refused"); } });
-    await pass(r, refused.deps);
-    await pass(r, refused.deps);
-    expect(draws(refused.calls)).toBe(1);
-    expect(r.row).toMatchObject({ status: "running", step: "title_check", attempts: 2, error: "The picture service refused the call (401): Not allowed." });
-
-    const unread = fakes({ read: async () => null });
-    await pass(r, unread.deps);
-    expect(draws(unread.calls)).toBe(0);
-    expect(r.row).toMatchObject({ status: "running", step: "title_check", attempts: 3, error: "The title's words could not be read." });
-    expect(r.row.state.hooks).toBe(1);
+  it("keeps the font it was asked for and the one it used when they differ", async () => {
+    const { deps } = fakes({ faces: async () => ({ faces, used: "Inter", asked: "Brand Sans", panel: "#16162a" }) });
+    const j = job();
+    await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null });
+    expect(j.state.title_font).toEqual({ asked: "Brand Sans", used: "Inter" });
+  });
+  it("a render error is the step's error, and nothing is kept", async () => {
+    const { deps } = fakes({ render: vi.fn(async () => { throw new Error("resvg could not load"); }) });
+    const j = job();
+    await expect(setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null })).rejects.toThrow("resvg could not load");
+    expect(j.state.hook_path).toBeUndefined();
   });
 });
 
-describe("a title layer the image model did not leave clear around its lettering", () => {
-  // 2 Dec 2026, Bader Law's TikTok video (post_iterations 2a1bce89): the layer came back with a white,
-  // see-through wash over all of it, and the video laid that wash over most of the footage.
-  it("asks the picture service for a cleaned layer, and the video uses that layer when one was written", async () => {
-    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    const seen: string[][] = [];
-    const cleaned = fakes({ locate: async (layer, read, clean) => {
-      seen.push([layer, read, clean]);
-      return { ...FOUND, result: { ...FOUND.result, clean: true } };
-    } });
-    expect(await pass(r, cleaned.deps)).toBe(true);
-    expect(seen).toEqual([["c1/canva-finish/job-1/hook-1.png", "c1/canva-finish/job-1/hook-1-read.jpg", "c1/canva-finish/job-1/hook-1-clean.png"]]);
-    expect(r.row).toMatchObject({ step: "frame" });
-    expect(r.row.state).toMatchObject({ title_ok: true, hooks: 1, hook_path: "c1/canva-finish/job-1/hook-1-clean.png", hook_box: FOUND.result.box });
-  });
+// A face that draws Latin letters only, as a Latin-only brand font or Inter does.
+const latinOnly = { advance: faces.advance, drawable: (t: string) => t.replace(/[^\p{Script=Latin}\s\d\p{P}]/gu, "") } as any;
 
-  it("keeps the drawn layer when nothing had to be cleaned", async () => {
-    const r = jobRow({ step: "title", input: { copy: COPY, brand_name: "Acme" } });
-    const clear = fakes({ locate: async () => ({ ...FOUND, result: { ...FOUND.result, clean: false } }) });
-    expect(await pass(r, clear.deps)).toBe(true);
-    expect(r.row.state).toMatchObject({ title_ok: true, hook_path: "c1/canva-finish/job-1/hook-1.png" });
+describe("the font a headline is set in", () => {
+  it("a family served in one weight only stands in for the other", async () => {
+    const one = new Uint8Array([7]);
+    expect(await loadWeights(async (w) => { if (w === 700) throw new Error("Google Fonts has no Bebas Neue 700"); return one; })).toEqual({ 400: one, 700: one });
+    await expect(loadWeights(async () => { throw new Error("no such family"); })).rejects.toThrow("no such family");
   });
-});
-
-describe("a title that shows the copy's words passes the check, however its lettering is set", () => {
-  // QA 22 Nov 2026 (P54-03): these were drawn again, paid each time, and the video ended after MAX_HOOKS.
-  async function check(copy: string[], read: string[]) {
-    const deps: TitleDeps = {
-      draw: async () => new Uint8Array(), store: async () => undefined, renewLease: async () => undefined,
-      locate: async () => FOUND, read: async () => read, save: async () => undefined,
-    };
-    const job = { id: "j", client_id: "c", step: "title_check", state: { hooks: 1, hook_path: "c/canva-finish/j/hook-1.png" }, input: { copy }, design_request_id: null, option_index: 0 } as unknown as VideoJob;
-    await runTitleCheck(deps, job, "frame");
-    return job.step;
-  }
-  it.each([
-    ["a hyphenated word broken over the title's two lines", ["Your self-care Sunday"], ["Your self-", "care Sunday"]],
-    ["an ellipsis drawn as one character", ["Wait for it..."], ["Wait for it…"]],
-    ["a heart read without its emoji selector", ["We ❤️ our regulars"], ["We ❤ our regulars"]],
-    ["a spaced dash drawn tight", ["Fresh — every morning"], ["Fresh—every morning"]],
-    ["a brand mark kept", ["Acme® every day"], ["Acme® every day"]],
-  ])("%s", async (_why, copy, read) => {
-    expect(await check(copy, read)).toBe("frame");
+  it("the client's font is used when it draws every letter", async () => {
+    const got = await pickFace("Fresh every morning", "Poppins", async () => latinOnly);
+    expect(got.used).toBe("Poppins");
   });
-  it.each([
-    ["a missing word", ["Fresh every morning"], ["Fresh morning"]],
-    ["another word", ["Your self-care Sunday"], ["Your self-", "love Sunday"]],
-    ["a brand mark missing", ["Acme® every day"], ["Acme every day"]],
-  ])("still sends back %s", async (_why, copy, read) => {
-    expect(await check(copy, read)).toBe("title");
+  it("a Hebrew headline the brand font cannot draw is set in a Hebrew font", async () => {
+    expect(scriptFamily("פגיעה בעבודה?")).toBe("Noto Sans Hebrew");
+    expect(scriptFamily("مرحبا")).toBe("Noto Sans Arabic");
+    const got = await pickFace("פגיעה בעבודה?", "Poppins", async (family) => (family === "Noto Sans Hebrew" ? faces : latinOnly));
+    expect(got.used).toBe("Noto Sans Hebrew");
   });
-});
-
-describe("a title whose lettering covers most of its layer", () => {
-  // 2 Dec 2026: a see-through white wash over Bader Law's whole title layer (box 0,0 to 1088x1936) greyed every frame of the video.
-  it("is drawn again when the service could not clean it to its lettering", async () => {
-    const deps: TitleDeps = {
-      draw: async () => new Uint8Array(), store: async () => undefined, renewLease: async () => undefined,
-      locate: async () => ({ result: { layer: { width: 1088, height: 1936 }, box: { x: 0, y: 0, width: 1088, height: 1936 }, read: { width: 544, height: 968 }, clean: false }, ms: 100 }),
-      read: async () => COPY, save: async () => undefined,
-    };
-    const job = { id: "j", client_id: "c", step: "title_check", state: { hooks: 1, hook_path: "c/canva-finish/j/hook-1.png" }, input: { copy: COPY }, design_request_id: null, option_index: 0 } as unknown as VideoJob;
-    await runTitleCheck(deps, job, "frame");
-    expect(job.step).toBe("title");
-    expect(job.state.hook_path).toBeUndefined();
+  it("a brand font that cannot be loaded gives way to Inter", async () => {
+    const got = await pickFace("Fresh every morning", "Brand Sans", async (family) => { if (family === "Brand Sans") throw new Error("Google Fonts has no Brand Sans 400"); return latinOnly; });
+    expect(got.used).toBe("Inter");
+  });
+  it("a headline whose letters no font draws is marked, so the final check stops it", async () => {
+    const { deps } = fakes({ faces: async () => ({ faces: latinOnly, used: "Inter", asked: "Poppins", panel: "#16162a" }) });
+    const j = { id: "job-1", client_id: "c1", step: "assemble", input: { copy: ["פגיעה בעבודה"], brand_name: "Acme", text_style: "" }, state: { hook_kind: "type" } } as unknown as VideoJob;
+    await setTitle(deps, j, { frame: V, format: videoFormat({}, "vertical"), logo: null, backing: null });
+    expect(j.state.title_missing_letters).toBe(true);
   });
 });

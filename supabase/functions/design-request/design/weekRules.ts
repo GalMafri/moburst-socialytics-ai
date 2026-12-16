@@ -14,6 +14,7 @@ import { type PostRequest, postInstant, weekDecision } from "../../_shared/desig
 import { DESIGN_ANGLE, isOtherMedia } from "../../_shared/canva/jobs.ts";
 import { isStoryPost } from "../../_shared/design/story.ts";
 import { formatKind } from "../../_shared/calendar/reasonText.ts";
+import { videoFormat } from "../../_shared/video/formats.ts";
 
 /**
  * Week posts being designed at once across the app: the pace the automatic
@@ -53,6 +54,8 @@ export type LeftOut =
   | "media_in_use"
   /** Its format is words alone. */
   | "text_only"
+  /** It is a video Socialytics does not make (formats.ts): a long video. */
+  | "not_made"
   /** Its time passed. */
   | "passed"
   /** It left the calendar. */
@@ -94,6 +97,9 @@ export function classifyPost(f: PostFacts, timeZone: string | null | undefined, 
   const d = weekDecision(f.requests, f.hasDesign);
   if (!d.start) return { in: false, why: d.why === "ready" ? "designed" : d.why };
   const kind = designKind(f.post.format, f.post.platform);
+  // A video Socialytics does not make (a long video, formats.ts) is left out of the week's press with its reason;
+  // filmed footage for it is added on the post itself (16 Dec 2026).
+  if (kind === "video" && !videoFormat(f.post, "vertical").made) return { in: false, why: "not_made" };
   return { in: true, kind, story: isStoryPost(f.post), route: kind === "video" ? d.route : null, askFilming: kind === "video" && d.askFilming, postAt };
 }
 
