@@ -6601,6 +6601,7 @@ export type Database = {
         Args: { p_choice: string; p_client: string; p_path: string }
         Returns: Json
       }
+      design_refs_refresh: { Args: { p_client: string }; Returns: undefined }
       design_size_refused: {
         Args: { p_job: string; p_reason?: string }
         Returns: number
