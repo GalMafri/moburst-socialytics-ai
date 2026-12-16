@@ -169,6 +169,11 @@ Deno.serve(async (req) => {
         await endRequest(admin, request.id, "no_progress", "The client's design settings are gone.");
         return json({ skipped: true });
       }
+      // This plan is judged on its own: the earlier failure is cleared and the
+      // clock restarts, so the design worker does not plan it again at
+      // FAILED_PLAN_MINUTES while this one is still running (a second paid plan).
+      await admin.from("design_requests").update({ error: null, updated_at: new Date().toISOString() })
+        .eq("id", request.id).eq("status", "preparing").eq("stage", "planning");
       const work = plan(admin, request as DesignRequest, settings as Settings).catch((e) => planStopped(admin, request.id, e));
       // deno-lint-ignore no-explicit-any
       const runtime = (globalThis as any).EdgeRuntime;
