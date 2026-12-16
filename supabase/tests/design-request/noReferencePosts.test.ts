@@ -26,13 +26,13 @@ async function load() {
   return handler;
 }
 
-function setup(paths: string[]) {
+function setup(paths: string[], lease: () => unknown = () => true) {
   db = fakeDb({
     clients: [{ id: "c1", name: "Harbor" }],
     design_brand_settings: [{ client_id: "c1", confirmed_at: "2026-10-20T10:00:00Z", reference_paths: paths }],
     design_requests: [{ id: "r1", client_id: "c1", calendar_post_key: "post:9", status: "preparing", stage: "planning", kind: "design", format: "Single image", platform: "Instagram", footage_path: null, post_copy: "Copy", options_wanted: 3 }],
   }, {
-    claim_worker_lease: () => true,
+    claim_worker_lease: lease,
     release_worker_lease: () => null,
   });
 }
@@ -52,4 +52,19 @@ it("reference posts that could not be read this time leave the request to be pla
   await h(new Request("http://x/design-request", { method: "POST", body: JSON.stringify({ action: "replan", request_id: "r1" }) }));
   expect(db.tables.design_requests[0]).toMatchObject({ status: "preparing", stage: "planning" });
   expect(db.tables.design_requests[0].error).toMatch(/could be read/);
+});
+
+it("a plan started again by the video worker clears the old failure and restarts the clock, so the 10-minute sweep does not plan it a second time", async () => {
+  setup(["c1/a.png"], () => new Promise(() => {}));
+  const stale = "2026-12-16T08:00:00.000Z";
+  db.tables.design_requests[0].error = "The options could not be planned.";
+  db.tables.design_requests[0].updated_at = stale;
+  // The plan stays running (it waits for the client's planning lease), as a slow plan would.
+  g.EdgeRuntime = { waitUntil: () => {} };
+  const h = await load();
+  const res = await h(new Request("http://x/design-request", { method: "POST", body: JSON.stringify({ action: "replan", request_id: "r1" }) }));
+  expect(await res.json()).toMatchObject({ planning: true });
+  expect(db.tables.design_requests[0].error).toBeNull();
+  expect(db.tables.design_requests[0].updated_at).not.toBe(stale);
+  delete g.EdgeRuntime;
 });
