@@ -77,7 +77,7 @@ it('keeps a withheld analysis out of the analytics summary and monthly-report co
  fixture.listed = true;
  fixture.status='complete'; fixture.data={quality_check:{state:'needs_review',reasons:['Verify source period']},ai_analysis:{executive_summary:'Unsupported summary',gaps_for_client:[{gap:'Unsupported gap'}]}};
  render(<QueryClientProvider client={client}><MemoryRouter><CompetitiveSnapshot clientId='client' takeaways={['Unsupported takeaway']} /></MemoryRouter></QueryClientProvider>);
- await tick(20);
+ await tick(20); await tick(20); await tick(20); // the analysis is read, then the schedule
  // No ready analysis and nothing scheduled: the snapshot says so in a sentence (QA 15 Dec 2026, C-R2: it was blank, which read as a broken tab), never a setup step.
  expect(screen.getByText('No competitive analysis yet')).toBeInTheDocument();
  expect(screen.getByText('It appears here once one is ready.')).toBeInTheDocument();
