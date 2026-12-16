@@ -208,6 +208,8 @@ export function parseVideoBriefs(text: string, library: string[] = [], opts: { f
     const textStyle = String(o?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     // A filmed clip is the footage, so a filmed plan has no footage of its own.
     if (!hook || (!opts.filmed && footage.length < 20) || textStyle.length < 10) continue;
+    // A generated clip set somewhere full of signs comes back lettered (16 Dec 2026); a filmed clip is what was filmed.
+    if (!opts.filmed && asksForSignageScene(footage)) continue;
     out.push(withChoice({ ...hook, footage, text_style: textStyle }, o, library));
   }
   return out;
@@ -591,8 +593,17 @@ export function filmedNeed(style: Pick<VideoStyle, "generatable" | "needs"> | nu
  * (Until 11 Nov 2026 the client's "scene words" were named here as the one
  * lettering allowed; every model painted whatever words it was given.)
  */
+/** The planner chooses settings without signs (16 Dec 2026): the image model letters every road sign, shop front and lit tower it draws. */
+export const NO_SIGNAGE_SCENES = "Choose a setting where signs do not belong: not a road, highway, street, shop front, station or city skyline; use interiors, objects, materials, nature or hands.";
+const SIGNAGE_SCENE = /\b(interstates?|highways?|freeways?|motorways?|overpass(es)?|storefronts?|shop\s*fronts?|shopfronts?|skylines?|downtown|billboards?|subways?|times\s+square|rush[\s-]+hour\s+traffic)\b/i;
+
+/** Whether a planned video's footage is set somewhere full of signs, which the image model fills with garbled lettering. */
+export function asksForSignageScene(footage: string): boolean {
+  return SIGNAGE_SCENE.test(footage);
+}
+
 export function sceneLettering(): string {
-  return "It holds no lettering, numbers, logos or brand marks, and names no brand. Nothing in it carries writing: no signs, labels, scoreboards, banners, packaging text, pills or buttons, however small or far in the background; shirts, jerseys and kits are plain, with no numbers, names or crests.";
+  return NO_SIGNAGE_SCENES + " It holds no lettering, numbers, logos or brand marks, and names no brand. Nothing in it carries writing: no signs, labels, scoreboards, banners, packaging text, pills or buttons, however small or far in the background; shirts, jerseys and kits are plain, with no numbers, names or crests.";
 }
 
 /** The style in a few lines, for the planner. */
@@ -694,7 +705,7 @@ export function videoPlannerPrompt(args: { brand: string; platform: string; copy
     args.videoText
       ? `- text: one sentence on how the hook looks on screen and where it sits (top, center or lower third), the way ${args.brand}'s own videos set their text: ${args.videoText}. ${HOOK_ON_FOOTAGE}`
       : `- text: one sentence on how the hook looks on screen, taken from the type in the posts you chose (weight, case, color, glow or shadow) and where on the frame it sits (top, center or lower third), so it reads clearly over moving footage. ${HOOK_ON_FOOTAGE}`,
-    `- footage: one shot, described for the video model in two or three sentences: what is in frame, how it moves, how the camera moves, the light and the palette, in the world of ${args.brand}'s posts and videos, all of it in sharp focus. It holds no lettering, numbers, signs, logos or brand marks, and no screens, dashboards, charts, documents or interfaces (the video model fills those with garbled writing), and names no brand. It shows no real or identifiable person: use objects, materials, places, hands or abstract motion instead. It is one whole scene: it holds no band, panel or empty area kept for the hook, which is laid over it as it is.`,
+    `- footage: one shot, described for the video model in two or three sentences: what is in frame, how it moves, how the camera moves, the light and the palette, in the world of ${args.brand}'s posts and videos, all of it in sharp focus. ${NO_SIGNAGE_SCENES} It holds no lettering, numbers, signs, logos or brand marks, and no screens, dashboards, charts, documents or interfaces (the video model fills those with garbled writing), and names no brand. It shows no real or identifiable person: use objects, materials, places, hands or abstract motion instead. It is one whole scene: it holds no band, panel or empty area kept for the hook, which is laid over it as it is.`,
     "The options differ from each other in footage and wording. Put the strongest first: it is the one that will be made, so it should be the one you would publish.",
     'Reply with JSON only: {"options":[{"posts":[2],"layout":"...","headline":["line one","optional line two"],"text":"...","footage":"..."}]}',
   ].filter(Boolean).join("\n");

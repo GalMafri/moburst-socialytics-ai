@@ -195,7 +195,7 @@ describe("a landscape video", () => {
     const ass = captionsAss([{ word: "Hi", start: 0, end: 1 }], { captions: "lines", caption_style: "", caption_font: "Inter", caption_color: "#ffffff", highlight_color: "", caption_position: "bottom" }, [], wide.size);
     expect(ass).toContain("PlayResX: 1920");
     expect(ass).toContain("PlayResY: 1080");
-    expect(ass).toContain("Style: Cap,Inter,62,");
+    expect(ass).toContain("Style: Cap,Inter,80,");
   });
 
   it("orders, prices and prompts its clip at 16:9", async () => {
@@ -232,5 +232,18 @@ describe("isLongVideoFormat", () => {
     for (const [platform, format] of [["YouTube", "Short"], ["YouTube", "short video"], ["Instagram", "Reel/Video"], ["TikTok", "TikTok short video"], ["LinkedIn", "Video"], ["Instagram", "Instagram short video"], ["YouTube", null]] as const) {
       expect(isLongVideoFormat({ platform, format }), `${platform} ${format}`).toBe(false);
     }
+  });
+});
+
+// 16 Dec 2026: every Moburst LinkedIn video came out 1080x1920, from a seed row; LinkedIn's feed shows a square.
+describe("LinkedIn videos are square", () => {
+  it("the latest migration that sets LinkedIn's video row makes it 1080x1080", () => {
+    const dir = join(functionsDir, "..", "migrations");
+    const { readdirSync } = require("node:fs") as typeof import("node:fs");
+    const files = readdirSync(dir).filter((f: string) => f.endsWith(".sql")).sort();
+    const setting = files.filter((f: string) => /platform_sizes[\s\S]*linkedin[\s\S]*video|linkedin[\s\S]*video[\s\S]*platform_sizes/i.test(readFileSync(join(dir, f), "utf8")));
+    const last = readFileSync(join(dir, setting[setting.length - 1]), "utf8");
+    expect(last).toMatch(/width\s*=\s*1080\s*,\s*height\s*=\s*1080/i);
+    expect(checkVideoSize({ width: 1080, height: 1080 })).toMatchObject({ ok: true, frame: { aspect: "1:1" } });
   });
 });

@@ -325,7 +325,7 @@ describe("a filmed clip edited the way the client's filmed videos are", () => {
   it("captions a few words at a time where the client's captions sit, lighting the spoken word", () => {
     const words = [{ word: "Rent?", start: 0.2, end: 0.7 }, { word: "That", start: 0.9, end: 1.1 }, { word: "is", start: 1.1, end: 1.25 }, { word: "money", start: 1.25, end: 1.6 }];
     const ass = captionsAss(words, style.filmed!);
-    expect(ass).toContain("Style: Cap,Montserrat ExtraBold,78,");
+    expect(ass).toContain("Style: Cap,Montserrat ExtraBold,100,");
     expect(ass).toContain("{\\c&H002B00E4&}money");
     expect(ass).toContain("Dialogue: 0,0:00:00.20,0:00:00.70,Cap,,0,0,0,,{\\c&H002B00E4&}Rent?");
     const marginV = Math.round((1 - 0.76) * 1920 - 78 * 0.6);
@@ -410,5 +410,17 @@ describe("a video made from the posts", () => {
   it("draws only the letters even when the style asks for a panel", () => {
     expect(hookPrompt("Moburst", ["Tie every AI budget line to a metric."], "white sans-serif on a dark frosted panel"))
       .toContain("If the style above mentions a card, box, band, panel, pill or sticker behind the words, leave it out");
+  });
+});
+
+// 16 Dec 2026: Moburst's spoken captions were 62px on a 1920px frame, too small to read on a phone.
+import { captionsAss as captionsAssFor } from "../../../functions/_shared/video/compose";
+describe("caption size", () => {
+  const words = [{ word: "Every", start: 0, end: 0.3 }, { word: "budget", start: 0.3, end: 0.7 }, { word: "line.", start: 0.7, end: 1 }];
+  const f = { captions: "lines" as const, caption_style: "bold white", caption_font: "Inter", caption_color: "#FFFFFF", highlight_color: "", caption_position: "bottom", caption_y: 0.86 };
+  const fontSize = (ass: string) => Number(/Style: Cap,[^,]*,(\d+),/.exec(ass)![1]);
+  it("is at least 4% of a vertical frame's height for lines and 5% for words", () => {
+    expect(fontSize(captionsAssFor(words, f)) / 1920).toBeGreaterThanOrEqual(0.04);
+    expect(fontSize(captionsAssFor(words, { ...f, captions: "words" })) / 1920).toBeGreaterThanOrEqual(0.05);
   });
 });
