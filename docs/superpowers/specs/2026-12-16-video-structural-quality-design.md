@@ -82,18 +82,15 @@ Rules:
 
 The title step renders the spec to a transparent PNG (`renderLayers`), stores it, and sets `hook_box` to the headline's box and `hook_layer` to the frame size. Assembly lays it over the footage as today, at its box, with no rescaling. The image-model draw, the picture service's title read and the vision read-back go. A job found at `title_check` is moved to `title` and set again (free).
 
-### 3. The final check (`review` step, `_shared/video/review.ts`)
+### 3. Readable by measurement, then a final check
 
-After assembly, before `finished`, a new step `review` measures the finished video:
+Headline and logo readability are measured on the footage **before** assembly, so a repair never needs a second assembly (`MAX_COMPOSE` is untouched).
 
-- **Shape and length**: the composed file's width, height and seconds (the assembly script reports them; it already reports seconds) against the job's frame and the format's seconds, with 0.5 s tolerance.
-- **Headline readability**: the contrast of the headline's color against the footage behind its box, read on the assembly's footage stills (the same ground read the logo pick uses, `logoGround.ts`). Pass mark: 4.5:1 for the darkest point behind the type, counting the outline. A fail sets `title_backing` and sends the job back to `title`, then `assemble` (free). A fail with backing already on ends the video with the reason.
-- **Headline size**: the rendered size is at or above the format's floor (known from the layout). A fail ends the video with the reason "the headline is too long to read at this size", for staff to shorten the copy.
-- **Logo visibility**: the picked logo file's contrast on its ground (`VideoLogoPick.shows`) at 3:1 or more. A fail tries the next file in the stamp order; with none left, a plate behind the logo in the backing color, then assemble again (free). A fail with the plate on ends the video with the reason.
-- **Blank or washed footage**: the stills' brightness spread. A fail ends the video with the reason (a new clip costs credits).
-- **Stray writing in the footage**: the existing check (`footageWriting`), moved here unchanged.
-
-The checks and the decision are one pure function (`reviewVideo(measures, state) → pass | { back: "title" | "logo", reason } | { end: reason }`), so each outcome is tested without a sandbox. Assemblies stay capped by `MAX_COMPOSE` (3).
+- **Ground reads.** The session handling in `pickVideoLogo` (`logoGround.ts`) is factored into a shared `readGrounds(deps, key, rect, frame, end)` that returns the PNG crops of the footage, fitted to the frame, under one rectangle (`groundsScript`, unchanged). The logo pick keeps its behavior on it. The headline's box gets its own read under `state.title_ground`.
+- **Headline.** On each crop, the share of sampled pixels (every second pixel of every second row, as `groundUnder`) whose contrast with white is under 3:1 (WCAG's mark for large text; a headline is large text). If that share is over 15% on any crop, the headline is set again with its backing before assembly. A read that fails after its tries sets the backing (the safe side). These thresholds are my calls, kept as named constants.
+- **Logo.** A pick that found a file showing at 3:1 (`SHOWS`) passes. A client with one logo file (`by: "one"`, today never read) now has its ground read too. When no file shows on every ground, or the ground could not be read, the logo is laid on a plate: one PNG made with `renderLayers`, a rounded panel in the backing color (white when the logo's own inks are dark) with the logo on it, used as the logo file. The assembly script does not change.
+- **Final check (`review` step, `_shared/video/review.ts`).** After assembly, before `finished`: the finished file's width and height (a new `FRAME <w> <h>` line from ffprobe in the assembly script, parsed apart from the `COMPOSED` line, which stays as it is) equal the job's frame; a generated video's seconds are the format's seconds within 0.5 s (a filmed clip's length is the filming and is not checked); the existing stray-writing check (`footageWriting`) moves here unchanged; and the state shows the headline and logo decisions above were applied (headline set as type, backing when its ground asked for it, plate when the logo asked for it). One pure function decides: `reviewVideo(measures, state) → { ok: true } | { ok: false, reason }`. A failure ends the video with the reason for staff; no paid clip is ordered again.
+- **Not checked**: blank or washed footage. The wash came from the drawn title layer, which is gone; a blank clip has had no case.
 
 ### 4. Retries that learn (`frame` step)
 
@@ -106,6 +103,13 @@ Each rejected opening frame's reason (`frame_check.writing.where`, `frame_check.
 - The long-video refusal reads the format table (same outcome) and is shown at the button.
 - The LinkedIn 1080x1080 size row stays (it was wrong data).
 - The no-signs planner rule stays.
+
+## Decisions after the builder check
+
+- Format table keys: made and seconds by the format key (`short_video`, `video`, long flag); safe area by platform and the frame's orientation (`VideoFrame.word`: vertical, square, landscape); type sizes by orientation. The pixel size stays in `platform_sizes`.
+- In-flight jobs: the new title step sets `hook_kind: "type"`. Assembly places a `type` layer at its box with no rescaling and keeps `hookPlacement`'s crop and scale for a layer drawn before the change. A job found at `title_check` with a drawn layer and no `title_ok` goes back to `title` (free).
+- Font: a brand family Google Fonts cannot serve is set in Inter, and the job keeps `title_font: { asked, used }` so staff can see it.
+- The renderer (`renderLayers`, resvg from esm.sh, fonts cached in brand-assets) runs in video-worker as it runs in satellite and render-design. A render error is an ordinary step error (the job tries again); it never falls back to a drawn headline.
 
 ## Left to the builder
 
