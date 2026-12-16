@@ -47,9 +47,26 @@ export function retryAfterMinutes(attempts: number): number {
   return RETRY_MINUTES[Math.max(0, attempts - 1)] ?? LONG_RETRY_MINUTES;
 }
 
+/**
+ * How early a refresh, a recheck or a retry counts as due: a tenth of its
+ * period, at most 12 hours. The daily lifecycle run (07:15 UTC) then takes a
+ * weekly step on the run closest to its mark. Before (16 Dec 2026), Moburst's
+ * check done on 9 Dec at 07:18:02 was three minutes short on the 16th and
+ * waited an eighth day.
+ */
+export const EARLY_SHARE = 0.1;
+export const EARLY_MAX_MS = 12 * 3_600_000;
+const early = (spanMs: number) => Math.min(Math.max(0, spanMs) * EARLY_SHARE, EARLY_MAX_MS);
+
 const due = (why: Decision["why"], force = false): Decision => ({ due: true, force, why });
 const notDue = (why: Decision["why"]): Decision => ({ due: false, force: false, why });
-const passed = (iso: string | null, now: Date) => !iso || Date.parse(iso) <= now.getTime();
+/** The time has come: no time set, or `now` within the allowance before it (the allowance counts from the attempt). */
+const passed = (iso: string | null, now: Date, from: string | null = null) => {
+  if (!iso) return true;
+  const at = Date.parse(iso);
+  const span = from ? at - Date.parse(from) : 0;
+  return at - early(Number.isFinite(span) ? span : 0) <= now.getTime();
+};
 
 export function decide(row: StepRow | null, inputsKey: string | null, policy: StepPolicy, now: Date): Decision {
   if (inputsKey === null) return notDue("no_input");
@@ -58,9 +75,9 @@ export function decide(row: StepRow | null, inputsKey: string | null, policy: St
     return row.attempted_at && now.getTime() - Date.parse(row.attempted_at) > STALE_RUN_MS ? due("stale_run") : notDue("running");
   }
   if (row.inputs_key !== inputsKey) return due("inputs_changed");
-  if (row.status === "failed") return passed(row.next_attempt_at, now) ? due("retry", true) : notDue("later");
-  if (row.status === "waiting") return row.next_attempt_at && passed(row.next_attempt_at, now) ? due("recheck", true) : notDue("later");
-  if (policy.refreshDays && row.done_at && now.getTime() - Date.parse(row.done_at) >= policy.refreshDays * DAY) return due("refresh", true);
+  if (row.status === "failed") return passed(row.next_attempt_at, now, row.attempted_at) ? due("retry", true) : notDue("later");
+  if (row.status === "waiting") return row.next_attempt_at && passed(row.next_attempt_at, now, row.attempted_at) ? due("recheck", true) : notDue("later");
+  if (policy.refreshDays && row.done_at && now.getTime() - Date.parse(row.done_at) >= policy.refreshDays * DAY - early(policy.refreshDays * DAY)) return due("refresh", true);
   return notDue("current");
 }
 

@@ -8,16 +8,19 @@ import { PlatformIcon } from '@/lib/platform-config';
 import { platformLabel } from '@/lib/platform';
 import { formatDate, platformName } from '@/lib/display';
 import { sendQuietly, writeResendable } from '@/lib/quietSend';
+import { NOT_YET, NotYet, useNotYet } from '@/components/ui/not-yet';
 import { checkBadges, checkedLine, checking, chosenLine, copyTiles, lookLine, OCCASION_WORDS, ownerLine, platformTiles, type PlatformLine, type PlatformTile, type RefsStep } from '@/lib/designReferences';
 
 /**
  * The references a client's designs build on, and the look learned from
  * them. The client lifecycle checks the client's posts every week and at
  * once when the accounts change or someone keeps or leaves out a post; this
- * card only shows what is stored and saves those choices (design:
+ * card shows what is stored and saves those choices (design:
  * docs/superpowers/specs/2026-11-02-design-refs-refresh-design.md). Opening
- * the page never starts anything (decided 19 Oct 2026), and nothing here
- * asks for a refresh.
+ * the page never starts anything (decided 19 Oct 2026). Staff can run the
+ * check now with Check posts now (16 Dec 2026, design:
+ * docs/superpowers/specs/2026-12-16-design-refs-check-now-design.md); the
+ * page is staff-only and the server refuses anyone else.
  *
  * Whose library it is (docs/superpowers/plans/2026-11-17-reference-library.md):
  * once the team has chosen 3 or more references the designs use only those,
@@ -31,6 +34,8 @@ type Choice = 'kept' | 'left_out';
 interface Shown { path: string; platform: string | null; posted_at: string | null; source_url: string | null; upload: boolean; occasion?: string | null }
 
 const POLL_MS = 15_000;
+/** What a check costs, said before it is pressed (cost_events, brand.references, 30 days to 16 Dec 2026: $0.06 on average, $0.23 at most). */
+const CHECK_COST = 'Uses AI when there are new posts: about $0.06 a check, $0.25 at most, charged to this client.';
 /** How long the card keeps reading after a saved choice for the check it started. */
 const CHOICE_WAIT_MS = 10 * 60_000;
 
@@ -65,6 +70,7 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
   const [step, setStep] = useState<RefsStep | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [notSaved, setNotSaved] = useState(false);
+  const notStarted = useNotYet();
   const callback = useRef(onReady);
   callback.current = onReady;
   const lastDone = useRef<string | null>(null);
@@ -191,6 +197,20 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
     void readStep();
   };
 
+  // Check posts now: the weekly check, run at once. The press stays busy until the server answers; the
+  // card then follows the check as it does after a choice. A refusal (a check already running, a dropped
+  // connection) says only that it is not started yet.
+  const checkNow = async () => {
+    if (!clientId) return;
+    notStarted.clear();
+    const attempted = step?.attempted_at ?? null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await sendQuietly(() => (supabase.rpc as any)('design_refs_refresh', { p_client: clientId }), { again: writeResendable });
+    if (error) { notStarted.say(NOT_YET.start); return; }
+    setWaitFrom((w) => w ?? { attempted });
+    void readStep();
+  };
+
   // The library, and at once any offered or occasion post someone just chose to use.
   const shown = useMemo(() => {
     const seen = new Set(library.map((e) => e.path));
@@ -235,6 +255,10 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
   return <Card>
     <CardHeading
       title={<>Brand references <InfoTip label="About brand references" text="Everyday posts from the client's accounts, picked every week. Posts made for an occasion are left out. With 3 or more team picks, designs use only those." /></>}
+      actions={<div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={checkNow} disabled={polling} why={polling ? 'A check is running now.' : null}>Check posts now</Button>
+        <InfoTip label="About checking posts now" text={CHECK_COST} />
+      </div>}
     />
     <CardContent className="space-y-4">
       {/* Where the check stands, as badges. */}
@@ -260,6 +284,7 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
         {showDesignLines && <TileRow label="Designs" tiles={designTiles} />}
         {voiceTiles.length > 0 && <TileRow label="Copy" tiles={voiceTiles} />}
       </div>}
+      {notStarted.line && <NotYet>{notStarted.line}</NotYet>}
       {notSaved && <p role="status" className="t-secondary">That choice is not saved yet.</p>}
       {shown.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">{shown.map((e) => {
         const kept = choices[e.path] === 'kept';
