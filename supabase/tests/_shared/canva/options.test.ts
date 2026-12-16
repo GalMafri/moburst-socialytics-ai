@@ -245,3 +245,53 @@ describe("a logo spot chosen on Regenerate", () => {
     }
   });
 });
+
+// Moburst LinkedIn documents and a Pay The Pyper image, 9 Dec 2026: the planner asked the
+// image model for blank panels and chat bubbles to stand in for words, and nothing filled them.
+import { NO_BLANK_SURFACES, asksForBlankSurface, parseCarouselBriefs } from "../../../functions/_shared/canva/options";
+
+const MOBURST_PANEL = "A sleek silver space shuttle climbs on a bright white exhaust plume from the lower left above Earth's glowing blue horizon, and a blank glossy frosted-glass panel with a thin cyan-to-magenta rim floats at the right, with a wide, calm, dark starfield across the upper left left open for an opaque headline card, everything in crisp sharp focus.";
+const MOBURST_MODULE = "Above Earth's glowing blue horizon on a deep navy starfield, a chrome robotic arm locks a blank glossy frosted-glass module with a cyan-to-magenta rim into a growing orbital station frame at the lower right, everything in crisp sharp focus.";
+const PTP_BUBBLES = "A flat, solid deep dark-green backdrop seen straight on, with a white rounded-corner card centered in the lower frame holding a stacked thread of chat bubbles: three long lime-green bubbles on the right and one tiny grey reply bubble on the left, all shapes empty of text, in sharp focus.";
+const PTP_NO_TEXT = "A near-black backdrop with one large lime-green chat bubble sitting high on the right and a small grey reply bubble below it, both flat graphic shapes with no text, in clean, sharp focus.";
+
+describe("asksForBlankSurface", () => {
+  it("catches a picture that asks for a blank panel or module", () => {
+    expect(asksForBlankSurface(MOBURST_PANEL)).toBe(true);
+    expect(asksForBlankSurface(MOBURST_MODULE)).toBe(true);
+  });
+  it("catches chat bubbles and cards left empty of text", () => {
+    expect(asksForBlankSurface(PTP_BUBBLES)).toBe(true);
+    expect(asksForBlankSurface(PTP_NO_TEXT)).toBe(true);
+  });
+  it("keeps open space for the headline and plain empty scenery", () => {
+    expect(asksForBlankSurface("A shuttle above Earth, with a wide, calm, dark starfield across the upper left left open for an opaque headline card, everything in sharp focus.")).toBe(false);
+    expect(asksForBlankSurface("Two hockey bags in a parking lot, in sharp focus with clean empty space above them.")).toBe(false);
+    expect(asksForBlankSurface("A quiet harbour at dawn under a blank grey sky, with an empty wooden bench on the pier.")).toBe(false);
+    expect(asksForBlankSurface("A magnifying glass on a glowing pedestal in front of a frosted-glass panel showing the Earth.")).toBe(false);
+  });
+});
+
+describe("no blank surfaces in planned options", () => {
+  it("drops an option whose picture asks for blank chat bubbles and keeps the rest", () => {
+    const text = JSON.stringify({ options: [
+      { headline: ["Booked the ice one time."], picture: PTP_NO_TEXT },
+      { headline: ["Players, send this to your Captain."], picture: "A dim rink parking lot at night with two hockey bags in an open trunk, in sharp focus." },
+    ] });
+    expect(parseBriefs(text).map((b) => b.headline[0])).toEqual(["Players, send this to your Captain."]);
+  });
+  it("drops a carousel option when one slide asks for a blank module", () => {
+    const slide = (picture: string) => ({ headline: ["One point"], picture });
+    const fine = "A silver shuttle docks with a glass station above Earth, in sharp focus.";
+    const text = JSON.stringify({ options: [
+      { slides: [slide(fine), slide(MOBURST_MODULE), slide(fine), slide(fine), slide(fine)] },
+      { slides: [slide(fine), slide(fine), slide(fine), slide(fine), slide(fine)] },
+    ] });
+    expect(parseCarouselBriefs(text)).toHaveLength(1);
+  });
+  it("tells the planner not to plan empty surfaces for words, for single designs and carousels", () => {
+    const args = { brand: "Moburst", platform: "LinkedIn", copy: "Flat 2027 budget?", voice: null, count: 3, postCount: 4, recent: "" };
+    expect(plannerPrompt(args)).toContain(NO_BLANK_SURFACES);
+    expect(carouselPlannerPrompt({ ...args, slides: 5 })).toContain(NO_BLANK_SURFACES);
+  });
+});
