@@ -21,6 +21,26 @@ describe("decide", () => {
     expect(decide(row({}), "k1", policy, NOW)).toMatchObject({ due: false, why: "current" });
     expect(decide(row({ done_at: hoursAgo(24 * 91) }), "k1", policy, NOW)).toMatchObject({ due: true, force: true, why: "refresh" });
   });
+  // 16 Dec 2026: the daily lifecycle run is at 07:15 UTC and Moburst's weekly check finished on 9 Dec at 07:18:02.
+  // Asking for a full seven days left the 16 Dec run three minutes short, so the "weekly" check waited an eighth day.
+  it("takes a weekly refresh at the daily run closest to its mark (Moburst, 16 Dec 2026)", () => {
+    const weekly = { refreshDays: 7, recheckDays: 7 };
+    const done = row({ done_at: "2026-12-09T07:18:02Z", attempted_at: "2026-12-09T07:18:02Z" });
+    expect(decide(done, "k1", weekly, new Date("2026-12-16T07:15:00Z"))).toMatchObject({ due: true, force: true, why: "refresh" });
+    expect(decide(done, "k1", weekly, new Date("2026-12-15T07:15:00Z"))).toMatchObject({ due: false, why: "current" });
+  });
+  it("never runs a half-day step hours early", () => {
+    const halfDay = { refreshDays: 0.5 };
+    expect(decide(row({ done_at: hoursAgo(10) }), "k1", halfDay, NOW)).toMatchObject({ due: false, why: "current" });
+    expect(decide(row({ done_at: hoursAgo(11) }), "k1", halfDay, NOW)).toMatchObject({ due: true, why: "refresh" });
+  });
+  it("takes a weekly recheck at the daily run closest to its time, and never retries a failure much early", () => {
+    const waiting = row({ status: "waiting", attempted_at: "2026-12-09T07:18:02Z", next_attempt_at: "2026-12-16T07:18:02Z" });
+    expect(decide(waiting, "k1", policy, new Date("2026-12-16T07:15:00Z"))).toMatchObject({ due: true, force: true, why: "recheck" });
+    expect(decide(waiting, "k1", policy, new Date("2026-12-15T07:15:00Z"))).toMatchObject({ due: false, why: "later" });
+    const failed = row({ status: "failed", attempted_at: "2026-12-16T07:00:00Z", next_attempt_at: "2026-12-16T08:00:00Z" });
+    expect(decide(failed, "k1", policy, new Date("2026-12-16T07:10:00Z"))).toMatchObject({ due: false, why: "later" });
+  });
   it("retries a failure when its time comes, never before", () => {
     expect(decide(row({ status: "failed", next_attempt_at: hoursAgo(-1) }), "k1", policy, NOW)).toMatchObject({ due: false, why: "later" });
     expect(decide(row({ status: "failed", next_attempt_at: hoursAgo(0.1) }), "k1", policy, NOW)).toMatchObject({ due: true, force: true, why: "retry" });
