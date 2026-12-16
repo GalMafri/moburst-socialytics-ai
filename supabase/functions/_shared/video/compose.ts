@@ -205,6 +205,8 @@ export function composeScript(input: ComposeInput): string {
       `$MAPS -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p -r 30 -c:a aac -b:a 160k${input.endCard ? "" : " -shortest"} -movflags +faststart out.mp4`,
     ].join(" "),
     `curl -fsS --retry 3 -X PUT -H 'Content-Type: video/mp4' -H 'x-upsert: true' --data-binary @out.mp4 ${shellQuote(input.uploadUrl)} >/dev/null`,
+    // The finished file's frame, read back for the final check (review.ts).
+    `echo "FRAME $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"`,
     `echo "COMPOSED $(stat -c %s out.mp4) $(ffprobe -v error -show_entries format=duration -of csv=p=0 out.mp4) $(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 out.mp4 | wc -l)"`,
   ].join("\n");
 }

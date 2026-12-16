@@ -39,7 +39,7 @@ import { decode as base64Decode, encode as base64Encode } from "https://deno.lan
 import { accessTokenFor } from "../../_shared/higgsfield/oauth.ts";
 import { McpClient } from "../../_shared/higgsfield/mcp.ts";
 import { VIDEO_MODEL, awaitJobs, creditBalance, importReferences, submitVideo } from "../../_shared/higgsfield/generate.ts";
-import { CLIP_LOST_MS, type ClipOrder, OLD_STEPS, REASONS, clipOrderOf, clipOutcome, footageRules, framePrompt, quoteClip } from "../../_shared/video/clip.ts";
+import { CLIP, CLIP_LOST_MS, type ClipOrder, OLD_STEPS, REASONS, clipOrderOf, clipOutcome, footageRules, framePrompt, quoteClip } from "../../_shared/video/clip.ts";
 import { runClip } from "./clipStep.ts";
 import { BUCKET, renewJobLease, saveJobProgress } from "../../_shared/canva/jobs.ts";
 import { canvasLogoRect } from "../../_shared/canva/brief.ts";
@@ -68,6 +68,7 @@ import { isVertical, jobVideoFrame } from "../../_shared/video/videoSize.ts";
 import { pagePlacement } from "../../_shared/design/platformSize.ts";
 import { type GroundDeps, type VideoLogoPick, centeredIn, groundRect, pickVideoLogo, readGrounds } from "../../_shared/video/logoGround.ts";
 import { headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "../../_shared/video/readable.ts";
+import { type Made, parseFrameLine, reviewVideo } from "../../_shared/video/review.ts";
 import { pngSize } from "../../_shared/picture/headers.ts";
 import type { Rgb } from "../../_shared/picture/contract.ts";
 
@@ -420,10 +421,13 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
           const rect = groundRect(s.hook_box, s.hook_box.height, F);
           const read = rect ? await readGrounds(groundDeps(admin, job, "title_ground"), s, "title_ground", rect, F, false) : { unread: "unread" as const, why: "the headline's place is off the frame" };
           if (!read) return "wait";
-          if (headlineNeedsBacking(read)) await set({ color: (await titleDeps(admin, job).faces()).panel });
+          s.title_needs_backing = headlineNeedsBacking(read);
+          if (s.title_needs_backing) await set({ color: (await titleDeps(admin, job).faces()).panel });
           s.title_backing_read = true;
         }
       }
+      // The logo's plate and the headline's backing are decided (the final check holds the video to them).
+      s.repairs = true;
       // A join is counted once it has started: a sandbox that could not start
       // one (busy or down, a wait) spends none (QA 22 Nov 2026, P54-02).
       if ((s.composes ?? 0) >= MAX_COMPOSE) throw new Error("FINAL: The video could not be put together.");
@@ -491,25 +495,22 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
           s.compose_errors = [...(Array.isArray(s.compose_errors) ? s.compose_errors : []), String(why ?? "").slice(0, 300)].slice(-3);
           job.step = "assemble"; return "next";
         }
-        s.composed = got;
+        s.composed = { ...got, ...(parseFrameLine(r.reply) ?? {}) };
         await saveJobProgress(admin, job);
         await endScript(jobCost(job, "assemble"), s.compose_session);
       }
-      const made = s.composed as { seconds: number; audio: number };
-      if (input.footage_upload) {
-        s.video_seconds = made.seconds;
-        s.final_path = s.video_path;
-        job.step = "finished"; return "done";
+      const made = s.composed as Made;
+      // The clip carries no writing of its own a viewer could make out: the only words are the headline's.
+      // A silent clip is never read for it (the final check ends it first), and a filmed clip is used as it is.
+      if (!input.footage_upload && made.audio >= 1 && !s.footage_writing) {
+        const seen = await footageWriting(admin, job, "assemble", s.still_paths ?? []);
+        s.footage_writing = seen;
+        if (seen.writing) console.warn(`[video-worker] job ${job.id}: the clip has writing (${seen.where}).`);
       }
-      // A video post is never silent, and its clip is ordered once: a silent clip ends the video.
-      if (made.audio < 1) throw new Error(`FINAL: ${REASONS.silent}`);
-      // The clip carries no writing of its own a viewer could make out: the only words are the title's.
-      const seen = await footageWriting(admin, job, "assemble", s.still_paths ?? []);
-      s.footage_writing = seen;
-      if (seen.writing) {
-        console.warn(`[video-worker] job ${job.id}: the clip has writing (${seen.where}).`);
-        throw new Error(`FINAL: ${REASONS.writing}`);
-      }
+      // The finished video checked before it reaches the post (review.ts); a failed check ends it.
+      const F = jobVideoFrame(input).size;
+      const review = reviewVideo(made, { width: F.width, height: F.height, seconds: input.footage_upload ? null : CLIP.seconds }, s, input);
+      if (!review.ok) throw new Error(`FINAL: ${review.reason}`);
       s.video_seconds = made.seconds;
       s.final_path = s.video_path;
       job.step = "finished"; return "done";
