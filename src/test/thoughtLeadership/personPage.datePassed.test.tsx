@@ -60,9 +60,10 @@ describe("TLS-02", () => {
     await screen.findByRole("region", { name: "Figures" });
     expect(figure("Planned")).toBe("1");
     const late = screen.getByRole("region", { name: "Date passed" });
-    expect(within(late).getByRole("button", { name: /Open Stale set-aside idea/ })).toBeTruthy();
+    // 16 Dec 2026: a piece the plan job set aside (a week after its date) is out of the plan (spec 8.5), not here.
+    expect(within(late).queryByRole("button", { name: /Open Stale set-aside idea/ })).toBeNull();
     expect(within(late).getByRole("button", { name: /Open Late article/ })).toBeTruthy();
-    expect(within(late).getAllByText("Date passed").length).toBe(3); // the heading and one status pill on each card
+    expect(within(late).getAllByText("Date passed").length).toBe(2); // the heading and the card's status pill
     // New date sits at the row's end beside its one pill, outside the open button (6 Dec 2026: rows, no cards).
     const card = within(late).getByRole("button", { name: /Open Late article/ }).closest("li")!;
     const newDate = within(card).getByRole("button", { name: /Give a new date to Late article/ });
@@ -71,6 +72,36 @@ describe("TLS-02", () => {
     expect(within(card).getAllByText("Date passed").length).toBe(1);
     expect(card.querySelector("button[aria-label^='Open'] button")).toBeNull();
     expect(within(screen.getByRole("region", { name: /^Week of/ })).queryByText(/Stale set-aside idea|Late article/)).toBeNull();
+  });
+
+  // 16 Dec 2026, owner: "stale dates remaining". Pieces set aside weeks ago led every person's plan.
+  it("moves pieces the plan job set aside out of the plan, into a closed Set aside list at the end", async () => {
+    seed({ ...base, user_id: "u-g" }, [old, lateDraft, live]);
+    page();
+    const aside = await screen.findByRole("region", { name: "Set aside" });
+    expect(aside.textContent).toMatch(/1 piece/);
+    expect(within(aside).queryByRole("button", { name: /Open Stale set-aside idea/ })).toBeNull();
+    fireEvent.click(within(aside).getByRole("button", { name: /Show the set-aside pieces/ }));
+    expect(within(aside).getByRole("button", { name: /Open Stale set-aside idea/ })).toBeTruthy();
+    expect(within(aside).getByRole("button", { name: /Give a new date to Stale set-aside idea/ })).toBeTruthy();
+    // It comes after every week of the plan.
+    const weeks = screen.getAllByRole("region", { name: /^Week of/ });
+    expect(weeks[weeks.length - 1].compareDocumentPosition(aside) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("leaves set-aside pieces out of the filter counts and the Drafts figure", async () => {
+    seed({ ...base, user_id: "u-g" }, [{ ...lateDraft, id: "d9", title: "Old draft", hook: "Old draft", planned_for: inDays(-20), date_passed: true }, live]);
+    page();
+    await screen.findByRole("region", { name: "Figures" });
+    expect(figure("Drafts")).toBe("0");
+    expect(screen.getByRole("button", { name: /^Drafts/ }).textContent).toMatch(/0$/);
+  });
+
+  it("shows no set-aside list when nothing was set aside", async () => {
+    seed({ ...base, user_id: "u-g" }, [lateDraft, live]);
+    page();
+    await screen.findByRole("region", { name: "Date passed" });
+    expect(screen.queryByRole("region", { name: "Set aside" })).toBeNull();
   });
 
   it("lets staff give a late piece a new date, after today", async () => {
@@ -94,6 +125,16 @@ describe("TLS-02", () => {
     who.auth = { ...staff, isMoburstStaff: false, isClient: true };
     page();
     await screen.findByRole("region", { name: "Date passed" });
+    expect(screen.queryByRole("button", { name: /Give a new date/ })).toBeNull();
+  });
+
+  it("shows a client user the Set aside list without New date", async () => {
+    seed({ ...base, user_id: "u-g" }, [old, live]);
+    who.auth = { ...staff, isMoburstStaff: false, isClient: true };
+    page();
+    const aside = await screen.findByRole("region", { name: "Set aside" });
+    fireEvent.click(within(aside).getByRole("button", { name: /Show the set-aside pieces/ }));
+    expect(within(aside).getByRole("button", { name: /Open Stale set-aside idea/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Give a new date/ })).toBeNull();
   });
 });
