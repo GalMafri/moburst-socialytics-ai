@@ -59,14 +59,15 @@ import { VIDEO_LIMITS } from "./advance.ts";
 import { type TitleDeps, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
 import { Faces, renderLayers } from "../../_shared/render/layers.ts";
 import { fontBytes } from "../../_shared/render/fonts.ts";
-import { fontFamily } from "../../_shared/satellite/cards/layout.ts";
+import { fontFamily, palette } from "../../_shared/satellite/cards/layout.ts";
 import { orientationOf, videoFormat } from "../../_shared/video/formats.ts";
 import { runFrame } from "./frame.ts";
 import { FRAME_JPEG_QUALITY, KIT_JPEG_QUALITY } from "../../_shared/picture/contract.ts";
 import { type ScriptState, checkScript, endScript, startScript } from "./sandbox.ts";
 import { isVertical, jobVideoFrame } from "../../_shared/video/videoSize.ts";
 import { pagePlacement } from "../../_shared/design/platformSize.ts";
-import { type GroundDeps, type VideoLogoPick, centeredIn, pickVideoLogo } from "../../_shared/video/logoGround.ts";
+import { type GroundDeps, type VideoLogoPick, centeredIn, groundRect, pickVideoLogo, readGrounds } from "../../_shared/video/logoGround.ts";
+import { headlineNeedsBacking, logoNeedsPlate, plateColor, plateSpec } from "../../_shared/video/readable.ts";
 import { pngSize } from "../../_shared/picture/headers.ts";
 import type { Rgb } from "../../_shared/picture/contract.ts";
 
@@ -398,10 +399,31 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
         s.logo_pick = picked;
       }
       const pick = s.logo_pick as VideoLogoPick | undefined;
-      const logoPath = pick?.path ?? input.logo_path;
-      const [lw, lh] = pick?.size ?? [sw, sh];
+      let logoPath = pick?.path ?? input.logo_path;
+      let [lw, lh] = pick?.size ?? [sw, sh];
       // A file of another shape keeps the slot's middle (logoGround.ts, centeredIn).
-      const box = centeredIn(placeLogo(lw, lh), [lw, lh], slot, [sw, sh]);
+      let box = centeredIn(placeLogo(lw, lh), [lw, lh], slot, [sw, sh]);
+      // A logo that does not show on the footage is carried on a plate (readable.ts), made once and kept.
+      if (input.show_logo !== false && pick && logoNeedsPlate(pick)) {
+        s.logo_plate ??= await makePlate(admin, job, logoPath, box.width, Math.round(box.width * lh / lw));
+        const p = s.logo_plate as { path: string; pad: number; size: [number, number] };
+        logoPath = p.path; [lw, lh] = p.size;
+        box = { ...box, x: Math.max(0, box.x - p.pad), y: Math.max(0, box.y - p.pad), width: box.width + 2 * p.pad };
+      }
+      // The headline set as type on this frame, clear of the logo (titleStep.ts setTitle), once; then the footage
+      // behind it is read, and it is set again on its backing when white type would not read there (readable.ts).
+      if (setAsType(s) && input.copy?.length) {
+        const logoBox = input.show_logo === false ? null : { x: box.x, y: box.y, width: box.width, height: Math.round(box.width * lh / lw) };
+        const set = (backing: { color: string } | null) => setTitle(titleDeps(admin, job), job, { frame: F, format: videoFormat({}, orientationOf(F)), logo: logoBox, backing });
+        if (!s.hook_path) await set(null);
+        if (s.title_backing_read !== true) {
+          const rect = groundRect(s.hook_box, s.hook_box.height, F);
+          const read = rect ? await readGrounds(groundDeps(admin, job, "title_ground"), s, "title_ground", rect, F, false) : { unread: "unread" as const, why: "the headline's place is off the frame" };
+          if (!read) return "wait";
+          if (headlineNeedsBacking(read)) await set({ color: (await titleDeps(admin, job).faces()).panel });
+          s.title_backing_read = true;
+        }
+      }
       // A join is counted once it has started: a sandbox that could not start
       // one (busy or down, a wait) spends none (QA 22 Nov 2026, P54-02).
       if ((s.composes ?? 0) >= MAX_COMPOSE) throw new Error("FINAL: The video could not be put together.");
@@ -410,11 +432,6 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       const { data: signed, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(out, { upsert: true });
       if (error || !signed?.signedUrl) throw new Error(`Could not prepare the video's upload: ${error?.message ?? "no URL"}`);
       const logoBottom = box.end || box.y > F.height / 2 ? 0 : box.y + Math.round(box.width * lh / lw);
-      // The headline set as type on this frame, clear of the logo (titleStep.ts setTitle); free, so set on every join.
-      if (setAsType(s) && input.copy?.length) {
-        const logoBox = input.show_logo === false ? null : { x: box.x, y: box.y, width: box.width, height: Math.round(box.width * lh / lw) };
-        await setTitle(titleDeps(admin, job), job, { frame: F, format: videoFormat({}, orientationOf(F)) /* the safe area and sizes follow the frame's shape alone */, logo: logoBox, backing: null });
-      }
       // A headline set as type is laid where it was set; one drawn before the change is placed as it always was.
       const at = !s.hook_box ? null : setAsType(s) ? { x: s.hook_box.x, y: s.hook_box.y, width: s.hook_box.width } : hookPlacement(s.hook_box, s.hook_layer ?? frame.card, input.text_style ?? "", logoBottom, F);
       const stills: string[] = [];
@@ -502,7 +519,7 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
 }
 
 /** The pick's services (logoGround.ts, pickVideoLogo): the settings row, storage, the sandbox and the clock. */
-function groundDeps(admin: any, job: VideoJob): GroundDeps {
+function groundDeps(admin: any, job: VideoJob, feature = "logo_ground"): GroundDeps {
   const input = job.input, s = job.state;
   return {
     liveRow: async () => {
@@ -511,19 +528,19 @@ function groundDeps(admin: any, job: VideoJob): GroundDeps {
       return data ?? null;
     },
     footageUrl: async () => input.footage_upload ? await signedUrl(admin, FOOTAGE_BUCKET, input.footage_upload) : publicUrl(admin, BUCKET, s.footage_path),
-    prepareUploads: async (count) => {
+    prepareUploads: async (count, name) => {
       const paths: string[] = [], uploads: string[] = [];
       for (let i = 0; i < count; i++) {
-        const path = `${job.client_id}/canva-finish/${job.id}/ground-${i}.png`;
+        const path = `${job.client_id}/canva-finish/${job.id}/${name === "logo_ground" ? "ground" : name}-${i}.png`;
         const { data: up, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path, { upsert: true });
         if (error || !up?.signedUrl) throw new Error(`Could not prepare a frame's upload: ${error?.message ?? "no URL"}`);
         paths.push(path); uploads.push(up.signedUrl);
       }
       return { paths, uploads };
     },
-    start: (script) => startScript(jobCost(job, "logo_ground"), script, `Socialytics video logo ground ${job.id}`),
-    check: (session) => checkScript(jobCost(job, "logo_ground"), session),
-    end: (session) => endScript(jobCost(job, "logo_ground"), session),
+    start: (script) => startScript(jobCost(job, feature), script, `Socialytics video ${feature.replace("_", " ")} ${job.id}`),
+    check: (session) => checkScript(jobCost(job, feature), session),
+    end: (session) => endScript(jobCost(job, feature), session),
     save: () => saveJobProgress(admin, job),
     readFrame: async (path) => {
       const { data, error } = await admin.storage.from(BUCKET).download(path);
@@ -545,7 +562,25 @@ function groundDeps(admin: any, job: VideoJob): GroundDeps {
   };
 }
 
-/** The title steps' services (titleStep.ts): the image model, storage, the picture service and the vision model. */
+/**
+ * The logo on a plate (readable.ts plateSpec), rendered at the size it is shown and stored: its path, how far
+ * the plate reaches past the logo on each side, and its size.
+ */
+async function makePlate(admin: any, job: VideoJob, logoPath: string, width: number, height: number): Promise<{ path: string; pad: number; size: [number, number] }> {
+  const { data, error } = await admin.storage.from(BUCKET).download(logoPath);
+  if (error || !data) throw new Error(`Could not read the logo file for its plate: ${error?.message ?? "missing"}`);
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  const { logoWhole } = await import("../../_shared/lifecycle/imaging.ts");
+  const inks = ((await logoWhole(bytes))?.inks ?? []) as Rgb[];
+  const { spec, pad } = plateSpec({ href: `data:image/png;base64,${base64Encode(bytes as unknown as ArrayBuffer)}`, width, height }, plateColor(inks));
+  const png = await renderLayers(admin, spec, new Faces("Inter", {}));
+  const path = `${job.client_id}/canva-finish/${job.id}/logo-plate.png`;
+  const { error: upError } = await admin.storage.from(BUCKET).upload(path, png, { contentType: "image/png", upsert: true });
+  if (upError) throw new Error(`Could not store the logo's plate: ${upError.message}`);
+  return { path, pad, size: [spec.width, spec.height] };
+}
+
+/** The headline's services (titleStep.ts): the client's font, the renderer and storage. */
 function titleDeps(admin: any, job: VideoJob): TitleDeps {
   return {
     // The client's font (brand_identity.font_family, its first family), at the weights the headline uses; Inter
@@ -553,12 +588,14 @@ function titleDeps(admin: any, job: VideoJob): TitleDeps {
     faces: async () => {
       const { data: client } = await admin.from("clients").select("brand_identity").eq("id", job.client_id).maybeSingle();
       const asked = fontFamily(client?.brand_identity);
+      // The headline's backing is the client's darkest brand color white reads on, as the Satellite cards' (layout.ts palette).
+      const panel = palette(client?.brand_identity ?? {}).background;
       const load = async (family: string) => new Faces(family, { [family]: { 400: await fontBytes(admin, family, 400), 700: await fontBytes(admin, family, 700) } });
       try {
-        return { faces: await load(asked), used: asked, asked };
+        return { faces: await load(asked), used: asked, asked, panel };
       } catch (e) {
         console.warn(`[video-worker] job ${job.id}: the font ${asked} could not be loaded (${e instanceof Error ? e.message : e}); setting the headline in Inter.`);
-        return { faces: await load("Inter"), used: "Inter", asked };
+        return { faces: await load("Inter"), used: "Inter", asked, panel };
       }
     },
     render: (spec, faces) => renderLayers(admin, spec, faces),

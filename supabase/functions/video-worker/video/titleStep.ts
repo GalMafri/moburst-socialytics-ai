@@ -15,7 +15,7 @@ import type { VideoJob, VideoStepResult } from "./steps.ts";
 
 export interface TitleDeps {
   /** The client's font, loaded; Inter when the client's family cannot be loaded (`used` says which). */
-  faces(): Promise<{ faces: Faces; used: string; asked: string }>;
+  faces(): Promise<{ faces: Faces; used: string; asked: string; panel: string }>;
   /** The layer rendered to a transparent PNG. */
   render(spec: Spec, faces: Faces): Promise<Uint8Array>;
   /** Stores the layer. */

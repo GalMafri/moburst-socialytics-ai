@@ -210,11 +210,13 @@ describe("pickVideoLogo", () => {
     expect(got.file).toBe("stored");
   });
 
-  it("a client with one file: no frame is cut and its file is carried, as before", async () => {
-    const f = fake();
-    const got = await pickVideoLogo(f.deps, {}, { logo_path: "c/logo.png", logo_size: [600, 200], stamp: [{ file: "stored", path: "c/logo.png" }] }, corner, LANDSCAPE);
-    expect(got).toEqual({ file: null, path: "c/logo.png", size: [600, 200], by: "one" });
-    expect(f.calls).toEqual([]);
+  // 16 Dec 2026: a one-file client's logo was never read, so a logo lost on its footage went out unseen.
+  it("a client with one file: its file is carried, and how it shows on the footage is read", async () => {
+    const f = fake({ ground: WHITE_DESK });
+    const { got } = await settle(f, {}, { logo_path: "c/logo.png", logo_size: [600, 200], stamp: [{ file: "stored", path: "c/logo.png" }] });
+    expect(got).toMatchObject({ file: null, path: "c/logo.png", size: [600, 200], by: "one", grounds: [WHITE_DESK] });
+    expect(got.shows!.stored).toBeLessThan(3);
+    expect(f.calls.filter((c) => c === "start")).toHaveLength(1);
   });
 
   it("a job in flight with no list reads the live set and still picks", async () => {
@@ -241,10 +243,11 @@ describe("pickVideoLogo", () => {
     });
   }
 
-  it("a settings row that cannot be read leaves the job's own file, with no frame cut", async () => {
-    const f = fake({ fail: "row" });
-    const got = await pickVideoLogo(f.deps, {}, jobInput, corner, LANDSCAPE);
-    expect(got).toMatchObject({ path: "c/logo.png", by: "one" });
+  it("a settings row that cannot be read leaves the job's own file, still read on the footage", async () => {
+    const f = fake({ fail: "row", ground: DARK_ROOM });
+    const { got } = await settle(f);
+    expect(got).toMatchObject({ path: "c/logo.png", by: "one", grounds: [DARK_ROOM] });
+    expect(got.shows!.stored).toBeGreaterThanOrEqual(3);
   });
 
   it("a second file whose pixels cannot be read is left out", async () => {
