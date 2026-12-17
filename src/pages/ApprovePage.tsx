@@ -10,7 +10,7 @@
 
 import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -72,7 +72,7 @@ export default function ApprovePage() {
     retry: (n, err) => n < 2 && !(err instanceof Refused && err.status !== null && err.status < 500),
     queryFn: async () => (await call({ action: "view", token })) as View,
   });
-  const [added, setAdded] = useState<PageEntry[]>([]);
+  const qc = useQueryClient();
   const [name, setName] = useState(() => storedName(token));
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ postKey: string; kind: FeedbackKind; comment: string | null; done: (line: string | null | undefined) => void } | null>(null);
@@ -81,7 +81,9 @@ export default function ApprovePage() {
     try {
       const out = await call({ action: "decide", token, post_key: postKey, kind, comment, author_name: author });
       const e = out?.entry as PageEntry | undefined;
-      setAdded((prev) => [...prev, e ?? { post_key: postKey, kind, comment, author_name: author, created_at: new Date().toISOString() }]);
+      const entry = e ?? { post_key: postKey, kind, comment, author_name: author, created_at: new Date().toISOString() };
+      // Into the page's own copy of the link, so the next read of it (focus, reconnect) replaces it rather than adding to it.
+      qc.setQueryData<View>(["approval-view", token], (v) => (v ? { ...v, entries: [...(v.entries ?? []), entry] } : v));
       return null;
     } catch (err) {
       console.warn("[approval] not saved", err);
@@ -115,7 +117,7 @@ export default function ApprovePage() {
   }
 
   const { client, link, snapshot } = view.data;
-  const entries = [...(view.data.entries ?? []), ...added];
+  const entries = view.data.entries ?? [];
   return (
     <main className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
       <header className="space-y-2">

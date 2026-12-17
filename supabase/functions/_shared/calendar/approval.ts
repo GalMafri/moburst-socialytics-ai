@@ -85,7 +85,8 @@ export interface EntryRecord {
   created_at: string;
 }
 
-export interface DesignInUse { id: string; media_urls: string[]; variant_group_id: string | null }
+/** A design of the post that is neither turned down nor archived, with media. */
+export interface LiveDesign { id: string; media_urls: string[]; variant_group_id: string | null; is_selected: boolean | null; variant_angle: string | null; created_at: string }
 export interface ApprovalPatch { is_approved: boolean; approved_at: string | null; approved_by: null }
 export interface ClientFace { name: string; logo_url: string | null; logo_background: string | null }
 
@@ -101,8 +102,8 @@ export interface ApprovalStore {
   entries(linkId: string): Promise<EntryRecord[]>;
   countEntries(linkId: string): Promise<number>;
   insertEntry(row: Omit<EntryRecord, "id">): Promise<EntryRecord>;
-  /** The post's selected designs with media, turned-down and archived ones left out. */
-  designsInUse(clientId: string, postKey: string): Promise<DesignInUse[]>;
+  /** The post's designs with media, turned-down and archived ones left out. */
+  liveDesigns(clientId: string, postKey: string): Promise<LiveDesign[]>;
   /** Writes the patch to these designs and every design of these variant groups, within the client. */
   setApproval(clientId: string, ids: string[], groups: string[], patch: ApprovalPatch): Promise<void>;
 }
@@ -122,6 +123,28 @@ export function snapshotPosts(s: ApprovalSnapshot): SnapshotPost[] {
   for (const d of s?.days ?? []) for (const p of d.posts ?? []) walk(p);
   return out;
 }
+
+const DESIGN_OPTION = /^Design option \d+$/;
+
+/**
+ * The designs a post goes out with, by the rule the link's snapshot used
+ * (src/lib/postMediaTiles.ts mediaInUse): every design in use, oldest first,
+ * else the post's newest design option.
+ */
+export function designsShown(rows: LiveDesign[]): LiveDesign[] {
+  const withMedia = rows.filter((r) => (r.media_urls ?? []).length > 0);
+  const byAge = (a: LiveDesign, b: LiveDesign) => (a.created_at || "").localeCompare(b.created_at || "");
+  const inUse = withMedia.filter((r) => r.is_selected).sort(byAge);
+  if (inUse.length) return inUse;
+  const newest = withMedia.filter((r) => DESIGN_OPTION.test(String(r.variant_angle ?? ""))).sort(byAge).at(-1);
+  return newest ? [newest] : [];
+}
+
+const sameSet = (a: string[], b: string[]) => {
+  const x = new Set(a);
+  const y = new Set(b);
+  return x.size === y.size && [...x].every((v) => y.has(v));
+};
 
 export function linkOpen(link: { closed_at: string | null; expires_at: string }, now: Date): boolean {
   return !link.closed_at && new Date(link.expires_at).getTime() > now.getTime();
@@ -215,11 +238,11 @@ export async function decide(
   });
   if (d.kind === "comment") return { entry, approval: "unchanged" };
 
-  const designs = await store.designsInUse(link.client_id, seen.key);
+  // The approval lands only on the very design the client saw: the same rule and the same media, no more, no less.
+  const designs = designsShown(await store.liveDesigns(link.client_id, seen.key));
   if (!designs.length) return { entry, approval: "no_design" };
-  const inUse = new Set(designs.flatMap((r) => r.media_urls));
   const sawUrls = (seen.media ?? []).map((m) => m.url);
-  if (!sawUrls.length || sawUrls.some((u) => !inUse.has(u))) return { entry, approval: "design_changed" };
+  if (!sawUrls.length || !sameSet(sawUrls, designs.flatMap((r) => r.media_urls))) return { entry, approval: "design_changed" };
 
   const approve = d.kind === "approve";
   const patch: ApprovalPatch = { is_approved: approve, approved_at: approve ? at : null, approved_by: null };
@@ -278,9 +301,9 @@ export function supabaseApprovalStore(db: Db, publicUrl: (path: string) => strin
     async insertEntry(row) {
       return must<EntryRecord>(await db.from("calendar_approval_feedback").insert(row).select(ENTRY_COLUMNS).single());
     },
-    async designsInUse(clientId, postKey) {
-      const rows = must<DesignInUse[] | null>(await db.from("post_iterations").select("id, media_urls, variant_group_id")
-        .eq("client_id", clientId).eq("calendar_post_key", postKey).eq("is_selected", true)
+    async liveDesigns(clientId, postKey) {
+      const rows = must<LiveDesign[] | null>(await db.from("post_iterations").select("id, media_urls, variant_group_id, is_selected, variant_angle, created_at")
+        .eq("client_id", clientId).eq("calendar_post_key", postKey)
         .is("rejected_at", null).is("archived_at", null));
       return (rows ?? []).filter((r) => Array.isArray(r.media_urls) && r.media_urls.length > 0);
     },
