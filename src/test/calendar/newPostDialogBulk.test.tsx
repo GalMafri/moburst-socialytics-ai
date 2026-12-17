@@ -153,7 +153,7 @@ describe('New post, several at once', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add 3 posts to calendar/ }));
     await waitFor(() => expect(f.inserts).toHaveLength(2));
     const status = await screen.findByRole('status');
-    expect(status).toHaveTextContent('2 posts added. 1 could not be written yet and is kept here.');
+    expect(status).toHaveTextContent('2 posts added. 1 not written yet, and is kept here.');
     expect(screen.getByLabelText('How many posts')).toHaveValue(1);
     expect(f.inserts.map((r) => r.post_date).sort()).toEqual(['2026-12-21', '2026-12-23']);
     expect(document.body.textContent).not.toMatch(/refused|400|undefined/);
