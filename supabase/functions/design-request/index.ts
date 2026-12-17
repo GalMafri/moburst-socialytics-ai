@@ -63,6 +63,7 @@ import { LONG_VIDEO_NOT_YET, isLongVideoFormat, videoFrameOf, type VideoUploadSi
 import { type WeekDeps, weekContinue, weekPreview, weekStart, weekStop } from "./week.ts";
 import { designStory } from "./story.ts";
 import { plannerLibrary } from "./library.ts";
+import { postReferenceNote, postReferencePaths } from "./postReferences.ts";
 import { postTimeOf } from "./postTime.ts";
 import { type CreateDeps, createDesign } from "./create.ts";
 import { cancelRequest } from "./cancel.ts";
@@ -316,10 +317,13 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   // The client's whole library, shown as numbered posts so each brief can
   // name the posts its layout builds on: the request platform's posts first,
   // each labeled with its platform and date (library.ts).
+  // References the team uploaded for this very post (New post, several at once) lead the library; a video planned from the client's own videos keeps their stills.
+  const teamRefs = videoStyle ? [] : await postReferencePaths(admin, request.client_id, request.calendar_post_key);
   const { library, content, otherPlatforms } = await plannerLibrary(admin, {
     paths: videoStyle ? videoStyle.frames as string[] : settings.reference_paths, harvested: client?.harvested_design_references, platform: request.platform ?? null,
-    max: videoStyle ? Infinity : MAX_LIBRARY, stills: !!videoStyle,
+    max: videoStyle ? Infinity : MAX_LIBRARY, stills: !!videoStyle, required: teamRefs,
   });
+  const suppliedCount = library.filter((p) => teamRefs.includes(p)).length;
   if (!library.length) {
     // QA 22 Nov 2026 (P56-09): settings with no reference posts at all can
     // never be planned, and were planned again and again until the 90-minute
@@ -346,7 +350,7 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   const cost = requestCost(request, "design.plan");
   const carousel = request.kind === "carousel";
   const video = request.kind === "video";
-  const common = { brand, platform: request.platform ?? "social", copy: request.post_copy, voice, visual: (request as any).visual_direction ?? null, count: BRIEFS_PLANNED, postCount: library.length, recent, guidance, guide, otherPlatforms, note: request.note ?? null };
+  const common = { brand, platform: request.platform ?? "social", copy: request.post_copy, voice, visual: (request as any).visual_direction ?? null, count: BRIEFS_PLANNED, postCount: library.length, recent, guidance, guide, otherPlatforms, note: postReferenceNote(suppliedCount, request.note) };
   const filmed = video && request.footage_path ? (request.on_camera || "the speaker") : null;
   // A still whose platform is uploaded in another shape than 4:5 is planned for that shape (the request's own size).
   const shape = video ? null : plannerShape(request.upload_size, isStoryPost(request));
