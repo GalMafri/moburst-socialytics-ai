@@ -30,7 +30,7 @@ describe(`${FILE}, as text`, () => {
     // The only write policies are the restrictive OAuth guards every table carries (schema-guards.test.ts): they grant nothing.
     const writes = [...sql.matchAll(/create policy "([^"]+)"[^;]*?for (insert|update|delete|all)\b[^;]*;/g)];
     expect(writes.length).toBe(6);
-    for (const w of writes) expect(w[0]).toMatch(/^create policy "OAuth sessions cannot (insert|update|delete)" on public\.calendar_approval_(links|feedback) as restrictive for /);
+    for (const w of writes) expect(w[0]).toMatch(/^create policy "oauth sessions cannot (insert|update|delete)" on public\.calendar_approval_(links|feedback) as restrictive for /);
     expect(sql).toContain("revoke all on public.calendar_approval_links from anon");
     expect(sql).toContain("revoke all on public.calendar_approval_feedback from anon");
   });

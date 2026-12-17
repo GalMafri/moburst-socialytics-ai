@@ -143,7 +143,8 @@ describe('the approval page', () => {
     fireEvent.change(within(second).getByLabelText('Comment'), { target: { value: 'Love it' } });
     fireEvent.click(within(second).getByRole('button', { name: 'Add comment' }));
     expect(await within(second).findByText('Love it')).toBeInTheDocument();
-    f.view.entries = [{ post_key: 'k2', kind: 'comment', comment: 'Love it', author_name: 'Dana', created_at: '2026-12-21T10:00:00Z' }];
+    // A new answer from the server, as a fresh read brings it (not the object the page already holds).
+    f.view = { ...f.view, entries: [{ post_key: 'k2', kind: 'comment', comment: 'Love it', author_name: 'Dana', created_at: '2026-12-21T10:00:00Z' }] };
     await act(() => qc.refetchQueries());
     await waitFor(() => expect(within(second).getAllByText('Love it')).toHaveLength(1));
   });
