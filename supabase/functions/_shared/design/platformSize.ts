@@ -34,8 +34,51 @@ export { sameShape, shapeLabel, shapeWord, type Size };
 export type UploadFormat = "image" | "carousel" | "story";
 export const UPLOAD_FORMATS: readonly UploadFormat[] = ["image", "carousel", "story"];
 
-/** A row of platform_sizes as a request keeps it (design_requests.upload_size). */
-export interface UploadSize extends Size { platform: string; format: UploadFormat }
+/** A row of platform_sizes as a request keeps it (design_requests.upload_size). A LinkedIn carousel whose shape a person chose also carries it (`orientation`). */
+export interface UploadSize extends Size { platform: string; format: UploadFormat; orientation?: Orientation }
+
+/** The shape a person chooses for a LinkedIn carousel or document. */
+export type Orientation = "vertical" | "horizontal";
+export const ORIENTATIONS: readonly Orientation[] = ["vertical", "horizontal"];
+
+/**
+ * The two sizes of a LinkedIn carousel or document (17 Dec 2026). The table
+ * holds no LinkedIn carousel row (its guide gives LinkedIn's still only), so
+ * these come from LinkedIn's own document sizes, both of which checkSize
+ * passes: 1080x1350 (vertical, the 4:5 page every Instagram carousel and
+ * every LinkedIn document was already drawn on, so it is the one shape the
+ * image model has drawn for this app) and 1920x1080 (horizontal, 16:9, drawn
+ * on a 1536x864 page like X's 1600x900).
+ */
+export const LINKEDIN_CAROUSEL_SIZES: Record<Orientation, Size> = {
+  vertical: { width: 1080, height: 1350 },
+  horizontal: { width: 1920, height: 1080 },
+};
+
+/** A choice as the app keeps it: one of the two words, or null. */
+export function cleanOrientation(v: unknown): Orientation | null {
+  return ORIENTATIONS.includes(v as Orientation) ? (v as Orientation) : null;
+}
+
+/** Whether the post's shape can be chosen: a LinkedIn carousel or document. */
+export function canChooseOrientation(post: { platform?: string | null; format?: string | null }): boolean {
+  if (networkKey(post.platform) !== "linkedin") return false;
+  const kind = formatKind(post.format, post.platform);
+  return kind === "carousel" || kind === "document";
+}
+
+/**
+ * The size a LinkedIn carousel is made in for a chosen shape: a carousel row
+ * carrying the choice. Null when the post cannot choose, nothing was chosen
+ * or the size fails a check (the post is then made as it was before).
+ */
+export function orientedUploadSize(post: { platform?: string | null; format?: string | null }, orientation: Orientation | null | undefined): UploadSize | null {
+  const chosen = cleanOrientation(orientation);
+  if (!chosen || !canChooseOrientation(post)) return null;
+  const size = LINKEDIN_CAROUSEL_SIZES[chosen];
+  if (!checkSize(size, "carousel").ok) return null;
+  return { platform: "linkedin", format: "carousel", orientation: chosen, width: size.width, height: size.height };
+}
 
 /** The shortest and longest edge an upload size may have. The same numbers are in the table's checks (the migration test compares them). */
 export const MIN_EDGE = 600;
@@ -159,7 +202,9 @@ export function jobShape(uploadSize: unknown, story: boolean): { page: Size; del
   const check = checkSize({ width: u.width, height: u.height }, u.format as UploadFormat);
   if (!check.ok) return null;
   // The row's key goes with the size, so what the image model does with it can be recorded against the row (sizeFallback.ts).
-  return { page: check.page, deliver: { width: u.width as number, height: u.height as number, ...(typeof u.platform === "string" ? { platform: u.platform } : {}), format: u.format as UploadFormat } };
+  // A chosen LinkedIn shape is not a row of the table, so it carries no platform and nothing is recorded against a row.
+  const row = typeof u.platform === "string" && !u.orientation;
+  return { page: check.page, deliver: { width: u.width as number, height: u.height as number, ...(row ? { platform: u.platform } : {}), format: u.format as UploadFormat } };
 }
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;

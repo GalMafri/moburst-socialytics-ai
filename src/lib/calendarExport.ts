@@ -22,6 +22,7 @@
 
 import { PopupBlockedError } from "./exportPdf";
 import { addDays, boardPost, mondayOf, shortDate, storiesAfterTheirPosts, weekLabel, type CalendarPostRow } from "./calendarPosts";
+import { canChooseOrientation, orientationOf, type Orientation } from "./carouselOrientation";
 import { applyCopyRevisions, iterationMatchesPost, type CopyRevision } from "./calendarRevision";
 import { mediaInUse, type Iteration } from "./postMediaTiles";
 import { byPostingTime, postingTimeText } from "./calendarDate";
@@ -51,6 +52,8 @@ export interface ExportPost {
   hashtags: string[];
   cta: string;
   media: ExportMedia[];
+  /** A LinkedIn carousel's chosen shape; null when none was chosen. */
+  orientation: Orientation | null;
   /** The Stories made from this post, in the export. */
   stories: ExportPost[];
 }
@@ -141,6 +144,7 @@ function exportPost(row: CalendarPostRow, iterations: ExportIteration[], timeZon
     hashtags: [...new Set(hashtags)],
     cta: String(post.CTA ?? post.cta ?? "").trim(),
     media: mediaInUse(designs).map((url) => ({ url, kind: VIDEO.test(url) ? "video" : "image" })),
+    orientation: canChooseOrientation(row) ? orientationOf(post) : null,
     stories: [],
   };
 }
@@ -215,7 +219,7 @@ function mediaHtml(p: ExportPost, story: boolean): string {
     ? `<div class="frame"><video src="${esc(first.url)}#t=0.5" muted playsinline preload="auto"></video><span class="tag">Video</span></div>`
     : `<div class="frame"><img src="${esc(first.url)}" alt="" /></div>`;
   const more = rest.length
-    ? `<div class="slides">${rest.map((m) => m.kind === "video"
+    ? `<div class="slides${p.orientation === "horizontal" ? " slides-wide" : p.orientation === "vertical" ? " slides-tall" : ""}">${rest.map((m) => m.kind === "video"
       ? `<a href="${esc(m.url)}" class="slide slide-video">Video</a>`
       : `<a href="${esc(m.url)}" class="slide"><img src="${esc(m.url)}" alt="" /></a>`).join("")}</div>`
     : "";
@@ -343,6 +347,9 @@ h2 span { color: #b1b7c1; font-size: 9pt; font-weight: 500; letter-spacing: 0; }
 .slides { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5mm; margin-top: 1.5mm; }
 .slide { display: block; aspect-ratio: 1; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); }
 .slide img { width: 100%; height: 100%; object-fit: cover; }
+.slides-wide { grid-template-columns: repeat(2, 1fr); }
+.slides-wide .slide { aspect-ratio: 16 / 9; }
+.slides-tall .slide { aspect-ratio: 4 / 5; }
 .slide-video { display: flex; align-items: center; justify-content: center; font-size: 7pt; color: #b1b7c1; }
 .links { display: flex; flex-wrap: wrap; gap: 1mm 3mm; margin-top: 2mm; font-size: 8.5pt; font-weight: 600; }
 .media-empty { display: flex; align-items: center; justify-content: center; height: 26mm; padding: 0 3mm; text-align: center; border-radius: 12px; border: 1px dashed rgba(255,255,255,0.14); color: #b1b7c1; font-size: 9pt; }
