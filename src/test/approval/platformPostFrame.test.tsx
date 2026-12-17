@@ -121,7 +121,7 @@ describe("the media", () => {
 
   // 17 Dec 2026, live: a LinkedIn video post with no design yet showed an empty grey box.
   it("says a tall post with no design yet has none, instead of an empty box", () => {
-    draw({ platform: "LinkedIn", platformKey: "linkedin", format: "Video", media: [] });
+    draw({ platform: "LinkedIn", platformKey: "linkedin", format: "Reel or short video", media: [] });
     expect(screen.getByTestId("frame-media")).toHaveTextContent("No design yet");
   });
 });
