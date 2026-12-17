@@ -351,7 +351,9 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   const cost = requestCost(request, "design.plan");
   const carousel = request.kind === "carousel";
   const video = request.kind === "video";
-  const common = { brand, platform: request.platform ?? "social", copy: request.post_copy, voice, visual: (request as any).visual_direction ?? null, count: BRIEFS_PLANNED, postCount: library.length, recent, guidance, guide, otherPlatforms, note: postReferenceNote(suppliedCount, request.note) };
+  const common = { brand, platform: request.platform ?? "social", copy: request.post_copy, voice, visual: (request as any).visual_direction ?? null, count: BRIEFS_PLANNED, postCount: library.length, recent, guidance, guide, otherPlatforms, note: request.note ?? null };
+  // The note every planner is handed, with a line about the references the team supplied for this post (none: the note as it was).
+  const planned = { ...common, note: postReferenceNote(suppliedCount, common.note) };
   const filmed = video && request.footage_path ? (request.on_camera || "the speaker") : null;
   // A still whose platform is uploaded in another shape than 4:5 is planned for that shape (the request's own size).
   const shape = video ? null : plannerShape(request.upload_size, isStoryPost(request));
@@ -359,7 +361,7 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   // A video made from the posts still sets its hook the way the brand's own videos set text (29 Nov 2026).
   const learned = client?.video_style?.profile;
   const videoText = video && !videoStyle && learned && learned.on_screen_text !== "none" ? String(learned.text_style || "").trim() || null : null;
-  const instruction = video ? videoPlannerPrompt({ ...common, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) : carousel ? carouselPlannerPrompt({ ...common, shape, slides: CAROUSEL_SLIDES, logoSpot: request.logo_spot ?? null }) : plannerPrompt({ ...common, shape, story: isStoryPost(request), logoSpot: request.logo_spot ?? null });
+  const instruction = video ? videoPlannerPrompt({ ...planned, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) : carousel ? carouselPlannerPrompt({ ...planned, shape, slides: CAROUSEL_SLIDES, logoSpot: request.logo_spot ?? null }) : plannerPrompt({ ...planned, shape, story: isStoryPost(request), logoSpot: request.logo_spot ?? null });
   let briefs = [] as ReturnType<typeof parseBriefs>;
   for (let attempt = 0; attempt < 2 && briefs.length < OPTIONS_WANTED; attempt++) {
     const result = await anthropicMessages({

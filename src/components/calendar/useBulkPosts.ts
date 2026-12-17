@@ -67,7 +67,7 @@ export function useBulkPosts(a: { clientId: string; platforms: string[]; default
       if (taken.has(id)) continue;
       if (room <= 0) { problems.push(`${file.name} was left out. A set takes up to ${MAX_REFERENCES} references.`); continue; }
       const picture = /^video\//i.test(file.type) ? await pictureFromVideo(file) : file;
-      if (!picture) { problems.push(`A picture could not be taken from ${file.name}. Use a still from it instead.`); continue; }
+      if (!picture) { problems.push(`No picture from ${file.name} yet. Use a still from it instead.`); continue; }
       taken.add(id);
       room--;
       added.push({ id, name: file.name, file: picture });
@@ -139,7 +139,7 @@ export function useBulkPosts(a: { clientId: string; platforms: string[]; default
       } else {
         setRows(failed);
         setMessage(good.length
-          ? `${good.length} ${plural(good.length, "post", "posts")} added. ${failed.length} could not be written yet and ${plural(failed.length, "is", "are")} kept here.`
+          ? `${good.length} ${plural(good.length, "post", "posts")} added. ${failed.length} not written yet, and ${plural(failed.length, "is", "are")} kept here.`
           : "Not on the calendar yet. The posts are kept here.");
         if (good.length) a.onCreated?.(first);
       }

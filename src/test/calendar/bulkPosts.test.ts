@@ -30,7 +30,7 @@ describe("the rows of a plan", () => {
   });
 
   it("keep what was typed when the count goes up or down, and continue the days after the last row", () => {
-    const three = bulkRows(3, ctx).map((r, i) => (i === 1 ? { ...r, copy: "Exact words", date: "2026-12-30" } : r));
+    const three = bulkRows(3, ctx).map((r, i) => (i === 1 ? { ...r, copy: "Exact words" } : i === 2 ? { ...r, date: "2026-12-30" } : r));
     const five = bulkRows(5, ctx, three);
     expect(five).toHaveLength(5);
     expect(five[1].copy).toBe("Exact words");
@@ -65,7 +65,7 @@ describe("times", () => {
   it("are the time each platform's posts use most, with the overall time for a platform with none", () => {
     const t = timesByPlatform([
       { platform: "Instagram", posting_time: "18:00" }, { platform: "instagram", posting_time: "6:00 PM" },
-      { platform: "LinkedIn", posting_time: "09:00" }, { platform: null, posting_time: "09:00" },
+      { platform: "LinkedIn", posting_time: "09:00" }, { platform: "LinkedIn", posting_time: "09:00" }, { platform: null, posting_time: "09:00" },
     ]);
     expect(t.byPlatform.instagram).toBe("18:00");
     expect(t.byPlatform.linkedin).toBe("09:00");
