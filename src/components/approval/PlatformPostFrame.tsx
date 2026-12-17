@@ -214,7 +214,7 @@ export function PlatformPostFrame({ post, account, className }: { post: FramePos
     return (
       <div data-frame={platform} data-layout="overlay" data-media-shape="tall" className={cn(root, "mx-auto w-full max-w-[320px]", className)}>
         <div className="relative">
-          {media.length ? <MediaBox media={media} shape="tall" /> : <div data-testid="frame-media" data-shape="tall" className={cn("w-full bg-muted", SHAPE_CLASS.tall)} />}
+          {media.length ? <MediaBox media={media} shape="tall" /> : <div data-testid="frame-media" data-shape="tall" className={cn("flex w-full items-start justify-center bg-muted pt-16", SHAPE_CLASS.tall)}><p className="t-secondary">No design yet</p></div>}
           <div className={cn("pointer-events-none absolute inset-x-0 top-0 p-3", story ? "bg-gradient-to-b from-black/70 to-transparent pb-8" : "hidden")}>
             {story && <Who account={account} round sub={post.time} light />}
           </div>
