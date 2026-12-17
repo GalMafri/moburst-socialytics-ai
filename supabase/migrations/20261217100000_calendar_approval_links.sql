@@ -63,3 +63,18 @@ create policy "Staff read approval links" on public.calendar_approval_links
 drop policy if exists "Staff and the client read approval answers" on public.calendar_approval_feedback;
 create policy "Staff and the client read approval answers" on public.calendar_approval_feedback
   for select to authenticated using (public.is_moburst_staff() or public.is_client_member(client_id));
+
+-- The three policies every table of ours carries (schema-guards.test.ts): they grant nothing, and stop a
+-- connector (OAuth) session writing even if a later grant would let it.
+drop policy if exists "OAuth sessions cannot insert" on public.calendar_approval_links;
+create policy "OAuth sessions cannot insert" on public.calendar_approval_links as restrictive for insert to authenticated with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot update" on public.calendar_approval_links;
+create policy "OAuth sessions cannot update" on public.calendar_approval_links as restrictive for update to authenticated using (not (select public.is_oauth_session())) with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot delete" on public.calendar_approval_links;
+create policy "OAuth sessions cannot delete" on public.calendar_approval_links as restrictive for delete to authenticated using (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot insert" on public.calendar_approval_feedback;
+create policy "OAuth sessions cannot insert" on public.calendar_approval_feedback as restrictive for insert to authenticated with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot update" on public.calendar_approval_feedback;
+create policy "OAuth sessions cannot update" on public.calendar_approval_feedback as restrictive for update to authenticated using (not (select public.is_oauth_session())) with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot delete" on public.calendar_approval_feedback;
+create policy "OAuth sessions cannot delete" on public.calendar_approval_feedback as restrictive for delete to authenticated using (not (select public.is_oauth_session()));

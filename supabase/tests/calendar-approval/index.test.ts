@@ -74,7 +74,7 @@ describe("calendar-approval", () => {
     st.staff = false;
     const r = await call({ action: "decide", token: "tok", post_key: "k1", kind: "approve", author_name: "Dana" });
     expect(r.status).toBe(200);
-    expect(st.calls[0]).toMatchObject({ fn: "decide", args: [{}, "tok", { postKey: "k1", kind: "approve", comment: null, authorName: "Dana" }] });
+    expect(st.calls[0]).toMatchObject({ fn: "decide", args: [{}, "tok", { postKey: "k1", kind: "approve", comment: null, authorName: "Dana" }, expect.any(Date)] });
   });
 
   it("makes a link only for staff who can write the client", async () => {
@@ -92,7 +92,7 @@ describe("calendar-approval", () => {
 
   it("closes a link only for staff who can write its client", async () => {
     expect((await call({ action: "close", link_id: "l1" })).status).toBe(200);
-    expect(st.calls[0]).toMatchObject({ fn: "closeLink", args: [{}, "l1", "u1"] });
+    expect(st.calls[0]).toMatchObject({ fn: "closeLink", args: [{}, "l1", "u1", expect.any(Date)] });
     st.calls = []; st.canWrite = false;
     expect((await call({ action: "close", link_id: "l1" })).status).toBe(403);
     st.staff = false;

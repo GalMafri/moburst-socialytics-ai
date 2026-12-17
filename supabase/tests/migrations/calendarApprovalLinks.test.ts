@@ -27,7 +27,10 @@ describe(`${FILE}, as text`, () => {
   it("lets staff read the links, and staff or the client's users read the answers, and nothing else", () => {
     expect(sql).toMatch(/create policy "[^"]+" on public\.calendar_approval_links for select to authenticated using \(public\.is_moburst_staff\(\)\)/);
     expect(sql).toMatch(/create policy "[^"]+" on public\.calendar_approval_feedback for select to authenticated using \(public\.is_moburst_staff\(\) or public\.is_client_member\(client_id\)\)/);
-    expect(sql).not.toMatch(/for (insert|update|delete|all)\b/);
+    // The only write policies are the restrictive OAuth guards every table carries (schema-guards.test.ts): they grant nothing.
+    const writes = [...sql.matchAll(/create policy "([^"]+)"[^;]*?for (insert|update|delete|all)\b[^;]*;/g)];
+    expect(writes.length).toBe(6);
+    for (const w of writes) expect(w[0]).toMatch(/^create policy "OAuth sessions cannot (insert|update|delete)" on public\.calendar_approval_(links|feedback) as restrictive for /);
     expect(sql).toContain("revoke all on public.calendar_approval_links from anon");
     expect(sql).toContain("revoke all on public.calendar_approval_feedback from anon");
   });
@@ -53,6 +56,7 @@ create table public.who (id uuid, staff boolean, client uuid);
 create function auth.uid() returns uuid language sql stable as $$ select id from public.who limit 1 $$;
 create table public.clients (id uuid primary key, name text);
 create table auth.users (id uuid primary key);
+create function public.is_oauth_session() returns boolean language sql stable as $$ select false $$;
 create function public.is_moburst_staff() returns boolean language sql stable as $$ select coalesce((select staff from public.who limit 1), false) $$;
 create function public.is_client_member(_client_id uuid) returns boolean language sql stable as $$ select coalesce((select client = _client_id from public.who limit 1), false) $$;
 grant usage on schema public to anon, authenticated;

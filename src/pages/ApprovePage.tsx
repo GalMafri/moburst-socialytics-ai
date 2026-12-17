@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NOT_YET } from "@/components/ui/not-yet";
+import { ClientLogo } from "@/components/clients/ClientLogo";
 import { ApprovalPostCard, type PageEntry } from "@/components/approval/ApprovalPostCard";
 import { exportCountLabel, rangeLabel } from "@/lib/calendarExport";
 import type { ApprovalSnapshot, FeedbackKind } from "@/lib/calendarApproval";
@@ -30,7 +31,7 @@ interface View {
 
 /** Statuses whose answer carries a line written for the person reading. */
 const SAYS = new Set([400, 404, 429]);
-const NOT_LOADED = "This page did not load. Try again in a minute.";
+const NOT_LOADED = "This page is not open yet. Open the link again in a minute.";
 
 class Refused extends Error {
   status: number | null;
@@ -119,11 +120,7 @@ export default function ApprovePage() {
     <main className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
       <header className="space-y-2">
         <div className="flex items-center gap-3">
-          {client.logo_url && (
-            <span className="inline-flex h-12 w-12 items-center justify-center overflow-hidden rounded-[8px] border" style={{ background: client.logo_background ?? undefined }}>
-              <img src={client.logo_url} alt="" className="max-h-10 max-w-10 object-contain" />
-            </span>
-          )}
+          <ClientLogo client={{ name: client.name, logo_url: client.logo_url, design_brand_settings: { background: client.logo_background } }} />
           <h1 className="t-h2">{client.name}</h1>
         </div>
         <p className="t-subhead">{rangeLabel(link.date_from, link.date_to)}</p>

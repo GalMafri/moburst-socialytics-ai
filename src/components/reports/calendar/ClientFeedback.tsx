@@ -23,7 +23,7 @@ export function ClientFeedbackLine({ postKey, copy, media }: { postKey: string |
   const line = clientLine(ctx.feedback, postKey);
   if (!line) return null;
   return (
-    <p className={`t-label ${line.kind === "approve" ? "text-[#b9e045]" : "text-[#f5b14c]"}`}>
+    <p className={`t-label ${line.kind === "approve" ? "text-[#b9e045]" : "text-warning"}`}>
       {line.text}
       {changed && <span className="text-muted-foreground">{` · ${CHANGED}`}</span>}
     </p>
