@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The headline set as real type (16 Dec 2026): size, rows, safe area, logo, backing and the words exactly.
 import { describe, expect, it } from "vitest";
-import { layTitle, titleStyleOf } from "../../../functions/video-worker/video/titleLayer";
+import { PARAGRAPH_GAP, TITLE_LINE_HEIGHT, layTitle, titleStyleOf } from "../../../functions/video-worker/video/titleLayer";
 import { videoFormat } from "../../../functions/_shared/video/formats";
 import type { Measure } from "../../../functions/_shared/satellite/cards/layout";
 
@@ -15,8 +15,11 @@ const vertical = videoFormat({ platform: "Instagram", format: "Reel" }, "vertica
 const lower = titleStyleOf("bold white sans-serif with a soft shadow, centered in the lower third");
 const lay = (copy: string[], over: Partial<Parameters<typeof layTitle>[0]> = {}) =>
   layTitle({ copy, frame: V, spec: vertical, style: lower, measure, family: "Inter", logo: null, backing: null, ...over });
-const textLayer = (r: ReturnType<typeof layTitle>) => r.spec.layers.find((l) => l.type === "text") as Extract<ReturnType<typeof layTitle>["spec"]["layers"][number], { type: "text" }>;
-const words = (r: ReturnType<typeof layTitle>) => textLayer(r).lines.map((l) => l.map((s, j) => (j && s.gap ? " " : "") + s.text).join("")).join(" ");
+type TextLayer = Extract<ReturnType<typeof layTitle>["spec"]["layers"][number], { type: "text" }>;
+const textLayers = (r: ReturnType<typeof layTitle>) => r.spec.layers.filter((l): l is TextLayer => l.type === "text");
+const textLayer = (r: ReturnType<typeof layTitle>) => textLayers(r)[0];
+const rowsOf = (r: ReturnType<typeof layTitle>) => textLayers(r).flatMap((t) => t.lines);
+const words = (r: ReturnType<typeof layTitle>) => rowsOf(r).map((l) => l.map((s, j) => (j && s.gap ? " " : "") + s.text).join("")).join(" ");
 
 describe("the headline set as type", () => {
   it("a 38-character line on a vertical frame wraps rather than shrinks below the floor", () => {
@@ -34,6 +37,27 @@ describe("the headline set as type", () => {
       expect(box.y).toBeGreaterThanOrEqual(Math.round(1920 * 0.12));
       expect(box.y + box.height).toBeLessThanOrEqual(Math.round(1920 * (1 - 0.22)));
     }
+  });
+  // 17 Dec 2026, live video fd61e85b: "Mobile first, not mobile last" ran straight into "Map the path, then build around
+  // it." because the rows of one line and the break between two lines were spaced the same.
+  it("each copy line starts its own rows, set apart from the next by a paragraph gap", () => {
+    const r = lay(["Mobile first, not mobile last", "Map the path, then build around it."]);
+    const [first, second] = textLayers(r);
+    expect(textLayers(r)).toHaveLength(2);
+    expect(words({ ...r, spec: { ...r.spec, layers: [first] } })).toBe("Mobile first, not mobile last");
+    expect(words({ ...r, spec: { ...r.spec, layers: [second] } })).toBe("Map the path, then build around it.");
+    const gap = Math.round(r.size * PARAGRAPH_GAP);
+    expect(gap).toBeGreaterThan(0);
+    expect(second.y).toBe(first.y + Math.round(first.lines.length * r.size * TITLE_LINE_HEIGHT) + gap);
+    // The box (and its backing) covers both blocks and the gap between them.
+    const rows = first.lines.length + second.lines.length;
+    expect(r.rows).toBe(rows);
+    expect(r.box.height).toBe(Math.round(r.size * (1 + (rows - 1) * TITLE_LINE_HEIGHT)) + gap + 2 * Math.ceil(r.size * 0.06));
+  });
+  it("a single copy line has no paragraph gap", () => {
+    const r = lay(["Fresh every morning"]);
+    expect(textLayers(r)).toHaveLength(1);
+    expect(r.box.height).toBe(Math.round(r.size * (1 + (r.rows - 1) * TITLE_LINE_HEIGHT)) + 2 * Math.ceil(r.size * 0.06));
   });
   it("a top headline sits below the logo with a 3% gap", () => {
     const logo = { x: 440, y: 240, width: 200, height: 120 };
@@ -73,7 +97,7 @@ describe("the headline set as type", () => {
     expect(r.size).toBe(Math.round(0.042 * 1920));
     expect(r.box.x).toBeGreaterThanOrEqual(0);
     expect(r.box.x + r.box.width).toBeLessThanOrEqual(1080);
-    for (const line of textLayer(r).lines) expect(measure.advance(line.map((s) => s.text).join(""), r.size, 700)).toBeLessThanOrEqual(1080 * 0.8 + 0.5);
+    for (const line of rowsOf(r)) expect(measure.advance(line.map((s) => s.text).join(""), r.size, 700)).toBeLessThanOrEqual(1080 * 0.8 + 0.5);
   });
   it("a Hebrew headline is set and kept whole", () => {
     expect(words(lay(["פגיעה בעבודה? דווחו בכתב"]))).toBe("פגיעה בעבודה? דווחו בכתב");
