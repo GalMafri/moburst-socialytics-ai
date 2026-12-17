@@ -13,7 +13,7 @@ import { VERTICAL, checkVideoSize, isVertical, jobVideoFrame, videoFrameOf, vide
 import { readVideoSize } from "../../../functions/design-request/video/videoSizeDb";
 import { CARD_SIZE, VIDEO_SIZE, captionsAss, composeScript, hookPlacement, videoLogoBox } from "../../../functions/_shared/video/compose";
 import { CLIP, QUOTE_PROMPT, clipRequest, footageRules, framePrompt, quoteClip } from "../../../functions/_shared/video/clip";
-import { NO_SIGNAGE_SCENES, shotBriefPrompt, videoPlannerPrompt } from "../../../functions/_shared/canva/options";
+import { NO_EMPTY_FOOTAGE, NO_SIGNAGE_SCENES, shotBriefPrompt, videoPlannerPrompt } from "../../../functions/_shared/canva/options";
 
 // Heavy files: give the event loop a turn between tests.
 afterEach(() => new Promise<void>((r) => setImmediate(r)));
@@ -35,6 +35,8 @@ const before = {
   plannerPosts: saved.plannerPosts.replace("all of it in sharp focus. It holds no lettering, numbers, signs", `all of it in sharp focus. ${NO_SIGNAGE_SCENES} It holds no lettering, numbers, signs`),
   plannerStyle: saved.plannerStyle.replace("It holds no lettering, numbers, logos or brand marks, and names no brand.", `${NO_SIGNAGE_SCENES} It holds no lettering, numbers, logos or brand marks, and names no brand.`),
 };
+// Footage holds no empty surface (17 Dec 2026): the footage rule ends with NO_EMPTY_FOOTAGE.
+for (const key of ["plannerPosts", "plannerStyle"]) before[key] = before[key].replace("no numbers, names or crests.", `no numbers, names or crests. ${NO_EMPTY_FOOTAGE}`);
 const LANDSCAPE = checkVideoSize({ width: 1920, height: 1080 });
 const wide = LANDSCAPE.ok ? LANDSCAPE.frame : VERTICAL;
 

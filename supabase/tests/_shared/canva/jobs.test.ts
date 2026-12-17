@@ -91,6 +91,14 @@ const pageOf = (job: any): [number, number] => { const p = job.input.generate.si
 const delivered = (job: any): [number, number] => deliveredSize(pageOf(job), job.input.generate.deliver);
 
 describe("startOption", () => {
+  it("carries the text a design's cards hold to the drawing and the read-back (17 Dec 2026)", async () => {
+    const job = await started(request({ briefs: [{ headline: ["Captains pay last"], words: ["Skates sharpened", "Ice booked"], picture: "a hockey bench at dawn", refs: ["c1/b.jpg"] }] }));
+    expect(job.input.words).toEqual(["Skates sharpened", "Ice booked"]);
+    expect(designPrompt(job.input.generate as GenerateInput, job.input.copy, 1, undefined, job.input.words)).toContain('"Ice booked"');
+    const plain = await started(request());
+    expect(plain.input.words).toBeUndefined();
+  });
+
   it("draws a feed still on the default 4:5 page at the client's own logo spot", async () => {
     const job = await started(request());
     expect(job.input.placement).toEqual(settings.placement);

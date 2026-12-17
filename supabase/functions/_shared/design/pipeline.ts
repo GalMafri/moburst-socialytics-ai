@@ -122,10 +122,35 @@ export function parseRead(text: string): string[] | null {
  * spelled right. "words" is the headline failing, "scene" the lettering;
  * null passes.
  */
-export function readingFails(reading: Reading, headline: string[]): "words" | "scene" | null {
-  if (!copyMatches(reading.lines, headline)) return "words";
-  if (reading.scene.some((item) => repeatsHeadline(item, headline))) return "words";
+export function readingFails(reading: Reading, headline: string[], words: string[] = []): "words" | "scene" | null {
+  if (!words.length) {
+    if (!copyMatches(reading.lines, headline)) return "words";
+    if (reading.scene.some((item) => repeatsHeadline(item, headline))) return "words";
+    return reading.sceneSpelled ? null : "scene";
+  }
+  // A design that carries text beyond its headline (17 Dec 2026, Slide.words): a planned piece may be read as
+  // lettering on a drawn screen or card, so it counts wherever it is read; the rest of the scene is judged as always.
+  const planned = new Set(words.map(readable));
+  const placed = reading.scene.filter((item) => planned.has(readable(item)));
+  const scene = reading.scene.filter((item) => !planned.has(readable(item)));
+  if (!plannedWordsMatch([...reading.lines, ...placed], headline, words)) return "words";
+  if (!hasRun(wordsOf(reading.lines.join(" ")), wordsOf(headline.join(" ")))) return "words";
+  if (scene.some((item) => repeatsHeadline(item, headline))) return "words";
   return reading.sceneSpelled ? null : "scene";
+}
+
+/** Whether the words read are the headline's and the planned pieces', each exactly once, in any order, with nothing added or missing. */
+export function plannedWordsMatch(read: string[], headline: string[], words: string[]): boolean {
+  const count = (list: string[]) => {
+    const m = new Map<string, number>();
+    for (const w of list) m.set(w, (m.get(w) ?? 0) + 1);
+    return m;
+  };
+  const got = count(wordsOf(read.join(" ")));
+  const want = count(wordsOf([...headline, ...words].join(" ")));
+  if (got.size !== want.size) return false;
+  for (const [w, n] of want) if (got.get(w) !== n) return false;
+  return true;
 }
 
 /** A text's words as a reader compares them (readable), with the punctuation around each word left off. */

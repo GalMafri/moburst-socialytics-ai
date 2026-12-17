@@ -58,10 +58,12 @@ export interface SlideContext {
   withCover: boolean;
 }
 
-export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | "concept" | "video_card" | "surface" | "note" | "size" | "logo_spot">, copy: string[], refCount: number, slide?: SlideContext): string {
+export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | "concept" | "video_card" | "surface" | "note" | "size" | "logo_spot">, copy: string[], refCount: number, slide?: SlideContext, words: string[] = []): string {
   // The shape of the page a post or a carousel slide is drawn on: 4:5 unless the job carries another. A Story and a video card name their own.
   const shape = g.size ? shapeLabel(g.size) : "4:5";
-  const lines = [`Headline, spelled exactly: "${copy[0]}"`, ...copy.slice(1).map((t) => `Second line, spelled exactly: "${t}"`)].join(" ");
+  // The text the design's cards carry beyond the headline (17 Dec 2026, Slide.words); a design without any reads as it always did.
+  const pieces = words.length ? ` The cards, panels, screens or list in the design carry this text, each piece once and spelled exactly: ${words.map((w) => `"${w}"`).join(", ")}.` : "";
+  const lines = [`Headline, spelled exactly: "${copy[0]}"`, ...copy.slice(1).map((t) => `Second line, spelled exactly: "${t}"`)].join(" ") + pieces;
   // The person's note, after the picture; the logo stays the brand's own file in its spot. When a spot was chosen
   // for this design the canvas already carries the logo there (team sync, 2 Dec 2026): the note may ask for the
   // move, so it is no longer read against the logo, and the picture leaves room for the logo at its new spot.

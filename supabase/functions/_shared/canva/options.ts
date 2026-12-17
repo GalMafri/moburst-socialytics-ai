@@ -31,6 +31,12 @@ export const BRIEFS_PLANNED = 3;
 export interface Slide {
   /** The words set on the slide: one line, optionally a shorter second line. */
   headline: string[];
+  /**
+   * The text a design carries beyond its headline (17 Dec 2026): each piece is one card's, list item's, figure's or
+   * quote's words, written from the post's copy, as the client's posts carry such text. Absent for a design that
+   * carries its headline only, and on every brief from before.
+   */
+  words?: string[];
   /** The picture, described positively in the client's own visual vocabulary. */
   picture: string;
 }
@@ -109,6 +115,31 @@ function withChoice(brief: Brief, o: unknown, library: string[]): Brief {
 export const CAROUSEL_SLIDES = 5;
 
 const MAX_HEADLINE_WORDS = 12;
+/** Most pieces of text a design carries beyond its headline (limits of 17 Nov 2026, 49faf3bc). */
+export const MAX_WORD_PIECES = 6;
+/** Most words in one piece. */
+export const MAX_PIECE_WORDS = 8;
+/** Most words on one design in all: its headline and its pieces. */
+export const MAX_DESIGN_WORDS = 45;
+
+const wordCount = (s: string) => s.split(" ").filter(Boolean).length;
+
+/**
+ * A slide's pieces of text as the planner wrote them, [] when it gave none or any is over a limit: a design over a
+ * limit keeps its headline only, never fails for it.
+ */
+function cleanWords(raw: unknown, headlineWords: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  const pieces = raw.map((w) => wordsOnly(String(w ?? "")).replace(/\s+/g, " ").trim()).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  if (pieces.length > MAX_WORD_PIECES || pieces.some((w) => wordCount(w) > MAX_PIECE_WORDS)) return [];
+  return headlineWords + pieces.reduce((n, w) => n + wordCount(w), 0) > MAX_DESIGN_WORDS ? [] : pieces;
+}
+
+/**
+ * What a design's cards carry (17 Dec 2026). Until then a design held its headline and no other lettering, so the
+ * cards, screens and lists the client's posts are built from came out empty.
+ */
+export const DESIGN_WORDS_RULE = "Where the posts you chose hold cards, panels, screens, lists, figures or quotes, this design holds them too, and each one carries real words: give them as the option's words. The words come only from the copy or the planned visual, never invented facts, figures, names or quotes. A design that needs none gives an empty list.";
 
 /**
  * The picture rule's line against empty surfaces kept for words (Moburst
@@ -155,7 +186,8 @@ function cleanSlide(o: unknown, guard = true): Slide | null {
   const picture = String((o as Slide)?.picture ?? "").replace(/\s+/g, " ").trim();
   const words = headline.join(" ").split(" ").filter(Boolean).length;
   if (!headline.length || !picture || words > MAX_HEADLINE_WORDS || (guard && asksForBlankSurface(picture))) return null;
-  return { headline, picture };
+  const pieces = guard ? cleanWords((o as Slide)?.words, words) : [];
+  return pieces.length ? { headline, words: pieces, picture } : { headline, picture };
 }
 
 /**
@@ -208,6 +240,7 @@ export function parseVideoBriefs(text: string, library: string[] = [], opts: { f
     const textStyle = String(o?.text ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     // A filmed clip is the footage, so a filmed plan has no footage of its own.
     if (!hook || (!opts.filmed && footage.length < 20) || textStyle.length < 10) continue;
+    if (!opts.filmed && asksForBlankSurface(footage)) continue;
     // A generated clip set somewhere full of signs comes back lettered (16 Dec 2026); a filmed clip is what was filmed.
     if (!opts.filmed && asksForSignageScene(footage)) continue;
     out.push(withChoice({ ...hook, footage, text_style: textStyle }, o, library));
@@ -230,7 +263,8 @@ export function parseBriefs(text: string, library: string[] = []): Brief[] {
     const picture = String((o as Brief)?.picture ?? "").replace(/\s+/g, " ").trim();
     const words = headline.join(" ").split(" ").filter(Boolean).length;
     if (!headline.length || !picture || words > MAX_HEADLINE_WORDS || asksForBlankSurface(picture)) continue;
-    out.push(withChoice({ headline, picture }, o, library));
+    const pieces = cleanWords((o as Brief)?.words, words);
+    out.push(withChoice(pieces.length ? { headline, words: pieces, picture } : { headline, picture }, o, library));
   }
   return out;
 }
@@ -383,9 +417,10 @@ export function carouselPlannerPrompt(args: { brand: string; platform: string; c
     CHOOSE_POSTS(args.brand),
     "- slides, and for each slide:",
     `  - headline: the words set on that slide, written in ${args.brand}'s voice from the copy, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,
-    "  - picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no lettering, numbers, signs, screens with writing, logos or brand marks, and names no brand. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. " + NO_BLANK_SURFACES + " The slides of one option share one setting and look, so they read as a series, and each slide shows a different subject or moment, so no two slides repeat a picture.",
+    "  - picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no logos or brand marks and names no brand; any card, panel, screen or list in it carries the option's words, and nothing else in it carries lettering. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. " + NO_BLANK_SURFACES + " The slides of one option share one setting and look, so they read as a series, and each slide shows a different subject or moment, so no two slides repeat a picture.",
+    `  - words: ${DESIGN_WORDS_RULE} At most ${MAX_WORD_PIECES} pieces of at most ${MAX_PIECE_WORDS} words each.`,
     "The options differ from each other in layout or setting, and in wording. Put the strongest first: it is the one that will be made, so it should be the one you would publish.",
-    `Reply with JSON only: {"options":[{"posts":[2],"layout":"...","slides":[{"headline":["line one","optional line two"],"picture":"..."}]}]}`,
+    `Reply with JSON only: {"options":[{"posts":[2],"layout":"...","slides":[{"headline":["line one","optional line two"],"words":["..."],"picture":"..."}]}]}`,
   ].filter(Boolean).join("\n");
 }
 
@@ -603,8 +638,11 @@ export function asksForSignageScene(footage: string): boolean {
 }
 
 export function sceneLettering(): string {
-  return NO_SIGNAGE_SCENES + " It holds no lettering, numbers, logos or brand marks, and names no brand. Nothing in it carries writing: no signs, labels, scoreboards, banners, packaging text, pills or buttons, however small or far in the background; shirts, jerseys and kits are plain, with no numbers, names or crests.";
+  return NO_SIGNAGE_SCENES + " It holds no lettering, numbers, logos or brand marks, and names no brand. Nothing in it carries writing: no signs, labels, scoreboards, banners, packaging text, pills or buttons, however small or far in the background; shirts, jerseys and kits are plain, with no numbers, names or crests. " + NO_EMPTY_FOOTAGE;
 }
+
+/** Footage holds no empty surface (17 Dec 2026): a wall of empty glowing tiles read as unfinished on the 25 Dec Moburst video. */
+export const NO_EMPTY_FOOTAGE = "No empty tile, panel, card, frame or screen stands in for words: every surface in it is a whole object or a whole scene.";
 
 /** The style in a few lines, for the planner. */
 export function styleLines(brand: string, s: VideoStyle): string {
@@ -734,8 +772,9 @@ export function plannerPrompt(args: { brand: string; platform: string; copy: str
     "For each option give:",
     CHOOSE_POSTS(args.brand),
     `- headline: the words that will be set on the design, written in ${args.brand}'s voice from the post's message, in the copy's language. One line of at most 8 words, optionally a second, shorter line.`,
-    "- picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no lettering, numbers, signs, screens with writing, logos or brand marks, and names no brand. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. " + NO_BLANK_SURFACES,
+    "- picture: one sentence describing the picture behind the words, using the kinds of subjects, materials, light and composition of the posts you chose, with a subject the recent designs did not show. Describe what is in the picture, all of it in sharp focus. It holds no logos or brand marks and names no brand; any card, panel, screen or list in it carries the option's words, and nothing else in it carries lettering. It shows no real or identifiable person and no portrait standing in for one: where a chosen post has a person, use an object, a scene or hands instead. " + NO_BLANK_SURFACES,
+    `- words: ${DESIGN_WORDS_RULE} At most ${MAX_WORD_PIECES} pieces of at most ${MAX_PIECE_WORDS} words each.`,
     "The options differ from each other in layout or picture, and in headline. Put the strongest first: it is the one that will be made, so it should be the one you would publish.",
-    'Reply with JSON only: {"options":[{"posts":[2],"layout":"...","headline":["line one","optional line two"],"picture":"..."}]}',
+    'Reply with JSON only: {"options":[{"posts":[2],"layout":"...","headline":["line one","optional line two"],"words":["..."],"picture":"..."}]}',
   ].filter(Boolean).join("\n");
 }

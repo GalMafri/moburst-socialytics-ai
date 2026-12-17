@@ -234,6 +234,8 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
       // The files finish may stamp, in order: the ground under the slot chooses among them (17 Nov 2026).
       ...(start.logos && start.stamp ? { stamp: start.stamp } : {}),
       copy: slide.headline,
+      // The text the design's cards carry beyond the headline (17 Dec 2026): drawn and read back with it.
+      ...(slide.words?.length ? { words: slide.words } : {}),
       placement: story ? storyLogoPlacement(placement, lw, lh) : shape ? pagePlacement(placement, lw, lh, shape.page) : placement,
       ...(asBefore ? { as_before: asBefore } : {}),
       title: `${brandName} ${req.platform ?? ""} option ${optionIndex + 1}${carousel ? ` slide ${i + 1}` : ""}`.replace(/\s+/g, " "),

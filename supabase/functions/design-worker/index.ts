@@ -503,7 +503,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       const lines = reading.lines;
       s.read = lines;
       s.read_scene = reading.scene;
-      const wrong = readingFails(reading, job.input.copy);
+      const wrong = readingFails(reading, job.input.copy, job.input.words ?? []);
       if (wrong) {
         // Wrong words are never fixed by hand: the design is made again.
         console.warn(`[design-worker] job ${job.id}: read ${JSON.stringify(lines)} and on objects ${JSON.stringify(reading.scene)}, wanted ${JSON.stringify(job.input.copy)}`);
@@ -515,7 +515,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
         const crop = base64Encode((await download(admin, `${stem}-band.jpg`)) as unknown as ArrayBuffer);
         const inBand = await readCheck((wait) => askAbout(job, "image/jpeg", crop, postReadPrompt(g.brand_name), wait), parseReading, "The words in the Story's band");
         s.band_read = inBand.lines;
-        const bandWrong = readingFails(inBand, job.input.copy);
+        const bandWrong = readingFails(inBand, job.input.copy, job.input.words ?? []);
         if (bandWrong) {
           console.warn(`[design-worker] job ${job.id}: the Story's band read ${JSON.stringify(s.band_read)}, wanted ${JSON.stringify(job.input.copy)}`);
           await designAgain(admin, job, bandWrong === "scene" ? REASONS.scene(inBand.scene) : REASONS.band(s.band_read));
@@ -736,7 +736,7 @@ function generateDeps(admin: any, job: Job): GenerateDeps {
       if (error || !data) throw new Error(`Could not read the client post ${p}: ${error?.message ?? "missing"}`);
       images.push({ bytes: new Uint8Array(await data.arrayBuffer()), name: `ref${i}${p.slice(p.lastIndexOf("."))}` });
     }
-    return imageEdit(jobCost(job, "design.generate"), images, designPrompt(g, job.input.copy, g.refs.length, slide), pictureSize([page.width, page.height]), await download(admin, maskPath));
+    return imageEdit(jobCost(job, "design.generate"), images, designPrompt(g, job.input.copy, g.refs.length, slide, job.input.words ?? []), pictureSize([page.width, page.height]), await download(admin, maskPath));
   };
   return {
     canvas,

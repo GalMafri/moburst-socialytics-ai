@@ -45,7 +45,8 @@ export const VIDEO_SECONDS = 8;
  * with a small margin.
  */
 const SAFE: Record<Orientation, VideoFormatSpec["safe"]> = {
-  vertical: { top: 0.12, bottom: 0.22, left: 0.06, right: 0.14 },
+  // The same margin both sides (17 Dec 2026): a centred headline sits on the frame's centre line, still clear of the buttons on the right.
+  vertical: { top: 0.12, bottom: 0.22, left: 0.14, right: 0.14 },
   square: { top: 0.06, bottom: 0.06, left: 0.06, right: 0.06 },
   landscape: { top: 0.06, bottom: 0.06, left: 0.06, right: 0.06 },
 };

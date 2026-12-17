@@ -7,7 +7,7 @@ import { captionsAss } from "../../../functions/_shared/video/compose";
 describe("the format table", () => {
   it("a vertical Reel is made, 8 seconds, with the bottom 22% kept clear", () => {
     const f = videoFormat({ platform: "Instagram", format: "Reel" }, "vertical");
-    expect(f).toMatchObject({ made: true, why: null, seconds: 8, safe: { top: 0.12, bottom: 0.22, left: 0.06, right: 0.14 }, title: { size: 0.055, floor: 0.042, rows: 4 } });
+    expect(f).toMatchObject({ made: true, why: null, seconds: 8, safe: { top: 0.12, bottom: 0.22, left: 0.14, right: 0.14 }, title: { size: 0.055, floor: 0.042, rows: 4 } });
   });
   it("a YouTube long_video is not made and says why", () => {
     expect(videoFormat({ platform: "YouTube", format: "long_video" }, "landscape")).toMatchObject({ made: false, why: LONG_VIDEO_NOT_YET });
