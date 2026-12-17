@@ -140,7 +140,7 @@ function cleanWords(raw: unknown, headlineWords: number): string[] {
  * What a design's cards carry (17 Dec 2026). Until then a design held its headline and no other lettering, so the
  * cards, screens and lists the client's posts are built from came out empty.
  */
-export const DESIGN_WORDS_RULE = "Where the posts you chose hold cards, panels, screens, lists, figures or quotes, this design holds them too, and each one carries real words: give them as the option's words. The words come only from the copy or the planned visual, never invented facts, figures, names or quotes. They name no brand, app or company (a named brand is drawn with its logo) and hold no slide numbers. A design that needs none gives an empty list.";
+export const DESIGN_WORDS_RULE = "Where the posts you chose hold cards, panels, screens, lists, figures or quotes, this design holds them too, and each one carries real words: give them as the option's words. The words come only from the copy or the post's visual, never invented facts, figures, names or quotes. They name no brand, app or company (a named brand is drawn with its logo) and hold no slide numbers. A design that needs none gives an empty list.";
 
 /** A slide counter such as "1/5" or "2 of 5". */
 const SLIDE_NUMBER = /^\d+\s*(\/|of)\s*\d+$/i;

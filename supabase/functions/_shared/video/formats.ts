@@ -53,7 +53,7 @@ const SAFE: Record<Orientation, VideoFormatSpec["safe"]> = {
 
 /** The headline's sizes: large enough to read on a phone; a long copy wraps before it shrinks to the floor. */
 const TITLE: Record<Orientation, VideoFormatSpec["title"]> = {
-  vertical: { size: 0.055, floor: 0.042, rows: 4 },
+  vertical: { size: 0.055, floor: 0.039, rows: 4 },
   square: { size: 0.06, floor: 0.045, rows: 4 },
   landscape: { size: 0.075, floor: 0.06, rows: 3 },
 };

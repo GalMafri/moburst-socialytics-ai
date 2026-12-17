@@ -328,9 +328,12 @@ describe("asksForBlankSurface after review", () => {
       "A blank poster taped to a brick wall.",
     ]) expect(asksForBlankSurface(picture), picture).toBe(true);
   });
-  it("leaves video footage to the video rules", () => {
-    const text = JSON.stringify({ options: [{ headline: ["Judge creator videos by installs"], text: "White bold words low on the frame with a soft shadow.", footage: "A slow push-in on a phone screen with no text lying on a desk, then a cut to a glowing download arrow, everything in sharp focus." }] });
-    expect(parseVideoBriefs(text)).toHaveLength(1);
+  // 17 Dec 2026: footage asking for an empty screen or panel showed as empty tiles in the video
+  // (NO_EMPTY_FOOTAGE); such footage is left out, unless the clip is filmed.
+  it("leaves out video footage that asks for a blank surface, and keeps footage of whole objects", () => {
+    const brief = (footage: string) => JSON.stringify({ options: [{ headline: ["Judge creator videos by installs"], text: "White bold words low on the frame with a soft shadow.", footage }] });
+    expect(parseVideoBriefs(brief("A slow push-in on a phone screen with no text lying on a desk, then a cut to a glowing download arrow, everything in sharp focus."))).toHaveLength(0);
+    expect(parseVideoBriefs(brief("A slow push-in on a phone lying face down on a desk, then a cut to a glowing download arrow, everything in sharp focus."))).toHaveLength(1);
   });
 });
 

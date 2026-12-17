@@ -42,11 +42,11 @@ describe("the headline set as type", () => {
     // Sits low in the safe area, not in the middle of the frame.
     expect(r.box.y + r.box.height).toBe(Math.round(1920 * (1 - 0.22)));
     // A headline style keeps its floor.
-    expect(lay(copy, { style: titleStyleOf("bold white headline in the lower third") }).size).toBeGreaterThanOrEqual(Math.round(0.042 * 1920));
+    expect(lay(copy, { style: titleStyleOf("bold white headline in the lower third") }).size).toBeGreaterThanOrEqual(Math.round(0.039 * 1920));
   });
   it("a 38-character line on a vertical frame wraps rather than shrinks below the floor", () => {
     const r = lay(["Every AI budget line needs one metric.", "No metric, no scale."]);
-    expect(r.size).toBeGreaterThanOrEqual(Math.round(0.042 * 1920));
+    expect(r.size).toBeGreaterThanOrEqual(Math.round(0.039 * 1920));
     expect(r.rows).toBeGreaterThan(2);
     expect(r.rows).toBeLessThanOrEqual(4);
     expect(words(r)).toBe("Every AI budget line needs one metric. No metric, no scale.");
@@ -116,7 +116,7 @@ describe("the headline set as type", () => {
   it("one word wider than the safe area at the floor is set at the floor, broken at characters, inside the frame", () => {
     const r = lay(["https://www.example-law-firm-for-injured-workers.com/claims"]);
     expect(r.atFloor).toBe(true);
-    expect(r.size).toBe(Math.round(0.042 * 1920));
+    expect(r.size).toBe(Math.round(0.039 * 1920));
     expect(r.box.x).toBeGreaterThanOrEqual(0);
     expect(r.box.x + r.box.width).toBeLessThanOrEqual(1080);
     for (const line of rowsOf(r)) expect(measure.advance(line.map((s) => s.text).join(""), r.size, 700)).toBeLessThanOrEqual(1080 * 0.8 + 0.5);
