@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ApprovePage from '@/pages/ApprovePage';
@@ -56,6 +56,7 @@ const page = (token = 'tok1') => {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return qc;
 };
 
 const card = async (copy: string) => (await screen.findByText(copy)).closest('[data-post-card]') as HTMLElement;
@@ -132,6 +133,19 @@ describe('the approval page', () => {
     const second = await card('Copy of k2');
     expect(within(second).getByText(/Changes asked by Lee/)).toBeInTheDocument();
     expect(within(second).queryByText(/Approved by Dana/)).toBeNull();
+  });
+
+  // Review 17 Dec 2026: an answer read again with the page (focus, reconnect) is listed once.
+  it('lists an answer once after the page reads the link again', async () => {
+    localStorage.setItem('approval-name:tok1', 'Dana');
+    const qc = page();
+    const second = await card('Copy of k2');
+    fireEvent.change(within(second).getByLabelText('Comment'), { target: { value: 'Love it' } });
+    fireEvent.click(within(second).getByRole('button', { name: 'Add comment' }));
+    expect(await within(second).findByText('Love it')).toBeInTheDocument();
+    f.view.entries = [{ post_key: 'k2', kind: 'comment', comment: 'Love it', author_name: 'Dana', created_at: '2026-12-21T10:00:00Z' }];
+    await act(() => qc.refetchQueries());
+    await waitFor(() => expect(within(second).getAllByText('Love it')).toHaveLength(1));
   });
 
   it('says on the card when an answer was refused', async () => {

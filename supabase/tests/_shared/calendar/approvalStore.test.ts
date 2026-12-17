@@ -31,14 +31,15 @@ function recorder(answers: Record<string, unknown>) {
 const publicUrl = (path: string) => `https://p.supabase.co/storage/v1/object/public/generated-media/${path}`;
 
 describe("supabaseApprovalStore", () => {
-  it("reads the designs in use of one post of one client, leaving out turned-down and archived ones", async () => {
-    const { db, calls } = recorder({ post_iterations: [{ id: "d1", media_urls: ["a.png"], variant_group_id: null }, { id: "d2", media_urls: [], variant_group_id: null }] });
-    const rows = await supabaseApprovalStore(db, publicUrl).designsInUse("c1", "k1");
+  it("reads the live designs of one post of one client, leaving out turned-down and archived ones", async () => {
+    const { db, calls } = recorder({ post_iterations: [{ id: "d1", media_urls: ["a.png"], variant_group_id: null, is_selected: false, variant_angle: "Design option 1", created_at: "2026-12-01T00:00:00Z" }, { id: "d2", media_urls: [], variant_group_id: null }] });
+    const rows = await supabaseApprovalStore(db, publicUrl).liveDesigns("c1", "k1");
     expect(rows.map((r) => r.id)).toEqual(["d1"]);
     const f = calls[0].filters;
     expect(f).toContainEqual(["eq", "client_id", "c1"]);
     expect(f).toContainEqual(["eq", "calendar_post_key", "k1"]);
-    expect(f).toContainEqual(["eq", "is_selected", true]);
+    expect(f).not.toContainEqual(["eq", "is_selected", true]);
+    expect(rows[0]).toMatchObject({ is_selected: false, variant_angle: "Design option 1", created_at: "2026-12-01T00:00:00Z" });
     expect(f).toContainEqual(["is", "rejected_at", null]);
     expect(f).toContainEqual(["is", "archived_at", null]);
   });

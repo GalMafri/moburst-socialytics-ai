@@ -36,7 +36,7 @@ const snapshot = (posts: SnapshotPost[]): ApprovalSnapshot => ({
   platforms: ["Instagram"],
 });
 
-interface Design { id: string; client_id: string; calendar_post_key: string; media_urls: string[]; variant_group_id: string | null; is_selected: boolean; is_approved: boolean; approved_at: string | null; approved_by: string | null }
+interface Design { id: string; client_id: string; calendar_post_key: string; media_urls: string[]; variant_group_id: string | null; is_selected: boolean; variant_angle?: string | null; created_at?: string; is_approved: boolean; approved_at: string | null; approved_by: string | null }
 
 function memoryStore() {
   const s = {
@@ -59,7 +59,7 @@ function memoryStore() {
     async entries(linkId) { return s.entries.filter((e) => e.link_id === linkId); },
     async countEntries(linkId) { return s.entries.filter((e) => e.link_id === linkId).length; },
     async insertEntry(row) { const e: EntryRecord = { id: `e${s.entries.length + 1}`, ...row }; s.entries.push(e); return e; },
-    async designsInUse(clientId, postKey) { return s.designs.filter((d) => d.client_id === clientId && d.calendar_post_key === postKey && d.is_selected && d.media_urls.length > 0); },
+    async liveDesigns(clientId, postKey) { return s.designs.filter((d) => d.client_id === clientId && d.calendar_post_key === postKey && d.media_urls.length > 0).map((d) => ({ id: d.id, media_urls: d.media_urls, variant_group_id: d.variant_group_id, is_selected: d.is_selected, variant_angle: d.variant_angle ?? null, created_at: d.created_at ?? "2026-12-01T00:00:00Z" })); },
     async setApproval(clientId, ids, groups, patch) {
       s.patches.push(patch);
       for (const d of s.designs) if (d.client_id === clientId && (ids.includes(d.id) || (d.variant_group_id && groups.includes(d.variant_group_id)))) Object.assign(d, patch);
@@ -205,6 +205,26 @@ describe("decide", () => {
     const r = await decide(store, token, { postKey: "k1", kind: "approve", authorName: "Dana" }, NOW);
     expect(r.approval).toBe("design_changed");
     expect(s.entries).toHaveLength(1);
+    expect(s.patches).toEqual([]);
+  });
+
+  // Review 17 Dec 2026: the server checks the same design the link showed (mediaInUse), and the whole of it.
+  it("approves the newest design option when none is in use, as the link showed it", async () => {
+    s.designs = [
+      design({ id: "d0", is_selected: false, variant_group_id: null, variant_angle: "Design option 1", created_at: "2026-12-01T00:00:00Z", media_urls: [`${PREFIX}c1/k1-old.png`] }),
+      design({ id: "d1", is_selected: false, variant_group_id: null, variant_angle: "Design option 2", created_at: "2026-12-02T00:00:00Z" }),
+    ];
+    const { token } = await make();
+    const r = await decide(store, token, { postKey: "k1", kind: "approve", authorName: "Dana" }, NOW);
+    expect(r.approval).toBe("set");
+    expect(s.designs.map((d) => [d.id, d.is_approved])).toEqual([["d0", false], ["d1", true]]);
+  });
+
+  it("calls a design in use that gained media the client never saw a changed design", async () => {
+    s.designs = [design({ variant_group_id: null }), design({ id: "d2", variant_group_id: null, created_at: "2026-12-05T00:00:00Z", media_urls: [`${PREFIX}c1/k1-extra.png`] })];
+    const { token } = await make();
+    const r = await decide(store, token, { postKey: "k1", kind: "approve", authorName: "Dana" }, NOW);
+    expect(r.approval).toBe("design_changed");
     expect(s.patches).toEqual([]);
   });
 

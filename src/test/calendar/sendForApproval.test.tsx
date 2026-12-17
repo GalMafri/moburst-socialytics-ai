@@ -102,6 +102,17 @@ describe('Send for approval', () => {
     expect(await within(dialog).findByText('Not made yet.')).toBeInTheDocument();
   });
 
+  // Review 17 Dec 2026: a refusal with a reason says the reason, so staff know what to fix.
+  it('says why the server refused the link when it gave a reason', async () => {
+    const line = 'Some of these designs are not stored in Socialytics.';
+    f.answer = { data: null, error: { message: 'non-2xx', context: { status: 400, clone: () => ({ json: async () => ({ error: line }) }) } } };
+    const dialog = open();
+    const create = await within(dialog).findByRole('button', { name: /Create link/ });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    expect(await within(dialog).findByText(line)).toBeInTheDocument();
+  });
+
   it('lists the links with how each stands, and closes one', async () => {
     f.links = [{ id: 'l1', client_id: 'c1', token: 'tok1', date_from: '2026-12-07', date_to: '2026-12-13', platforms: null, created_by: 'u1', created_at: '2026-12-15T10:00:00Z', expires_at: '2099-01-01T00:00:00Z', closed_at: null, snapshot: snap(['ig', 'li', 'x']) }];
     f.feedback = [
