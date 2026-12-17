@@ -81,7 +81,11 @@ export function readPrompt(brand: string): string {
  * words added to the headline, and a design whose headline was exact was made
  * again until its option failed (a carousel of 17 Nov: three options, each
  * ended on one slide). The headline is still compared exactly; the object's
- * lettering must be real words, spelled right.
+ * lettering must be real words, spelled right. Since 17 Dec 2026 it also asks
+ * for empty cards: plain rectangles the model draws that read as a card with
+ * nothing on it (a staircase of grey frosted bars, glass dominoes, blank
+ * panels). The planned picture is only checked for the words "blank" and
+ * "empty" (canva/options.ts, asksForBlankSurface), so the finished one is read.
  */
 export function postReadPrompt(brand: string): string {
   return "Read the text in this social post image in two groups, each exactly as written, in reading order, keeping spelling, capitalization and punctuation. " +
@@ -89,11 +93,14 @@ export function postReadPrompt(brand: string): string {
     '"lines": the post\'s own words, set as text on the design wherever they are: headline, other lines, captions, labels, buttons and badges. ' +
     '"scene": lettering printed on an object shown in the picture as part of that object, such as a calendar\'s days, a form\'s field names, a sign, a screen, a label, a package or a book\'s title. ' +
     '"scene_spelled": true when every piece of the scene lettering is real words or numbers spelled correctly, false when any is misspelled, half-formed or invented letters; true when there is none. ' +
-    'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true}';
+    '"empty_cards": how many cards, panels, screens, signs, tiles, slabs, bars, bubbles, pages or frames in the picture are flat surfaces that look like they should carry words or content but carry none, plain empty rectangles. ' +
+    "Count only what a viewer would read as an empty card. Do not count the open space left for the headline, the sky or the background, or a surface that carries the post's words or any lettering. 0 when there are none. " +
+    '"empty_where": a short phrase saying what and where, or empty. ' +
+    'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true,"empty_cards":0,"empty_where":""}';
 }
 
-/** What a reading returned: the post's own lines, the lettering on objects in its picture, and whether that lettering is real words spelled right. */
-export type Reading = { lines: string[]; scene: string[]; sceneSpelled: boolean };
+/** What a reading returned: the post's own lines, the lettering on objects in its picture, whether that lettering is real words spelled right, and how many empty cards the picture shows and where (absent in a reading from before 17 Dec 2026: none). */
+export type Reading = { lines: string[]; scene: string[]; sceneSpelled: boolean; emptyCards?: number; emptyWhere?: string };
 
 /** The reading in a reply, or null when it is not the JSON asked for. */
 export function parseReading(text: string): Reading | null {
@@ -104,7 +111,11 @@ export function parseReading(text: string): Reading | null {
     if (!Array.isArray(v?.lines)) return null;
     const scene = Array.isArray(v.scene) ? v.scene.map(String).filter((t: string) => t.trim()) : [];
     // Lettering whose spelling the reply does not vouch for is taken as not spelled right: the design is made again, as before the two groups.
-    return { lines: v.lines.map(String), scene, sceneSpelled: scene.length === 0 || v.scene_spelled === true };
+    // A reply without the empty-card count, or with one that is not a number, shows none: replies from before the question still parse.
+    const n = Math.floor(Number(v.empty_cards));
+    const emptyCards = Number.isFinite(n) && n > 0 ? n : 0;
+    const emptyWhere = typeof v.empty_where === "string" ? v.empty_where.trim() : "";
+    return { lines: v.lines.map(String), scene, sceneSpelled: scene.length === 0 || v.scene_spelled === true, emptyCards, emptyWhere };
   } catch {
     return null;
   }
@@ -119,10 +130,22 @@ export function parseRead(text: string): string[] | null {
  * Whether a reading passes: the post's own words are the headline's words
  * exactly (copyMatches), no lettering on an object in its picture repeats
  * the headline (repeatsHeadline), and any such lettering is real words
- * spelled right. "words" is the headline failing, "scene" the lettering;
- * null passes.
+ * spelled right, and the picture shows no empty card. "words" is the
+ * headline failing, "scene" the lettering, "empty" a card with nothing on it
+ * (judged last: wrong words are the first thing to make again); null passes.
  */
-export function readingFails(reading: Reading, headline: string[], words: string[] = []): "words" | "scene" | null {
+export function readingFails(reading: Reading, headline: string[], words: string[] = []): "words" | "scene" | "empty" | null {
+  const wrong = wordsOrScene(reading, headline, words);
+  if (wrong) return wrong;
+  return (reading.emptyCards ?? 0) >= 1 ? "empty" : null;
+}
+
+/** The reason a design with empty cards is made again, in the form of REASONS (design-worker/design/logoChoice.ts). */
+export function emptyReason(count: number, where: string): string {
+  return `empty: the design shows ${count} empty card${count === 1 ? "" : "s"}${where.trim() ? ` at ${where.trim()}` : ""}`;
+}
+
+function wordsOrScene(reading: Reading, headline: string[], words: string[]): "words" | "scene" | null {
   if (!words.length) {
     if (!copyMatches(reading.lines, headline)) return "words";
     if (reading.scene.some((item) => repeatsHeadline(item, headline))) return "words";

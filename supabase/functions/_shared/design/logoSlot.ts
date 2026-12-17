@@ -6,9 +6,9 @@
 // weight that suit its picture, so what it drew only says where the logo
 // goes. This file holds what decides from there on:
 //
-//   the slot       where the logo goes on a design: the rectangle the model
-//                  drew the logo at when the search finds it by the existing
-//                  test, else the rectangle the canvas carried;
+//   the slot       where the logo goes on a design: the rectangle the canvas
+//                  carried, at the house size (17 Dec 2026), wherever and at
+//                  whatever size the model drew it;
 //   the ground     the picture's own color under the slot once the model's
 //                  drawing is cleaned out, as one real pixel;
 //   the file       the first file of the client's set, in order, whose
@@ -43,8 +43,12 @@ export type Slot = { rect: Rect; from: "drawn" | "canvas"; of: LogoFileName };
  * wherever it sits, so a stray match on a headline cannot move the logo.
  */
 export function slotOf(found: { matched: LogoFileName; rect: Rect; score: number; usual: Rect }, canvas: { file: LogoFileName; rect: Rect }): Slot {
-  if (logoFound({ width: found.rect.width, score: found.score }, found.usual.width)) return { rect: found.rect, from: "drawn", of: found.matched };
-  return { rect: canvas.rect, from: "canvas", of: canvas.file };
+  // 17 Dec 2026 (Lital): the app decides the logo's size and place (the house rule, lifecycle/designSettings.ts,
+  // houseLogoPlacement, carried by the canvas rectangle), never the model's drawing. A slot at the drawn size made
+  // one carousel's logos 20% and 32% wide on neighbouring slides. `from` still says whether the drawing was found,
+  // so the steps after look for it again at the slot once it is cleaned out.
+  const drawn = logoFound({ width: found.rect.width, score: found.score }, found.usual.width);
+  return { rect: canvas.rect, from: drawn ? "drawn" : "canvas", of: canvas.file };
 }
 
 /**

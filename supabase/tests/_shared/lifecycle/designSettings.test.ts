@@ -1,8 +1,42 @@
 import { describe, expect, it } from "vitest";
 import {
   bestNeutral, contrast, generatedMediaPath, groundRank, hidesInk, inkColor, libraryPaths, LOGO_READ_RULE, logoNormalization, logoStorePlan, parseLogoSpot, readKeyTail, staleRead, personKey, personOther, pickBackground, placementFor, pngSize, readInputs,
-  referencePaths, storedSpotRead, toneKeyTail, toPlacement, UNSEEN, weakestContrast,
+  referencePaths, storedSpotRead, toneKeyTail, toPlacement, UNSEEN, weakestContrast, houseLogoPlacement, LOGO_MAX_WIDTH, LOGO_MAX_HEIGHT, LOGO_MIN_EDGE, FRAME,
 } from "../../../functions/_shared/lifecycle/designSettings";
+
+// 17 Dec 2026 (Lital): one logo rule for every client. Moburst's stored 32% and
+// Bader Law's measured 42% made logos that were too big and too high, and a
+// carousel mixed sizes. Whatever is stored or read, a design's logo stays inside
+// these limits; the client's own numbers only move it within them.
+describe("the house logo rule", () => {
+  const heightOf = (p: { width: number }, aspect: number) => (p.width * FRAME.w) / aspect / FRAME.h;
+  it("caps a wide wordmark at the house width", () => {
+    expect(houseLogoPlacement({ anchor: "center", width: 0.323, top: 0.048 }, 701 / 251).width).toBe(LOGO_MAX_WIDTH);
+    expect(houseLogoPlacement({ anchor: "center", width: 0.42, top: 0.04 }, 4.4).width).toBe(LOGO_MAX_WIDTH);
+  });
+  it("sizes a compact logo by its height", () => {
+    const p = houseLogoPlacement({ anchor: "center", width: 0.3, top: 0.05 }, 1);
+    expect(heightOf(p, 1)).toBeLessThanOrEqual(LOGO_MAX_HEIGHT + 0.001);
+    expect(heightOf(p, 1)).toBeGreaterThan(LOGO_MAX_HEIGHT * 0.95);
+  });
+  it("keeps a small stored logo from shrinking below three quarters of the house size", () => {
+    const p = houseLogoPlacement({ anchor: "center", width: 0.1, top: 0.06 }, 2.8);
+    expect(p.width).toBeCloseTo(LOGO_MAX_WIDTH * 0.75, 3);
+  });
+  it("keeps a width inside the limits as the client has it", () => {
+    expect(houseLogoPlacement({ anchor: "center", width: 0.2, top: 0.07 }, 2.8)).toEqual({ anchor: "center", width: 0.2, top: 0.07 });
+  });
+  it("keeps the logo at least the house edge from the top, or from the bottom for a bottom logo", () => {
+    expect(houseLogoPlacement({ anchor: "center", width: 0.2, top: 0.04 }, 2.8).top).toBe(LOGO_MIN_EDGE);
+    const bottom = houseLogoPlacement({ anchor: "center", width: 0.42, top: 0.9 }, 4);
+    expect(bottom.top + heightOf(bottom, 4)).toBeLessThanOrEqual(1 - LOGO_MIN_EDGE + 0.001);
+    expect(bottom.top).toBeGreaterThan(0.5);
+  });
+  it("keeps a corner logo the house edge from the side", () => {
+    const left = houseLogoPlacement({ anchor: "left", width: 0.2, top: 0.04, left: 0.02 }, 2.8);
+    expect(left.left).toBeCloseTo(LOGO_MIN_EDGE * (FRAME.h / FRAME.w), 3);
+  });
+});
 
 describe("placement", () => {
   it("is the design settings card's placement for a spot, width and edge", () => {

@@ -34,7 +34,7 @@ vi.mock("../../../functions/_shared/design-system/logoAsset.ts", () => ({ cutLog
 vi.mock("../../../functions/_shared/anthropic.ts", () => ({ anthropicMessages: vi.fn() }));
 
 import { fakeDb } from "../../support/lifecycleFakeDb";
-import { placementAt, placementFor } from "../../../functions/_shared/lifecycle/designSettings";
+import { houseLogoPlacement, LOGO_MAX_WIDTH, LOGO_MIN_EDGE, placementAt, placementFor } from "../../../functions/_shared/lifecycle/designSettings";
 import { type DesignRequest, type Settings, BUCKET, pngSize, settleRequest, startOption } from "../../../functions/_shared/canva/jobs";
 import { canvasLogoRect, designPrompt, type GenerateInput } from "../../../functions/_shared/canva/brief";
 import { STORY_PAGE, storyLogoPlacement } from "../../../functions/_shared/design/story";
@@ -56,7 +56,7 @@ function pngHeader(width: number, height: number): Uint8Array {
 }
 
 const settings: Settings = {
-  client_id: "c1", logo_path: "c1/logo.png", placement: { anchor: "center", width: 0.323, top: 0.048 }, background: "#0B0E1A", reference_paths: ["c1/a.jpg", "c1/b.jpg", "c1/c.jpg"],
+  client_id: "c1", logo_path: "c1/logo.png", placement: { anchor: "center", width: 0.2, top: 0.07 }, background: "#0B0E1A", reference_paths: ["c1/a.jpg", "c1/b.jpg", "c1/c.jpg"],
   // Its file was looked at already (the trimming has its own tests below).
   derived: { logo_checked: "c1/logo.png" },
 };
@@ -129,7 +129,6 @@ describe("startOption", () => {
     expect(asBeforeInput(square.input)).toMatchObject({ placement: settings.placement, size_refused: { platform: "linkedin", format: "image", width: 1200, height: 1200 } });
     expect(asBeforeInput(square.input)!.generate).toEqual((await started(request({ platform: "LinkedIn" }))).input.generate);
     expect(square.input.placement).toEqual(pagePlacement(settings.placement, 701, 251, { width: 1216, height: 1216 }));
-    expect(square.input.placement).toEqual({ anchor: "center", width: 0.2889, top: 0.0537 });
     expect(designPrompt(square.input.generate as GenerateInput, square.input.copy, 1)).toContain("LinkedIn post (1:1)");
     expect(delivered(square)).toEqual([1440, 1440]);
     // X, wide: planned on 1536x864, delivered at 1600x900 (its own width is the larger).
@@ -291,6 +290,18 @@ describe("startOption", () => {
     // A request whose price could not be read: the clip step waits for it.
     expect((await run(video())).input.approved_credits).toBeNull();
     expect((await run(video({ briefs: [{ headline: ["A"], picture: "the bench", refs: [] }] }))).input.video).toEqual({ prompt: "the bench" });
+  });
+});
+
+// 17 Dec 2026 (Lital): Moburst's stored 32% made a logo too big for a post. Every job holds the house logo rule.
+describe("startOption and the house logo rule", () => {
+  it("starts a still from a stored 32% logo at the house width and margin", async () => {
+    const row: Settings = { ...settings, placement: { anchor: "center", width: 0.323, top: 0.048 } };
+    const db = fakeDb({ canva_finish_jobs: [] });
+    db.uploads.set(`${BUCKET}/${row.logo_path}`, pngHeader(701, 251));
+    await startOption(db, request(), row, "Pay The Pyper", 0, 0);
+    const [job] = db.tables.canva_finish_jobs;
+    expect(job.input.placement).toEqual({ anchor: "center", width: LOGO_MAX_WIDTH, top: LOGO_MIN_EDGE });
   });
 });
 
@@ -528,8 +539,8 @@ describe("startOption and the client's logo set", () => {
     const db = world(row);
     await startOption(db, request({ format: "Story" }), row, "Northwind Hockey", 0, 0);
     const [job] = db.tables.canva_finish_jobs;
-    expect(job.input.placement).toEqual(storyLogoPlacement(low, 600, 300));
-    expect(job.input.placement).not.toEqual(storyLogoPlacement(low, 701, 251));
+    expect(job.input.placement).toEqual(storyLogoPlacement(houseLogoPlacement(low, 2), 600, 300));
+    expect(job.input.placement).not.toEqual(storyLogoPlacement(houseLogoPlacement(low, 701 / 251), 701, 251));
     expect(job.input.generate.background).toBe("#0F294C");
     expect(job.input.logos).toEqual(LOGOS);
   });

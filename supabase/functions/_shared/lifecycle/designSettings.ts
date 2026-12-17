@@ -39,6 +39,39 @@ export function toPlacement(spot: Spot, width: number, edge: number, logoAspect:
 }
 
 /**
+ * The house logo rule (Lital, 17 Dec 2026): one set of limits for every
+ * client's designs. Stored numbers (a person typed 32% for Moburst on 13 Oct)
+ * and numbers read from a client's posts (42% for Bader Law) made logos too
+ * big and too high. A wide logo is at most LOGO_MAX_WIDTH of the frame's
+ * width; a compact one is sized by its height, at most LOGO_MAX_HEIGHT of
+ * the frame's height; neither is under three quarters of that size. It
+ * sits at least LOGO_MIN_EDGE of the frame's height from the top (or the
+ * bottom, for a bottom logo) and that distance from the side for a corner
+ * logo. A client's own numbers move it only within these limits.
+ */
+export const LOGO_MAX_WIDTH = 0.24;
+export const LOGO_MAX_HEIGHT = 0.08;
+export const LOGO_MIN_EDGE = 0.06;
+
+export function houseLogoPlacement(p: Placement, logoAspect: number): Placement {
+  const aspect = Math.max(0.05, Number.isFinite(logoAspect) ? logoAspect : 1);
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const heightOf = (w: number) => (w * FRAME.w) / aspect / FRAME.h;
+  const most = Math.min(LOGO_MAX_WIDTH, (LOGO_MAX_HEIGHT * FRAME.h * aspect) / FRAME.w);
+  const width = round(Math.max(most * 0.75, Math.min(most, Number.isFinite(p.width) ? p.width : most)));
+  const before = heightOf(Number.isFinite(p.width) ? p.width : width), after = heightOf(width);
+  const top = Number.isFinite(p.top) ? p.top : LOGO_MIN_EDGE;
+  // A logo in the lower half keeps its distance from the bottom edge; one in the upper half, from the top.
+  const lower = top + before / 2 > 0.5;
+  const placed = lower
+    ? Math.min(1 - LOGO_MIN_EDGE - after, 1 - Math.max(LOGO_MIN_EDGE, 1 - top - before) - after)
+    : Math.max(LOGO_MIN_EDGE, top);
+  const out: Placement = { anchor: p.anchor, width, top: round(placed) };
+  if (p.anchor !== "center") out.left = round(Math.max(LOGO_MIN_EDGE * (FRAME.h / FRAME.w), p.left ?? 0));
+  return out;
+}
+
+/**
  * The client's logo moved to another spot for one design (a spot chosen on
  * Regenerate, _shared/design/logoSpot.ts): the same width, and the same
  * distance from the nearer top or bottom edge of the frame as the client's

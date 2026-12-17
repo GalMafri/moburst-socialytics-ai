@@ -51,32 +51,28 @@ describe("the slot", () => {
   const canvas = { file: "stored" as const, rect: usual };
   const found = (score: number, rect = drawn, matched: "stored" | "other" = "stored") => ({ matched, rect, score, usual });
 
-  it("is the found rectangle when the match is the logo by the existing test", () => {
-    expect(slotOf(found(0.75), canvas)).toEqual({ rect: drawn, from: "drawn", of: "stored" });
-    // The shape is the matched template's file.
-    expect(slotOf(found(0.93, drawn, "other"), canvas)).toEqual({ rect: drawn, from: "drawn", of: "other" });
+  // 17 Dec 2026 (Lital): the app decides the logo's size and place, never the model's drawing. A slot at
+  // the drawn size made one carousel's logos 20% and 32% wide on neighbouring slides.
+  it("is the canvas rectangle even when the model drew the logo elsewhere at its own size", () => {
+    expect(slotOf(found(0.75), canvas)).toEqual({ rect: usual, from: "drawn", of: "stored" });
+    expect(slotOf(found(0.93, drawn, "other"), canvas)).toEqual({ rect: usual, from: "drawn", of: "stored" });
   });
 
-  it("is the rectangle the canvas carried when the match is weak, wherever the weak match sits", () => {
+  it("says the drawing was found only when the match is the logo by the existing test", () => {
     expect(slotOf(found(0.749), canvas)).toEqual({ rect: usual, from: "canvas", of: "stored" });
-    // A stray match on a headline, far from the canvas rectangle, at a size the client uses.
     const stray = { x: usual.x - 40, y: usual.y + 70, width: Math.round(usual.width * 0.5), height: 16 };
     expect(slotOf(found(0.26, stray, "other"), canvas)).toEqual({ rect: usual, from: "canvas", of: "stored" });
-  });
-
-  it("is the canvas rectangle when the match is strong at a size the client never uses", () => {
     const tiny = { ...drawn, width: Math.round(usual.width * 0.46) };
     const huge = { ...drawn, width: Math.round(usual.width * 1.34) };
     expect(slotOf(found(0.97, tiny), canvas).from).toBe("canvas");
     expect(slotOf(found(0.97, huge), canvas).from).toBe("canvas");
   });
 
-  it("comes out of the search on a real picture: the drawing when it is the logo, the canvas place when the model drew something else", () => {
+  it("comes out of the search on a real picture at the canvas rectangle either way", () => {
     const templates = [{ file: "stored" as const, raster: shape, ground: LIGHT }];
     const kept = drawLogo(flat(W, H, [40, 20, 60]), shape, drawn, [250, 250, 250]);
     const a = searchTemplates(kept, templates, placement, LOGO_SCALES, { either: true });
-    expect(slotOf(a, canvas).from).toBe("drawn");
-    // Another shape where the logo was: bars the file does not have.
+    expect(slotOf(a, canvas)).toEqual({ rect: usual, from: "drawn", of: "stored" });
     const other = flat(W, H, [40, 20, 60]);
     for (let i = 0; i < 6; i++) box(other, drawn.x + i * 11, drawn.y, drawn.x + i * 11 + 4, drawn.y + drawn.height, [250, 250, 250]);
     const b = searchTemplates(other, templates, placement, LOGO_SCALES, { either: true });

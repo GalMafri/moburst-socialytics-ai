@@ -52,7 +52,7 @@ describe("the reading of a design", () => {
 
   it("reads a reply in the one group of before as it always was: every word counted as the post's", () => {
     const r = parseReading('Here you go: {"lines":["One","Two"]}')!;
-    expect(r).toEqual({ lines: ["One", "Two"], scene: [], sceneSpelled: true });
+    expect(r).toEqual({ lines: ["One", "Two"], scene: [], sceneSpelled: true, emptyCards: 0, emptyWhere: "" });
     expect(readingFails(r, ["One", "Two"])).toBeNull();
     expect(readingFails(parseReading('{"lines":["One","Two","MON TUE"]}')!, ["One", "Two"])).toBe("words");
     expect(parseRead('{"lines":["One"],"scene":["X"]}')).toEqual(["One"]);
@@ -113,6 +113,7 @@ describe("why a job ended", () => {
     expect(endedFor(["words: x", "scene: lettering on an object"])).toBe("The design could not be made with clear, correctly spelled lettering in its picture.");
     expect(endedFor(["scene: x"])).not.toMatch(/headline/);
     expect(endedFor(["words: x", "marks: drawn in the picture"])).toBe("The design could not be made free of logos and brand marks drawn in the picture.");
+    expect(endedFor(["words: x", "empty: the design shows 1 empty card at the lower left"])).toBe("The design could not be made without empty cards or panels in its picture.");
     expect(endedFor(["ground: no logo file shows"])).toBe("The design could not be made with the logo in its place.");
     expect(endedFor(["logo's place: touched by a line"])).toBe("The design could not be made with the logo in its place.");
   });

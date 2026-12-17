@@ -37,6 +37,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
+import { MIN_EDGE_PCT, logoWidthRange } from "@/lib/logoRule";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatDate } from "@/lib/display";
 import { Loading } from "@/components/ui/loading";
@@ -191,7 +192,9 @@ export function DesignSettingsCard({ clientId, onDirtyChange }: {
       const aspect = img.naturalWidth / Math.max(1, img.naturalHeight);
       setLogoAspect(aspect);
       const c = fromPlacement(s.placement, aspect);
-      setSpot(c.spot); setWidthPct(c.widthPct); setEdgePct(c.edgePct);
+      // A stored size or margin outside the house rule shows as the designs will place it.
+      const range = logoWidthRange(aspect);
+      setSpot(c.spot); setWidthPct(Math.min(range.max, Math.max(range.min, c.widthPct))); setEdgePct(Math.max(MIN_EDGE_PCT, c.edgePct));
     };
     img.src = supabase.storage.from("generated-media").getPublicUrl(s.logo_path).data.publicUrl;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -261,7 +264,9 @@ export function DesignSettingsCard({ clientId, onDirtyChange }: {
   const otherWaiting = other.pending && !other.uploading ? other.pending.name : unnamed?.name ?? null;
   const publicUrl = (path: string) => supabase.storage.from("generated-media").getPublicUrl(path).data.publicUrl;
 
-  const placement = toPlacement(spot, widthPct, edgePct, logoAspect);
+  const widthRange = logoWidthRange(logoAspect);
+  const shownWidth = Math.min(widthRange.max, Math.max(widthRange.min, widthPct));
+  const placement = toPlacement(spot, shownWidth, Math.max(MIN_EDGE_PCT, edgePct), logoAspect);
   // A new row needs the client's posts; a stored one already has them, kept current by the lifecycle.
   const complete = !!logoPath && HEX.test(background) && (!!data?.settings || (data?.paths.length ?? 0) > 0);
 
@@ -384,12 +389,12 @@ export function DesignSettingsCard({ clientId, onDirtyChange }: {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="design-width">Logo width · {widthPct.toFixed(0)}%</Label>
-              <Slider id="design-width" min={10} max={45} step={0.5} value={[widthPct]} onValueChange={([v]) => edit(setWidthPct)(v)} />
+              <Label htmlFor="design-width">Logo width · {shownWidth.toFixed(0)}%</Label>
+              <Slider id="design-width" min={widthRange.min} max={widthRange.max} step={0.5} value={[shownWidth]} onValueChange={([v]) => edit(setWidthPct)(v)} />
             </div>
             <div className="space-y-2">
               <Label htmlFor="design-edge">Distance from edge · {edgePct.toFixed(1)}%</Label>
-              <Slider id="design-edge" min={1} max={12} step={0.1} value={[edgePct]} onValueChange={([v]) => edit(setEdgePct)(v)} />
+              <Slider id="design-edge" min={MIN_EDGE_PCT} max={12} step={0.1} value={[Math.max(MIN_EDGE_PCT, edgePct)]} onValueChange={([v]) => edit(setEdgePct)(v)} />
             </div>
           </div>
 

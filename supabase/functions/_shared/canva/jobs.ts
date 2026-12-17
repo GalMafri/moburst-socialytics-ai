@@ -19,7 +19,7 @@ import { clipStillRendering } from "../video/clipWindow.ts";
 import { type CoverJob, forSameCover } from "../design/coverDesign.ts";
 import { holdRenewal } from "./hold.ts";
 import { cleanLogoSpot } from "../design/logoSpot.ts";
-import { placementAt } from "../lifecycle/designSettings.ts";
+import { houseLogoPlacement, placementAt } from "../lifecycle/designSettings.ts";
 
 export const BUCKET = "generated-media";
 
@@ -209,7 +209,9 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
   // the client's size and margin. Everything after reads the job's placement: the canvas, the search for the drawn
   // logo (design-worker locate, which looks near it) and the stamp. The client's settings are not changed.
   const spot = cleanLogoSpot(req.logo_spot);
-  const placement = spot ? placementAt(spot, settings.placement, lw / Math.max(1, lh)) : settings.placement;
+  // The house logo rule (17 Dec 2026, lifecycle/designSettings.ts): whatever the settings hold, every design's logo is
+  // inside the same limits of size and margin, so no client's logo is too big, too small or against the edge.
+  const placement = houseLogoPlacement(spot ? placementAt(spot, settings.placement, lw / Math.max(1, lh)) : settings.placement, lw / Math.max(1, lh));
   // A Story is drawn on its own 9:16 page, as a Story, with the client's logo spot moved into Meta's safe band.
   const story = isStoryPost(req);
   // The row the request read for its platform (17 Nov 2026, _shared/design/platformSize.ts): the page every slide is

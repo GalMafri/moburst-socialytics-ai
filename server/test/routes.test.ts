@@ -785,7 +785,7 @@ describe("POST /api/picture/slot", () => {
   }
   const result = (json: Record<string, unknown>) => json.result as SlotResult;
 
-  it("answers the found rectangle as the slot for a logo drawn in the file's tone or in the other one, with one template", async () => {
+  it("answers the canvas rectangle as the slot, and the drawing as found, for a logo drawn in the file's tone or in the other one, with one template", async () => {
     const template = [{ file: "stored", logo: `${GET}stored.png`, ground: LIGHT }];
     const same = drawLogo(flat(W, H, [236, 240, 244]), shape, drawn);
     const a = await store(same, { stored: shape });
@@ -794,11 +794,11 @@ describe("POST /api/picture/slot", () => {
     expect(first.json).toEqual({ ok: true, result: findSlot(same, [{ file: "stored", raster: shape, ground: LIGHT }], placement, scales), ms: 5 });
     const got = result(first.json);
     expect(got.from).toBe("drawn");
-    // A found drawing is another rectangle than the canvas carried, and the worker computes that canvas rectangle itself for a carousel's slide.
-    expect(got.slot).not.toEqual(got.canvas);
+    // 17 Dec 2026: the slot is the canvas rectangle at the house size wherever the model drew the logo; the drawing is still reported.
+    expect(got.slot).toEqual(got.canvas);
+    expect(got.drawn).not.toEqual(got.canvas);
     expect(carouselSlot({ input: { placement, logo_size: [shape.width, shape.height] } }, { logo_frame: got.frame })).toEqual(got.canvas);
     expect(got.of).toBe("stored");
-    expect(got.slot).toEqual(got.drawn);
     expect(got.canvas).toEqual(usual);
     expect(got.frame).toEqual([W, H]);
     expect(got.index).toBe(0);

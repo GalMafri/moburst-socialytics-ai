@@ -12,7 +12,7 @@ import { Image } from "imagescript";
 import { canvasLogoRect, resampleRGBA } from "../../supabase/functions/_shared/canva/brief.ts";
 import { TITLE_ALPHA_MIN, TITLE_GROUND, type Placement, type Rect, type Rgb, type Size } from "../../supabase/functions/_shared/picture/contract.ts";
 import { generationCanvas } from "../src/picture/canvas.ts";
-import { finishPicture } from "../src/picture/finish.ts";
+import { finishPicture, resizeLanczos } from "../src/picture/finish.ts";
 import { locateLogo } from "../src/picture/locate.ts";
 import { readPictures } from "../src/picture/read.ts";
 import { raster, type Raster } from "../src/picture/raster.ts";
@@ -131,18 +131,24 @@ describe("finishPicture", () => {
   const picture = pagePicture(2176, 2720, 11);
   const output = { width: 1440, height: 1800 };
 
-  it("places the logo file where the model drew it and delivers 1440 wide, pixel for pixel as the finish step did", () => {
+  const same = { width: 2176, height: 2720 };
+
+  it("places the logo file where the model drew it, pixel for pixel as the finish step did", () => {
     const rect = { x: 980, y: 2240, width: 370, height: 370 };
-    const expected = referenceFinish(picture, logo, rect, [2176, 2720], output);
-    const got = finishPicture(clone(picture), logo, rect, [2176, 2720], output);
-    expect([got.width, got.height]).toEqual([1440, 1800]);
+    const expected = referenceFinish(picture, logo, rect, [2176, 2720], same);
+    const got = finishPicture(clone(picture), logo, rect, [2176, 2720], same);
     expect(sameBytes(got.data, expected.bitmap)).toBe(true);
+  }, BIG);
+
+  it("delivers 1440 wide", () => {
+    const got = finishPicture(clone(picture), logo, { x: 980, y: 2240, width: 370, height: 370 }, [2176, 2720], output);
+    expect([got.width, got.height]).toEqual([1440, 1800]);
   }, BIG);
 
   it("scales a rectangle found on a frame of another size by the picture's width, as the step did", () => {
     const rect = { x: 490, y: 1120, width: 185, height: 185 };
-    const expected = referenceFinish(picture, logo, rect, [1088, 1360], output);
-    const got = finishPicture(clone(picture), logo, rect, [1088, 1360], output);
+    const expected = referenceFinish(picture, logo, rect, [1088, 1360], same);
+    const got = finishPicture(clone(picture), logo, rect, [1088, 1360], same);
     expect(sameBytes(got.data, expected.bitmap)).toBe(true);
   }, BIG);
 
@@ -163,8 +169,8 @@ describe("finishPicture", () => {
 
   it("clips a logo rectangle that leaves the picture", () => {
     const rect = { x: -40, y: 2600, width: 370, height: 370 };
-    const expected = referenceFinish(picture, logo, rect, [2176, 2720], output);
-    const got = finishPicture(clone(picture), logo, rect, [2176, 2720], output);
+    const expected = referenceFinish(picture, logo, rect, [2176, 2720], same);
+    const got = finishPicture(clone(picture), logo, rect, [2176, 2720], same);
     expect(sameBytes(got.data, expected.bitmap)).toBe(true);
   }, BIG);
 
@@ -185,6 +191,37 @@ describe("finishPicture", () => {
     expect([got.width, got.height]).toEqual([1440, 2560]);
     expect(ms).toBeLessThan(10_000);
   }, BIG);
+});
+
+describe("resizeLanczos", () => {
+  // 17 Dec 2026: finished designs looked soft. A box average over 1.5 source pixels smears every edge over two output pixels.
+  const edge = (W: number, H: number) => {
+    const d = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, v = x < W / 2 + 0.5 ? 20 : 235; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    return d;
+  };
+  const steepest = (d: ArrayLike<number>, W: number, y: number) => { let m = 0; for (let x = 1; x < W; x++) m = Math.max(m, Math.abs(d[(y * W + x) * 4] - d[(y * W + x - 1) * 4])); return m; };
+
+  it("keeps an edge sharper than the box average does when it brings a picture down", () => {
+    const sw = 2176, sh = 8, dw = 1440, dh = 5;
+    const src = edge(sw, sh);
+    const lanczos = resizeLanczos(src, sw, sh, dw, dh), box = resampleRGBA(src, sw, sh, dw, dh);
+    expect(steepest(lanczos, dw, 2)).toBeGreaterThan(steepest(box, dw, 2));
+  });
+
+  it("keeps a flat colour exactly and never leaves the 0 to 255 range", () => {
+    const sw = 64, sh = 64, flat = new Uint8ClampedArray(sw * sh * 4).fill(0);
+    for (let i = 0; i < flat.length; i += 4) { flat[i] = 255; flat[i + 1] = 0; flat[i + 2] = 128; flat[i + 3] = 255; }
+    const out = resizeLanczos(flat, sw, sh, 43, 43);
+    expect(new Set([...out].filter((_, i) => i % 4 === 0))).toEqual(new Set([255]));
+    expect(new Set([...out].filter((_, i) => i % 4 === 1))).toEqual(new Set([0]));
+    expect(new Set([...out].filter((_, i) => i % 4 === 2))).toEqual(new Set([128]));
+  });
+
+  it("gives the same pixels back at the same size", () => {
+    const src = edge(32, 8);
+    expect(sameBytes(resizeLanczos(src, 32, 8, 32, 8), src)).toBe(true);
+  });
 });
 
 describe("readPictures", () => {

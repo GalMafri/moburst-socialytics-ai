@@ -67,6 +67,7 @@ export function endedFor(redesigns: unknown): string {
   if (last.startsWith("scene:")) return "The design could not be made with clear, correctly spelled lettering in its picture.";
   if (last.startsWith("words:")) return "The design could not be made with the headline's exact words.";
   if (last.startsWith("marks:")) return "The design could not be made free of logos and brand marks drawn in the picture.";
+  if (last.startsWith("empty:")) return "The design could not be made without empty cards or panels in its picture.";
   if (last.startsWith("ground:") || last.startsWith("logo's place:")) return "The design could not be made with the logo in its place.";
   return "The design could not be made with the headline's exact words and the logo in its place.";
 }

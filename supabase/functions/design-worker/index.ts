@@ -43,7 +43,7 @@ import { claimJob, endOverdueRequests, endRequest, renewJobLease, saveJobProgres
 import { FAILED_PLAN_MINUTES, MAX_PLAN_ATTEMPTS, REQUEST_MAX_MINUTES, planningStalled } from "../_shared/design/requestRules.ts";
 import { type GenerateInput, designPrompt } from "../_shared/canva/brief.ts";
 import { deliveredSize, pictureSize } from "../_shared/canva/finish.ts";
-import { logoCheckPrompt, marksPrompt, parseLogoCheck, parseMarks, parseReading, postReadPrompt, readingFails, removePrompt } from "../_shared/design/pipeline.ts";
+import { emptyReason, logoCheckPrompt, marksPrompt, parseLogoCheck, parseMarks, parseReading, postReadPrompt, readingFails, removePrompt } from "../_shared/design/pipeline.ts";
 import { LOGO_SCALES } from "../_shared/design/logoMatch.ts";
 import { STORY_SURFACE, storyTextBand } from "../_shared/design/story.ts";
 import { NotEnded, callPicture, notePicture, pictureCheckCount, searchToEnd, signedRead, signedWrite } from "../_shared/picture/client.ts";
@@ -507,7 +507,7 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       if (wrong) {
         // Wrong words are never fixed by hand: the design is made again.
         console.warn(`[design-worker] job ${job.id}: read ${JSON.stringify(lines)} and on objects ${JSON.stringify(reading.scene)}, wanted ${JSON.stringify(job.input.copy)}`);
-        await designAgain(admin, job, wrong === "words" ? REASONS.words(lines) : REASONS.scene(reading.scene));
+        await designAgain(admin, job, wrong === "words" ? REASONS.words(lines) : wrong === "empty" ? emptyReason(reading.emptyCards ?? 0, reading.emptyWhere ?? "") : REASONS.scene(reading.scene));
         return "next";
       }
       // A Story's words all sit in Meta's band (_shared/design/story.ts): the band alone is read, and holds the whole copy.
@@ -515,7 +515,8 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
         const crop = base64Encode((await download(admin, `${stem}-band.jpg`)) as unknown as ArrayBuffer);
         const inBand = await readCheck((wait) => askAbout(job, "image/jpeg", crop, postReadPrompt(g.brand_name), wait), parseReading, "The words in the Story's band");
         s.band_read = inBand.lines;
-        const bandWrong = readingFails(inBand, job.input.copy, job.input.words ?? []);
+        // The band is a crop of a picture already judged whole: a card cut by the crop is not an empty one.
+        const bandWrong = readingFails({ ...inBand, emptyCards: 0 }, job.input.copy, job.input.words ?? []);
         if (bandWrong) {
           console.warn(`[design-worker] job ${job.id}: the Story's band read ${JSON.stringify(s.band_read)}, wanted ${JSON.stringify(job.input.copy)}`);
           await designAgain(admin, job, bandWrong === "scene" ? REASONS.scene(inBand.scene) : REASONS.band(s.band_read));
