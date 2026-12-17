@@ -1,0 +1,160 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
+import React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import ApprovePage from '@/pages/ApprovePage';
+import { CLOSED_LINE } from '../../../supabase/functions/_shared/calendar/approval';
+
+// The client's approval page (Lital, 17 Dec 2026): anyone with the link sees
+// the posts as they will go out, approves each one or asks for changes, and
+// comments, with no sign-in. The answers reach Socialytics at once.
+
+const f = vi.hoisted(() => ({ view: null as any, viewError: null as any, decides: [] as any[], decideAnswer: null as any }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {
+  functions: {
+    invoke: async (_name: string, opts: any) => {
+      const body = opts?.body ?? {};
+      if (body.action === 'view') return f.viewError ? { data: null, error: f.viewError } : { data: f.view, error: null };
+      f.decides.push(body);
+      if (f.decideAnswer) return f.decideAnswer;
+      return { data: { ok: true, entry: { id: `e${f.decides.length}`, post_key: body.post_key, kind: body.kind, comment: body.comment ?? null, author_name: body.author_name, created_at: `2026-12-2${f.decides.length}T10:00:00Z` }, approval: 'set' }, error: null };
+    },
+  },
+} }));
+
+const refusal = (status: number, error: string) => ({ message: 'non-2xx', context: { status, clone: () => ({ json: async () => ({ error }) }) } });
+
+const post = (key: string, over: any = {}) => ({
+  key, date: '2026-12-21', time: '9:00 AM EST', platform: 'Instagram', platformKey: 'instagram', format: 'Single image', isStory: false, textOnly: false,
+  copy: `Copy of ${key}`, hashtags: ['#winter'], cta: 'Shop now', media: [{ url: `https://m/${key}.png`, kind: 'image' }], stories: [], ...over,
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  f.viewError = null; f.decides = []; f.decideAnswer = null;
+  f.view = {
+    ok: true,
+    client: { name: 'Kitcaster', logo_url: 'https://m/logo.png', logo_background: '#ffffff' },
+    link: { date_from: '2026-12-21', date_to: '2026-12-27', expires_at: '2027-01-19T00:00:00Z' },
+    snapshot: {
+      days: [{ date: '2026-12-21', label: 'Monday, Dec 21', posts: [post('k1', { stories: [post('st1', { isStory: true, format: 'Story', copy: 'Swipe up' })] }), post('k2', { platform: 'LinkedIn', media: [{ url: 'https://m/k2.mp4', kind: 'video' }] })] }],
+      counts: { posts: 2, stories: 1 },
+      platforms: ['Instagram', 'LinkedIn'],
+    },
+    entries: [],
+  };
+});
+
+const page = (token = 'tok1') => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[`/approve/${token}`]}>
+        <Routes><Route path="/approve/:token" element={<ApprovePage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return qc;
+};
+
+const card = async (copy: string) => (await screen.findByText(copy)).closest('[data-post-card]') as HTMLElement;
+const giveName = (name = 'Dana') => {
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+};
+
+describe('the approval page', () => {
+  it('shows the client, the dates and every post and Story as sent', async () => {
+    page();
+    expect(await screen.findByText('Kitcaster')).toBeInTheDocument();
+    expect(screen.getByText('Dec 21 to 27, 2026')).toBeInTheDocument();
+    expect(screen.getByText('2 posts and 1 Story')).toBeInTheDocument();
+    expect(screen.getByText('Monday, Dec 21')).toBeInTheDocument();
+    expect(screen.getByText('Copy of k1')).toBeInTheDocument();
+    expect(screen.getByText('Swipe up')).toBeInTheDocument();
+    expect(screen.getAllByText('#winter', { exact: false }).length).toBeGreaterThan(0);
+    expect(document.querySelector('video[src="https://m/k2.mp4"]')).not.toBeNull();
+    expect(document.querySelector('img[src="https://m/k1.png"]')).not.toBeNull();
+  });
+
+  it('shows only the closed line for a closed or expired link', async () => {
+    f.viewError = refusal(404, CLOSED_LINE);
+    page('gone');
+    expect(await screen.findByText(CLOSED_LINE)).toBeInTheDocument();
+    expect(screen.queryByText('Copy of k1')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('asks for a name before the first answer, sends it, and keeps it for the next one', async () => {
+    page();
+    const first = await card('Copy of k1');
+    fireEvent.click(within(first).getAllByRole('button', { name: 'Approve' })[0]);
+    giveName('Dana');
+    await waitFor(() => expect(f.decides).toEqual([{ action: 'decide', token: 'tok1', post_key: 'k1', kind: 'approve', comment: null, author_name: 'Dana' }]));
+    expect(await within(first).findByText(/Approved by Dana/)).toBeInTheDocument();
+    expect(localStorage.getItem('approval-name:tok1')).toBe('Dana');
+
+    const second = await card('Copy of k2');
+    fireEvent.click(within(second).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(f.decides).toHaveLength(2));
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+  });
+
+  it('holds Ask for changes until it says what to change', async () => {
+    localStorage.setItem('approval-name:tok1', 'Dana');
+    page();
+    const second = await card('Copy of k2');
+    const ask = within(second).getByRole('button', { name: 'Ask for changes' });
+    expect(ask).toBeDisabled();
+    fireEvent.change(within(second).getByLabelText('Comment'), { target: { value: 'Use the red version' } });
+    expect(ask).toBeEnabled();
+    fireEvent.click(ask);
+    await waitFor(() => expect(f.decides[0]).toMatchObject({ post_key: 'k2', kind: 'changes', comment: 'Use the red version', author_name: 'Dana' }));
+    expect(await within(second).findByText(/Changes asked by Dana/)).toBeInTheDocument();
+    expect(within(second).getByText('Use the red version')).toBeInTheDocument();
+  });
+
+  it('answers a Story on its own', async () => {
+    localStorage.setItem('approval-name:tok1', 'Dana');
+    page();
+    const story = await card('Swipe up');
+    fireEvent.click(within(story).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(f.decides[0]).toMatchObject({ post_key: 'st1', kind: 'approve' }));
+  });
+
+  it('shows the newest answer on a post the client answered twice', async () => {
+    f.view.entries = [
+      { post_key: 'k2', kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' },
+      { post_key: 'k2', kind: 'changes', comment: 'Brighter', author_name: 'Lee', created_at: '2026-12-21T09:00:00Z' },
+    ];
+    page();
+    const second = await card('Copy of k2');
+    expect(within(second).getByText(/Changes asked by Lee/)).toBeInTheDocument();
+    expect(within(second).queryByText(/Approved by Dana/)).toBeNull();
+  });
+
+  // Review 17 Dec 2026: an answer read again with the page (focus, reconnect) is listed once.
+  it('lists an answer once after the page reads the link again', async () => {
+    localStorage.setItem('approval-name:tok1', 'Dana');
+    const qc = page();
+    const second = await card('Copy of k2');
+    fireEvent.change(within(second).getByLabelText('Comment'), { target: { value: 'Love it' } });
+    fireEvent.click(within(second).getByRole('button', { name: 'Add comment' }));
+    expect(await within(second).findByText('Love it')).toBeInTheDocument();
+    // A new answer from the server, as a fresh read brings it (not the object the page already holds).
+    f.view = { ...f.view, entries: [{ post_key: 'k2', kind: 'comment', comment: 'Love it', author_name: 'Dana', created_at: '2026-12-21T10:00:00Z' }] };
+    await act(() => qc.refetchQueries());
+    await waitFor(() => expect(within(second).getAllByText('Love it')).toHaveLength(1));
+  });
+
+  it('says on the card when an answer was refused', async () => {
+    localStorage.setItem('approval-name:tok1', 'Dana');
+    f.decideAnswer = { data: null, error: refusal(429, 'This link has taken all the answers it can. Ask your Moburst team for a new one.') };
+    page();
+    const first = await card('Copy of k1');
+    fireEvent.click(within(first).getAllByRole('button', { name: 'Approve' })[0]);
+    expect(await within(first).findByText('This link has taken all the answers it can. Ask your Moburst team for a new one.')).toBeInTheDocument();
+  });
+});

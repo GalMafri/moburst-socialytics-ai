@@ -17,6 +17,7 @@ import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import AuthHandoff from "./pages/AuthHandoff";
 import OAuthConsent from "./pages/OAuthConsent";
+import ApprovePage from "./pages/ApprovePage";
 import { PortalRedirect, Logout } from "./pages/GosPortal";
 import ClientSetup from "./pages/ClientSetup";
 import RunAnalysis from "./pages/RunAnalysis";
@@ -68,6 +69,8 @@ const App = () => (
               <Route path="/logout" element={<Logout />} />
               {/* Claude connector: Supabase Auth's OAuth consent step */}
               <Route path="/oauth/consent" element={<OAuthConsent />} />
+              {/* The client's approval page: the link's token is the only key, no sign-in. */}
+              <Route path="/approve/:token" element={<ApprovePage />} />
               <Route path="/" element={<Index />} />
               {/* Staff-only: cross-client views. Competitive analysis is staff-only while sets are reviewed;
                   the client-facing surface is the finished deck via RLS. */}

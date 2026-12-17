@@ -218,3 +218,8 @@ verify_jwt = false
 # Apify calls it when a run ends; the URL carries COST_WEBHOOK_SECRET.
 [functions.cost-apify-webhook]
 verify_jwt = false
+
+# Approval links: view and decide answer to anyone holding the link's token;
+# create and close check staff in the function (requireStaff).
+[functions.calendar-approval]
+verify_jwt = false

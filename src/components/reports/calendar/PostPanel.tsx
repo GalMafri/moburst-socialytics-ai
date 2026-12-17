@@ -40,6 +40,7 @@ import { mediaInUse, tilesFromIterations, type Iteration, type MediaTile } from 
 import { supabase } from "@/integrations/supabase/client";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { postCopyOf } from "@/lib/postCopy";
+import { ClientFeedback } from "./ClientFeedback";
 import { finishIterations, type ProductionPlan } from "@/lib/creativeProduction";
 import { canAct } from "@/lib/whoActs";
 
@@ -420,6 +421,8 @@ export function PostPanel({
           <SheetDescription className="sr-only">Review the copy and creative for this post.</SheetDescription>
 
           {notYet.line && <NotYet className="mt-4">{notYet.line}</NotYet>}
+          {/* What the client said on an approval link, above every tab. */}
+          <ClientFeedback postKey={post._calendarPostKey} copy={postCopyOf(post)} media={mediaInUse(postIterations)} />
           <Tabs value={tab === "schedule" && !showScheduleTab ? "copy" : tab} onValueChange={setTab} className="mt-4">
             <TabsList className={`grid ${TAB_COLUMNS[2 + (showVideoTab ? 1 : 0) + (showScheduleTab ? 1 : 0)]}`}>
               <TabsTrigger data-track="post.tab.copy" value="copy">{story ? "Message" : "Copy"}</TabsTrigger>

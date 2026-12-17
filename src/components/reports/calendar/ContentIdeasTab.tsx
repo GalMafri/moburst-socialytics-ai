@@ -12,6 +12,7 @@ import { PostPanel } from "./PostPanel";
 import { WeeklyHighlights } from "./WeeklyHighlights";
 import { NewPostDialog } from "@/components/calendar/NewPostDialog";
 import { DesignRequestsProvider } from "./DesignRequestsContext";
+import { ClientFeedbackProvider } from "./ClientFeedbackContext";
 import { DesignRequestsDock } from "./DesignRequestsDock";
 import type { ClientContext } from "@/lib/clientContext";
 import type { ReportTrends } from "@/lib/reportFigures";
@@ -254,6 +255,7 @@ export function ContentIdeasTab({
 
   return (
     <DesignRequestsProvider clientId={clientId} onOpenPost={openDesignsFor}>
+    <ClientFeedbackProvider clientId={clientId}>
       <div className="space-y-section">
         {/* A post added here goes to the Calendar, where every post now lives. */}
         {mode === "report" && isMoburstStaff && availablePlatforms.length > 0 && clientId && (
@@ -340,6 +342,7 @@ export function ContentIdeasTab({
         {/* An open post panel covers the page and shows the cards itself. */}
         {!(activePost && !iterationsFailed) && <DesignRequestsDock />}
       </div>
+    </ClientFeedbackProvider>
     </DesignRequestsProvider>
   );
 }
