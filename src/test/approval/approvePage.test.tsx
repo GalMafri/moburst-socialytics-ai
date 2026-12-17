@@ -65,6 +65,30 @@ const giveName = (name = 'Dana') => {
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 };
 
+// 17 Dec 2026 (Lital): each post in the calendar PDF links to itself here.
+describe('a link to one post', () => {
+  it('opens the page at that post', async () => {
+    const seen: string[] = [];
+    const before = (Element.prototype as any).scrollIntoView;
+    (Element.prototype as any).scrollIntoView = function (this: Element) { seen.push(this.id); };
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/approve/tok1#post-k2']}>
+            <Routes><Route path="/approve/:token" element={<ApprovePage />} /></Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      const k2 = await card('Copy of k2');
+      expect(k2.id).toBe('post-k2');
+      await waitFor(() => expect(seen).toEqual(['post-k2']));
+    } finally {
+      (Element.prototype as any).scrollIntoView = before;
+    }
+  });
+});
+
 describe('the approval page', () => {
   it('shows the client, the dates and every post and Story as sent', async () => {
     page();

@@ -52,7 +52,7 @@ export function ApprovalPostCard({ post, entries, answer, account }: { post: Sna
 
   const approved = decision?.kind === "approve";
   return (
-    <article data-post-card data-answered={decision ? decision.kind : "none"} className="glass-inner space-y-4 p-inner">
+    <article id={`post-${post.key}`} data-post-card data-answered={decision ? decision.kind : "none"} className="glass-inner scroll-mt-4 space-y-4 p-inner">
       {post.isStory && <p className="t-subhead text-muted-foreground">Story</p>}
       <PlatformPostFrame post={post} account={account} />
       {post.cta && <p className="t-secondary">{`Call to action: ${post.cta}`}</p>}

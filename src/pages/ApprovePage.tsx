@@ -8,8 +8,8 @@
  * Socialytics at once (the calendar-approval function).
  */
 
-import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,15 @@ export default function ApprovePage() {
     queryFn: async () => (await call({ action: "view", token })) as View,
   });
   const qc = useQueryClient();
+  // A post's link from the calendar PDF (#post-<key>) opens the page at that post once it is drawn.
+  const { hash } = useLocation();
+  const loaded = !!view.data;
+  useEffect(() => {
+    if (!loaded || !hash.startsWith("#post-")) return;
+    let id = hash.slice(1);
+    try { id = decodeURIComponent(id); } catch { /* keep it as written */ }
+    document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+  }, [loaded, hash]);
   const [name, setName] = useState(() => storedName(token));
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState<{ postKey: string; kind: FeedbackKind; comment: string | null; done: (line: string | null | undefined) => void } | null>(null);

@@ -185,6 +185,23 @@ describe('the PDF page', () => {
     expect(page).toContain('Changes');
   });
 
+  // 17 Dec 2026 (Lital): a PDF can hold no working buttons, so each post links to
+  // itself on the client's approval page, where approving and commenting reach the app.
+  it('links each post to itself on the approval page when the PDF has a link', () => {
+    const page = calendarExportHtml(build([row(), row({ id: 'p2', post_key: 'k 2' })]), { client, from: WEEK.from, to: WEEK.to, origin: 'https://app.test', preparedOn: '2026-12-02', timeZone: 'UTC', approvalLink: 'https://app.test/approve/tok1' });
+    expect(page).toContain('href="https://app.test/approve/tok1#post-k1"');
+    expect(page).toContain('href="https://app.test/approve/tok1#post-k%202"');
+    expect(page).toContain('Approve, ask for changes or comment');
+    expect(page).toContain('href="https://app.test/approve/tok1"');
+    expect(page).not.toContain('class="box"');
+  });
+
+  it('keeps the place to tick Approved when the PDF has no link', () => {
+    const page = html([row()]);
+    expect(page).toContain('class="box"');
+    expect(page).not.toContain('/approve/');
+  });
+
   it('names a file for the dates', () => {
     expect(exportFileName('Pay The Pyper', '2026-12-07', '2026-12-13')).toBe('pay-the-pyper-content-2026-12-07-to-2026-12-13');
     expect(rangeLabel('2026-12-07', '2026-12-13')).toBe('Dec 7 to 13, 2026');

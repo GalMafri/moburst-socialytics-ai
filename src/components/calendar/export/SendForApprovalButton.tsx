@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Link2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { Refused, invoke } from "./approvalLinkCall";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -26,33 +27,6 @@ import { useExportSelection } from "./useExportSelection";
 
 const LINK_COLUMNS = "id, client_id, token, date_from, date_to, platforms, created_by, created_at, expires_at, closed_at, snapshot";
 const FEEDBACK_COLUMNS = "id, link_id, client_id, post_key, kind, comment, author_name, created_at";
-
-/** A refusal that carries the function's own line for the person (400, 403, 404), read from its answer. */
-class Refused extends Error {
-  line: string | null;
-  constructor(line: string | null) { super(line ?? "refused"); this.line = line; }
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- supabase-js puts the Response on error.context.
-async function refusalOf(error: any): Promise<Refused> {
-  const ctx = error?.context;
-  const status = typeof ctx?.status === "number" ? ctx.status : null;
-  let line: string | null = null;
-  try {
-    const res = typeof ctx?.clone === "function" ? ctx.clone() : ctx;
-    const body = typeof res?.json === "function" ? await res.json() : null;
-    if (body && typeof body.error === "string") line = body.error;
-  } catch {
-    line = null;
-  }
-  return new Refused(status === 400 || status === 403 || status === 404 ? line : null);
-}
-
-async function invoke(body: Record<string, unknown>) {
-  const { data, error } = await supabase.functions.invoke("calendar-approval", { body });
-  if (error) throw await refusalOf(error);
-  return data as { ok?: boolean; link?: { id: string; token: string; expires_at: string } };
-}
 
 function CopyLink({ url, track }: { url: string; track: string }) {
   const { copied, line, copy } = useCopy();

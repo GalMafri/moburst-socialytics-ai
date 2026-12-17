@@ -18,9 +18,18 @@ const f = vi.hoisted(() => ({
   reads: [] as string[],
   writes: [] as string[],
   toast: vi.fn(),
+  invokes: [] as any[],
+  invokeAnswer: null as any,
 }));
 vi.mock('sonner', () => ({ toast: { success: f.toast, error: f.toast, warning: f.toast } }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
+  functions: {
+    invoke: async (name: string, opts: any) => {
+      f.invokes.push({ name, body: opts?.body });
+      if (f.invokeAnswer) return f.invokeAnswer;
+      return { data: { ok: true, link: { id: 'l1', token: 'tok1', expires_at: '2027-01-08T00:00:00Z' } }, error: null };
+    },
+  },
   storage: { from: () => ({ getPublicUrl: (p: string) => ({ data: { publicUrl: `https://store/${p}` } }) }) },
   from: (table: string) => {
     f.reads.push(table);
@@ -47,7 +56,7 @@ const POSTS = [
 
 let printed: { html: string; closed: boolean } | null;
 beforeEach(() => {
-  f.iterations = []; f.edits = []; f.reads = []; f.writes = []; f.toast.mockClear();
+  f.iterations = []; f.edits = []; f.reads = []; f.writes = []; f.toast.mockClear(); f.invokes = []; f.invokeAnswer = null;
   f.strategy = { platforms: [{ platform: 'Instagram', state: 'posting' }, { platform: 'LinkedIn', state: 'posting' }, { platform: 'X', state: 'not_now' }], sections: {} };
   printed = null;
   vi.spyOn(window, 'open').mockImplementation(() => {
@@ -133,6 +142,35 @@ describe('the Export PDF button', () => {
     expect(html).toContain('https://x/ig.png');
     expect(html).toContain('Pay The Pyper');
     expect(f.writes).toEqual([]);
+  });
+
+  // 17 Dec 2026 (Lital): the PDF's posts link to the client's approval page, so
+  // approving, asking for changes and commenting reach the calendar.
+  it('makes an approval link for the same posts and links each post in the PDF to it', async () => {
+    const dialog = open();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Export' })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
+    // The window opens on the press itself, before anything is awaited, so the browser lets it open.
+    expect(window.open).toHaveBeenCalled();
+    await waitFor(() => expect(printed?.closed).toBe(true));
+    expect(f.invokes).toHaveLength(1);
+    expect(f.invokes[0].name).toBe('calendar-approval');
+    expect(f.invokes[0].body).toMatchObject({ action: 'create', client_id: 'c1', date_from: '2026-12-07', date_to: '2026-12-13', platforms: expect.arrayContaining(['instagram', 'linkedin']) });
+    expect(f.invokes[0].body.snapshot.counts).toEqual({ posts: 2, stories: 1 });
+    expect(printed!.html).toContain(`${window.location.origin}/approve/tok1#post-ig`);
+    expect(printed!.html).toContain(`${window.location.origin}/approve/tok1#post-li`);
+  });
+
+  it('still writes the PDF, with the place to tick Approved, when the link is refused', async () => {
+    f.invokeAnswer = { data: null, error: { message: 'non-2xx', context: { status: 403, clone: () => ({ json: async () => ({ error: 'No.' }) }) } } };
+    const dialog = open();
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Export' })).toBeEnabled());
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Export' }));
+    await waitFor(() => expect(printed?.closed).toBe(true));
+    expect(printed!.html).toContain('We are hiring.');
+    expect(printed!.html).not.toContain('/approve/');
+    expect(printed!.html).toContain('class="box"');
+    expect(f.toast).toHaveBeenCalledWith(expect.stringMatching(/without approval links/));
   });
 
   it('says how to let the window open when the browser blocks it, with no error toast', async () => {

@@ -249,11 +249,17 @@ const APPROVAL = `<div class="approval">
   <span class="line"></span>
 </div>`;
 
-function postHtml(p: ExportPost): string {
+/** The post on the client's approval page, where approving and commenting reach the app. */
+export const approvalPostUrl = (link: string, postKey: string) => `${link}#post-${encodeURIComponent(postKey)}`;
+
+function postHtml(p: ExportPost, approvalLink: string | null): string {
+  const approval = approvalLink
+    ? `<div class="approval"><a href="${esc(approvalPostUrl(approvalLink, p.key))}">Approve, ask for changes or comment on this post</a></div>`
+    : APPROVAL;
   return `<article class="post">
     <div class="row">${mediaHtml(p, p.isStory)}<div class="details">${detailsHtml(p)}</div></div>
     ${p.stories.map(storyHtml).join("")}
-    ${APPROVAL}
+    ${approval}
   </article>`;
 }
 
@@ -267,8 +273,11 @@ export function calendarExportHtml(doc: CalendarExport, opts: {
   /** Today in the client's zone, as YYYY-MM-DD. */
   preparedOn: string;
   timeZone?: string | null;
+  /** The client's approval page for these posts; each post links to itself there. */
+  approvalLink?: string | null;
 }): string {
   const { client } = opts;
+  const approvalLink = opts.approvalLink || null;
   const range = rangeLabel(opts.from, opts.to);
   const surface = client.logoBackground && COLOR.test(client.logoBackground.trim()) ? client.logoBackground.trim() : null;
   const logo = client.logoUrl
@@ -286,13 +295,15 @@ export function calendarExportHtml(doc: CalendarExport, opts: {
     </div>
     <div class="cover-note">
       <p class="label">How to review</p>
-      <p>Each post shows its date, time, network, design and full copy. Check Approved, or write the changes you would like, and send this back to your Moburst team.</p>
+      ${approvalLink
+    ? `<p>Each post shows its date, time, network, design and full copy. Its link opens it on your approval page, where you approve it, ask for changes or comment, and your Moburst team sees your answer right away.</p><p><a href="${esc(approvalLink)}">Open the approval page</a></p>`
+    : `<p>Each post shows its date, time, network, design and full copy. Check Approved, or write the changes you would like, and send this back to your Moburst team.</p>`}
       <p class="prepared">Prepared ${esc(shortDate(opts.preparedOn))}, ${esc(opts.preparedOn.slice(0, 4))}</p>
     </div>
   </section>`;
   const days = doc.days.map((d) => `<section class="day">
     <h2 data-keep-next>${esc(d.label)}<span>${esc(exportCountLabel({ posts: d.posts.filter((p) => !p.isStory).length, stories: d.posts.reduce((n, p) => n + (p.isStory ? 1 : 0) + p.stories.length, 0) }))}</span></h2>
-    ${d.posts.map(postHtml).join("")}
+    ${d.posts.map((p) => postHtml(p, approvalLink)).join("")}
   </section>`).join("");
   const title = exportFileName(client.name, opts.from, opts.to);
 
@@ -425,8 +436,17 @@ window.addEventListener("load", async function () {
  * own window. Throws PopupBlockedError when the browser keeps it closed.
  */
 export function printCalendarExport(html: string): void {
+  writeCalendarExport(openExportWindow(), html);
+}
+
+/** The PDF's window, opened on the press before anything is awaited. Throws PopupBlockedError when the browser keeps it closed. */
+export function openExportWindow(): Window {
   const win = window.open("", "_blank");
   if (!win) throw new PopupBlockedError();
+  return win;
+}
+
+export function writeCalendarExport(win: Window, html: string): void {
   win.document.write(html);
   win.document.close();
 }
