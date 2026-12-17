@@ -45,8 +45,9 @@ import { type DesignRequest, type Settings, endRequest, startOption } from "../_
 import { canFilm, filmingOutcome, postInstant } from "../_shared/design/requestRules.ts";
 import { currentCopyOf, designKind, type PassStart } from "./design/weekRules.ts";
 import { isStoryPost } from "../_shared/design/story.ts";
-import { plannerShape } from "../_shared/design/platformSize.ts";
+import { canChooseOrientation, cleanOrientation, plannerShape, type Orientation } from "../_shared/design/platformSize.ts";
 import { readUploadSize } from "./design/platformSizeDb.ts";
+import { rememberOrientation, storedOrientation } from "./design/orientationDb.ts";
 import { wakeWorker, wakeVideoWorker } from "../_shared/canva/worker.ts";
 import { DESIGN_ANGLE } from "../_shared/canva/jobs.ts";
 import { learnFromNote, learningLines, recordFeedback } from "../_shared/design-prompts/feedback.ts";
@@ -552,7 +553,18 @@ async function ensureStyleJob(admin: any, clientId: string, brand: string): Prom
  * holds to: the week's press hands it in (approvedCredits); any other start
  * reads Higgsfield's live price here, at its own click.
  */
-async function startRequest(admin: any, settings: Settings, p: { clientId: string; postKey: string; copy: string; reportId: string | null; platform: string | null; format: string | null; requestedBy: string; visual?: string | null; footagePath?: string | null; onCamera?: string | null; route?: string | null; batchId?: string | null; note?: string | null; logoSpot?: string | null; learnNote?: boolean; noteLearned?: NoteLearned | null; approvedCredits?: number | null; uploadSize?: VideoUploadSize | null }): Promise<DesignRequest> {
+/**
+ * The shape a LinkedIn carousel or document is made in: the one asked for now (kept on the post, so later designs
+ * and the week's runs follow it), else the one the post already has; none for any other post, which is made as before.
+ */
+async function orientationFor(admin: any, p: { clientId: string; postKey: string; platform: string | null; format: string | null; orientation?: Orientation | null }): Promise<Orientation | null> {
+  if (!canChooseOrientation(p)) return null;
+  const asked = cleanOrientation(p.orientation);
+  if (asked) { await rememberOrientation(admin, p.clientId, p.postKey, asked); return asked; }
+  return await storedOrientation(admin, p.clientId, p.postKey);
+}
+
+async function startRequest(admin: any, settings: Settings, p: { clientId: string; postKey: string; copy: string; reportId: string | null; platform: string | null; format: string | null; requestedBy: string; visual?: string | null; footagePath?: string | null; onCamera?: string | null; route?: string | null; batchId?: string | null; note?: string | null; logoSpot?: string | null; learnNote?: boolean; noteLearned?: NoteLearned | null; approvedCredits?: number | null; uploadSize?: VideoUploadSize | null; orientation?: Orientation | null }): Promise<DesignRequest> {
   const { data: open } = await admin.from("design_requests").select("*").eq("client_id", p.clientId).eq("calendar_post_key", p.postKey).eq("status", "preparing").maybeSingle();
   if (open) return open;
 
@@ -570,7 +582,7 @@ async function startRequest(admin: any, settings: Settings, p: { clientId: strin
   // A week's video is made in exactly the size its price was read for at the press (p.uploadSize).
   const uploadSize = kind === "video"
     ? (p.uploadSize !== undefined ? p.uploadSize : await readVideoSize(admin, { platform: p.platform, format: p.format }))
-    : await readUploadSize(admin, { platform: p.platform, format: p.format });
+    : await readUploadSize(admin, { platform: p.platform, format: p.format }, await orientationFor(admin, p));
   // A generated video is approved at Higgsfield's live price for its one clip in the aspect it is made in, read at
   // its own click unless the week's press handed one in (priced in the same aspect); a still and a filmed clip have none.
   const approvedCredits = needsClipPrice(kind, p.footagePath, p.approvedCredits) ? await clipPrice(admin, costCtx({ clientId: p.clientId, feature: "video.price", actor: "user", userId: p.requestedBy }), videoFrameOf(uploadSize).aspect) : (kind === "video" && !p.footagePath ? p.approvedCredits ?? null : null);

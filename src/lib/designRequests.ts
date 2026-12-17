@@ -36,7 +36,7 @@ export interface DesignRequest {
   stage: DesignStage;
   kind?: "single" | "carousel" | "video";
   /** The platform_sizes row the request read: the size its design or video is made in; null when it read none. */
-  upload_size?: { platform?: string; format?: string; width: number; height: number } | null;
+  upload_size?: { platform?: string; format?: string; orientation?: "vertical" | "horizontal"; width: number; height: number } | null;
   options_wanted: number;
   options_ready: number;
   /** Who asked (every request since 2 Nov names someone; older automatic ones did not). */
@@ -203,7 +203,7 @@ export function elapsedLabel(fromIso: string, now = Date.now()): string {
   return m > 0 ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
 }
 
-export async function createDesigns(args: { clientId: string; reportId?: string; post: { _calendarPostKey?: string; platform?: string; format?: string; copy?: string; [k: string]: unknown }; route?: "posts"; note?: string; logoSpot?: string | null }): Promise<{ request?: DesignRequest; notSetUp?: boolean; needsFilming?: string }> {
+export async function createDesigns(args: { clientId: string; reportId?: string; post: { _calendarPostKey?: string; platform?: string; format?: string; copy?: string; [k: string]: unknown }; route?: "posts"; note?: string; logoSpot?: string | null; orientation?: "vertical" | "horizontal" | null }): Promise<{ request?: DesignRequest; notSetUp?: boolean; needsFilming?: string }> {
   // Sent again quietly when it never reached the server.
   const { data, error } = await sendQuietly(() => supabase.functions.invoke("design-request", {
     body: {
@@ -219,6 +219,8 @@ export async function createDesigns(args: { clientId: string; reportId?: string;
       ...(args.note?.trim() ? { note: args.note.trim() } : {}),
       // The logo spot chosen for this design on Regenerate; none for the client's own spot.
       ...(args.logoSpot ? { logo_spot: args.logoSpot } : {}),
+      // A LinkedIn carousel or document's chosen shape; none when the post has no choice (it is then made as before).
+      ...(args.orientation ? { orientation: args.orientation } : {}),
     },
   }));
   if (data?.code === "not_set_up") return { notSetUp: true };

@@ -35,6 +35,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CalendarPost } from "@/lib/calendarRevision";
 import { tileAspectFor } from "@/lib/tileAspect";
+import { canChooseOrientation, orientationOf, type Orientation } from "@/lib/carouselOrientation";
+import { OrientationToggle } from "./OrientationToggle";
 import { useNaturalRatio, useVideoRatio, videoAspectClass } from "@/lib/naturalRatio";
 import { mediaInUse, tilesFromIterations, type Iteration, type MediaTile } from "@/lib/postMediaTiles";
 import { supabase } from "@/integrations/supabase/client";
@@ -216,7 +218,7 @@ export function PostPanel({
     setStartingFor(postKey);
     try {
       // A client whose settings are still being worked out gets its design once they are.
-      const started = await createDesigns({ clientId, reportId, post, route: route ?? (filmedReason ? "posts" : undefined), note, logoSpot });
+      const started = await createDesigns({ clientId, reportId, post, route: route ?? (filmedReason ? "posts" : undefined), note, logoSpot, orientation: canChooseOrientation(post) ? orientation : null });
       await designRequests?.refresh();
       return !!started.request;
     } catch {
@@ -238,6 +240,9 @@ export function PostPanel({
   const [pendingFor, setPendingFor] = useState<{ key: string; file: File } | null>(null);
   const pendingClip = pendingFor && pendingFor.key === postKey ? pendingFor.file : null;
   const [noteFor, setNoteFor] = useState<{ key: string; text: string } | null>(null);
+  // The shape picked for a LinkedIn carousel or document, by post key (the panel stays mounted between posts); the post's kept choice until one is picked.
+  const [shapeFor, setShapeFor] = useState<{ key: string; value: Orientation } | null>(null);
+  const orientation: Orientation | null = (shapeFor && shapeFor.key === postKey ? shapeFor.value : null) ?? orientationOf(post);
   const clipNote = noteFor && noteFor.key === postKey ? noteFor.text : null;
   const uploadClip = async (file: File) => {
     if (!clientId || !post || !postKey) return;
@@ -467,6 +472,9 @@ export function PostPanel({
               {designsReady ? (
                 <>
                   <p className="t-h4">{videoDesigns ? "Video" : isCarouselPost ? "Carousel" : "Design"}</p>
+                  {canChooseOrientation(post) && !videoDesigns && (
+                    <OrientationToggle value={orientation} onChange={(v) => setShapeFor({ key: post._calendarPostKey as string, value: v })} held={preparingDesigns ? "A carousel is being prepared. Choose the shape for the next one when it is ready." : null} />
+                  )}
                   <PostDesign
                     // QA 2 Dec 2026, C1-02: one per post, so a Regenerate note typed for one post never stays open on the next.
                     key={post._calendarPostKey}
@@ -480,7 +488,7 @@ export function PostPanel({
                     uploadingClip={uploadingClip}
                     isStaff={isMoburstStaff}
                     // A video is made in its platform's upload size (the request's own): its frame has that shape until it loads.
-                    aspect={videoDesigns ? videoAspectClass(designRequest?.upload_size) : tileAspectFor(post) || "aspect-[4/5]"}
+                    aspect={videoDesigns ? videoAspectClass(designRequest?.upload_size) : tileAspectFor({ ...post, carousel_orientation: orientation }) || "aspect-[4/5]"}
                     filenameStub={`design-${post.platform || "post"}`}
                     onCreate={() => void startFromButton()}
                     onRegenerate={(note, logoSpot) => startDesigns(undefined, note, logoSpot)}

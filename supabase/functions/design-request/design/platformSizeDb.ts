@@ -7,18 +7,22 @@
 // is drawn in one size. Which row, and whether its size can be made, is
 // decided in platformSize.ts; this only reads.
 
-import { checkSize, uploadSizeKeys, type UploadSize } from "../../_shared/design/platformSize.ts";
+import { checkSize, orientedUploadSize, uploadSizeKeys, type Orientation, type UploadSize } from "../../_shared/design/platformSize.ts";
 
 /**
  * The row for a post, or null: no row for its platform and format, a row
  * whose size fails a check, or a read that failed. Null is never an error:
  * the request is then designed as every request was before the table
  * existed. A carousel with no row of its own reads its platform's image
- * row.
+ * row. A LinkedIn carousel or document whose shape was chosen reads that
+ * shape instead (orientedUploadSize); with no choice it reads what it
+ * always did.
  */
 // deno-lint-ignore no-explicit-any
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function readUploadSize(admin: any, post: { platform?: string | null; format?: string | null }): Promise<UploadSize | null> {
+export async function readUploadSize(admin: any, post: { platform?: string | null; format?: string | null }, orientation?: Orientation | null): Promise<UploadSize | null> {
+  const chosen = orientedUploadSize(post, orientation);
+  if (chosen) return chosen;
   const keys = uploadSizeKeys(post);
   if (!keys.length) return null;
   try {

@@ -1,6 +1,6 @@
 // supabase/functions/design-request/create.ts
 //
-//   create {client_id, report_id, calendar_post_key, platform, format, post_copy, note?, logo_spot?, visual_direction?, route?}
+//   create {client_id, report_id, calendar_post_key, platform, format, post_copy, note?, logo_spot?, orientation?, visual_direction?, route?}
 //        Plans the options from the post and the client's own posts, then
 //        starts them. A second call while the post's designs are being
 //        prepared returns the open request. A video whose idea is a real
@@ -16,6 +16,7 @@ import { canFilm } from "../_shared/design/requestRules.ts";
 import { designKind } from "./design/weekRules.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { cleanLogoSpot } from "../_shared/design/logoSpot.ts";
+import { cleanOrientation } from "../_shared/design/platformSize.ts";
 import { postTimeOf } from "./postTime.ts";
 import { designedAsCards, isAdminUser, SATELLITE_ADMIN_ONLY } from "./satelliteCards.ts";
 
@@ -82,6 +83,8 @@ export async function createDesign(d: CreateDeps, body: Row): Promise<Answer> {
   const request = await d.start(settings ?? {}, {
     clientId, postKey, copy, reportId: body.report_id || null, platform: body.platform || null, format: body.format || null, requestedBy: userId, visual: visual || null, route: routeNow,
     note: note || null, learnNote: true, logoSpot,
+    // The shape chosen for a LinkedIn carousel or document (kept on the post by the start); none for the post's own.
+    orientation: cleanOrientation(body.orientation),
   });
   return { body: { request } };
 }
