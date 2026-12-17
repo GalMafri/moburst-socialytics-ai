@@ -3,7 +3,7 @@
 // _shared/gos-usage.ts, so these cases match AdVisor's tests, with the
 // Socialytics mapping (content calendars) added below.
 import { describe, expect, it } from "vitest";
-import { authServiceFor, exchangeHandoff, GOS_AUTH_DEV, GOS_AUTH_PROD } from "../../functions/_shared/gos/authService.ts";
+import { authServiceFor, exchangeHandoff, GOS_AUTH_DEV, GOS_AUTH_PROD, toolTokenFor } from "../../functions/_shared/gos/authService.ts";
 import {
   eventIdFor,
   MAX_BATCH,
@@ -457,6 +457,36 @@ describe("exchangeHandoff (sign-in, guide §7)", () => {
     await exchangeHandoff({ authServiceUrl: GOS_AUTH_PROD, handoffToken: "h", toolId: "advisor", toolToken: null, fetch: f.fetch });
     expect(f.calls.map((c) => c.headers["X-Tool-Token"])).toEqual([undefined, undefined]);
     expect(f.calls.every((c) => c.headers["User-Agent"])).toBe(true);
+  });
+  it("sends the staging token to the dev Auth Service", async () => {
+    const f = fake([[200, "{}"]]);
+    await exchangeHandoff({ authServiceUrl: GOS_AUTH_DEV, handoffToken: "h", toolId: "advisor", toolToken: "mbt_usg_prod", stagingToolToken: "mbt_usg_stg", fetch: f.fetch });
+    expect(f.calls[0].headers).toMatchObject({ "X-Tool-Token": "mbt_usg_stg", "User-Agent": "advisor/1.0 (gos-auth-bridge)" });
+  });
+  it("sends the production token to production when both are set", async () => {
+    const f = fake([[200, "{}"]]);
+    await exchangeHandoff({ authServiceUrl: GOS_AUTH_PROD, handoffToken: "h", toolId: "advisor", toolToken: "mbt_usg_prod", stagingToolToken: "mbt_usg_stg", fetch: f.fetch });
+    expect(f.calls[0].headers["X-Tool-Token"]).toBe("mbt_usg_prod");
+  });
+  it("never sends the staging token to production", async () => {
+    const f = fake([[200, "{}"]]);
+    await exchangeHandoff({ authServiceUrl: GOS_AUTH_PROD, handoffToken: "h", toolId: "advisor", toolToken: null, stagingToolToken: "mbt_usg_stg", fetch: f.fetch });
+    expect(f.calls[0].headers["X-Tool-Token"]).toBeUndefined();
+  });
+  it("retries once without the staging token when the dev Auth Service refuses it", async () => {
+    const logs: string[] = [];
+    const f = fake([[401, JSON.stringify({ detail: "Invalid or revoked tool token" })], [200, "{}"]]);
+    const res = await exchangeHandoff({ authServiceUrl: GOS_AUTH_DEV, handoffToken: "h", toolId: "advisor", stagingToolToken: "mbt_usg_stg", fetch: f.fetch, log: (l) => logs.push(l) });
+    expect(res.status).toBe(200);
+    expect(f.calls.map((c) => c.headers["X-Tool-Token"])).toEqual(["mbt_usg_stg", undefined]);
+    expect(logs[0]).toMatch(/GOS_TOOL_TOKEN_REFUSED/);
+  });
+  it("toolTokenFor picks each Auth Service's own token and nothing for any other address", () => {
+    const tokens = { prod: "mbt_usg_prod", staging: "mbt_usg_stg" };
+    expect(toolTokenFor(GOS_AUTH_PROD, tokens)).toBe("mbt_usg_prod");
+    expect(toolTokenFor(`${GOS_AUTH_DEV}/`, tokens)).toBe("mbt_usg_stg");
+    expect(toolTokenFor(GOS_AUTH_DEV, { prod: "mbt_usg_prod" })).toBeNull();
+    expect(toolTokenFor("https://auth.example.com", tokens)).toBeNull();
   });
   it("retries once without the token when the Auth Service refuses the token itself", async () => {
     const logs: string[] = [];

@@ -104,6 +104,12 @@ the same text as AdVisor's `_shared/gos-usage.ts`:
   (here `gos_events` itself does not filter them), so nothing of theirs is sent.
 - Secrets: `MOBTOOLS_TOOL_TOKEN` (nothing is sent while it is unset) and
   optionally `AUTH_SERVICE_URL` (defaults to production, the bridge's rule).
+- Tool tokens, one per Auth Service, because one backend serves both portals:
+  `MOBTOOLS_TOOL_TOKEN` for production (moburst.ai) and
+  `MOBTOOLS_TOOL_TOKEN_STAGING` for dev (mobtools.ai). Sign-in and the usage push
+  send each service only its own token; with the matching one unset they send none.
+  A token the Auth Service refuses at sign-in is logged as `GOS_TOOL_TOKEN_REFUSED`
+  and the sign-in is retried without it.
 - One-off history: `POST /functions/v1/gos-usage-push?backfill_from=YYYY-MM-DD`
   with `x-socialytics-secret`; `?dry_run=1` shows what would be sent.
 

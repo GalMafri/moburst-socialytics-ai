@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
-import { authServiceFor } from "../_shared/gos/authService.ts";
+import { authServiceFor, toolTokenFor } from "../_shared/gos/authService.ts";
 import { pushUsage, type OutboxRow, type PushState, type SourceRow, type UsageConfig } from "./usage.ts";
 
 /**
@@ -68,13 +68,16 @@ serve(async (req) => {
 
   const db = createClient(env("SUPABASE_URL")!, env("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
+  // No origin: production unless AUTH_SERVICE_URL says otherwise (the gos-auth-bridge rule).
+  const authServiceUrl = authServiceFor("", env("AUTH_SERVICE_URL"));
+
   try {
     const result = await pushUsage(
       {
         cfg: CONFIG,
-        token: env("MOBTOOLS_TOOL_TOKEN"),
-        // No origin: production unless AUTH_SERVICE_URL says otherwise (the gos-auth-bridge rule).
-        authServiceUrl: authServiceFor("", env("AUTH_SERVICE_URL")),
+        // That Auth Service's own token: MOBTOOLS_TOOL_TOKEN for production, MOBTOOLS_TOOL_TOKEN_STAGING for dev.
+        token: toolTokenFor(authServiceUrl, { prod: env("MOBTOOLS_TOOL_TOKEN"), staging: env("MOBTOOLS_TOOL_TOKEN_STAGING") }),
+        authServiceUrl,
         userAgent: `${TOOL_ID}/1.0 (gos-usage-push)`,
         fetch: (u, init) => fetch(u, init),
         async loadPending(sinceIso, limit) {

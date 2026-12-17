@@ -87,7 +87,7 @@ Deno.serve(async (req) => {
     const authServiceUrl = pickAuthService(origin);
     let exchRes: Response;
     try {
-      exchRes = await exchangeHandoff({ authServiceUrl, handoffToken, toolId: TOOL_ID, toolToken: Deno.env.get("MOBTOOLS_TOOL_TOKEN"), log: (l) => console.error(l) });
+      exchRes = await exchangeHandoff({ authServiceUrl, handoffToken, toolId: TOOL_ID, toolToken: Deno.env.get("MOBTOOLS_TOOL_TOKEN"), stagingToolToken: Deno.env.get("MOBTOOLS_TOOL_TOKEN_STAGING"), log: (l) => console.error(l) });
     } catch (err) {
       console.error("gOS exchange request error:", err);
       return json({ error: "portal_unreachable", debug: { tool_id: TOOL_ID } });

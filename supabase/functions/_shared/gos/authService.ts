@@ -26,9 +26,21 @@ export function authServiceFor(origin: string, override?: string | null): string
 }
 
 /**
+ * The tool token for the Auth Service a call goes to. Each Auth Service has its own token:
+ * production takes MOBTOOLS_TOOL_TOKEN, dev (the staging portal, mobtools.ai) takes
+ * MOBTOOLS_TOOL_TOKEN_STAGING. One backend serves both portals, so one variable cannot hold both.
+ * Any other address gets no token, and a token is never sent to the other service.
+ */
+export function toolTokenFor(authServiceUrl: string, tokens: { prod?: string | null; staging?: string | null }): string | null {
+  const url = authServiceUrl.replace(/\/+$/, "");
+  const token = url === GOS_AUTH_PROD ? tokens.prod : url === GOS_AUTH_DEV ? tokens.staging : null;
+  return (token ?? "").trim() || null;
+}
+
+/**
  * Exchanges a single-use sign-in handoff with the Auth Service (guide §7). Sends a User-Agent always,
- * and X-Tool-Token (MOBTOOLS_TOOL_TOKEN) when the call goes to production: the token is a production
- * token, and the dev Auth Service would refuse it. If the Auth Service refuses the tool token itself
+ * and X-Tool-Token with that Auth Service's own token (toolTokenFor): toolToken for production,
+ * stagingToolToken for dev. With neither set it sends no token. If the Auth Service refuses the tool token itself
  * (401 "tool token"), it checks that before it spends the handoff, so the call is retried once without
  * the token and sign-in keeps working while the token is replaced. A refusal of the handoff is returned as is.
  */
@@ -37,12 +49,13 @@ export async function exchangeHandoff(o: {
   handoffToken: string;
   toolId: string;
   toolToken?: string | null;
+  stagingToolToken?: string | null;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   log?: (line: string) => void;
 }): Promise<Response> {
   const doFetch = o.fetch ?? ((u: string, i: RequestInit) => fetch(u, i));
   const base: Record<string, string> = { "Content-Type": "application/json", "User-Agent": `${o.toolId}/1.0 (gos-auth-bridge)` };
-  const token = (o.toolToken ?? "").trim();
+  const token = toolTokenFor(o.authServiceUrl, { prod: o.toolToken, staging: o.stagingToolToken }) ?? "";
   const send = (withToken: boolean) =>
     doFetch(`${o.authServiceUrl}/auth/exchange-token`, {
       method: "POST",
@@ -50,7 +63,7 @@ export async function exchangeHandoff(o: {
       // tool_id is advisory; the Auth Service reads the tool from the token.
       body: JSON.stringify({ handoff_token: o.handoffToken, tool_id: o.toolId }),
     });
-  if (!token || o.authServiceUrl.replace(/\/+$/, "") !== GOS_AUTH_PROD) return send(false);
+  if (!token) return send(false);
   const res = await send(true);
   if (res.status === 401) {
     const detail = await res.clone().text().catch(() => "");
