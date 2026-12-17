@@ -21,36 +21,16 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { mondayOf } from "@/lib/calendarPosts";
-import { FORMAT_LABELS, canBeStory } from "@/lib/platform";
+import { formatChoices, platformChoices, platformOnFormat } from "@/lib/newPostChoices";
 import { commonPostingTime, timeInputOf } from "@/lib/calendarDate";
 import { FormatChoices } from "./FormatChoices";
+import { BulkPostsForm } from "./BulkPostsForm";
+import { useBulkPosts } from "./useBulkPosts";
 
 const weekOf = (date: string) => mondayOf(date);
 
-const FORMATS = [
-  { value: "auto", label: "Best fit for the idea" },
-  { value: "Image", label: FORMAT_LABELS.image },
-  { value: "Carousel", label: FORMAT_LABELS.carousel },
-  { value: "Reel", label: FORMAT_LABELS["short video"] },
-  { value: "Story", label: FORMAT_LABELS.story },
-];
-
-/** The formats a new post can take for a client with these platforms: Story whenever it has Instagram or Facebook. */
-export function formatChoices(platforms: string[]) {
-  return FORMATS.filter((f) => f.value !== "Story" || platforms.some(canBeStory));
-}
-
-/** The platforms a post of this format can go to: a Story only to Instagram or Facebook. */
-export function platformChoices(platforms: string[], format: string): string[] {
-  return format === "Story" ? platforms.filter(canBeStory) : platforms;
-}
-
-/** The chosen platform once the format changes: kept when it still fits, else the only one that fits, else none. */
-export function platformOnFormat(platform: string, format: string, platforms: string[]): string {
-  const fits = platformChoices(platforms, format);
-  if (platform && fits.includes(platform)) return platform;
-  return fits.length === 1 ? fits[0] : "";
-}
+// The format and platform choices live in newPostChoices.ts, shared with the several-posts form.
+export { formatChoices, platformChoices, platformOnFormat };
 
 /** Why a post is planned: an insight from a report, or (by default) the idea someone typed. */
 export interface PostReason { type: "performance" | "trend" | "competitor" | "seasonal" | "idea"; label: string; report_id?: string }
@@ -70,6 +50,10 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  /** One post (the default), or several around one theme. A post planned from a report insight is always one. */
+  const [mode, setMode] = useState<"one" | "several">("one");
+  const bulk = useBulkPosts({ clientId, platforms, defaultDate, open, onCreated, close: () => setOpen(false) });
+  const several = mode === "several" && !reason;
   const [date, setDate] = useState(defaultDate);
   const [platform, setPlatform] = useState("");
   const [format, setFormat] = useState("auto");
@@ -162,18 +146,29 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
         // written. The fields stay until that write settles, so a write that
         // does not get through finds the date, platform and idea still here
         // when the dialog is opened again, as its "kept here" line says.
-        if (!o) { if (!busy) reset(); }
-        else if (!busy && !notAdded) setDate(defaultDate);
+        if (!o) { if (!busy) reset(); if (!bulk.busy) bulk.reset(); }
+        else { if (!busy && !notAdded) setDate(defaultDate); bulk.reopen(); }
       }}
     >
       <DialogTrigger asChild>
         {trigger ?? <Button size="sm" variant="outline"><Plus className="h-3.5 w-3.5 mr-1.5" />New post</Button>}
       </DialogTrigger>
-      <DialogContent className="max-w-md">
+      <DialogContent className={several ? "max-w-2xl" : "max-w-md"}>
         <DialogHeader>
-          <DialogTitle className="t-h3">{reason ? "Plan a post from this" : "New post"}</DialogTitle>
-          <DialogDescription>{reason ? "Written in the client's voice from this insight." : "Describe the idea. It's written in the client's voice."}</DialogDescription>
+          <DialogTitle className="t-h3">{reason ? "Plan a post from this" : several ? "Plan several posts" : "New post"}</DialogTitle>
+          <DialogDescription>{reason ? "Written in the client's voice from this insight." : several ? "Give one theme. Each post is written around it in the client's voice, or uses the exact copy you paste." : "Describe the idea. It's written in the client's voice."}</DialogDescription>
         </DialogHeader>
+        {!reason && (
+          <div role="radiogroup" aria-label="How many posts to plan" className="flex gap-1.5">
+            {([["one", "One post"], ["several", "Several posts"]] as const).map(([value, label]) => (
+              <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => setMode(value)}
+                className={`h-8 px-3 rounded-full border t-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${mode === value ? "border-primary/70 bg-[rgba(185,224,69,0.10)] !text-white" : "border-white/15 hover:border-white/30"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {several ? <BulkPostsForm platforms={platforms} bulk={bulk} /> : <>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -212,6 +207,7 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
             {busy ? "Writing the post…" : "Add to calendar"}
           </Button>
         </DialogFooter>
+        </>}
       </DialogContent>
     </Dialog>
   );
