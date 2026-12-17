@@ -80,7 +80,21 @@ export default function ApprovePage() {
     if (!loaded || !hash.startsWith("#post-")) return;
     let id = hash.slice(1);
     try { id = decodeURIComponent(id); } catch { /* keep it as written */ }
-    document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+    const go = () => document.getElementById(id)?.scrollIntoView?.({ block: "start" });
+    go();
+    // Pictures above the post load after it is scrolled to and push it down (574 pixels on the live page, 17 Dec
+    // 2026): it is kept in place as each one loads, for a few seconds, until the reader scrolls themself.
+    let reading = false;
+    const own = () => { reading = true; };
+    const loadedPicture = (e: Event) => { if (!reading && (e.target as Element | null)?.tagName === "IMG") go(); };
+    document.addEventListener("load", loadedPicture, true);
+    for (const ev of ["wheel", "touchmove", "keydown", "mousedown"]) window.addEventListener(ev, own, { passive: true });
+    const done = setTimeout(() => document.removeEventListener("load", loadedPicture, true), 10_000);
+    return () => {
+      clearTimeout(done);
+      document.removeEventListener("load", loadedPicture, true);
+      for (const ev of ["wheel", "touchmove", "keydown", "mousedown"]) window.removeEventListener(ev, own);
+    };
   }, [loaded, hash]);
   const [name, setName] = useState(() => storedName(token));
   const [draft, setDraft] = useState("");

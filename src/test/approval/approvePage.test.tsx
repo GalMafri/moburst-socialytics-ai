@@ -87,6 +87,36 @@ describe('a link to one post', () => {
       (Element.prototype as any).scrollIntoView = before;
     }
   });
+
+  // 17 Dec 2026, on the live page: the page scrolled to the post as soon as it was drawn, then the pictures above it
+  // loaded and pushed it 574 pixels down. It is kept in place as each picture loads, until the reader scrolls.
+  it('keeps the post in place while the pictures above it load, until the reader scrolls', async () => {
+    const seen: string[] = [];
+    const before = (Element.prototype as any).scrollIntoView;
+    (Element.prototype as any).scrollIntoView = function (this: Element) { seen.push(this.id); };
+    try {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      render(
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/approve/tok1#post-k2']}>
+            <Routes><Route path="/approve/:token" element={<ApprovePage />} /></Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+      await card('Copy of k2');
+      await waitFor(() => expect(seen).toEqual(['post-k2']));
+      const picture = document.createElement('img');
+      document.body.appendChild(picture);
+      act(() => { picture.dispatchEvent(new Event('load')); });
+      expect(seen).toEqual(['post-k2', 'post-k2']);
+      act(() => { window.dispatchEvent(new Event('wheel')); });
+      act(() => { picture.dispatchEvent(new Event('load')); });
+      expect(seen).toEqual(['post-k2', 'post-k2']);
+      picture.remove();
+    } finally {
+      (Element.prototype as any).scrollIntoView = before;
+    }
+  });
 });
 
 describe('the approval page', () => {
