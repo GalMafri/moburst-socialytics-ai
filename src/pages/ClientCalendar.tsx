@@ -33,6 +33,7 @@ import { ClientPicker, WeekNav } from "@/components/calendar/CalendarHeaderContr
 import { PlanNextWeekButton, WeekPlanBand } from "@/components/calendar/WeekPlanControls";
 import { DesignWeekBand } from "@/components/calendar/DesignWeekButton";
 import { CalendarExportButton } from "@/components/calendar/export/CalendarExportButton";
+import { SendForApprovalButton } from "@/components/calendar/export/SendForApprovalButton";
 import { CLIENT_CONTEXT_COLUMNS, buildClientContext } from "@/lib/clientContext";
 import { addDays, calendarPlatforms, mergePlan, mondayOf, nextPlannableWeek, postedPlatforms, shortDate, weekBoard, type CalendarPlanRow, type CalendarPostRow } from "@/lib/calendarPosts";
 import { readAll } from "@/lib/readAll";
@@ -174,6 +175,7 @@ export default function ClientCalendar() {
           {planButton}
           {isMoburstStaff && !!client.data && <NewPostDialog clientId={id} platforms={platforms} defaultDate={week > today ? week : today} onCreated={(d) => goTo(mondayOf(d))} />}
           {isMoburstStaff && !!client.data && <CalendarExportButton clientId={id} clientName={clientContext.client_name} week={week} timeZone={clientContext.timezone} posts={all} />}
+          {isMoburstStaff && !!client.data && <SendForApprovalButton clientId={id} clientName={clientContext.client_name} week={week} timeZone={clientContext.timezone} posts={all} />}
         </>
       ) : undefined}
     >

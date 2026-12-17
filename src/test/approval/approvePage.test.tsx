@@ -73,7 +73,7 @@ describe('the approval page', () => {
     expect(screen.getByText('Monday, Dec 21')).toBeInTheDocument();
     expect(screen.getByText('Copy of k1')).toBeInTheDocument();
     expect(screen.getByText('Swipe up')).toBeInTheDocument();
-    expect(screen.getByText('#winter', { exact: false })).toBeInTheDocument();
+    expect(screen.getAllByText('#winter', { exact: false }).length).toBeGreaterThan(0);
     expect(document.querySelector('video[src="https://m/k2.mp4"]')).not.toBeNull();
     expect(document.querySelector('img[src="https://m/k1.png"]')).not.toBeNull();
   });

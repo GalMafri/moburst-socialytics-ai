@@ -1,0 +1,158 @@
+/**
+ * The client's approval page, /approve/:token (Lital, 17 Dec 2026; design:
+ * docs/superpowers/specs/2026-12-17-calendar-approval-link-design.md).
+ *
+ * Anyone holding the link sees the posts as they were sent and approves each
+ * one, asks for changes, or comments, with no sign-in. They give their name
+ * once; it is kept in this browser for this link. Each answer reaches
+ * Socialytics at once (the calendar-approval function).
+ */
+
+import { useState } from "react";
+import { useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NOT_YET } from "@/components/ui/not-yet";
+import { ApprovalPostCard, type PageEntry } from "@/components/approval/ApprovalPostCard";
+import { exportCountLabel, rangeLabel } from "@/lib/calendarExport";
+import type { ApprovalSnapshot, FeedbackKind } from "@/lib/calendarApproval";
+
+interface View {
+  client: { name: string; logo_url: string | null; logo_background: string | null };
+  link: { date_from: string; date_to: string; expires_at: string };
+  snapshot: ApprovalSnapshot;
+  entries: PageEntry[];
+}
+
+/** Statuses whose answer carries a line written for the person reading. */
+const SAYS = new Set([400, 404, 429]);
+const NOT_LOADED = "This page did not load. Try again in a minute.";
+
+class Refused extends Error {
+  status: number | null;
+  line: string | null;
+  constructor(status: number | null, line: string | null) { super(line ?? "refused"); this.status = status; this.line = line; }
+}
+
+/** The status and the line of a refused call, read from the function's answer. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- supabase-js puts the Response on error.context.
+async function refusalOf(error: any): Promise<Refused> {
+  const ctx = error?.context;
+  const status = typeof ctx?.status === "number" ? ctx.status : null;
+  let line: string | null = null;
+  try {
+    const res = typeof ctx?.clone === "function" ? ctx.clone() : ctx;
+    const body = typeof res?.json === "function" ? await res.json() : null;
+    if (body && typeof body.error === "string") line = body.error;
+  } catch {
+    line = null;
+  }
+  return new Refused(status, status !== null && SAYS.has(status) ? line : null);
+}
+
+async function call(body: Record<string, unknown>) {
+  const { data, error } = await supabase.functions.invoke("calendar-approval", { body });
+  if (error) throw await refusalOf(error);
+  return data;
+}
+
+const nameKey = (token: string) => `approval-name:${token}`;
+const storedName = (token: string) => { try { return localStorage.getItem(nameKey(token)) ?? ""; } catch { return ""; } };
+const keepName = (token: string, name: string) => { try { localStorage.setItem(nameKey(token), name); } catch { /* a private window keeps nothing */ } };
+
+export default function ApprovePage() {
+  const { token = "" } = useParams<{ token: string }>();
+  const view = useQuery({
+    queryKey: ["approval-view", token],
+    retry: (n, err) => n < 2 && !(err instanceof Refused && err.status !== null && err.status < 500),
+    queryFn: async () => (await call({ action: "view", token })) as View,
+  });
+  const [added, setAdded] = useState<PageEntry[]>([]);
+  const [name, setName] = useState(() => storedName(token));
+  const [draft, setDraft] = useState("");
+  const [pending, setPending] = useState<{ postKey: string; kind: FeedbackKind; comment: string | null; done: (line: string | null | undefined) => void } | null>(null);
+
+  const decide = async (postKey: string, kind: FeedbackKind, comment: string | null, author: string): Promise<string | null> => {
+    try {
+      const out = await call({ action: "decide", token, post_key: postKey, kind, comment, author_name: author });
+      const e = out?.entry as PageEntry | undefined;
+      setAdded((prev) => [...prev, e ?? { post_key: postKey, kind, comment, author_name: author, created_at: new Date().toISOString() }]);
+      return null;
+    } catch (err) {
+      console.warn("[approval] not saved", err);
+      return (err instanceof Refused && err.line) || NOT_YET.feedback;
+    }
+  };
+
+  const answer = (postKey: string, kind: FeedbackKind, comment: string | null) => {
+    if (name) return decide(postKey, kind, comment, name);
+    // The first answer asks who is answering; the card waits for it.
+    return new Promise<string | null | undefined>((done) => { setDraft(""); setPending({ postKey, kind, comment, done }); });
+  };
+
+  const giveName = async () => {
+    const who = draft.trim();
+    if (!who || !pending) return;
+    keepName(token, who);
+    setName(who);
+    const p = pending;
+    setPending(null);
+    p.done(await decide(p.postKey, p.kind, p.comment, who));
+  };
+
+  if (view.isPending) {
+    return <main className="mx-auto max-w-2xl p-6"><p className="t-secondary" role="status">Loading the posts…</p></main>;
+  }
+  if (view.isError) {
+    const err = view.error;
+    const line = (err instanceof Refused && err.line) || NOT_LOADED;
+    return <main className="mx-auto max-w-2xl p-6"><p className="t-body" role="status">{line}</p></main>;
+  }
+
+  const { client, link, snapshot } = view.data;
+  const entries = [...(view.data.entries ?? []), ...added];
+  return (
+    <main className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
+      <header className="space-y-2">
+        <div className="flex items-center gap-3">
+          {client.logo_url && (
+            <span className="inline-flex h-12 w-12 items-center justify-center overflow-hidden rounded-[8px] border" style={{ background: client.logo_background ?? undefined }}>
+              <img src={client.logo_url} alt="" className="max-h-10 max-w-10 object-contain" />
+            </span>
+          )}
+          <h1 className="t-h2">{client.name}</h1>
+        </div>
+        <p className="t-subhead">{rangeLabel(link.date_from, link.date_to)}</p>
+        <p className="t-secondary">{exportCountLabel(snapshot.counts)}</p>
+        <p className="t-secondary">Approve each post, or ask for changes and say what to change. Your answers reach the Moburst team right away.</p>
+      </header>
+
+      {snapshot.days.map((day) => (
+        <section key={day.date} className="space-y-3">
+          <h2 className="t-h3">{day.label}</h2>
+          {day.posts.map((p) => <ApprovalPostCard key={p.key} post={p} entries={entries} answer={answer} />)}
+        </section>
+      ))}
+
+      <Dialog open={!!pending} onOpenChange={(o) => { if (!o && pending) { pending.done(undefined); setPending(null); } }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="t-h3">Who is answering?</DialogTitle>
+            <DialogDescription>Your name goes with your answers, so the team knows who approved.</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void giveName(); }}>
+            <div className="space-y-1.5">
+              <Label htmlFor="approval-name">Your name</Label>
+              <Input id="approval-name" value={draft} maxLength={80} autoFocus onChange={(e) => setDraft(e.target.value)} />
+            </div>
+            <Button type="submit" className="w-full" data-track="approval.name" disabled={!draft.trim()} why={!draft.trim() ? "Write your name first." : null}>Continue</Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </main>
+  );
+}

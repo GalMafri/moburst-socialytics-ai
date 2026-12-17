@@ -19,6 +19,8 @@ export const NOT_YET = {
   open: "Not opened yet.",
   pick: "Not picked yet.",
   refresh: "Not refreshed yet.",
+  made: "Not made yet.",
+  closed: "Not closed yet.",
 } as const;
 
 /** The state line itself: a polite status next to the control. */

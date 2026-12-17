@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDesignRequestForPost, useWeekStateForPost } from "./DesignRequestsContext";
 import { endedWithoutDesign, isPreparing, stageLine } from "@/lib/designRequests";
 import { StoryCard } from "./StoryCard";
+import { ClientFeedbackLine } from "./ClientFeedback";
 
 interface Iteration {
   id?: string;
@@ -221,6 +222,8 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
             {designNote}
           </p>
         )}
+        {/* The client's latest answer on an approval link (ClientFeedback). */}
+        <ClientFeedbackLine postKey={(post as { _calendarPostKey?: string })._calendarPostKey} copy={copy} media={iteration?.media_urls ?? []} />
       </div>
       </div>
     </div>
