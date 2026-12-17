@@ -94,7 +94,9 @@ export function postReadPrompt(brand: string): string {
     '"scene": lettering printed on an object shown in the picture as part of that object, such as a calendar\'s days, a form\'s field names, a sign, a screen, a label, a package or a book\'s title. ' +
     '"scene_spelled": true when every piece of the scene lettering is real words or numbers spelled correctly, false when any is misspelled, half-formed or invented letters; true when there is none. ' +
     '"empty_cards": how many cards, panels, screens, signs, tiles, slabs, bars, bubbles, pages or frames in the picture are flat surfaces that look like they should carry words or content but carry none, plain empty rectangles. ' +
-    "Count only what a viewer would read as an empty card. Do not count the open space left for the headline, the sky or the background, or a surface that carries the post's words or any lettering. 0 when there are none. " +
+    "Count only what a viewer would read as an empty card. Do not count the open space left for the headline, the sky or the background, or a surface that carries the post's words or any real lettering. " +
+    // 17 Dec 2026: a stack of "Ranked results" rows holding only grey bars passed as full.
+    "A card, row or list item whose only text is placeholder bars or lines standing in for words counts as empty, each one; a heading or an icon on it does not make it full. 0 when there are none. " +
     '"empty_where": a short phrase saying what and where, or empty. ' +
     'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true,"empty_cards":0,"empty_where":""}';
 }

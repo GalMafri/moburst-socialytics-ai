@@ -25,6 +25,14 @@ describe("the empty-card question in the design's reading", () => {
     expect(p).toMatch(/background/i);
   });
 
+  // 17 Dec 2026: a live Moburst design passed with a stack of "Ranked results" rows whose only text was grey
+  // placeholder bars. A card or row that stands in for text with bars or lines is as empty as a blank one.
+  it("counts a card or row whose only text is placeholder bars or lines as empty", () => {
+    const p = postReadPrompt("Moburst");
+    expect(p).toContain("placeholder bars or lines");
+    expect(p).toContain("a heading or an icon on it does not make it full");
+  });
+
   it("keeps the two groups and the logo's exclusion the prompt always had", () => {
     const p = postReadPrompt("Brand");
     expect(p).toContain('"lines"');
