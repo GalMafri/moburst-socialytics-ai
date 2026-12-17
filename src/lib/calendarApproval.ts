@@ -3,9 +3,9 @@
 // The rules that write the answers live in
 // supabase/functions/_shared/calendar/approval.ts; this file only reads them.
 
-import { snapshotPosts, type ApprovalSnapshot, type FeedbackKind, type SnapshotPost } from "../../supabase/functions/_shared/calendar/approval.ts";
+import { snapshotPosts, type ApprovalSnapshot, type FeedbackKind, type SnapshotMedia, type SnapshotPost } from "../../supabase/functions/_shared/calendar/approval.ts";
 
-export type { ApprovalSnapshot, FeedbackKind, SnapshotPost };
+export type { ApprovalSnapshot, FeedbackKind, SnapshotMedia, SnapshotPost };
 
 /** One answer the client gave on a link (calendar_approval_feedback). */
 export interface FeedbackRow {

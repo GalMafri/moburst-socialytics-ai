@@ -122,7 +122,7 @@ describe("the Client feedback bar at the top of the calendar", () => {
     { id: "p2", post_key: "k2", post_date: "2026-12-22", platform: "instagram" },
     { id: "p3", post_key: "st2", post_date: "2026-12-22", platform: "instagram", story_of: "k2" },
   ];
-  const bar = (onOpen = () => {}) => inProvider(<ClientFeedbackBar clientId="c1" posts={posts} onOpen={onOpen} />);
+  const bar = (onOpen: (post: { id: string; post_date: string }) => void = () => {}) => inProvider(<ClientFeedbackBar clientId="c1" posts={posts} onOpen={onOpen} />);
 
   it("lists the answers newer than the last look, newest first, with date, kind and who", async () => {
     f.feedback = [
