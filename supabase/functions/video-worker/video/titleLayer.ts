@@ -25,6 +25,8 @@ export interface TitleStyle {
 export const TITLE_LINE_HEIGHT = 1.15;
 /** The gap kept between the headline and the logo, as a share of the frame's height. */
 export const LOGO_GAP = 0.03;
+/** Extra space between two copy lines, in the type's size, so each reads as its own line (live video fd61e85b, 17 Dec 2026). */
+export const PARAGRAPH_GAP = 0.5;
 /** The dark outline around white type with no backing, as a share of the size. */
 export const OUTLINE = 0.06;
 /** A backing panel: padding and corner radius as shares of the size, and its opacity. */
@@ -99,27 +101,30 @@ export function layTitle(args: {
   const weight = style.weight;
   const floor = Math.round(H * spec.title.floor);
 
-  const setAt = (size: number, breakWords: boolean): Span[][] => paragraphs.flatMap((p) => {
+  // Each copy line is its own block of rows (a paragraph).
+  const setAt = (size: number, breakWords: boolean): Span[][][] => paragraphs.map((p) => {
     const text = breakWords ? p.split(/\s+/).flatMap((w) => breakWide(m, w, size, width, weight, family)).join(" ") : p;
     return balancedLines(m, [{ text }], size, width, weight, family).lines;
   });
-  const fitsAt = (size: number): Span[][] | null => {
-    const lines = paragraphs.map((p) => balancedLines(m, [{ text: p }], size, width, weight, family));
-    const rows = lines.reduce((n, l) => n + l.lines.length, 0);
-    return lines.every((l) => l.fits) && rows <= spec.title.rows ? lines.flatMap((l) => l.lines) : null;
+  const fitsAt = (size: number): Span[][][] | null => {
+    const set = paragraphs.map((p) => balancedLines(m, [{ text: p }], size, width, weight, family));
+    const rows = set.reduce((n, l) => n + l.lines.length, 0);
+    return set.every((l) => l.fits) && rows <= spec.title.rows ? set.map((l) => l.lines) : null;
   };
 
   let size = Math.round(H * spec.title.size);
-  let lines = fitsAt(size);
-  while (!lines && size > floor) {
+  let blocks = fitsAt(size);
+  while (!blocks && size > floor) {
     size = Math.max(floor, Math.floor(size * STEP));
-    lines = fitsAt(size);
+    blocks = fitsAt(size);
   }
-  const atFloor = !lines;
-  if (!lines) lines = setAt(floor, true);
+  const atFloor = !blocks;
+  if (!blocks) blocks = setAt(floor, true);
+  const lines = blocks.flat();
 
+  const gapPx = Math.round(size * PARAGRAPH_GAP);
   const blockW = Math.min(width, Math.max(0, ...lines.map((l) => m.advance(lineText(l), size, weight, family))));
-  const blockH = Math.round(size * (1 + (lines.length - 1) * TITLE_LINE_HEIGHT));
+  const blockH = Math.round(size * (1 + (lines.length - 1) * TITLE_LINE_HEIGHT)) + Math.max(0, blocks.length - 1) * gapPx;
   const pad = args.backing ? Math.round(size * BACKING.pad) : Math.ceil(size * OUTLINE);
   const boxW = Math.round(blockW) + 2 * pad, boxH = blockH + 2 * pad;
 
@@ -142,10 +147,15 @@ export function layTitle(args: {
   if (args.backing) {
     layers.push({ type: "panel", x, y, w: boxW, h: boxH, radius: Math.round(size * BACKING.radius), fill: args.backing.color, fillOpacity: BACKING.opacity });
   }
-  layers.push({
-    type: "text", x: left, y: y + pad, w: width, size, lineHeight: TITLE_LINE_HEIGHT, align: "center",
-    weight, face: family, color: WHITE, lines,
-    ...(args.backing ? {} : { outline: { color: OUTLINE_COLOR, width: Math.max(1, Math.round(size * OUTLINE)) } }),
+  // One text layer per copy line, the next one a paragraph gap below the last one's rows.
+  let rowsBefore = 0;
+  blocks.forEach((block, i) => {
+    layers.push({
+      type: "text", x: left, y: y + pad + Math.round(rowsBefore * size * TITLE_LINE_HEIGHT) + i * gapPx, w: width, size,
+      lineHeight: TITLE_LINE_HEIGHT, align: "center", weight, face: family, color: WHITE, lines: block,
+      ...(args.backing ? {} : { outline: { color: OUTLINE_COLOR, width: Math.max(1, Math.round(size * OUTLINE)) } }),
+    });
+    rowsBefore += block.length;
   });
   return { spec: { width: W, height: H, layers }, box, size, rows: lines.length, atFloor };
 }
