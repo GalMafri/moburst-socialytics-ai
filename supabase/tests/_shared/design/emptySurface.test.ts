@@ -33,6 +33,14 @@ describe("the empty-card question in the design's reading", () => {
     expect(p).toContain("a heading or an icon on it does not make it full");
   });
 
+  // 17 Dec 2026: a live Bader Law design was made again twice for a blank licence plate on a parked car. The picture
+  // keeps lettering off objects, so a plain plate, package or building sign is the rule working, not an empty card.
+  it("leaves out everyday objects kept plain because the picture carries no lettering", () => {
+    const p = postReadPrompt("Bader Law");
+    expect(p).toContain("licence plates");
+    expect(p).toContain("kept plain because the picture carries no lettering on objects");
+  });
+
   it("keeps the two groups and the logo's exclusion the prompt always had", () => {
     const p = postReadPrompt("Brand");
     expect(p).toContain('"lines"');

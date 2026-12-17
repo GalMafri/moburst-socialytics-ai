@@ -96,7 +96,9 @@ export function postReadPrompt(brand: string): string {
     '"empty_cards": how many cards, panels, screens, signs, tiles, slabs, bars, bubbles, pages or frames in the picture are flat surfaces that look like they should carry words or content but carry none, plain empty rectangles. ' +
     "Count only what a viewer would read as an empty card. Do not count the open space left for the headline, the sky or the background, or a surface that carries the post's words or any real lettering. " +
     // 17 Dec 2026: a stack of "Ranked results" rows holding only grey bars passed as full.
-    "A card, row or list item whose only text is placeholder bars or lines standing in for words counts as empty, each one; a heading or an icon on it does not make it full. 0 when there are none. " +
+    "A card, row or list item whose only text is placeholder bars or lines standing in for words counts as empty, each one; a heading or an icon on it does not make it full. " +
+    // 17 Dec 2026: a Bader Law design was made again twice for a blank licence plate, which the no-lettering rule asks for.
+    "Count only design elements meant to hold information (cards, panels, screens, rows, tiles, slabs, bubbles). Do not count everyday objects kept plain because the picture carries no lettering on objects, such as licence plates, packaging, book covers or signs on buildings. 0 when there are none. " +
     '"empty_where": a short phrase saying what and where, or empty. ' +
     'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true,"empty_cards":0,"empty_where":""}';
 }
