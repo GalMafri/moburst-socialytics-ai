@@ -397,7 +397,8 @@ describe("startOption and the stored logo", () => {
     const row = db.tables.design_brand_settings[0];
     expect(job.input.logo_path).toMatch(/^c1\/design-settings\/logo-site-[0-9a-f]{16}\.png$/);
     expect(job.input.logo_size).toEqual([320, 128]);
-    expect(job.input.placement).toEqual(placementFor({ shown: true, at: "bottom-center", width: 0.3 }, 320 / 128).placement);
+    // The width the posts were read at, held to the house logo rule (17 Dec 2026).
+    expect(job.input.placement).toEqual(houseLogoPlacement(placementFor({ shown: true, at: "bottom-center", width: 0.3 }, 320 / 128).placement, 320 / 128));
     expect(row.logo_path).toBe(job.input.logo_path);
     expect(used.logo_path).toBe(row.logo_path);
     expect(row.updated_at).toBe("2026-10-01T09:00:00Z");

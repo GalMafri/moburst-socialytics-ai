@@ -75,8 +75,10 @@ describe("the slot's search gives the answer it gave before it had steps", () =>
   it("finds the drawings it is given: the test is of real matches, not of two searches that both find nothing", () => {
     const found = findSlot(onGrain.picture, [wideSet[0]], center, LOGO_SCALES);
     expect(found.from).toBe("drawn");
-    // Where it was drawn, to within the two pixels a nearest-pixel drawing can be off by.
-    for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(found.slot[side] - onGrain.rect[side]), side).toBeLessThanOrEqual(2);
+    // Where it was drawn, to within the two pixels a nearest-pixel drawing can be off by. (The slot itself is the
+    // canvas rectangle since 17 Dec 2026: the app, not the drawing, decides the logo's size and place.)
+    for (const side of ["x", "y", "width", "height"] as const) expect(Math.abs(found.drawn[side] - onGrain.rect[side]), side).toBeLessThanOrEqual(2);
+    expect(found.slot).toEqual(found.canvas);
     // Drawn in white on a dark ground: found by the stored file's template in either tone.
     expect(findSlot(whiteOnDark.picture, wideSet, left, LOGO_SCALES)).toMatchObject({ from: "drawn" });
     expect(findSlot(nothing, wideSet, center, LOGO_SCALES)).toMatchObject({ from: "canvas" });
