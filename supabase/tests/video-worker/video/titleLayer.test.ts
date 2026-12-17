@@ -22,6 +22,28 @@ const rowsOf = (r: ReturnType<typeof layTitle>) => textLayers(r).flatMap((t) => 
 const words = (r: ReturnType<typeof layTitle>) => rowsOf(r).map((l) => l.map((s, j) => (j && s.gap ? " " : "") + s.text).join("")).join(" ");
 
 describe("the headline set as type", () => {
+  // 17 Dec 2026, live Moburst video c37a2c37: the plan said "one centered line at about 90% frame height", which no place
+  // word matched, so the headline sat in the middle of the frame in six short rows.
+  const SUBTITLE = "Clean white sans-serif narration subtitle in sentence case, one centered line at about 90% frame height with no box.";
+  it("reads a place given as a share of the frame's height", () => {
+    expect(titleStyleOf(SUBTITLE).place).toBe("lower");
+    expect(titleStyleOf("white type at about 10% of the frame height").place).toBe("top");
+    expect(titleStyleOf("white type at 50% height").place).toBe("middle");
+  });
+  it("sets a subtitle style smaller, so two copy lines keep to the rows a subtitle has", () => {
+    const style = titleStyleOf(SUBTITLE);
+    expect(style.subtitle).toBe(true);
+    expect(titleStyleOf("bold white headline, centered").subtitle).toBe(false);
+    const copy = ["Start every growth plan from the phone", "Then build everything around it."];
+    const r = lay(copy, { style });
+    expect(r.rows).toBeLessThanOrEqual(4);
+    expect(r.atFloor).toBe(false);
+    expect(words(r)).toBe(copy.join(" "));
+    // Sits low in the safe area, not in the middle of the frame.
+    expect(r.box.y + r.box.height).toBe(Math.round(1920 * (1 - 0.22)));
+    // A headline style keeps its floor.
+    expect(lay(copy, { style: titleStyleOf("bold white headline in the lower third") }).size).toBeGreaterThanOrEqual(Math.round(0.042 * 1920));
+  });
   it("a 38-character line on a vertical frame wraps rather than shrinks below the floor", () => {
     const r = lay(["Every AI budget line needs one metric.", "No metric, no scale."]);
     expect(r.size).toBeGreaterThanOrEqual(Math.round(0.042 * 1920));

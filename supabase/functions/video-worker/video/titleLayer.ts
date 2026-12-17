@@ -19,7 +19,12 @@ export interface TitleStyle {
   place: "top" | "middle" | "lower";
   upper: boolean;
   weight: Weight;
+  /** Set as a subtitle (narration or captions): smaller than a headline, down to SUBTITLE_FLOOR, so it keeps to its rows. */
+  subtitle: boolean;
 }
+
+/** The smallest a subtitle-style headline is set, as a share of the frame's height (a headline's is the format's floor). */
+export const SUBTITLE_FLOOR = 0.03;
 
 /** The headline's line height, as a share of its size. */
 export const TITLE_LINE_HEIGHT = 1.15;
@@ -44,8 +49,12 @@ const OUTLINE_COLOR = "#000000";
  */
 export function titleStyleOf(textStyle: string): TitleStyle {
   const s = String(textStyle ?? "").toLowerCase();
-  const place = /lower third|bottom|lower part|lower half/.test(s) ? "lower" : /\btop\b|\bupper\b(?![- ]?case)/.test(s) ? "top" : "middle";
-  return { place, upper: /upper ?case|all caps|capitals/.test(s), weight: lightWeight(s) ? 400 : 700 };
+  // A place given as a share of the frame's height ("at about 90% frame height", 17 Dec 2026) counts as the place words do.
+  const share = /(\d{1,3})\s*%\s*(?:of\s+)?(?:the\s+)?(?:frame(?:'s)?\s+|screen\s+|video\s+)?height/.exec(s);
+  const pct = share ? Number(share[1]) : null;
+  const place = /lower third|bottom|lower part|lower half/.test(s) || (pct !== null && pct >= 60) ? "lower"
+    : /\btop\b|\bupper\b(?![- ]?case)/.test(s) || (pct !== null && pct <= 35) ? "top" : "middle";
+  return { place, upper: /upper ?case|all caps|capitals/.test(s), weight: lightWeight(s) ? 400 : 700, subtitle: /\bsubtitles?\b|\bcaptions?\b/.test(s) };
 }
 
 /**
@@ -99,7 +108,7 @@ export function layTitle(args: {
   const paragraphs = args.copy.map((l) => String(l ?? "").trim()).filter(Boolean)
     .map((l) => (style.upper ? l.toLocaleUpperCase() : l));
   const weight = style.weight;
-  const floor = Math.round(H * spec.title.floor);
+  const floor = Math.round(H * (style.subtitle ? Math.min(spec.title.floor, SUBTITLE_FLOOR) : spec.title.floor));
 
   // Each copy line is its own block of rows (a paragraph).
   const setAt = (size: number, breakWords: boolean): Span[][][] => paragraphs.map((p) => {
