@@ -130,7 +130,8 @@ const wordCount = (s: string) => s.split(" ").filter(Boolean).length;
  */
 function cleanWords(raw: unknown, headlineWords: number): string[] {
   if (!Array.isArray(raw)) return [];
-  const pieces = raw.map((w) => wordsOnly(String(w ?? "")).replace(/\s+/g, " ").trim()).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  // A slide number is never drawn (designPrompt: "no slide numbers"), so one given as words would fail the read-back every time.
+  const pieces = raw.map((w) => wordsOnly(String(w ?? "")).replace(/\s+/g, " ").trim()).filter((w) => /[\p{L}\p{N}]/u.test(w) && !SLIDE_NUMBER.test(w));
   if (pieces.length > MAX_WORD_PIECES || pieces.some((w) => wordCount(w) > MAX_PIECE_WORDS)) return [];
   return headlineWords + pieces.reduce((n, w) => n + wordCount(w), 0) > MAX_DESIGN_WORDS ? [] : pieces;
 }
@@ -139,7 +140,10 @@ function cleanWords(raw: unknown, headlineWords: number): string[] {
  * What a design's cards carry (17 Dec 2026). Until then a design held its headline and no other lettering, so the
  * cards, screens and lists the client's posts are built from came out empty.
  */
-export const DESIGN_WORDS_RULE = "Where the posts you chose hold cards, panels, screens, lists, figures or quotes, this design holds them too, and each one carries real words: give them as the option's words. The words come only from the copy or the planned visual, never invented facts, figures, names or quotes. A design that needs none gives an empty list.";
+export const DESIGN_WORDS_RULE = "Where the posts you chose hold cards, panels, screens, lists, figures or quotes, this design holds them too, and each one carries real words: give them as the option's words. The words come only from the copy or the planned visual, never invented facts, figures, names or quotes. They name no brand, app or company (a named brand is drawn with its logo) and hold no slide numbers. A design that needs none gives an empty list.";
+
+/** A slide counter such as "1/5" or "2 of 5". */
+const SLIDE_NUMBER = /^\d+\s*(\/|of)\s*\d+$/i;
 
 /**
  * The picture rule's line against empty surfaces kept for words (Moburst

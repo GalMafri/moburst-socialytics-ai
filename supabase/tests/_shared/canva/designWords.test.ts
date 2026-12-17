@@ -31,6 +31,16 @@ describe("the planner may give a design the words its cards carry", () => {
     expect(MAX_DESIGN_WORDS).toBe(45);
   });
 
+  it("drops a slide number given as words: a slide carries no numbers (Bader Law, 17 Dec 2026)", () => {
+    const text = JSON.stringify({ options: [{ headline: ["Myth or Georgia law?"], words: ["MYTH", "1/5", "2 / 5"], picture: "a courthouse step at dusk" }] });
+    expect(parseBriefs(text)[0].words).toEqual(["MYTH"]);
+  });
+
+  it("tells the planner the words name no brand, so no other brand's logo is drawn (Moburst, 17 Dec 2026)", () => {
+    expect(DESIGN_WORDS_RULE).toMatch(/name no brand/);
+    expect(DESIGN_WORDS_RULE).toMatch(/no slide numbers/);
+  });
+
   it("keeps each carousel slide's own words", () => {
     const slide = (h: string, words?: string[]) => ({ headline: [h], ...(words ? { words } : {}), picture: `a cup for ${h}` });
     const text = JSON.stringify({ options: [{ slides: [slide("Brew better"), slide("Grind fresh", ["30 seconds before brewing"]), slide("Weigh"), slide("Filter"), slide("Try it")] }] });
