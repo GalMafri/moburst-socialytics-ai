@@ -42,7 +42,7 @@ import { costCtx, hasKey } from "../_shared/paid/index.ts";
 import { claimJob, endOverdueRequests, endRequest, renewJobLease, saveJobProgress, settleRequest, BUCKET } from "../_shared/canva/jobs.ts";
 import { FAILED_PLAN_MINUTES, MAX_PLAN_ATTEMPTS, REQUEST_MAX_MINUTES, planningStalled } from "../_shared/design/requestRules.ts";
 import { type GenerateInput, designPrompt } from "../_shared/canva/brief.ts";
-import { deliveredSize, pictureSize } from "../_shared/canva/finish.ts";
+import { canvasPage, deliveredSize, pictureSize } from "../_shared/canva/finish.ts";
 import { emptyReason, logoCheckPrompt, marksPrompt, parseLogoCheck, parseMarks, parseReading, postReadPrompt, readingFails, removePrompt } from "../_shared/design/pipeline.ts";
 import { LOGO_SCALES } from "../_shared/design/logoMatch.ts";
 import { STORY_SURFACE, storyTextBand } from "../_shared/design/story.ts";
@@ -708,8 +708,10 @@ function generateDeps(admin: any, job: Job): GenerateDeps {
   // The service draws the canvas (the background color with the logo at its
   // spot) and OpenAI's mask: transparent pixels are redrawn, opaque ones are
   // kept. Only the logo's own ink is opaque, so no box appears behind it.
-  // Both are at the page's size; the model draws at twice it. (2x canvases
-  // and masks, three designs at once, ran the worker out of memory on 13 Oct.)
+  // Both are at the size the model draws at (canvasPage, 17 Dec 2026): at the
+  // page's size, half of it, the model enlarged what it kept and designs came
+  // out soft. The picture service draws them, so the worker holds only the
+  // PNG files (2x canvases drawn in the worker ran it out of memory on 13 Oct).
   const canvas = async (canvasPath: string, maskPath: string) => {
     const g: GenerateInput = job.input.generate;
     const page = pageOf(job);
@@ -717,7 +719,7 @@ function generateDeps(admin: any, job: Job): GenerateDeps {
       job: job.id,
       step: "generate",
       logo: await signedRead(admin, BUCKET, job.input.logo_path),
-      page: { width: page.width, height: page.height },
+      page: canvasPage(page),
       placement: job.input.placement,
       background: hexRgb(g.background),
       out: { canvas: await signedWrite(admin, BUCKET, canvasPath), mask: await signedWrite(admin, BUCKET, maskPath) },
