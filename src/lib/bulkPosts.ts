@@ -131,7 +131,7 @@ export function calendarRowOf(a: {
     reasons: [{ type: "idea", label: a.theme.trim() }],
     source: "ad_hoc",
     report_id: null,
-    raw: { ...(w ?? { exact_copy: true }), ...refs },
+    raw: { ...(w ?? { exact_copy: true }), ...refs } as Record<string, unknown>,
     created_by: a.userId,
   };
 }
