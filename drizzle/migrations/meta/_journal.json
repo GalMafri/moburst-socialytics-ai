@@ -407,6 +407,13 @@
       "when": 1797430399814,
       "tag": "0057_linkedin_video_square",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797498948029,
+      "tag": "0058_calendar_approval_links",
+      "breakpoints": true
     }
   ]
 }
