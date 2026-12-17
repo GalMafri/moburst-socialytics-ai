@@ -11,12 +11,11 @@ import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_BULK_POSTS, MAX_REFERENCES } from "@/lib/bulkPosts";
 import { formatChoices, platformChoices } from "@/lib/newPostChoices";
 import type { useBulkPosts } from "./useBulkPosts";
-
-const SELECT = "h-9 w-full rounded-md border border-input bg-transparent px-2 t-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
 export function BulkPostsForm({ platforms, bulk }: { platforms: string[]; bulk: ReturnType<typeof useBulkPosts> }) {
   const pick = useRef<HTMLInputElement>(null);
@@ -55,21 +54,38 @@ export function BulkPostsForm({ platforms, bulk }: { platforms: string[]; bulk: 
 
         <div className="space-y-3">
           {rows.map((r, i) => (
-            <fieldset key={r.key} className="space-y-2 rounded-lg border border-white/10 p-3">
-              <legend className="t-label px-1">Post {i + 1}</legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <Input type="date" aria-label={`Post ${i + 1} date`} value={r.date} onChange={(e) => bulk.change(r.key, { date: e.target.value })} />
-                <Input type="time" aria-label={`Post ${i + 1} time`} value={bulk.timeOf(r)} onChange={(e) => bulk.change(r.key, { time: e.target.value })} />
-                <select className={SELECT} aria-label={`Post ${i + 1} platform`} value={r.platform} onChange={(e) => bulk.change(r.key, { platform: e.target.value })}>
-                  {!r.platform && <option value="">Platform</option>}
-                  {platformChoices(platforms, r.format).map((p) => <option key={p} value={p}>{p}</option>)}
-                </select>
-                <select className={SELECT} aria-label={`Post ${i + 1} format`} value={r.format} onChange={(e) => bulk.setFormat(r.key, e.target.value)}>
-                  {formatChoices(platforms).map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
-                </select>
+            <div key={r.key} role="group" aria-label={`Post ${i + 1}`} className="space-y-3 rounded-lg border border-white/10 p-3">
+              <h3 className="t-label">Post {i + 1}</h3>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor={`bulk-date-${r.key}`}>Date</Label>
+                  <Input id={`bulk-date-${r.key}`} type="date" aria-label={`Post ${i + 1} date`} value={r.date} onChange={(e) => bulk.change(r.key, { date: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={`bulk-time-${r.key}`}>Time</Label>
+                  <Input id={`bulk-time-${r.key}`} type="time" aria-label={`Post ${i + 1} time`} value={bulk.timeOf(r)} onChange={(e) => bulk.change(r.key, { time: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Platform</Label>
+                  <Select value={r.platform} onValueChange={(v) => bulk.change(r.key, { platform: v })}>
+                    <SelectTrigger aria-label={`Post ${i + 1} platform`}><SelectValue placeholder="Choose" /></SelectTrigger>
+                    <SelectContent>
+                      {platformChoices(platforms, r.format).map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Format</Label>
+                  <Select value={r.format} onValueChange={(v) => bulk.setFormat(r.key, v)}>
+                    <SelectTrigger aria-label={`Post ${i + 1} format`} className="h-auto min-h-10 text-left [&>span]:line-clamp-none [&>span]:whitespace-normal"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {formatChoices(platforms).map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
               <Textarea rows={2} aria-label={`Post ${i + 1} exact copy`} value={r.copy} onChange={(e) => bulk.change(r.key, { copy: e.target.value })} placeholder="Exact copy (optional). Pasted copy is used as written. Leave empty to have it written around the theme." />
-            </fieldset>
+            </div>
           ))}
         </div>
         {message && <p role="status" className="t-secondary">{message}</p>}
