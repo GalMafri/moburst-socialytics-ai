@@ -28,6 +28,7 @@ import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ContentIdeasTab } from "@/components/reports/calendar/ContentIdeasTab";
+import { ClientFeedbackBar } from "@/components/reports/calendar/ClientFeedbackBar";
 import { NewPostDialog } from "@/components/calendar/NewPostDialog";
 import { ClientPicker, WeekNav } from "@/components/calendar/CalendarHeaderControls";
 import { PlanNextWeekButton, WeekPlanBand } from "@/components/calendar/WeekPlanControls";
@@ -140,6 +141,12 @@ export default function ClientCalendar() {
     setParams((prev) => { const next = new URLSearchParams(prev); next.set("week", mondayOf(there.post_date)); next.set("post", there.id); next.set("tab", "design"); return next; }, { replace: false });
   };
 
+  // The client's answers bar: go to the post's week and open it.
+  const openFeedbackPost = (post: { id: string; post_date: string }) =>
+    setParams((prev) => { const next = new URLSearchParams(prev); next.set("week", mondayOf(post.post_date)); next.set("post", post.id); next.delete("tab"); return next; }, { replace: false });
+  // The panel closed: the link no longer asks for the post, so the same post can be opened again from the bar.
+  const letGoOfPost = () => setParams((prev) => { const next = new URLSearchParams(prev); next.delete("post"); next.delete("tab"); return next; }, { replace: true });
+
   const weekPlan = (plans.data ?? []).find((p) => p.week_start === week) ?? null;
   const planOnItsWay = !!weekPlan && (weekPlan.status === "queued" || weekPlan.status === "planning");
   const nextWeek = plans.data ? nextPlannableWeek(plans.data, today) : null;
@@ -209,6 +216,9 @@ export default function ClientCalendar() {
             )}
           </WeekNav>
 
+          {/* What the client answered on their approval links since the person last looked (staff). */}
+          {isMoburstStaff && id && <ClientFeedbackBar clientId={id} posts={all} onOpen={openFeedbackPost} />}
+
           {/* The board's frame is there for every week, so design progress stays on screen on a week with no posts. */}
           <ContentIdeasTab
             key={week}
@@ -224,6 +234,7 @@ export default function ClientCalendar() {
             openPostKey={openPostKey}
             openPostTab={params.get("tab") === "design" ? "design" : undefined}
             onOpenElsewhere={openElsewhere}
+            onPanelClosed={openPostId ? letGoOfPost : undefined}
             empty={inWeek.length > 0 ? undefined : (
             <EmptyState
               icon={CalendarDays}

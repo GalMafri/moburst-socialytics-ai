@@ -1,7 +1,7 @@
 /**
  * The client's answers on approval links, read once for the whole calendar
  * (Lital, 17 Dec 2026): every card and the post's panel read them from here.
- * Read again every minute, so an answer the client gives shows without a
+ * Read again every 20 seconds, so an answer the client gives shows without a
  * reload. Staff also read the links, to tell when a post changed after the
  * client saw it; a client's own users read only the answers.
  */
@@ -18,11 +18,15 @@ export interface ClientFeedbackValue {
 
 const Ctx = createContext<ClientFeedbackValue | null>(null);
 
-export function ClientFeedbackProvider({ clientId, children }: { clientId: string | undefined; children: ReactNode }) {
-  const q = useQuery({
+/** How often the answers are read again, so one the client gives shows within seconds. */
+export const FEEDBACK_REFRESH_MS = 20_000;
+
+/** The client's answers and links: one read, shared by the cards, the panel and the feedback bar. */
+export function useClientFeedbackQuery(clientId: string | undefined) {
+  return useQuery({
     queryKey: ["client-approval-feedback", clientId],
     enabled: !!clientId,
-    refetchInterval: 60_000,
+    refetchInterval: FEEDBACK_REFRESH_MS,
     queryFn: async (): Promise<ClientFeedbackValue> => {
       const [f, l] = await Promise.all([
         supabase.from("calendar_approval_feedback")
@@ -41,6 +45,10 @@ export function ClientFeedbackProvider({ clientId, children }: { clientId: strin
       return { feedback: (f.data ?? []) as unknown as FeedbackRow[], links: l.error ? [] : ((l.data ?? []) as unknown as ClientFeedbackValue["links"]) };
     },
   });
+}
+
+export function ClientFeedbackProvider({ clientId, children }: { clientId: string | undefined; children: ReactNode }) {
+  const q = useClientFeedbackQuery(clientId);
   return <Ctx.Provider value={q.data ?? { feedback: [], links: [] }}>{children}</Ctx.Provider>;
 }
 

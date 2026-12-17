@@ -20,7 +20,7 @@ import { NOT_YET } from "@/components/ui/not-yet";
 import { ClientLogo } from "@/components/clients/ClientLogo";
 import { ApprovalPostCard, type PageEntry } from "@/components/approval/ApprovalPostCard";
 import { exportCountLabel, rangeLabel } from "@/lib/calendarExport";
-import type { ApprovalSnapshot, FeedbackKind } from "@/lib/calendarApproval";
+import { answeredCount, type ApprovalSnapshot, type FeedbackKind } from "@/lib/calendarApproval";
 
 interface View {
   client: { name: string; logo_url: string | null; logo_background: string | null };
@@ -108,32 +108,47 @@ export default function ApprovePage() {
   };
 
   if (view.isPending) {
-    return <main className="mx-auto max-w-2xl p-6"><p className="t-secondary" role="status">Loading the posts…</p></main>;
+    return <main className="min-h-screen bg-background text-foreground"><div className="mx-auto max-w-3xl p-6"><p className="t-secondary" role="status">Loading the posts…</p></div></main>;
   }
   if (view.isError) {
     const err = view.error;
     const line = (err instanceof Refused && err.line) || NOT_LOADED;
-    return <main className="mx-auto max-w-2xl p-6"><p className="t-body" role="status">{line}</p></main>;
+    return <main className="min-h-screen bg-background text-foreground"><div className="mx-auto max-w-3xl p-6"><div className="glass p-card"><p className="t-body" role="status">{line}</p></div></div></main>;
   }
 
   const { client, link, snapshot } = view.data;
   const entries = view.data.entries ?? [];
+  const account = { name: client.name, logoUrl: client.logo_url, logoBackground: client.logo_background };
+  const { answered, total } = answeredCount(snapshot, entries);
+  const done = total > 0 && answered === total;
   return (
-    <main className="mx-auto max-w-2xl space-y-6 p-4 sm:p-6">
-      <header className="space-y-2">
-        <div className="flex items-center gap-3">
+    <main className="min-h-screen bg-background text-foreground">
+    <div className="mx-auto max-w-3xl space-y-section p-4 sm:p-6">
+      <header className="glass space-y-4 p-card">
+        <div className="flex items-center gap-4">
           <ClientLogo client={{ name: client.name, logo_url: client.logo_url, design_brand_settings: { background: client.logo_background } }} />
-          <h1 className="t-h2">{client.name}</h1>
+          <div className="min-w-0">
+            <h1 className="t-h1 truncate">{client.name}</h1>
+            <p className="t-subhead text-muted-foreground">Posts for your approval</p>
+          </div>
         </div>
-        <p className="t-subhead">{rangeLabel(link.date_from, link.date_to)}</p>
-        <p className="t-secondary">{exportCountLabel(snapshot.counts)}</p>
-        <p className="t-secondary">Approve each post, or ask for changes and say what to change. Your answers reach the Moburst team right away.</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <p className="t-h4">{rangeLabel(link.date_from, link.date_to)}</p>
+          <p className="t-secondary">{exportCountLabel(snapshot.counts)}</p>
+        </div>
+        <p className="t-secondary">Look at each post the way it will appear. Approve it, or ask for changes and say what to change. You can change your answer any time, and your answers reach the Moburst team right away.</p>
+        <div className="space-y-1.5">
+          <p className="t-label font-medium" role="status">{done ? `All ${total} posts answered. Thank you.` : `${answered} of ${total} posts answered`}</p>
+          <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: total ? `${Math.round((answered / total) * 100)}%` : "0%" }} />
+          </div>
+        </div>
       </header>
 
       {snapshot.days.map((day) => (
         <section key={day.date} className="space-y-3">
           <h2 className="t-h3">{day.label}</h2>
-          {day.posts.map((p) => <ApprovalPostCard key={p.key} post={p} entries={entries} answer={answer} />)}
+          {day.posts.map((p) => <ApprovalPostCard key={p.key} post={p} entries={entries} answer={answer} account={account} />)}
         </section>
       ))}
 
@@ -152,6 +167,7 @@ export default function ApprovePage() {
           </form>
         </DialogContent>
       </Dialog>
+    </div>
     </main>
   );
 }

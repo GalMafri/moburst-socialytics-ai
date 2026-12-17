@@ -1,9 +1,10 @@
 /**
  * The client's answers on a post (Lital, 17 Dec 2026): a line on its card with
- * the client's latest decision, and the full list in the post's panel, with a
+ * the client's newest answer (a decision or a comment), and the full list in the post's panel, with a
  * note when the post changed after the client saw it on a link.
  */
 
+import { Check, MessageSquare } from "lucide-react";
 import { useClientFeedback } from "./ClientFeedbackContext";
 import { changedSinceSeen, clientLine, seenPost, shortDay } from "@/lib/calendarApproval";
 
@@ -16,16 +17,26 @@ function useChanged(postKey: string | null | undefined, copy: string, media: str
   return { ctx, changed: changedSinceSeen(seenPost(ctx.links, postKey), { copy, media }) };
 }
 
-/** The card's line: the client's latest decision, and whether the post changed since. */
+const LINE_STYLE = {
+  approve: "bg-[rgba(185,224,69,0.12)] text-[#b9e045]",
+  changes: "bg-warning/15 text-warning",
+  comment: "bg-white/[0.08] text-foreground",
+} as const;
+
+/** The card's line: the client's newest answer, and whether the post changed since. */
 export function ClientFeedbackLine({ postKey, copy, media }: { postKey: string | null | undefined; copy: string; media: string[] }) {
   const { ctx, changed } = useChanged(postKey, copy, media);
   if (!ctx || !postKey) return null;
   const line = clientLine(ctx.feedback, postKey);
   if (!line) return null;
+  const Icon = line.kind === "approve" ? Check : MessageSquare;
   return (
-    <p className={`t-label ${line.kind === "approve" ? "text-[#b9e045]" : "text-warning"}`}>
-      {line.text}
-      {changed && <span className="text-muted-foreground">{` · ${CHANGED}`}</span>}
+    <p data-client-line={line.kind} className={`t-badge inline-flex min-w-0 max-w-full items-start gap-1.5 rounded-[8px] px-2.5 py-1 ${LINE_STYLE[line.kind]}`}>
+      <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 break-words">
+        {line.text}
+        {changed && <span className="text-muted-foreground">{` · ${CHANGED}`}</span>}
+      </span>
     </p>
   );
 }

@@ -45,13 +45,66 @@ export const shortDay = (iso: string) => DAY.format(new Date(iso));
 
 const newestFirst = <T extends { created_at: string }>(rows: T[]) => [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-/** The client's latest decision on a post, across every link: a comment alone is not one. */
-export function clientLine(rows: FeedbackRow[], postKey: string): { kind: "approve" | "changes"; at: string; text: string } | null {
-  const latest = newestFirst(rows).find((r) => r.post_key === postKey && r.kind !== "comment");
+/** A comment cut to its first words, whole words, with an ellipsis when it was cut. */
+export function firstWords(text: string, max = 60): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,.;:!?-]+$/, "")}…`;
+}
+
+export interface ClientLine { kind: FeedbackKind; at: string; text: string }
+
+/**
+ * The client's newest answer on a post, across every link, as the card's line:
+ * a decision, or a comment (with how many comments the post holds when it has
+ * more than one).
+ */
+export function clientLine(rows: FeedbackRow[], postKey: string): ClientLine | null {
+  const mine = newestFirst(rows.filter((r) => r.post_key === postKey));
+  const latest = mine[0];
   if (!latest) return null;
-  const kind = latest.kind as "approve" | "changes";
-  const what = kind === "approve" ? "Client approved" : "Client asked for changes";
-  return { kind, at: latest.created_at, text: `${what}, ${shortDay(latest.created_at)}` };
+  if (latest.kind === "comment") {
+    const count = mine.filter((r) => r.kind === "comment").length;
+    const words = firstWords(latest.comment ?? "");
+    const base = words ? `Client comment: ${words}` : `Client comment, ${shortDay(latest.created_at)}`;
+    return { kind: "comment", at: latest.created_at, text: count > 1 ? `${base} (${count} comments)` : base };
+  }
+  const what = latest.kind === "approve" ? "Client approved" : "Client asked for changes";
+  return { kind: latest.kind, at: latest.created_at, text: `${what}, ${shortDay(latest.created_at)}` };
+}
+
+/** A date with no time ("2026-12-21") as "Dec 21", whatever the reader's time zone. */
+export const postDay = (date: string) => shortDay(`${date.slice(0, 10)}T12:00:00`);
+
+/** How many of the link's posts and Stories hold a decision (a comment alone is not one). */
+export function answeredCount(snapshot: ApprovalSnapshot, entries: Array<{ post_key: string; kind: FeedbackKind }>): { answered: number; total: number } {
+  const decided = new Set(entries.filter((e) => e.kind !== "comment").map((e) => e.post_key));
+  const all = snapshotPosts(snapshot);
+  return { answered: all.filter((p) => decided.has(p.key)).length, total: all.length };
+}
+
+// ── The "Client feedback" bar on the calendar ──────────────────────────────
+
+const WINDOW_DAYS = 14;
+const seenKey = (clientId: string) => `client-feedback-seen:${clientId}`;
+
+/** When this person last marked the client's answers as seen, or null (never, or no storage). */
+export function readSeen(clientId: string): string | null {
+  try { return localStorage.getItem(seenKey(clientId)); } catch { return null; }
+}
+export function writeSeen(clientId: string, at: string): void {
+  try { localStorage.setItem(seenKey(clientId), at); } catch { /* a private window keeps nothing */ }
+}
+
+/**
+ * The answers newer than the person last looked, newest first. With no last
+ * look yet, the last two weeks of answers count as new.
+ */
+export function unseenFeedback(rows: FeedbackRow[], seenAt: string | null, now: Date = new Date()): FeedbackRow[] {
+  const since = seenAt ? new Date(seenAt).getTime() : now.getTime() - WINDOW_DAYS * 86_400_000;
+  return newestFirst(rows.filter((r) => new Date(r.created_at).getTime() > since));
 }
 
 /** The post as the newest link holding it showed it to the client, or null when no link holds it. */

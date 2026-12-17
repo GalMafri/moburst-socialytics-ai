@@ -68,7 +68,8 @@ const giveName = (name = 'Dana') => {
 describe('the approval page', () => {
   it('shows the client, the dates and every post and Story as sent', async () => {
     page();
-    expect(await screen.findByText('Kitcaster')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Kitcaster' })).toBeInTheDocument();
+    expect(screen.getByText('0 of 3 posts answered')).toBeInTheDocument();
     expect(screen.getByText('Dec 21 to 27, 2026')).toBeInTheDocument();
     expect(screen.getByText('2 posts and 1 Story')).toBeInTheDocument();
     expect(screen.getByText('Monday, Dec 21')).toBeInTheDocument();
@@ -156,5 +157,57 @@ describe('the approval page', () => {
     const first = await card('Copy of k1');
     fireEvent.click(within(first).getAllByRole('button', { name: 'Approve' })[0]);
     expect(await within(first).findByText('This link has taken all the answers it can. Ask your Moburst team for a new one.')).toBeInTheDocument();
+  });
+
+  // Lital, 17 Dec 2026: after the client answers, the choices are replaced by "Change my answer".
+  it('swaps Approve and Ask for changes for one Change my answer button once a post has a decision', async () => {
+    f.view.entries = [{ post_key: 'k2', kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' }];
+    page();
+    const second = await card('Copy of k2');
+    expect(within(second).getByText(/Approved by Dana/)).toBeInTheDocument();
+    expect(within(second).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(second).queryByRole('button', { name: 'Ask for changes' })).toBeNull();
+    expect(within(second).getByRole('button', { name: 'Change my answer' })).toBeInTheDocument();
+    expect(within(second).getByRole('button', { name: 'Add comment' })).toBeInTheDocument();
+    // The post with no answer still has its choices.
+    const first = await card('Copy of k1');
+    expect(within(first).getAllByRole('button', { name: 'Approve' }).length).toBeGreaterThan(0);
+    expect(within(first).queryByRole('button', { name: 'Change my answer' })).toBeNull();
+  });
+
+  it('brings the choices back with Change my answer, and swaps them again after a new answer', async () => {
+    localStorage.setItem('approval-name:tok1', 'Dana');
+    f.view.entries = [{ post_key: 'k2', kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' }];
+    page();
+    const second = await card('Copy of k2');
+    fireEvent.click(within(second).getByRole('button', { name: 'Change my answer' }));
+    expect(within(second).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(within(second).getByRole('button', { name: 'Ask for changes' })).toBeInTheDocument();
+    expect(within(second).queryByRole('button', { name: 'Change my answer' })).toBeNull();
+    fireEvent.change(within(second).getByLabelText('Comment'), { target: { value: 'Use the red version' } });
+    fireEvent.click(within(second).getByRole('button', { name: 'Ask for changes' }));
+    expect(await within(second).findByText(/Changes asked by Dana/)).toBeInTheDocument();
+    expect(await within(second).findByRole('button', { name: 'Change my answer' })).toBeInTheDocument();
+    expect(within(second).queryByRole('button', { name: 'Ask for changes' })).toBeNull();
+  });
+
+  it('keeps the comments listed and Add comment available after a decision', async () => {
+    f.view.entries = [
+      { post_key: 'k2', kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' },
+      { post_key: 'k2', kind: 'comment', comment: 'Love the colours', author_name: 'Lee', created_at: '2026-12-21T09:00:00Z' },
+    ];
+    page();
+    const second = await card('Copy of k2');
+    expect(within(second).getByText('Love the colours')).toBeInTheDocument();
+    const add = within(second).getByRole('button', { name: 'Add comment' });
+    expect(add).toBeDisabled();
+    fireEvent.change(within(second).getByLabelText('Comment'), { target: { value: 'One more thing' } });
+    expect(add).toBeEnabled();
+  });
+
+  it('counts the posts answered and thanks the client when all are', async () => {
+    f.view.entries = ['k1', 'st1', 'k2'].map((k) => ({ post_key: k, kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' }));
+    page();
+    expect(await screen.findByText('All 3 posts answered. Thank you.')).toBeInTheDocument();
   });
 });

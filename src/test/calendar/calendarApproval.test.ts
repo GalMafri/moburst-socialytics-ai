@@ -1,7 +1,7 @@
 // What the calendar reads from the client's answers on approval links
 // (docs/superpowers/specs/2026-12-17-calendar-approval-link-design.md).
 import { describe, expect, it } from "vitest";
-import { approvalUrl, changedSinceSeen, clientLine, linkSummary, seenPost, type FeedbackRow, type LinkRow } from "@/lib/calendarApproval";
+import { answeredCount, approvalUrl, changedSinceSeen, clientLine, unseenFeedback, linkSummary, seenPost, type FeedbackRow, type LinkRow } from "@/lib/calendarApproval";
 import type { SnapshotPost } from "../../../supabase/functions/_shared/calendar/approval";
 
 const post = (key: string, over: Partial<SnapshotPost> = {}): SnapshotPost => ({
@@ -38,9 +38,25 @@ describe("clientLine", () => {
     expect(clientLine([...rows].reverse(), "k1")?.text).toBe("Client asked for changes, Dec 23");
   });
 
-  it("says nothing for a comment alone, or for another post", () => {
-    expect(clientLine([entry("k1", "comment", "2026-12-22T09:00:00Z")], "k1")).toBeNull();
+  it("says nothing for another post", () => {
     expect(clientLine([entry("k2", "approve", "2026-12-22T09:00:00Z")], "k1")).toBeNull();
+  });
+
+  it("shows a comment's first words when a comment is the newest answer", () => {
+    const rows = [entry("k1", "approve", "2026-12-22T09:00:00Z"), entry("k1", "comment", "2026-12-23T09:00:00Z", { comment: "Could the second line be a little shorter and the photo brighter, please" })];
+    const line = clientLine(rows, "k1");
+    expect(line?.kind).toBe("comment");
+    expect(line?.text).toBe("Client comment: Could the second line be a little shorter and the photo…");
+  });
+
+  it("counts the comments when there are several", () => {
+    const rows = [entry("k1", "comment", "2026-12-22T09:00:00Z", { comment: "One" }), entry("k1", "comment", "2026-12-23T09:00:00Z", { comment: "Two" })];
+    expect(clientLine(rows, "k1")?.text).toBe("Client comment: Two (2 comments)");
+  });
+
+  it("goes back to the decision line once a decision is newer than the comments", () => {
+    const rows = [entry("k1", "comment", "2026-12-22T09:00:00Z", { comment: "One" }), entry("k1", "approve", "2026-12-23T09:00:00Z")];
+    expect(clientLine(rows, "k1")?.text).toBe("Client approved, Dec 23");
   });
 
   it("keeps an older link's answer when a newer link has none yet", () => {
@@ -92,5 +108,24 @@ describe("linkSummary", () => {
   it("says when a link is closed or has run out", () => {
     expect(linkSummary({ ...l, closed_at: "2026-12-20T00:00:00Z" }, [], NOW).state).toBe("closed");
     expect(linkSummary({ ...l, expires_at: "2026-12-23T00:00:00Z" }, [], NOW)).toMatchObject({ state: "expired", lastAnswer: null, waiting: 4 });
+  });
+});
+
+describe("answeredCount", () => {
+  it("counts posts and Stories with a decision, and ignores comments", () => {
+    const l = link("a", "2026-12-18T00:00:00Z", [post("k1", { stories: [post("st1", { isStory: true })] }), post("k2"), post("k3")]);
+    const rows = [entry("k1", "approve", "2026-12-22T09:00:00Z"), entry("k2", "comment", "2026-12-22T09:00:00Z"), entry("st1", "changes", "2026-12-22T09:00:00Z")];
+    expect(answeredCount(l.snapshot, rows)).toEqual({ answered: 2, total: 4 });
+  });
+});
+
+describe("unseenFeedback", () => {
+  const rows = [entry("k1", "approve", "2026-12-20T09:00:00Z"), entry("k2", "comment", "2026-12-23T09:00:00Z"), entry("k3", "changes", "2026-12-22T09:00:00Z")];
+  it("lists the answers newer than the last look, newest first", () => {
+    expect(unseenFeedback(rows, "2026-12-21T00:00:00Z").map((r) => r.post_key)).toEqual(["k2", "k3"]);
+  });
+  it("with no last look, counts the last two weeks", () => {
+    expect(unseenFeedback(rows, null, new Date("2026-12-24T00:00:00Z")).map((r) => r.post_key)).toEqual(["k2", "k3", "k1"]);
+    expect(unseenFeedback(rows, null, new Date("2027-01-20T00:00:00Z"))).toEqual([]);
   });
 });

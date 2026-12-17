@@ -12,6 +12,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PostCard } from "@/components/reports/calendar/PostCard";
 import { ClientFeedbackProvider } from "@/components/reports/calendar/ClientFeedbackContext";
 import { ClientFeedback } from "@/components/reports/calendar/ClientFeedback";
+import { ClientFeedbackBar } from "@/components/reports/calendar/ClientFeedbackBar";
+import { fireEvent } from "@testing-library/react";
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false }) }));
@@ -39,7 +41,7 @@ const entry = (kind: string, created_at: string, over: any = {}) => ({ id: creat
 const feed = { platform: "LinkedIn", format: "Single image", language: "en", posting_time: "09:00", copy: "Three things we changed.", _calendarPostKey: "k1" };
 const designed = { id: "it-1", media_urls: ["https://x.test/a.png"], is_selected: true, is_approved: false };
 
-beforeEach(() => { f.feedback = []; f.links = []; });
+beforeEach(() => { f.feedback = []; f.links = []; localStorage.clear(); });
 afterEach(cleanup);
 
 const inProvider = (ui: React.ReactElement) => {
@@ -61,11 +63,17 @@ describe("the client's answers on a calendar card", () => {
     expect(screen.queryByText(/Client approved/)).toBeNull();
   });
 
-  it("shows no line for a comment alone", async () => {
-    f.feedback = [entry("comment", "2026-12-22T09:00:00Z")];
+  it("shows a comment on the card when it is the newest answer", async () => {
+    f.feedback = [entry("approve", "2026-12-22T09:00:00Z"), entry("comment", "2026-12-23T09:00:00Z", { comment: "Could the headline be bigger" })];
     inProvider(<PostCard post={feed as any} iteration={designed} status="designed" onOpen={() => {}} />);
-    await screen.findByText("Three things we changed.");
-    expect(screen.queryByText(/^Client /)).toBeNull();
+    expect(await screen.findByText(/Client comment: Could the headline be bigger/)).toBeInTheDocument();
+    expect(screen.queryByText(/Client approved/)).toBeNull();
+  });
+
+  it("counts the comments when a post has several", async () => {
+    f.feedback = [entry("comment", "2026-12-22T09:00:00Z", { comment: "One" }), entry("comment", "2026-12-23T09:00:00Z", { comment: "Two" })];
+    inProvider(<PostCard post={feed as any} iteration={designed} status="designed" onOpen={() => {}} />);
+    expect(await screen.findByText(/Client comment: Two \(2 comments\)/)).toBeInTheDocument();
   });
 
   it("says when the post changed after the client saw it", async () => {
@@ -104,5 +112,60 @@ describe("the Client feedback list in a post's panel", () => {
     expect(panel).toMatch(/<ClientFeedback\b/);
     const tab = readFileSync(join(process.cwd(), "src/components/reports/calendar/ContentIdeasTab.tsx"), "utf8");
     expect(tab).toMatch(/<ClientFeedbackProvider\b/);
+  });
+});
+
+
+describe("the Client feedback bar at the top of the calendar", () => {
+  const posts = [
+    { id: "p1", post_key: "k1", post_date: "2026-12-21", platform: "linkedin" },
+    { id: "p2", post_key: "k2", post_date: "2026-12-22", platform: "instagram" },
+    { id: "p3", post_key: "st2", post_date: "2026-12-22", platform: "instagram", story_of: "k2" },
+  ];
+  const bar = (onOpen = () => {}) => inProvider(<ClientFeedbackBar clientId="c1" posts={posts} onOpen={onOpen} />);
+
+  it("lists the answers newer than the last look, newest first, with date, kind and who", async () => {
+    f.feedback = [
+      entry("approve", "2026-12-22T09:00:00Z", { author_name: "Lee" }),
+      entry("comment", "2026-12-24T09:00:00Z", { post_key: "k2", comment: "Love the photo", author_name: "Dana" }),
+    ];
+    localStorage.setItem("client-feedback-seen:c1", "2026-12-01T00:00:00Z");
+    bar();
+    const items = (await screen.findAllByRole("listitem")).map((li) => li.textContent);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatch(/Dec 22.*Instagram.*Commented by Dana.*Love the photo/);
+    expect(items[1]).toMatch(/Dec 21.*LinkedIn.*Approved by Lee/);
+    expect(screen.getByText("2 new answers from the client")).toBeInTheDocument();
+  });
+
+  it("leaves out answers the person already saw", async () => {
+    f.feedback = [entry("approve", "2026-12-22T09:00:00Z"), entry("changes", "2026-12-26T09:00:00Z", { post_key: "k2" })];
+    localStorage.setItem("client-feedback-seen:c1", "2026-12-23T00:00:00Z");
+    bar();
+    expect(await screen.findAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("opens the post when an answer is pressed, and a Story's answer opens its post", async () => {
+    f.feedback = [entry("changes", "2026-12-24T09:00:00Z", { post_key: "st2", comment: "Bigger text" })];
+    localStorage.setItem("client-feedback-seen:c1", "2026-12-01T00:00:00Z");
+    const opened: string[] = [];
+    bar((p: any) => opened.push(p.id));
+    fireEvent.click(await screen.findByRole("button", { name: /Asked for changes by Dana/ }));
+    expect(opened).toEqual(["p2"]);
+  });
+
+  it("clears on Mark as seen and stays clear until the client answers again", async () => {
+    f.feedback = [entry("approve", "2026-12-22T09:00:00Z")];
+    localStorage.setItem("client-feedback-seen:c1", "2026-12-01T00:00:00Z");
+    const { container } = bar();
+    fireEvent.click(await screen.findByRole("button", { name: "Mark as seen" }));
+    expect(container.textContent).toBe("");
+    expect(new Date(localStorage.getItem("client-feedback-seen:c1")!).getTime()).toBeGreaterThanOrEqual(new Date("2026-12-22T09:00:00Z").getTime());
+  });
+
+  it("shows nothing when there is nothing new", async () => {
+    const { container } = bar();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(container.textContent).toBe("");
   });
 });

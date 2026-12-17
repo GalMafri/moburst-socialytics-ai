@@ -40,6 +40,8 @@ interface Props {
   openPostTab?: string;
   /** A progress card's post that is not on this board (another week): the page takes the person to it. */
   onOpenElsewhere?: (calendarPostKey: string) => void;
+  /** The post's panel was closed: the page lets go of the post it was asked to open. */
+  onPanelClosed?: () => void;
   /** Shown in place of the board for a week with no posts; design progress stays on screen around it. */
   empty?: ReactNode;
   /** Which trends the report shows, for its highlights (reportTrends). */
@@ -60,6 +62,7 @@ export function ContentIdeasTab({
   openPostKey,
   openPostTab,
   onOpenElsewhere,
+  onPanelClosed,
   empty,
   trends,
 }: Props) {
@@ -215,7 +218,9 @@ export function ContentIdeasTab({
   // Arriving with a post to open: open it once, when the board has it.
   const openedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!openPostKey || openedRef.current === openPostKey || iterationsLoading) return;
+    // Once the page lets go of the post, the same post can be asked for again.
+    if (!openPostKey) { openedRef.current = null; return; }
+    if (openedRef.current === openPostKey || iterationsLoading) return;
     const post = (revisedCalendar as any[]).flatMap((d: any) => (Array.isArray(d?.posts) ? d.posts : [])).find((p: any) => p?._calendarPostKey === openPostKey);
     if (!post) return;
     openedRef.current = openPostKey;
@@ -311,6 +316,7 @@ export function ContentIdeasTab({
             if (!open) {
               setActivePost(null);
               setPanelTab(undefined);
+              onPanelClosed?.();
             }
           }}
           post={currentPost}
