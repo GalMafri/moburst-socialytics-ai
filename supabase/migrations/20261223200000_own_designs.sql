@@ -27,8 +27,11 @@ end $$;
 -- Title: Sprout's API has no field for it.
 alter table public.scheduled_posts add column if not exists document_title text;
 
--- A finished video a person uploads can be larger than the pictures the app makes.
-update storage.buckets set file_size_limit = 524288000 where id = 'generated-media';
+-- A finished video a person uploads can be larger than the pictures the app
+-- makes: the generated-media bucket takes files up to 500 MB (524288000
+-- bytes) since 23 Dec 2026. That is set with Lovable's storage tool, which is
+-- the only way in: Lovable Cloud refuses a migration that writes to
+-- storage.buckets.
 
 -- A large file Sprout is still reading when a send stops waiting for it: the
 -- next press asks about the same submission. Only schedule-sprout-post (the

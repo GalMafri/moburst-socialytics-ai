@@ -1,6 +1,6 @@
 // @vitest-environment node
 // 20261223200000_own_designs.sql on PGlite, applied twice: the source rule takes an upload and still refuses
-// anything unknown, the new columns are there, and a finished video fits the bucket.
+// anything unknown, and the new columns are there.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -14,9 +14,6 @@ beforeAll(async () => {
   await db.exec(`
     create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
     create function public.is_oauth_session() returns boolean language sql stable as $$ select false $$;
-    create schema storage;
-    create table storage.buckets (id text primary key, file_size_limit bigint);
-    insert into storage.buckets values ('generated-media', 52428800), ('report-decks', 52428800);
     create table public.post_iterations (id serial primary key, source text default 'calendar',
       constraint post_iterations_source_check check (source = any (array['calendar', 'ad_hoc', 'regeneration', 'claude'])));
     create table public.scheduled_posts (id serial primary key);`);
@@ -41,9 +38,11 @@ describe("own designs", () => {
     expect((await db.query("select submission_id from public.sprout_large_files")).rows).toHaveLength(1);
     await db.exec("reset role");
   });
-  it("keeps a sent document's title, and lets a finished video into the media bucket only", async () => {
+  it("keeps a sent document's title", async () => {
     await db.query("insert into public.scheduled_posts (document_title) values ('Playbook')");
-    const { rows } = await db.query<{ id: string; file_size_limit: number }>("select id, file_size_limit::int from storage.buckets order by id");
-    expect(rows).toEqual([{ id: "generated-media", file_size_limit: 524288000 }, { id: "report-decks", file_size_limit: 52428800 }]);
+    expect((await db.query("select document_title from public.scheduled_posts")).rows).toEqual([{ document_title: "Playbook" }]);
+  });
+  it("writes no storage bucket, which Lovable Cloud refuses together with everything else in the file", () => {
+    expect(migration.replace(/--[^\n]*/g, "")).not.toMatch(/storage\./);
   });
 });
