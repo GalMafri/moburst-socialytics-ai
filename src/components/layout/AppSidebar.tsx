@@ -14,7 +14,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { Home, FileText, Settings, TrendingUp, LogOut, ExternalLink, Gauge, Crosshair, CalendarDays, Compass, KeyRound, Feather } from "lucide-react";
+import { Home, FileText, Settings, TrendingUp, LogOut, ExternalLink, Gauge, Crosshair, CalendarDays, Compass, KeyRound, Feather, LineChart } from "lucide-react";
 import { portalUrl } from "@/utils/gosAuth";
 import { PreviewAsClient } from "@/components/preview/PreviewAsClient";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -22,6 +22,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 // One nav row, written once (the Intercept nav spec: 52px rows, 24px icons).
 const NAV_ITEM = "h-[52px] rounded-[12px] px-[12px] gap-[16px] text-[15px] font-medium tracking-[-0.5px] transition-all";
 const NAV_IDLE = "text-[#b1b7c1] opacity-80 hover:opacity-100 hover:text-white hover:bg-[rgba(255,255,255,0.03)]";
+/** A page inside a section, under the section's own row: set in, a step quieter. */
+const NAV_UNDER = "!h-[40px] pl-[28px] [&>svg]:!h-[20px] [&>svg]:!w-[20px] group-data-[collapsible=icon]:pl-[12px]";
 
 export function AppSidebar() {
   const location = useLocation();
@@ -31,7 +33,7 @@ export function AppSidebar() {
   const thoughtLeadership = useThoughtLeadershipVisible();
   const waiting = useTlWaiting();
 
-  const navItems: Array<{ icon: typeof Home; label: string; href: string; count?: number }> = [
+  const navItems: Array<{ icon: typeof Home; label: string; href: string; count?: number; under?: string }> = [
     { icon: Home, label: "Dashboard", href: "/" },
     // Cross-client "All Reports" view is Moburst-staff only. Clients use the
     // per-client report history linked from ClientDashboard.
@@ -40,6 +42,8 @@ export function AppSidebar() {
     ...(isMoburstStaff ? [{ icon: Compass, label: "Strategy", href: "/strategy" }] : []),
     { icon: CalendarDays, label: "Calendar", href: "/calendar" },
     ...(thoughtLeadership ? [{ icon: Feather, label: "Thought leadership", href: "/thought-leadership", count: waiting }] : []),
+    // Always in view under its section: a person's results are one click away (Lital, 23 Dec 2026).
+    ...(thoughtLeadership ? [{ icon: LineChart, label: "Performance", href: "/thought-leadership/performance", under: "Thought leadership" }] : []),
     { icon: TrendingUp, label: "Analytics", href: "/analytics" },
     // Competitive analysis: staff review competitor sets and run the RivalIQ
     // deep analysis here; clients reach finished reports from their dashboard.
@@ -95,10 +99,10 @@ export function AppSidebar() {
                     <SidebarMenuButton
                       isActive={isActive}
                       asChild
-                      tooltip={item.label}
-                      className={`${NAV_ITEM} ${isActive ? "nav-active text-white" : NAV_IDLE}`}
+                      tooltip={item.under ? `${item.under}: ${item.label.toLowerCase()}` : item.label}
+                      className={`${NAV_ITEM} ${item.under ? NAV_UNDER : ""} ${isActive ? "nav-active text-white" : NAV_IDLE}`}
                     >
-                      <Link to={item.href} aria-current={isActive ? "page" : undefined}>
+                      <Link to={item.href} aria-label={item.under ? `${item.label}, ${item.under.toLowerCase()}` : undefined} aria-current={isActive ? "page" : undefined}>
                         <item.icon className="h-[24px] w-[24px]" />
                         <span>{item.label}</span>
                         {item.count ? (

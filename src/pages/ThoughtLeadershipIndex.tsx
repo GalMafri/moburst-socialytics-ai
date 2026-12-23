@@ -10,7 +10,7 @@
 
 import { useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { CalendarDays, ChevronRight, Clock, Feather, UserPlus, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, Clock, Feather, LineChart, UserPlus, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { useTlOverview } from "@/hooks/useThoughtLeadership";
@@ -21,6 +21,7 @@ import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClickableCard } from "@/components/ui/clickable-card";
 import { AddCompanyDialog } from "@/components/thought-leadership/AddCompanyDialog";
+import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
 import { Section } from "@/components/ui/section";
 import { isDemoClient, useActiveClients, viewerClients } from "@/lib/activeClients";
@@ -66,7 +67,12 @@ export default function ThoughtLeadershipIndex() {
     <AppLayout
       title="Thought leadership"
       description="LinkedIn posts and articles for the people who speak for each company."
-      actions={isMoburstStaff && !isClient ? <AddCompanyDialog /> : undefined}
+      actions={(
+        <>
+          <Button asChild size="sm" variant="outline"><Link to="/thought-leadership/performance"><LineChart aria-hidden />Performance</Link></Button>
+          {isMoburstStaff && !isClient && <AddCompanyDialog />}
+        </>
+      )}
     >
       {clients.isError ? (
         <LoadRetry context="thought leadership clients" error={clients.error} onRetry={() => void clients.refetch()} />

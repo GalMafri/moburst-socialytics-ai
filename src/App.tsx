@@ -44,6 +44,7 @@ import ClientStrategy from "./pages/ClientStrategy";
 import ThoughtLeadershipIndex from "./pages/ThoughtLeadershipIndex";
 import ClientThoughtLeadership from "./pages/ClientThoughtLeadership";
 import ThoughtLeadershipPerson from "./pages/ThoughtLeadershipPerson";
+import ThoughtLeadershipPerformance from "./pages/ThoughtLeadershipPerformance";
 import { ThoughtLeadershipGate } from "@/components/thought-leadership/ThoughtLeadershipGate";
 
 const queryClient = new QueryClient();
@@ -79,6 +80,7 @@ const App = () => (
               <Route path="/calendar" element={<CalendarIndex />} />
               {/* Thought leadership: staff always; a client user only while their client has the tab on (ThoughtLeadershipGate). */}
               <Route path="/thought-leadership" element={<ThoughtLeadershipGate><ThoughtLeadershipIndex /></ThoughtLeadershipGate>} />
+              <Route path="/thought-leadership/performance" element={<ThoughtLeadershipGate><ThoughtLeadershipPerformance /></ThoughtLeadershipGate>} />
               <Route path="/reports" element={<StaffOnlyRoute><AllReports /></StaffOnlyRoute>} />
               {/* Content strategy: staff only, the team's working draft */}
               <Route path="/strategy" element={<StaffOnlyRoute><StrategyIndex /></StaffOnlyRoute>} />

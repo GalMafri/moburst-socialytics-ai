@@ -7,7 +7,7 @@ import { describeChange, StatCard } from "@/components/ui/stat-card";
 import { Section, SectionNav } from "@/components/ui/section";
 import { PostVisual, postType, usePostPreviews } from "@/components/competitive/PostVisual";
 import { PlatformBadge } from "@/lib/platform-config";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -350,6 +350,10 @@ export default function Analytics() {
             className="h-9 w-40"
           />
         </div>
+      )}
+      {/* Thought leadership results are their own page; the two sets of figures stay apart (Lital, 23 Dec 2026). */}
+      {client?.thought_leadership_enabled && (
+        <Button asChild size="sm" variant="outline"><Link to={`/thought-leadership/performance?client=${id}`}>Thought leadership</Link></Button>
       )}
       <ExportPdfButton
         contentRef={exportRef}

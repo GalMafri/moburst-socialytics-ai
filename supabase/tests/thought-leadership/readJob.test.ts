@@ -14,7 +14,7 @@ import { ApifyTokenMissing, type ApifyClient, type ApifyRun } from "../../functi
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import { PAGE_POSTS_ACTOR, pagePostsInput, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "../../functions/thought-leadership/reader.ts";
 import {
-  FIRST_READ_DAYS, GIVE_UP_MINUTES, LOOK_AGAIN_MINUTES, MAX_LOOK_IMAGES, READ_MAX_POSTS, RUN_RETRIES, runTlRead,
+  FIRST_READ_DAYS, GIVE_UP_MINUTES, LOOK_AGAIN_MINUTES, MAX_LOOK_IMAGES, READ_MAX_POSTS, RESULTS_READ_DAYS, RUN_RETRIES, runTlRead,
 } from "../../functions/thought-leadership-jobs/readJob.ts";
 
 const NOW = new Date("2026-11-30T09:00:00.000Z");
@@ -596,5 +596,55 @@ describe("wiring", () => {
     const readJob = readFileSync(join(functionsDir, "thought-leadership-jobs", "readJob.ts"), "utf8");
     expect(readJob).toContain('export const TL_READ_FEATURE = "tl.read";');
     expect(readJob).not.toMatch(/sweepStuck/);
+  });
+});
+
+// 23 Dec 2026: every week the person's results are read again, and nothing else about them is touched.
+describe("runTlRead: the weekly results read", () => {
+  const LICDN = (n: number) => `https://media.licdn.com/dms/image/${n}.jpg`;
+  const WEEKLY = { person_id: "p1", only: "results", scheduled: true };
+  const before = { status: "ready", last_good_read_at: "2026-11-01T00:00:00.000Z", last_read_at: "2026-11-01T00:00:00.000Z", headline: null };
+
+  it("reads the last 180 days with no profile run and no images, and leaves the person and the kept images as they were", async () => {
+    const m = setup({ person: before, files: [`${FOLDER}/1.jpg`] });
+    const { client: apify, started, profileStarted } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1)))] }]);
+    const { fetchImage, fetched } = images();
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage, WEEKLY);
+    const since = new Date(NOW.getTime() - RESULTS_READ_DAYS * 86_400_000).toISOString().slice(0, 10);
+    expect(started.map((s) => s.input)).toEqual([postsInput("jane-doe", since, READ_MAX_POSTS)]);
+    expect(profileStarted).toEqual([]);
+    expect(fetched).toEqual([]);
+    expect(m.files(BUCKET)).toEqual([`${FOLDER}/1.jpg`]);
+    expect(m.rows("tl_people")[0]).toMatchObject(before);
+    expect(m.rows("tl_person_posts")).toHaveLength(1);
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).toEqual(WEEKLY);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 1, images: 0 } });
+  });
+
+  it("becomes the full read when the team asked for one meanwhile", async () => {
+    const m = setup({ person: { ...before, status: "reading" } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1)))] }]);
+    const { fetchImage } = images();
+    await drive(m.db, apify, fetchImage, m.db.storage, WEEKLY);
+    expect(m.files(BUCKET)).toEqual([`${FOLDER}/1.jpg`]);
+    expect(m.rows("tl_people")[0].last_good_read_at).not.toBe(before.last_good_read_at);
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).not.toHaveProperty("only");
+  });
+
+  it("a failed weekly read leaves the person ready, with their dates", async () => {
+    const m = setup({ person: before });
+    const { client: apify } = fakeApify(Array.from({ length: RUN_RETRIES + 1 }, () => ({ status: "FAILED", items: [] })));
+    await drive(m.db, apify, images().fetchImage, m.db.storage, WEEKLY);
+    expect(m.rows("tl_people")[0]).toMatchObject(before);
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_learn")).toEqual([]);
+  });
+
+  it("marks a piece it finds on LinkedIn as posted", async () => {
+    const words = "We stopped testing our onboarding every week and started calling ten new customers instead of guessing.";
+    const m = setup({ person: before, extra: { tl_pieces: [{ id: "d1", person_id: "p1", client_id: "c1", kind: "post", status: "approved", hook: null, body: words, published_url: null, current_version_id: "v1", approved_version_id: "v1", created_at: "2026-11-10T00:00:00.000Z" }] } });
+    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", { content: words })] }]);
+    await drive(m.db, apify, images().fetchImage, m.db.storage, WEEKLY);
+    expect(m.rows("tl_pieces")[0]).toMatchObject({ status: "published", published_url: "https://www.linkedin.com/posts/jane-doe_7001" });
+    expect(m.rows("tl_person_posts")[0].piece_id).toBe("d1");
   });
 });

@@ -105,6 +105,27 @@ export function performanceStatements(p: unknown): Array<{ text: string; posts?:
   );
 }
 
+/** What the last change in the statements was: kept on the stored performance until the next one. */
+export interface PerformanceChange { at: string; added: string[]; dropped: string[] }
+
+const senseOf = (text: string): string => {
+  const r = readStatement(text);
+  return r ? `${r.dimension}:${r.subject.toLowerCase()}:${r.better}` : text.trim().toLowerCase();
+};
+
+/**
+ * What a new performance says that the stored one did not, and what it no longer says. A finding whose size alone moved
+ * is the same finding. With nothing new, the change already on the stored one stays; null with nothing stored before.
+ */
+export function changeSince(before: unknown, after: Performance, at: string): PerformanceChange | null {
+  if (!before || typeof before !== "object") return null;
+  const was = performanceStatements(before).map((s) => s.text), is = performanceStatements(after).map((s) => s.text);
+  const had = new Set(was.map(senseOf)), has = new Set(is.map(senseOf));
+  const added = is.filter((t) => !had.has(senseOf(t))), dropped = was.filter((t) => !has.has(senseOf(t)));
+  if (added.length || dropped.length) return { at, added, dropped };
+  return (before as { changed?: PerformanceChange }).changed ?? null;
+}
+
 export interface StatementRead { dimension: "format" | "length" | "topic"; subject: string; better: boolean }
 
 const FORMAT_OF = new Map(Object.entries(FORMAT_LABEL).map(([k, v]) => [v.toLowerCase(), k]));

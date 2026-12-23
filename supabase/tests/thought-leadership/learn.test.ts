@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
-import { engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
+import { changeSince, engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
 import { DECIDE, decideAt, lookPrompt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
 import { LOOK_VERSION, lookVersion } from "../../functions/_shared/design-prompts/personLook.ts";
@@ -878,5 +878,65 @@ describe("topicsPrompt", () => {
     expect(p).toMatch(/only 1 post/i);
     expect(p).toMatch(/headline, role, expertise and about/i);
     expect(topicsPrompt({ ...base, angles: Array.from({ length: 6 }, (_, i) => ({ angle: `A${i}`, topic: null })) })).not.toMatch(/only 6 post/i);
+  });
+});
+
+describe("changeSince", () => {
+  const perf = (...texts: string[]) => ({ enough: true, statements: texts.map((text) => ({ text, posts: 6 })) });
+  const AT = "2026-12-28T04:40:00.000Z";
+  it("names what is new and what no longer holds, and takes a moved size for the same finding", () => {
+    const before = perf("Carousels get about twice the usual engagement.", "Articles get about 80% less engagement than usual.");
+    const after = perf("Carousels get about 60% more engagement than usual.", "Posts about Hiring get about 40% more engagement than usual.");
+    expect(changeSince(before, after, AT)).toEqual({ at: AT, added: ["Posts about Hiring get about 40% more engagement than usual."], dropped: ["Articles get about 80% less engagement than usual."] });
+  });
+  it("keeps the last change when nothing moved, and says nothing for a first result", () => {
+    const changed = { at: "2026-12-21T04:40:00.000Z", added: ["x"], dropped: [] };
+    const same = perf("Carousels get about twice the usual engagement.");
+    expect(changeSince({ ...same, changed }, same, AT)).toEqual(changed);
+    expect(changeSince(same, same, AT)).toBeNull();
+    expect(changeSince(null, same, AT)).toBeNull();
+  });
+});
+
+// 23 Dec 2026: the learning after a weekly results read.
+describe("runTlLearn: results only", () => {
+  const kept = { status: "ready", voice: { built_at: "x", post_count: 9, platforms: {}, examples: {} }, topics: [{ name: "Zero trust", state: "learned" }], look: { version: LOOK_VERSION, synthesis: null, reference_paths: [] }, last_good_read_at: "2026-11-01T00:00:00.000Z" };
+  const weekly = { requested_by: undefined, requested_by_staff: undefined, only: "results", scheduled: true };
+
+  it("names the topics of new posts, stores what performs and touches nothing else", async () => {
+    const m = seed({ person: { ...kept, performance: { enough: true, statements: [{ text: "Carousels get about twice the usual engagement.", posts: 6 }], posts: 20, built_at: "2026-11-01T00:00:00.000Z" } } });
+    const { ask, calls } = fakeAsk();
+    const out = await runAll(m.db, job(weekly), deps(ask, m.db.storage));
+    expect([...new Set(calls.map((c) => c.feature))]).toEqual(["tl.angles"]);
+    const p = m.rows("tl_people")[0];
+    expect(p).toMatchObject(kept);
+    expect(p.performance).toMatchObject({ enough: false, posts: 6, built_at: NOW.toISOString(), changed: { added: [], dropped: ["Carousels get about twice the usual engagement."] } });
+    expect(m.rows("scheduled_jobs").filter((j) => j.kind === "tl_plan")).toEqual([]);
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { results_only: true, posts: 6 } });
+  });
+
+  it("makes no call when every post has its topic", async () => {
+    const m = seed({ person: kept, posts: posts(6).map((p) => ({ ...(p as object), angle: "a", topic: "Security" })) });
+    const { ask, calls } = fakeAsk();
+    await runAll(m.db, job(weekly), deps(ask, m.db.storage));
+    expect(calls).toEqual([]);
+    expect((m.rows("tl_people")[0].performance as { built_at: string }).built_at).toBe(NOW.toISOString());
+  });
+
+  it("still stores the results when the topics could not be named", async () => {
+    const m = seed({ person: kept });
+    const { ask } = fakeAsk({ "tl.angles": "not json" });
+    const out = await runAll(m.db, job(weekly), deps(ask, m.db.storage));
+    expect(out.at(-1)).toMatchObject({ status: "done", result: { results_only: true } });
+    expect(m.rows("tl_people")[0].performance).toMatchObject({ posts: 6 });
+  });
+
+  it("goes on as the full learning when a manual read ended meanwhile", async () => {
+    const m = seed({ person: { ...kept, status: "reading" } });
+    const { ask, calls } = fakeAsk();
+    const out = await runAll(m.db, job(weekly), deps(ask, m.db.storage));
+    expect(calls.map((c) => c.feature)).toContain("tl.topics");
+    expect(m.rows("tl_people")[0].status).toBe("ready");
+    expect(out.at(-1)!.payload).not.toHaveProperty("only");
   });
 });

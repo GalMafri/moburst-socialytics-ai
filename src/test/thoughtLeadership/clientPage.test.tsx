@@ -86,6 +86,15 @@ describe("a client's Thought leadership page", () => {
     expect(omer.textContent).toMatch(/0this month/);
   });
 
+  it("says on each card what works for the person, and opens their performance", async () => {
+    who.auth = staff;
+    who.db.tables.tl_people[0].performance = { enough: true, statements: [{ text: "Carousels get about twice the usual engagement.", posts: 6 }] };
+    at("/clients/c1/thought-leadership");
+    const link = await screen.findByRole("link", { name: /Performance\s*Carousels/ });
+    expect(link).toHaveAttribute("href", "/thought-leadership/performance?person=p1");
+    expect(screen.getByRole("link", { name: "Performance" })).toHaveAttribute("href", "/thought-leadership/performance?client=c1");
+  });
+
   // 3 Dec 2026: a finished read queues the person's plan, which lands a minute or so after they turn ready.
   it("counts the plan that follows a person's read without a reload", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });

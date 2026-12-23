@@ -3,6 +3,7 @@
 import { type ApifyClient, ApifyTokenMissing, ApifyTokenRefused, isFinalRunStatus } from "../_shared/apify/client.ts";
 import type { JobOutcome, ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { queueJob, releaseReading, stillRunnable } from "./jobs.ts";
+import { matchPieces } from "./results.ts";
 import { carried, must } from "./util.ts";
 import { isLinkedInMediaUrl, isUploadedPhoto, PAGE_POSTS_ACTOR, pagePostsInput, type PersonPost, personPosts, type PersonProfile, personProfile, POSTS_ACTOR, postsInput, PROFILE_ACTOR, profileInput } from "./reader.ts";
 
@@ -15,6 +16,8 @@ export const TL_READ_FEATURE = "tl.read";
 // Three years at most 100 posts: a year held 2 of Jonathan Wolf's posts and none of his on housing policy (3 Dec 2026).
 export const FIRST_READ_DAYS = 3 * 365;
 export const READ_MAX_POSTS = 100;
+/** The weekly results read: posts older than this no longer change (only: "results", 23 Dec 2026). */
+export const RESULTS_READ_DAYS = 180;
 export const LOOK_AGAIN_MINUTES = 3;
 export const GIVE_UP_MINUTES = 60;
 export const RUN_RETRIES = 2;
@@ -33,6 +36,7 @@ const TEXT_CHARS = 5000;
 const MAX_ITEMS = 2000;
 const CHUNK = 200;
 // only: "look" and upgrade: true come from the look upgrade sweep and pass on to the learning (8 Dec 2026).
+// only: "results" is the weekly read of new posts and counts (23 Dec 2026): no profile, no images, nothing on the person.
 const CARRIED = ["person_id", "requested_by", "requested_by_staff", "scheduled", "only", "upgrade"] as const;
 
 export interface RunRecord {
@@ -156,7 +160,8 @@ async function readProfile(apify: ApifyClient, person: PersonRow, state: TlReadS
 }
 
 async function start(db: Db, job: ScheduledJob, person: PersonRow, apify: ApifyClient, base: Record<string, unknown>, now: Date): Promise<JobOutcome> {
-  const since = new Date(now.getTime() - FIRST_READ_DAYS * DAY).toISOString().slice(0, 10);
+  const results = base.only === "results";
+  const since = new Date(now.getTime() - (results ? RESULTS_READ_DAYS : FIRST_READ_DAYS) * DAY).toISOString().slice(0, 10);
   const read = must(await db.from("tl_reads").insert({
     person_id: person.id, client_id: job.client_id, job_id: job.id, status: "running", runs: [], started_at: now.toISOString(),
   }).select("id").single(), "record the read") as { id: string };
@@ -165,7 +170,7 @@ async function start(db: Db, job: ScheduledJob, person: PersonRow, apify: ApifyC
     const run = await startRun(apify, person, since);
     runs.push({ actor: postsActor(person).name, run_id: run.id, status: run.status, usd: null });
     // The profile run is extra: whatever stops it leaves the posts run, already started, to be collected.
-    const profile = isPage(person) ? null : await startProfile(apify, person).catch((e) => {
+    const profile = isPage(person) || results ? null : await startProfile(apify, person).catch((e) => {
       console.warn(`[thought-leadership] ${person.linkedin_slug} profile not started:`, e instanceof Error ? e.message : String(e));
       return null;
     });
@@ -211,6 +216,7 @@ async function look(db: Db, person: PersonRow, apify: ApifyClient, base: Record<
   if (!all.length && others) return await failRead(db, person, base, { ...state, runs }, "posts_by_someone_else", now);
   const posts = all.filter((p) => p.publishedAt.slice(0, 10) >= state.since);
   await storePosts(db, person, posts, now);
+  await tiePieces(db, person, now);
   const read = await readProfile(apify, person, { ...state, runs });
   const p = read.profile;
   const next: TlReadState = {
@@ -236,8 +242,8 @@ async function again(db: Db, person: PersonRow, apify: ApifyClient, base: Record
 
 async function failRead(db: Db, person: PersonRow, base: Record<string, unknown>, state: TlReadState, reason: string, now: Date): Promise<JobOutcome> {
   await finishRead(db, state.read_id, { status: "failed", reason, runs: state.runs }, now);
-  // The upgrade sweep's failed read leaves the person as it was (its try is marked on the look by the sweep).
-  if (!(base.only === "look" && person.status !== "reading")) must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
+  // A sweep's failed read leaves the person as it was (the look upgrade marks its try on the look).
+  if (!(base.only && person.status !== "reading")) must(await db.from("tl_people").update({ last_read_at: now.toISOString() }).eq("id", person.id), "record the failed read on the person");
   await releaseReading(db, person.id, "read_failed");
   console.warn(`[thought-leadership] ${person.linkedin_slug} read failed: ${reason}`);
   return { status: "done", reason: `Read failed: ${reason}.`, result: { read_id: state.read_id, failed: reason }, payload: { ...base, state: null } };
@@ -257,26 +263,27 @@ export function candidates(posts: PersonPost[]): string[] {
 }
 
 async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlReadDeps, base: Record<string, unknown>, state: TlReadState, now: Date): Promise<JobOutcome> {
+  // The system's own reads (the look upgrade, the weekly results) change no date or detail on the person, unless the team
+  // asked for a read meanwhile (the person is reading), when it is that read and its learning is the full one.
+  const quiet = (base.only === "look" || base.only === "results") && person.status !== "reading";
+  const resultsOnly = quiet && base.only === "results";
   const folder = SOURCES(job.client_id, person.id);
-  const urls = (state.images ?? []).filter(isLinkedInMediaUrl).slice(0, MAX_LOOK_IMAGES);
+  const urls = resultsOnly ? [] : (state.images ?? []).filter(isLinkedInMediaUrl).slice(0, MAX_LOOK_IMAGES);
   const copied = await Promise.all(urls.map((url, i) => copyImage(deps, url, `${folder}/${i + 1}`)));
   const imagesCopied = copied.filter(Boolean).length;
   // This read's images replace the last read's; when none could be copied, the last read's stay (review, 8 Dec 2026).
-  if (imagesCopied || !urls.length) await clearFolder(deps.storage, folder, new Set(copied.filter((p): p is string => !!p)));
-  // The upgrade sweep's read is the system's: it changes no date or detail on the person, unless the team asked for a
-  // read meanwhile (the person is reading), when it is that read and its learning is the full one.
-  const lookOnly = base.only === "look" && person.status !== "reading";
+  if (!resultsOnly && (imagesCopied || !urls.length)) await clearFolder(deps.storage, folder, new Set(copied.filter((p): p is string => !!p)));
   // A read that finds no photo, or cannot fetch it, leaves the one the person has; a photo the team uploaded stays.
-  const photo = !lookOnly && state.photo && isLinkedInMediaUrl(state.photo) && !isUploadedPhoto(person.photo_path) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
+  const photo = !quiet && state.photo && isLinkedInMediaUrl(state.photo) && !isUploadedPhoto(person.photo_path) ? await copyImage(deps, state.photo, `${job.client_id}/people/${person.id}/photo`, PHOTO_BUCKET) : null;
 
   const learnPayload: Record<string, unknown> = { person_id: person.id };
-  for (const k of ["requested_by", "requested_by_staff", "scheduled", ...(lookOnly ? ["only", "upgrade"] as const : [])] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
-  learnPayload.images_found = urls.length;
+  for (const k of ["requested_by", "requested_by_staff", "scheduled", ...(quiet ? ["only", "upgrade"] as const : [])] as const) if (base[k] !== undefined) learnPayload[k] = base[k];
+  if (!resultsOnly) learnPayload.images_found = urls.length;
   const learn = await queueJob(db, "tl_learn", job.client_id, learnPayload, now);
 
   await finishRead(db, state.read_id, { status: "done", runs: state.runs }, now);
   const at = now.toISOString();
-  if (!lookOnly) must(await db.from("tl_people").update({
+  if (!quiet) must(await db.from("tl_people").update({
     last_read_at: at, last_good_read_at: at, ...(!person.headline?.trim() && state.headline ? { headline: state.headline } : {}), ...(photo ? { photo_path: photo } : {}),
     // About and title fill what is empty: what the team wrote stays.
     ...(!person.about?.trim() && state.about ? { about: state.about } : {}), ...(!person.role?.trim() && state.title ? { role: state.title } : {}),
@@ -362,6 +369,15 @@ async function finishRead(db: Db, readId: string, o: { status: string; reason?: 
   must(await db.from("tl_reads").update({
     status: o.status, reason: o.reason ?? null, runs: o.runs, usd: totalUsd(o.runs), finished_at: now.toISOString(),
   }).eq("id", readId), "finish the read");
+}
+
+/** Ties posts written here to their pieces. Extra to the read: a failure waits for the next one, never costs a paid run. */
+async function tiePieces(db: Db, person: PersonRow, now: Date): Promise<void> {
+  try {
+    await matchPieces(db, person.id, now);
+  } catch (e) {
+    console.warn(`[thought-leadership] ${person.linkedin_slug} posts not matched to pieces:`, e instanceof Error ? e.message : String(e));
+  }
 }
 
 async function storePosts(db: Db, person: PersonRow, posts: PersonPost[], now: Date) {

@@ -44,6 +44,15 @@ describe("the Thought leadership entry in the sidebar", () => {
     expect(all.findIndex((l) => l.startsWith("Thought leadership"))).toBe(all.indexOf("Calendar") + 1);
   });
 
+  // Lital, 23 Dec 2026: "make it easier to reach": performance is one click away, right under its section.
+  it("has Performance right under it, for the same people", async () => {
+    who.auth = staff;
+    sidebar();
+    expect(await screen.findByRole("link", { name: "Performance, thought leadership" })).toHaveAttribute("href", "/thought-leadership/performance");
+    const all = labels();
+    expect(all.indexOf("Performance")).toBe(all.findIndex((l) => l.startsWith("Thought leadership")) + 1);
+  });
+
   it("is there for a client user when one of their clients has it on", async () => {
     who.auth = client;
     who.db.userId = "u-dana";
@@ -58,7 +67,7 @@ describe("the Thought leadership entry in the sidebar", () => {
     sidebar();
     await screen.findByRole("link", { name: "Calendar" });
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.queryByRole("link", { name: /Thought leadership/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /thought leadership/i })).toBeNull();
   });
 
   it("shows how many pieces wait for the signed-in person's approval", async () => {
@@ -84,5 +93,6 @@ describe("the Thought leadership entry in the sidebar", () => {
     expect(activeNavigationSection("/thought-leadership")).toBe("/thought-leadership");
     expect(activeNavigationSection("/clients/c1/thought-leadership")).toBe("/thought-leadership");
     expect(activeNavigationSection("/clients/c1/thought-leadership/p1")).toBe("/thought-leadership");
+    expect(activeNavigationSection("/thought-leadership/performance")).toBe("/thought-leadership/performance");
   });
 });

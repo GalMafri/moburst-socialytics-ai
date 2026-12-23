@@ -38,7 +38,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Archive, ArrowLeft, ArrowRight, CalendarPlus, Camera, ExternalLink, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarPlus, Camera, ExternalLink, LineChart, Link2, Loader2, RefreshCw, Trash2, UserX } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { STUCK_MS, tlImageUrl, useAsked, useClientSweep, useSessionUserId, useStuckSweep, useTlAction, useTlLinkedIn, useTlPerson, useTlOwnPost, useTlPieces, useTlPostCount, useTlProof, useTlWaiting } from "@/hooks/useThoughtLeadership";
@@ -269,6 +269,7 @@ export default function ThoughtLeadershipPerson() {
       back={<Button data-track="person.back" asChild size="sm" variant="ghost"><Link to={`/clients/${id}/thought-leadership`}><ArrowLeft className="h-3.5 w-3.5 mr-1.5" aria-hidden />People</Link></Button>}
       actions={p && !p.archived_at ? (
         <>
+          <Button data-track="person.performance" asChild size="sm" variant="outline"><Link to={`/thought-leadership/performance?person=${p.id}`}><LineChart aria-hidden />Performance</Link></Button>
           {spend && (extending.waiting ? (
             <Button size="sm" disabled><Loader2 className="animate-spin" aria-hidden />Extending the plan</Button>
           ) : (
