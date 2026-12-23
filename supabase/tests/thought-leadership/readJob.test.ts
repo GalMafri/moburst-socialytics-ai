@@ -623,11 +623,32 @@ describe("runTlRead: the weekly results read", () => {
 
   it("becomes the full read when the team asked for one meanwhile", async () => {
     const m = setup({ person: { ...before, status: "reading" } });
-    const { client: apify } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1)))] }]);
+    const { client: apify, started, profileStarted } = fakeApify([{ status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z", img(LICDN(1)))] }]);
     const { fetchImage } = images();
     await drive(m.db, apify, fetchImage, m.db.storage, WEEKLY);
+    const since = new Date(NOW.getTime() - FIRST_READ_DAYS * 86_400_000).toISOString().slice(0, 10);
+    expect(started.map((s) => s.input)).toEqual([postsInput("jane-doe", since, READ_MAX_POSTS)]);
+    expect(profileStarted).toHaveLength(1);
     expect(m.files(BUCKET)).toEqual([`${FOLDER}/1.jpg`]);
     expect(m.rows("tl_people")[0].last_good_read_at).not.toBe(before.last_good_read_at);
+    expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).not.toHaveProperty("only");
+  });
+
+  // Review, 23 Dec 2026: the short read used to stand in for the full one, with no profile and only recent images.
+  it("reads in full after the weekly run when the team asks while it is under way", async () => {
+    const m = setup({ person: before, files: [`${FOLDER}/1.jpg`, `${FOLDER}/2.jpg`] });
+    const { client: apify, started, profileStarted } = fakeApify([
+      { status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z")] },
+      { status: "SUCCEEDED", items: [item("7001", "2026-11-20T10:00:00.000Z"), item("6001", "2025-02-01T10:00:00.000Z", img(LICDN(1), LICDN(2)))] },
+    ]);
+    const { fetchImage } = images();
+    const first = await runTlRead(m.db, job(WEEKLY), { now: () => NOW, apify: () => apify, fetchImage, storage: m.db.storage });
+    m.rows("tl_people")[0].status = "reading";
+    const outcomes = await drive(m.db, apify, fetchImage, m.db.storage, first.payload as Record<string, unknown>);
+    expect(started).toHaveLength(2);
+    expect(profileStarted).toHaveLength(1);
+    expect(outcomes.at(-1)).toMatchObject({ status: "done", result: { posts: 2, images: 2 } });
+    expect(m.rows("tl_reads").map((r) => r.status)).toEqual(["done", "done"]);
     expect(m.rows("scheduled_jobs").find((j) => j.kind === "tl_learn")!.payload).not.toHaveProperty("only");
   });
 

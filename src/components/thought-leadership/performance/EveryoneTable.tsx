@@ -8,8 +8,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { tlImageUrl } from "@/hooks/useThoughtLeadership";
 import type { ResultsPerson } from "@/hooks/useTlPerformance";
 import { compactNumber } from "@/lib/display";
-import { inPeriod, typical, worksBest, type Counts, type ResultsRange } from "@/lib/tlPerformance";
-import { personStatusLabel, personSubtitle } from "@/lib/thoughtLeadership";
+import { inPeriod, resultLine, typical, type Counts, type ResultsRange } from "@/lib/tlPerformance";
+import { personSubtitle } from "@/lib/thoughtLeadership";
 import { cn } from "@/lib/utils";
 
 function Change({ previous, current }: { previous: number | null; current: number | null }) {
@@ -67,7 +67,7 @@ export function EveryoneTable({ people, clientNames, posts, range, hrefOf, onOpe
                 {usual === null ? <span className="t-label">Too few posts</span> : <><span className="t-h4 tabular-nums">{compactNumber(usual)}</span> <span className="t-label">{usual === 1 ? "reaction" : "reactions"}</span></>}
               </TableCell>
               {range !== "all" && <TableCell><Change previous={before} current={usual} /></TableCell>}
-              <TableCell className="min-w-[180px] t-body">{p.status === "ready" ? worksBest(p.performance) : personStatusLabel(p.status)}</TableCell>
+              <TableCell className="min-w-[180px] t-body">{resultLine(p)}</TableCell>
             </TableRow>
           );
         })}

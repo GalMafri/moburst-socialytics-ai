@@ -11,12 +11,12 @@ Pieces follow each person's voice. They should also follow what does well for th
 - Links in: the people cards, the person page, the company page, the section's first page and the client's Analytics page. The client's Analytics figures stay separate.
 - Staff see everyone. A client user sees only their own companies that have thought leadership on.
 - LinkedIn is read again every Monday, before the daily plan run. The read stores new posts and new counts, names the topic of new posts and works out again what performs. The plan and the drafts already read that result, so the next run uses it.
-- A post written in Socialytics is recognized when the read finds it: by its link, or by its words (at least 60% of the same three-word runs). A draft that is found on LinkedIn is marked as posted, with the post's link and date.
+- A post written in Socialytics is recognized when the read finds it: by its link, or by its words. A draft is marked as posted only when the post has exactly its words (hashtags and links aside), because that cannot be undone in the app. A piece already marked as posted is tied to its post at 60% of the same three-word runs, so later edits do not matter.
 
 ## Limits
 - Findings need 15 posts, and 5 for each format, length or topic. A post counts a week after it was published.
 - Reactions, comments and reposts only. Impressions need LinkedIn's approval and each person's connection.
-- An article is recognized by its link only.
+- An article is recognized by its post's link only; a linkedin.com/pulse link does not name the post, so it stays unrecognized.
 
 ## Approaches
 1. A tab on each person's page: rejected by Lital, too hard to reach.

@@ -25,8 +25,17 @@ export function linkedInPostId(url: string | null | undefined): string | null {
   return /(?:activity|share|ugcpost)[:-](\d{10,})/i.exec(u)?.[1] ?? null;
 }
 
+/** A text's words alone: links, hashtags and punctuation change when a post is made. */
+const wordsOf = (text: string): string[] => text.toLowerCase().replace(/https?:\/\/\S+|(?:hashtag)?#\S+/g, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** The very same words in the same order, and enough of them to tell. */
+export function sameText(a: string, b: string): boolean {
+  const x = wordsOf(a);
+  return x.length >= MIN_RUNS + RUN - 1 && x.join(" ") === wordsOf(b).join(" ");
+}
+
 function runs(text: string): Set<string> {
-  const words = text.toLowerCase().replace(/https?:\/\/\S+/g, " ").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = wordsOf(text);
   const out = new Set<string>();
   for (let i = 0; i + RUN <= words.length; i++) out.add(words.slice(i, i + RUN).join(" "));
   return out;
@@ -70,8 +79,14 @@ export async function matchPieces(db: Db, personId: string, now: Date): Promise<
         continue;
       }
       if (piece.kind !== "post") continue;
-      // A draft is on LinkedIn only in a post made after it was written, and one with a link to keep.
-      if (piece.status !== "published" && (!post.url || !post.published_at || !piece.created_at || Date.parse(post.published_at) < Date.parse(piece.created_at))) continue;
+      // A draft is on LinkedIn only in a post made after it was written, one with a link to keep.
+      // Only the very same words: marking it as posted cannot be undone in the app, and a person may post twice from one
+      // draft with a role or a city changed (review, 23 Dec 2026). A post edited on LinkedIn is marked by hand, then tied.
+      if (piece.status !== "published") {
+        if (!post.url || !post.published_at || !piece.created_at || Date.parse(post.published_at) < Date.parse(piece.created_at)) continue;
+        if (sameText(textOf(piece), post.text ?? "")) matches.push({ post, piece, score: 1 });
+        continue;
+      }
       const score = sameWords(textOf(piece), post.text ?? "");
       if (score >= SAME_AT) matches.push({ post, piece, score });
     }

@@ -102,7 +102,7 @@ export default function ThoughtLeadershipPerformance() {
       ) : personId && !person ? (
         <EmptyState icon={UserX} title="This person is not in the list" description="They may have been removed, or your account may not have access to them." />
       ) : person ? (
-        <PersonResults key={person.id} name={isCompanyPage(person) ? name : firstName(person.full_name)} performance={person.performance} posts={results.data?.posts ?? []} pieces={results.data?.pieces ?? []} range={range} />
+        <PersonResults key={person.id} name={isCompanyPage(person) ? name : firstName(person.full_name)} status={person.status} performance={person.performance} posts={results.data?.posts ?? []} pieces={results.data?.pieces ?? []} range={range} />
       ) : !shown.length ? (
         <EmptyState icon={LineChart} title="No people yet" description="Results show here once a person is added under Thought leadership." />
       ) : (

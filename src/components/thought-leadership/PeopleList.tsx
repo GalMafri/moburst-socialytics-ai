@@ -54,7 +54,8 @@ export function PeopleList({ clientId, people, monthCounts }: { clientId: string
             >
               <LineChart className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
               <span className="t-link">Performance</span>
-              <span className="t-label ml-auto min-w-0 truncate">{worksBest(p.performance)}</span>
+              {/* The badge above already says where someone not read yet stands. */}
+              {p.status === "ready" && <span className="t-label ml-auto min-w-0 truncate">{worksBest(p.performance)}</span>}
             </Link>
           </li>
         );

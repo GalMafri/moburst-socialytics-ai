@@ -65,6 +65,8 @@ export interface TlReadState {
   title?: string | null;
   /** A company page's name, from its posts. */
   name?: string | null;
+  /** Started as the weekly results read: the last 180 days, no profile. */
+  results?: boolean;
 }
 
 export interface TlReadDeps {
@@ -81,8 +83,8 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Promise<JobOutcome> {
   const payload = (job.payload ?? {}) as Record<string, unknown>;
-  const base = carried(payload, CARRIED);
-  const state = (payload.state ?? null) as TlReadState | null;
+  let base = carried(payload, CARRIED);
+  let state = (payload.state ?? null) as TlReadState | null;
   const now = deps.now();
   if (typeof payload.person_id !== "string" || !payload.person_id) return { status: "failed", reason: "The job names no person." };
 
@@ -94,6 +96,15 @@ export async function runTlRead(db: Db, job: ScheduledJob, deps: TlReadDeps): Pr
   }
   const person = must(await db.from("tl_people").select("id, client_id, linkedin_slug, kind, full_name, headline, about, role, photo_path, last_good_read_at, status").eq("id", payload.person_id).maybeSingle(), "read the person") as PersonRow | null;
   if (!person) return { status: "skipped", reason: "archived", payload: { ...base, state: null } };
+
+  // The team asked for a read while the weekly one ran or waited: a short read with no profile is not that read, so the
+  // full one starts here (review, 23 Dec 2026). The posts the weekly one brought are kept.
+  if (base.only === "results" && person.status === "reading" && (!state || (state.results && state.stage === "images"))) {
+    if (state) await finishRead(db, state.read_id, { status: "done", runs: state.runs }, now);
+    const { only: _only, ...full } = base;
+    base = full;
+    state = null;
+  }
 
   if (state?.stage === "images") return await images(db, job, person, deps, base, state, now);
 
@@ -175,7 +186,7 @@ async function start(db: Db, job: ScheduledJob, person: PersonRow, apify: ApifyC
       return null;
     });
     if (profile) runs.push({ actor: PROFILE_ACTOR.name, run_id: profile.id, status: profile.status, usd: null });
-    const state: TlReadState = { read_id: read.id, stage: "posts", run_id: run.id, run_started_at: now.toISOString(), tries: 0, since, profile_run_id: profile?.id ?? null, runs };
+    const state: TlReadState = { read_id: read.id, stage: "posts", run_id: run.id, run_started_at: now.toISOString(), tries: 0, since, profile_run_id: profile?.id ?? null, runs, ...(results ? { results: true } : {}) };
     await saveRuns(db, state);
     return lookAgain(person, base, state, now, true);
   } catch (e) {
@@ -265,6 +276,7 @@ export function candidates(posts: PersonPost[]): string[] {
 async function images(db: Db, job: ScheduledJob, person: PersonRow, deps: TlReadDeps, base: Record<string, unknown>, state: TlReadState, now: Date): Promise<JobOutcome> {
   // The system's own reads (the look upgrade, the weekly results) change no date or detail on the person, unless the team
   // asked for a read meanwhile (the person is reading), when it is that read and its learning is the full one.
+  // A weekly read taken over never comes here: runTlRead starts the full one.
   const quiet = (base.only === "look" || base.only === "results") && person.status !== "reading";
   const resultsOnly = quiet && base.only === "results";
   const folder = SOURCES(job.client_id, person.id);

@@ -92,7 +92,8 @@ describe("a client's Thought leadership page", () => {
     at("/clients/c1/thought-leadership");
     const link = await screen.findByRole("link", { name: /Performance\s*Carousels/ });
     expect(link).toHaveAttribute("href", "/thought-leadership/performance?person=p1");
-    expect(screen.getByRole("link", { name: "Performance" })).toHaveAttribute("href", "/thought-leadership/performance?client=c1");
+    // The page's own link, then the card of someone still being read, which sums nothing up.
+    expect(screen.getAllByRole("link", { name: "Performance" }).map((a) => a.getAttribute("href"))).toEqual(["/thought-leadership/performance?client=c1", "/thought-leadership/performance?person=p2"]);
   });
 
   // 3 Dec 2026: a finished read queues the person's plan, which lands a minute or so after they turn ready.

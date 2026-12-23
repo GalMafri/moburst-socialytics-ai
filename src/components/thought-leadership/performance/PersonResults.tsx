@@ -16,7 +16,7 @@ import { PostRows } from "@/components/thought-leadership/performance/PostRows";
 import { ResultsChart } from "@/components/thought-leadership/performance/ResultsChart";
 import { compactNumber } from "@/lib/display";
 import {
-  COUNT_LABEL, droppedOf, findingsOf, followed, inPeriod, nextPieces, postsBehind, typical, worksBest,
+  COUNT_LABEL, droppedOf, findingsOf, followed, inPeriod, nextPieces, postsBehind, resultLine, typical,
   type CountKey, type Finding, type ResultsRange,
 } from "@/lib/tlPerformance";
 import type { TlPersonPost, TlPiece } from "@/lib/thoughtLeadership";
@@ -59,13 +59,14 @@ function FindingRow({ finding, posts, upcoming }: { finding: Finding; posts: TlP
   );
 }
 
-export function PersonResults({ name, performance, posts, pieces, range }: { name: string; performance: unknown; posts: TlPersonPost[]; pieces: TlPiece[]; range: ResultsRange }) {
+export function PersonResults({ name, status, performance, posts, pieces, range }: { name: string; status: string; performance: unknown; posts: TlPersonPost[]; pieces: TlPiece[]; range: ResultsRange }) {
   const [metric, setMetric] = useState<CountKey>("reactions");
   const [order, setOrder] = useState<"latest" | "best">("latest");
   const [all, setAll] = useState(false);
   const period = inPeriod(posts, range);
   const ours = period.now.filter((p) => p.piece_id), others = period.now.filter((p) => !p.piece_id);
   const findings = findingsOf(performance);
+  const line = resultLine({ status, performance });
   const dropped = droppedOf(performance);
   const upcoming = nextPieces(pieces, new Date().toISOString().slice(0, 10));
   const compared = KEYS.flatMap((key) => {
@@ -102,7 +103,7 @@ export function PersonResults({ name, performance, posts, pieces, range }: { nam
             {findings.map((f) => <FindingRow key={f.text} finding={f} posts={posts} upcoming={upcoming} />)}
           </ul>
         ) : (
-          <EmptyState compact framed={false} title={worksBest(performance)} description={worksBest(performance) === "Too few posts yet" ? "This shows once 15 posts are at least a week old." : "Their formats, lengths and topics do about as well as each other."} />
+          <EmptyState compact framed={false} title={line} description={status !== "ready" ? "This shows once their posts are read." : line === "Too few posts yet" ? "This shows once 15 posts are at least a week old." : "Their formats, lengths and topics do about as well as each other."} />
         )}
         {dropped.length > 0 && (
           <div className="space-y-1">

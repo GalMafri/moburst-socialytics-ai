@@ -4,7 +4,7 @@
 // Spec: docs/superpowers/specs/2026-12-23-tl-performance-design.md.
 import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
-import { linkedInPostId, matchPieces, SAME_AT, sameWords } from "../../functions/thought-leadership-jobs/results.ts";
+import { linkedInPostId, matchPieces, SAME_AT, sameText, sameWords } from "../../functions/thought-leadership-jobs/results.ts";
 
 const NOW = new Date("2026-12-28T04:30:00.000Z");
 const TEXT = "We stopped testing our onboarding every week and started calling ten new customers instead. The calls told us why people left, and the tests only told us when they did.";
@@ -42,7 +42,25 @@ describe("sameWords", () => {
   });
 });
 
+describe("sameText", () => {
+  it("takes the same words whatever the hashtags, links and punctuation, and nothing else", () => {
+    expect(sameText(TEXT, `${TEXT.replace(". ", "!\n\n")}\n\n#Onboarding #growth https://acme.example/x`)).toBe(true);
+    expect(sameText(TEXT, TEXT.replace("ten new customers", "a dozen customers"))).toBe(false);
+    expect(sameText("Great news today", "Great news today")).toBe(false);
+  });
+});
+
 describe("matchPieces", () => {
+  // Review, 23 Dec 2026: a second post made from the same draft must not take the draft out of the plan.
+  it("leaves a draft alone when a very similar post is on LinkedIn, and ties it once the team marks it as posted", async () => {
+    const edited = post({ text: TEXT.replace("ten new customers", "a dozen customers") });
+    const m = world([piece()], [edited]);
+    expect(await matchPieces(m.db, "p1", NOW)).toEqual({ linked: 0, posted: 0 });
+    expect(m.rows("tl_pieces")[0]).toEqual(piece());
+    const done = world([piece({ status: "published", published_url: "https://www.linkedin.com/feed/update/urn:li:share:7280000000000000009" })], [edited]);
+    expect(await matchPieces(done.db, "p1", NOW)).toEqual({ linked: 1, posted: 0 });
+  });
+
   it("marks an approved piece found on LinkedIn as posted, with the post's link and date, and ties the two", async () => {
     const m = world([piece()], [post()]);
     expect(await matchPieces(m.db, "p1", NOW)).toEqual({ linked: 1, posted: 1 });

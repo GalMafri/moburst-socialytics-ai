@@ -5,7 +5,7 @@
  */
 
 import { lengthBandOf, MIN_AGE_DAYS, performanceStatements, readStatement, type StatementRead } from "../../supabase/functions/thought-leadership-jobs/learn/performance.ts";
-import type { TlPersonPost, TlPiece } from "@/lib/thoughtLeadership";
+import { personStatusLabel, type TlPersonPost, type TlPiece } from "@/lib/thoughtLeadership";
 
 const DAY = 86_400_000;
 
@@ -74,6 +74,9 @@ export function worksBest(performance: unknown): string {
   if (worse) return `${subjectOf(worse.text)} do worst`;
   return stored(performance).enough === true ? "No clear pattern yet" : "Too few posts yet";
 }
+
+/** The same for a person whatever their state: one still being read, or not read yet, has no results to sum up. */
+export const resultLine = (p: { status: string; performance: unknown }): string => (p.status === "ready" ? worksBest(p.performance) : personStatusLabel(p.status));
 
 const same = (a: string | null | undefined, b: string) => (a ?? "").trim().toLowerCase() === b.trim().toLowerCase();
 const WORDS_FORMATS = new Set(["text", "image", "carousel"]);

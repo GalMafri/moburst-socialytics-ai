@@ -146,6 +146,13 @@ describe("the Performance page: a person", () => {
     expect(screen.getByText("No posts in this period")).toBeInTheDocument();
   });
 
+  it("says a person's posts are not read yet, never that they are too few", async () => {
+    who.db.tables.tl_people[1].status = "read_failed";
+    at("/thought-leadership/performance?person=p2");
+    expect(await screen.findByText("Posts not read yet")).toBeInTheDocument();
+    expect(screen.queryByText("Too few posts yet")).toBeNull();
+  });
+
   it("does not open a person of another company for a client user", async () => {
     who.auth = client;
     at("/thought-leadership/performance?person=p2");
