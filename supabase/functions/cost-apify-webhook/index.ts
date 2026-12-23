@@ -44,6 +44,9 @@ serve(async (req) => {
     const res = await paid.fetch(parsed.ctx, "apify", `/v2/actor-runs/${parsed.runId}`);
     if (!res.ok) throw new Error(`Apify answered ${res.status} for run ${parsed.runId}`);
     const run = (await res.json())?.data ?? {};
+    // A run Apify has not priced yet is not recorded (a final $0 would block the real figure); 500 makes Apify
+    // send the webhook again, and the daily audit records it otherwise (AdVisor audit 29 Nov 2026, COST-9).
+    if (run.usageTotalUsd == null) throw new Error(`run ${parsed.runId} has no usage figure yet`);
     return json({ ok: true, run_id: parsed.runId, status: run.status ?? null, usage_usd: run.usageTotalUsd ?? null });
   } catch (e) {
     console.error(JSON.stringify({ event: "COST_WEBHOOK_FAILED", run_id: parsed.runId, feature: parsed.ctx.feature, error: e instanceof Error ? e.message : String(e) }));

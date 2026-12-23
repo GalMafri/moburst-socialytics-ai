@@ -240,6 +240,9 @@ const apify: Reader = (call, a) => {
   if (a.status >= 400 || a.kind !== "json") return [];
   const run = obj(obj(a.body).data);
   if (!run.id || !APIFY_FINAL.has(String(run.status))) return [];
+  // A finished run without its usage figure yet is not recorded now: the row is final (keyed apify:<runId>),
+  // so a $0 here would block the webhook's or the audit's correct figure (audit 29 Nov 2026, COST-9).
+  if (run.usageTotalUsd == null || !Number.isFinite(Number(run.usageTotalUsd))) return [];
   const actor = str(run.actId) ?? call.requestResource ?? "unknown";
   return [{
     resource: actor,
@@ -308,10 +311,16 @@ export function carriesNoUsage(provider: ProviderId, path: string): boolean {
 }
 
 /** Parses an answer once, by its content type, for the readers. Never throws. */
+/**
+ * Reads a provider's answer. A body that cannot be read to the end (a timeout or a dropped connection
+ * mid-body) throws: the meter then logs COST_READ_FAILED and leaves the call's intent open, so the daily
+ * check counts it as unrecorded. Until 29 Nov 2026 it read as an empty answer and closed the intent with
+ * no usage (audit COST-1).
+ */
 export async function readAnswer(res: Response): Promise<Answer> {
   const type = res.headers.get("content-type") ?? "";
   const base = { status: res.status, headers: res.headers };
-  try {
+  {
     if (type.includes("text/event-stream")) {
       const text = await res.text();
       const events = text.split(/\n\n+/).map((chunk) => {
@@ -335,8 +344,6 @@ export async function readAnswer(res: Response): Promise<Answer> {
     } catch {
       return { ...base, body: text, kind: "other" };
     }
-  } catch {
-    return { ...base, body: null, kind: "other" };
   }
 }
 

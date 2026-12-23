@@ -143,7 +143,7 @@ export async function listApifyRuns(from: Date, to: Date, deps: ReconcileDeps): 
       out.push({
         id: String(it.id), actId: String(it.actId ?? ""), actorTaskId: it.actorTaskId ? String(it.actorTaskId) : null,
         status: String(it.status ?? ""), startedAt: new Date(started).toISOString(), finishedAt: it.finishedAt ? String(it.finishedAt) : null,
-        usageTotalUsd: Number.isFinite(Number(it.usageTotalUsd)) ? Number(it.usageTotalUsd) : 0,
+        usageTotalUsd: it.usageTotalUsd != null && Number.isFinite(Number(it.usageTotalUsd)) ? Number(it.usageTotalUsd) : NaN,
       });
     }
     if (items.length < PAGE || older) return out;
@@ -269,7 +269,8 @@ export async function auditApify(days: string[], opts: CheckOptions, deps: Check
     const day = r.startedAt.slice(0, 10);
     const c = (by_day[day] ??= zero());
     c.runs++;
-    if (!APIFY_FINAL_STATUSES.has(r.status)) {
+    // A finished run without its usage figure is treated as still running: the next check records it (COST-9).
+    if (!APIFY_FINAL_STATUSES.has(r.status) || !Number.isFinite(r.usageTotalUsd)) {
       c.running++;
       continue;
     }
@@ -298,7 +299,12 @@ export async function auditApify(days: string[], opts: CheckOptions, deps: Check
     if (ownList.length < 500) ownList.push({ run_id: r.id, day, actor_id: r.actId, class: cls, usd, ...(opts.mode === "history" ? { attributed_to: parts.map((p) => ({ client_id: p.clientId, share: p.share })) } : {}) });
     let ok = true;
     if (!opts.dryRun) {
-      for (const [i, p] of parts.entries()) {
+      // The run's own part (key apify:<runId>) is what marks the run recorded, so it is written last and only
+      // once every other part is in: a part that failed is then written by the next run, never lost
+      // (until 29 Nov 2026 the first part went first and a later failure dropped that share; audit COST-7).
+      const order = [...parts.entries()].reverse();
+      for (const [i, p] of order) {
+        if (!ok) break;
         const ctx: CostContext = {
           tool: deps.tool, clientId: p.clientId, actor: "system", executionId: p.executionId,
           feature: p.feature ?? (opts.mode === "history" ? "apify.history" : "apify.unrecorded"),
@@ -473,7 +479,10 @@ export async function runChecks(opts: CheckOptions, deps: CheckDeps): Promise<Ch
   if (!opts.dryRun) {
     // Kinds this run could judge are resolved when not raised again; apify_recorded is an event, never resolved here.
     const kinds: AlertKind[] = ["unrecorded_calls", "unattributed_share", "unpriced"];
-    if (opts.bills !== false) kinds.push("drift");
+    // Drift is resolved only when this run read every bill it checked: a bill it could not read judged
+    // nothing, so an open drift alert stays (until 29 Nov 2026 such a run resolved it; audit COST-5).
+    const billRows = perDay.flatMap((d) => d.rows);
+    if (opts.bills !== false && billRows.some((r) => r.status === "ok" || r.status === "drift") && !billRows.some((r) => r.status === "error")) kinds.push("drift");
     if (apify.status === "ok") kinds.push("apify_unclaimed");
     await deps.store.saveAlerts(alerts, days, kinds);
     if (deps.store.pruneIntents) await deps.store.pruneIntents(new Date(deps.now().getTime() - 30 * MS_DAY).toISOString()).catch((e) => log(`COST_INTENT_PRUNE_FAILED ${String(e)}`));

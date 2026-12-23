@@ -96,9 +96,11 @@ export function auditStore(db: Db): AuditStore {
 
     async recordedApifyRuns(ids) {
       if (!ids.length) return new Set<string>();
-      const { data, error } = await db.from("cost_events").select("provider_ref").eq("provider", "apify").in("provider_ref", ids);
+      // A run is recorded when its own row (key apify:<runId>) is: the extra parts of a split run carry the
+      // same provider_ref and are written first, so they alone do not count (audit 29 Nov 2026, COST-7).
+      const { data, error } = await db.from("cost_events").select("idempotency_key").eq("provider", "apify").in("idempotency_key", ids.map((id) => `apify:${id}`));
       if (error) throw new Error(`cost_events read failed: ${error.message}`);
-      return new Set(((data ?? []) as Array<{ provider_ref: string }>).map((r) => r.provider_ref));
+      return new Set(((data ?? []) as Array<{ idempotency_key: string }>).map((r) => r.idempotency_key.slice("apify:".length)));
     },
 
     async saveUnclaimed(rows: UnclaimedRun[]) {

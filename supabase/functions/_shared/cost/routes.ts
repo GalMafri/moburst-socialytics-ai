@@ -25,6 +25,9 @@ import type { Tool } from "./context.ts";
 import { findPrice, type PriceRow } from "./price.ts";
 import { PROVIDER_IDS, PROVIDERS } from "./registry.ts";
 
+/** The most rows one database read answers (PostgREST max-rows). */
+const MAX_EVENT_ROWS = 1000;
+
 export const GROUPS = ["day", "week", "month", "client", "provider", "resource", "feature", "bucket", "env"] as const;
 export const FILTERS = ["client_id", "company_slug", "provider", "resource", "feature", "bucket", "env", "execution_id"] as const;
 export type Group = (typeof GROUPS)[number];
@@ -180,7 +183,9 @@ export function costRoutes(deps: CostRouteDeps): Route[] {
         const [rows, total, recon, alerts] = await Promise.all([
           g.length ? deps.store.summary(from, to, g, f) : Promise.resolve([] as SummaryRow[]),
           deps.store.summary(from, to, [], f),
-          deps.store.reconciliation ? deps.store.reconciliation().catch(() => []) : Promise.resolve([]),
+          // Bill checks are account-wide (every client's spend, the provider's whole bill), like alerts: only a
+          // key that reaches every client sees them (audit 29 Nov 2026, API-2 / COST-2).
+          deps.store.reconciliation && ctx.auth.clients.all ? deps.store.reconciliation().catch(() => []) : Promise.resolve([]),
           deps.store.alerts && ctx.auth.clients.all ? deps.store.alerts().catch(() => [] as OpenAlert[]) : Promise.resolve([] as OpenAlert[]),
         ]);
         return {
@@ -219,12 +224,16 @@ export function costRoutes(deps: CostRouteDeps): Route[] {
         const f = filters(ctx);
         const limit = parseLimit(ctx.query.get("limit"), 100, 1000);
         const cur = decodeCursor(ctx.query.get("cursor"));
-        const rows = await deps.store.events(from, to, f, limit + 1, cur ? { at: cur.c, id: cur.i } : null);
+        // The database answers at most 1,000 rows, so limit + 1 cannot always be read; a full page at that cap
+        // may have more behind it (audit 29 Nov 2026, COST-8: limit=1000 ended the paging early).
+        const want = Math.min(limit + 1, MAX_EVENT_ROWS);
+        const rows = await deps.store.events(from, to, f, want, cur ? { at: cur.c, id: cur.i } : null);
         const page = rows.slice(0, limit);
         const last = page[page.length - 1];
+        const more = rows.length > limit || (want === MAX_EVENT_ROWS && rows.length === MAX_EVENT_ROWS);
         return {
           status: 200,
-          body: { data: page, next_cursor: rows.length > limit && last ? encodeCursor({ c: last.occurred_at, i: last.id }) : null },
+          body: { data: page, next_cursor: more && last ? encodeCursor({ c: last.occurred_at, i: last.id }) : null },
         };
       },
     },

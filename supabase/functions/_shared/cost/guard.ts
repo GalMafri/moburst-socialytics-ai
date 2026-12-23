@@ -56,7 +56,8 @@ export function providerHostsOutside(files: SourceFile[], cfg: GuardConfig): str
     if (inside(f.path, cfg.chokepoint)) continue;
     for (const p of Object.values(PROVIDERS)) {
       for (const host of p.hosts) {
-        const re = new RegExp(`[/."'\`]${host.replace(/\./g, "\\.")}`, "g");
+        // Host names are case-insensitive: "API.OPENAI.COM" is the same call (audit 29 Nov 2026, COST-4).
+        const re = new RegExp(`[/."'\`]${host.replace(/\./g, "\\.")}`, "gi");
         for (const m of f.text.matchAll(re)) {
           if (isCommentLine(f.text, m.index ?? 0) || markedNotACall(f.text, m.index ?? 0)) continue;
           out.push(`${f.path}:${lineOf(f.text, m.index ?? 0)} calls ${p.label} (${host}) directly. Use meter.fetch(ctx, "${p.id}", ...) from _shared/paid.`);
@@ -118,10 +119,11 @@ export function paidKeysOutside(files: SourceFile[], cfg: GuardConfig): string[]
 /** Model ids as string literals: claude-*, gpt-*, gemini-*, text-embedding-*, whisper-*, plus "google/…" gateway ids. */
 export function modelIds(text: string): Array<{ provider: ProviderId; id: string; index: number }> {
   const out: Array<{ provider: ProviderId; id: string; index: number }> = [];
-  const re = /["'`]((?:google\/|models\/)?(?:claude-[a-z0-9.-]+|gpt-[a-z0-9.-]+|gemini-[a-z0-9.-]+|text-embedding-[a-z0-9-]+|whisper-[0-9]+))["'`]/g;
+  // Lovable gateway ids carry their maker: google/, openai/, anthropic/ (audit COST-4: only google/ was read).
+  const re = /["'`]((?:google\/|openai\/|anthropic\/|models\/)?(?:claude-[a-z0-9.-]+|gpt-[a-z0-9.-]+|gemini-[a-z0-9.-]+|text-embedding-[a-z0-9-]+|whisper-[0-9]+))["'`]/g;
   for (const m of text.matchAll(re)) {
     const raw = m[1];
-    let provider: ProviderId = raw.startsWith("claude-") ? "anthropic" : raw.startsWith("google/") ? "lovable_ai" : raw.includes("gemini-") ? "gemini" : "openai";
+    let provider: ProviderId = raw.startsWith("claude-") ? "anthropic" : /^(google|openai|anthropic)\//.test(raw) ? "lovable_ai" : raw.includes("gemini-") ? "gemini" : "openai";
     const id = raw.replace(/^models\//, "");
     if (provider === "openai" && /^gpt-/.test(id) === false && !/^(text-embedding|whisper)/.test(id)) provider = "openai";
     out.push({ provider, id, index: m.index ?? 0 });
@@ -149,6 +151,8 @@ export function unexplainedNullClients(files: SourceFile[], cfg: GuardConfig): s
   const out: string[] = [];
   for (const f of files) {
     if (inside(f.path, cfg.chokepoint) || inside(f.path, cfg.qaPaths) || /\.test\.tsx?$/.test(f.path)) continue;
+    // Only a literal null: "clientId: x ?? null" passes the client whenever it is known, and a call that lacks
+    // it is recorded unattributed and raised by the daily unattributed-share alert (CLAUDE.md).
     for (const m of f.text.matchAll(/clientId:\s*null\b/g)) {
       const at = m.index ?? 0;
       // The object literal the clientId: null sits in: from the last "{" before it to the next "}" after it.

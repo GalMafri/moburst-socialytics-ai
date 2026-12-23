@@ -94,7 +94,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   },
   jina: {
     id: "jina", label: "Jina Reader", base: "https://r.jina.ai",
-    hosts: ["r.jina.ai"], keyNames: ["JINA_API_KEY"],
+    hosts: ["r.jina.ai", "s.jina.ai"], keyNames: ["JINA_API_KEY"],
     costSource: "priced", reconcile: "none",
   },
 };

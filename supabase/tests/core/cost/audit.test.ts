@@ -113,8 +113,9 @@ describe("the Apify audit", () => {
     s.deps.attribute = async (rs) => new Map([[rs[0].id, [{ clientId: "c2", executionId: null, share: 30, feature: "weekly_report.scrape" }, { clientId: "c1", executionId: "wr-1", share: 10, feature: "weekly_report.scrape" }]]]);
     await runChecks({ days: ["2026-11-20"], dryRun: false, mode: "history" }, s.deps);
     expect(s.recorded.map((x) => [x.ctx.clientId, x.ctx.executionId, x.usage.costUsd, x.usage.idempotencyKey, x.opts?.costSource])).toEqual([
-      ["c1", "wr-1", 0.125, "apify:RUNa0000000000001", "backfill"],
+      // The run's own part is written last, once the others are in (audit 29 Nov 2026, COST-7).
       ["c2", null, 0.375, "apify:RUNa0000000000001:c2", "backfill"],
+      ["c1", "wr-1", 0.125, "apify:RUNa0000000000001", "backfill"],
     ]);
   });
 
@@ -161,7 +162,8 @@ describe("the Apify audit", () => {
     const r = await runChecks({ days: ["2026-11-20"], dryRun: false, mode: "check" }, s.deps);
     expect(r.apify).toMatchObject({ status: "unreconciled", note: expect.stringMatching(/APIFY_TOKEN/) });
     expect(s.saved.alerts!.kinds).not.toContain("apify_unclaimed");
-    expect(s.saved.alerts!.kinds).toContain("drift");
+    // No bill was read on this run, so open drift alerts stay open (audit 29 Nov 2026, COST-5).
+    expect(s.saved.alerts!.kinds).not.toContain("drift");
   });
 });
 

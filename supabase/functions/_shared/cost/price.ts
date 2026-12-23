@@ -42,9 +42,21 @@ export interface Priced {
 
 export const priceRef = (r: PriceRow): string => `${r.provider}:${r.resource}@${r.effectiveFrom}`;
 
+/**
+ * What a prefix row ("gpt-4o*") also covers: the same model's snapshots and aliases, never a sibling model.
+ * Until 29 Nov 2026 "gpt-4o*" also priced gpt-4o-mini at gpt-4o's rate (audit COST-3).
+ */
+const SNAPSHOT = /^(?:-\d{8}|-\d{4}-\d{2}-\d{2}|-preview(?:-[\w.-]+)?|-latest|-\d{3,4})$/;
+
 function matches(row: PriceRow, provider: ProviderId, resource: string): boolean {
   if (row.provider !== provider) return false;
-  if (row.resource.endsWith("*")) return resource.startsWith(row.resource.slice(0, -1));
+  if (row.resource.endsWith("*")) {
+    const prefix = row.resource.slice(0, -1);
+    if (!prefix) return true; // "*": every resource of a provider billed one way
+    if (!resource.startsWith(prefix)) return false;
+    const rest = resource.slice(prefix.length);
+    return rest === "" || SNAPSHOT.test(rest);
+  }
   return row.resource === resource;
 }
 
