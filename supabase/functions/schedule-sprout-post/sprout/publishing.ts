@@ -113,7 +113,7 @@ export async function profileGroupId(fetchImpl: typeof fetch, customerId: string
 const VIDEO = /\.(mp4|mov|m4v|webm|avi|mpg|mpeg|mkv|hevc|avc|av1)(\?|#|$)/i;
 const DOCUMENT = /\.pdf(\?|#|$)/i;
 
-/** The media_type Sprout takes for a file: PHOTO, VIDEO or DOCUMENT. */
+/** The media_type Sprout takes for a file: PHOTO, VIDEO or DOCUMENT (a PDF, LinkedIn only). */
 export function mediaTypeOf(url: string): SproutMediaType {
   if (DOCUMENT.test(url)) return "DOCUMENT";
   if (VIDEO.test(url) || /^data:video\//i.test(url)) return "VIDEO";

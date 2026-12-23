@@ -22,6 +22,10 @@ A claimed call still cannot send the service anywhere: every link in a request m
 
 Two routes serve the lifecycle's `design_settings` step (spec: docs/superpowers/specs/2026-11-16-logo-tone-design.md). `logo-set` takes a client's stored logo and answers its own ground, the two recolored copies the making rule gives (written to the two links it was handed), and which of the website's logo files is the same logo for the other ground. `post-logos` takes one to four of the client's own posts and says, for each, whether its logo was found and which file it is closest to in color; it reads as many of them as the call's time allows (next section). `locate` also takes one or two templates in place of one logo and names the file to stamp. Everything that decides is in `supabase/functions/_shared/design/logoTone.ts` and `logoCopies.ts`. `scripts/tone-replay.ts <manifest.json>` runs stored designs and posts through the same code against an expected result per row; its manifest is exported read-only and never committed.
 
+## A carousel's PDF
+
+`slides` (23 Dec 2026) takes a LinkedIn carousel's slides in order and writes one PDF, a page a slide in the slide's own shape (`src/picture/slides.ts`). `schedule-sprout-post` asks for it, because LinkedIn's carousel is a document and Sprout takes that document as a PDF.
+
 ## A call's time
 
 Three things hold for every call, whatever its pictures cost (`src/picture/routes.ts`, `src/storage.ts`, 17 Nov 2026):

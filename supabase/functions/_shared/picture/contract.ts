@@ -1,10 +1,11 @@
 // supabase/functions/_shared/picture/contract.ts
 //
 // The contract between Socialytics' edge workers and the picture service on
-// Vercel (12 Nov 2026): every picture job runs in the service, on ten
+// Vercel (12 Nov 2026): every picture job runs in the service, on eleven
 // routes (canvas, locate, read, finish, transcode, title read-back, since
-// 16 Nov 2026 the logo set and the posts' logos, and since 17 Nov 2026 the
-// slot and the cleaned slot's file), and the workers only send
+// 16 Nov 2026 the logo set and the posts' logos, since 17 Nov 2026 the
+// slot and the cleaned slot's file, and since 23 Dec 2026 a carousel's
+// slides as one PDF), and the workers only send
 // signed storage URLs and read back sizes and facts. This file imports nothing, so the
 // Deno workers and the Node server can both import it and cannot drift apart.
 //
@@ -308,6 +309,12 @@ export type TranscodeResult = { size: Size; bytes: number };
 export type TitleReadRequest = PictureMeta & { layer: string; out: string; clean?: string };
 export type TitleReadResult = { layer: Size; box: Rect | null; read: Size | null; clean?: boolean };
 
+/** The most slides one PDF is made of. */
+export const SLIDES_MAX = 30;
+/** A LinkedIn carousel's slides, in order, as one PDF with a page a slide (server/src/picture/slides.ts). `title` is the document's own title. */
+export type SlidesRequest = PictureMeta & { slides: string[]; title: string; out: string };
+export type SlidesResult = { pages: Size[]; bytes: number };
+
 /** `logo` is the stored file, `site` up to six of the website's logo files, `person` a person's second file, `out` where the two made copies go. */
 export type LogoSetRequest = PictureMeta & { logo: string; site?: string[]; person?: string; out: { other: string; white: string } };
 /** `made.other` and `made.white` are null when the rule dropped that copy (nothing was written for it); `site` names the website file that is the same logo for the other ground; `person` is null when no person's file was sent or the one sent could not be read. */
@@ -348,10 +355,10 @@ export type PostLogo = { found: false; score: number }
 /** One entry per post, in the order sent; null for a post that could not be read. */
 export type PostLogosResult = { posts: Array<PostLogo | null> };
 
-export type PictureRoute = "canvas" | "locate" | "read" | "finish" | "transcode" | "title-read" | "logo-set" | "post-logos" | "slot" | "slot-file";
-export const PICTURE_ROUTES: readonly PictureRoute[] = ["canvas", "locate", "read", "finish", "transcode", "title-read", "logo-set", "post-logos", "slot", "slot-file"];
-export type PictureRequests = { canvas: CanvasRequest; locate: LocateRequest; read: ReadRequest; finish: FinishRequest; transcode: TranscodeRequest; "title-read": TitleReadRequest; "logo-set": LogoSetRequest; "post-logos": PostLogosRequest; slot: SlotRequest; "slot-file": SlotFileRequest };
-export type PictureResults = { canvas: CanvasResult; locate: LocateResult; read: ReadResult; finish: FinishResult; transcode: TranscodeResult; "title-read": TitleReadResult; "logo-set": LogoSetResult; "post-logos": PostLogosResult; slot: SlotResult; "slot-file": SlotFileResult };
+export type PictureRoute = "canvas" | "locate" | "read" | "finish" | "transcode" | "title-read" | "logo-set" | "post-logos" | "slot" | "slot-file" | "slides";
+export const PICTURE_ROUTES: readonly PictureRoute[] = ["canvas", "locate", "read", "finish", "transcode", "title-read", "logo-set", "post-logos", "slot", "slot-file", "slides"];
+export type PictureRequests = { canvas: CanvasRequest; locate: LocateRequest; read: ReadRequest; finish: FinishRequest; transcode: TranscodeRequest; "title-read": TitleReadRequest; "logo-set": LogoSetRequest; "post-logos": PostLogosRequest; slot: SlotRequest; "slot-file": SlotFileRequest; slides: SlidesRequest };
+export type PictureResults = { canvas: CanvasResult; locate: LocateResult; read: ReadResult; finish: FinishResult; transcode: TranscodeResult; "title-read": TitleReadResult; "logo-set": LogoSetResult; "post-logos": PostLogosResult; slot: SlotResult; "slot-file": SlotFileResult; slides: SlidesResult };
 /** The routes that search for a logo: the ones that read a budget and answer how far they got. */
 export type SearchRoute = "locate" | "post-logos" | "slot" | "slot-file";
 export const PICTURE_SEARCH_ROUTES: readonly SearchRoute[] = ["locate", "post-logos", "slot", "slot-file"];

@@ -16,7 +16,8 @@ import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
 import { staffGate, requireStaff, AuthzError } from "../_shared/auth/requireStaff.ts";
 import { sendToSprout } from "./send.ts";
 import { sentStore } from "./store.ts";
-import { storedStoryProblem } from "./story.ts";
+import { carouselPdf } from "./sprout/document.ts";
+import { storedPost, storyProblem } from "./story.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -31,7 +32,7 @@ serve(async (req) => {
   if (denied) return denied;
 
   try {
-    const { client_id, report_id, sprout_profile_id, platform, scheduled_time, send_now, supersede, post_content, media_url, media_urls, calendar_post_key } = await req.json();
+    const { client_id, report_id, sprout_profile_id, platform, scheduled_time, send_now, supersede, post_content, media_url, media_urls, calendar_post_key, format } = await req.json();
     const allMediaUrls: string[] = media_urls?.length > 0 ? media_urls : media_url ? [media_url] : [];
     const sendNow = send_now === true;
     if (!client_id || !sprout_profile_id || (!post_content && !allMediaUrls.length)) {
@@ -55,7 +56,8 @@ serve(async (req) => {
     }
 
     // A Story is posted by hand: refused by the format the calendar holds for the post (story.ts), before Sprout is asked anything.
-    const story = await storedStoryProblem(supabase, client_id, calendar_post_key);
+    const held = await storedPost(supabase, client_id, calendar_post_key);
+    const story = storyProblem(held);
     if (story) return json({ error: story, code: "not_publishable", problems: [story] }, 422);
 
     // The rows every screen reads: a post already sent is found, a send is written before Sprout is asked and written again when it is done.
@@ -67,6 +69,8 @@ serve(async (req) => {
       calendarPostKey: calendar_post_key ?? null,
       profile: { rowId: assigned.id, sproutProfileId: Number(sprout_profile_id), networkType: assigned.network_type },
       platform: platform ?? null,
+      // The calendar's own format first; a post the calendar doesn't hold (a report's plan) says its own.
+      format: held?.format ?? (typeof format === "string" ? format : null),
       text: String(post_content ?? ""),
       mediaUrls: allMediaUrls,
       scheduledTime: scheduled_time ?? null,
@@ -74,7 +78,7 @@ serve(async (req) => {
       customerId: String(client.sprout_customer_id || defaultSproutCustomerId()),
       createdBy: caller.userId ?? null,
       supersede: typeof supersede === "string" ? supersede : null,
-    }, store);
+    }, store, { makePdf: (slides, text) => carouselPdf(supabase, { clientId: client_id, slides, text }) });
     return json(reply.body, reply.status);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

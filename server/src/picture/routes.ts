@@ -1,8 +1,8 @@
 // server/src/picture/routes.ts
 //
-// The ten picture routes (canvas, locate, read, finish, transcode,
+// The eleven picture routes (canvas, locate, read, finish, transcode,
 // title-read since 12 Nov 2026; logo-set and post-logos since 16 Nov; slot
-// and slot-file since 17 Nov),
+// and slot-file since 17 Nov; slides since 23 Dec),
 // mounted at PICTURE_API_BASE behind the door (app.ts). Every call has one
 // shape: check the body, read and decode its pictures from storage, run the
 // operation, encode and store the outputs, answer. A body that is not well formed answers 400 naming its
@@ -52,6 +52,7 @@ import { findSlotSteps, slotFileSteps, type StampIn } from "./slot.ts";
 import { decodeRaster, encodeJpeg, encodePng, type Raster } from "./raster.ts";
 import { readPictures } from "./read.ts";
 import { pictureSchemas, searchSoFar } from "./schemas.ts";
+import { slidePage, slidesPdf, type SlidePage } from "./slides.ts";
 import { titleRead } from "./title.ts";
 
 /**
@@ -125,6 +126,10 @@ type Io = {
   /** A picture the call can do without: null when storage refuses it (a missing or expired file) or its bytes are not a picture. Storage that cannot answer right now still fails the call, so the caller's retry covers it. */
   maybe(name: string, url: string): Promise<Raster | null>;
   output(name: string, url: string, picture: Raster, encoding: Encoding): Promise<number>;
+  /** A stored picture made into a PDF's page, straight from its own bytes. */
+  page(name: string, url: string): Promise<SlidePage>;
+  /** Stores a finished file that is not a picture. */
+  file(name: string, url: string, bytes: Uint8Array, contentType: string): Promise<number>;
 };
 
 function sizeOf(r: Raster): Size {
@@ -147,7 +152,7 @@ function metaOf(raw: unknown): { job?: unknown; step?: unknown } {
 export function pictureRoutes(deps: PictureRouteDeps): Hono {
   const { fetchImpl, log, now, storageTimeoutMs, clock } = deps;
   const markOf = (parts: unknown) => markOfVersion(deps.searchVersion ?? SEARCH_STEPS_VERSION, parts);
-  const { canvasBody, finishBody, locateBody, logoSetBody, postLogosBody, readBody, slotBody, slotFileBody, titleReadBody, transcodeBody } = pictureSchemas(deps.storage);
+  const { canvasBody, finishBody, locateBody, logoSetBody, postLogosBody, readBody, slidesBody, slotBody, slotFileBody, titleReadBody, transcodeBody } = pictureSchemas(deps.storage);
   const app = new Hono();
 
   function route<S extends z.ZodType, R extends PictureRoute>(name: R, schema: S, work: (body: z.output<S>, io: Io, pace: Pace) => Promise<PictureResults[R] | NotFinished>): void {
@@ -232,6 +237,19 @@ export function pictureRoutes(deps: PictureRouteDeps): Hono {
           const bytes = encoding.type === "png" ? await encodePng(picture) : await encodeJpeg(picture, encoding.quality);
           await inStorage((limit) => putBytes(url, bytes, encoding.type === "png" ? "image/png" : "image/jpeg", fetchImpl, limit));
           sizesOut[outputName] = `${picture.width}x${picture.height}, ${bytes.byteLength} B`;
+          return bytes.byteLength;
+        },
+        async page(inputName, url) {
+          const bytes = await inStorage((limit) => fetchBytes(url, fetchImpl, undefined, limit));
+          const page = await slidePage(bytes).catch((err: Error) => {
+            throw new Refusal(err.message);
+          });
+          sizesIn[inputName] = `${page.width}x${page.height}`;
+          return page;
+        },
+        async file(outputName, url, bytes, contentType) {
+          await inStorage((limit) => putBytes(url, bytes, contentType, fetchImpl, limit));
+          sizesOut[outputName] = `${bytes.byteLength} B`;
           return bytes.byteLength;
         },
       };
@@ -331,6 +349,14 @@ export function pictureRoutes(deps: PictureRouteDeps): Hono {
     const picture = await io.input("picture", body.picture);
     const bytes = await io.output("out", body.out, picture, { type: "jpeg", quality: body.quality });
     return { size: sizeOf(picture), bytes };
+  });
+
+  route("slides", slidesBody, async (body, io) => {
+    // One slide at a time, so only one is ever held as full pixels.
+    const pages: SlidePage[] = [];
+    for (const [i, slide] of body.slides.entries()) pages.push(await io.page(`slide${i + 1}`, slide));
+    const bytes = await io.file("out", body.out, slidesPdf(pages, body.title), "application/pdf");
+    return { pages: pages.map(({ width, height }) => ({ width, height })), bytes };
   });
 
   route("title-read", titleReadBody, async (body, io) => {

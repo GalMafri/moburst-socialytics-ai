@@ -6,7 +6,9 @@
 // dialog shows what a post needs while it is being prepared and the server
 // never sends one the network would refuse. Pure: no Deno, no network.
 
+import { formatKind } from "../calendar/reasonText.ts";
 import { isStoryPost } from "../design/story.ts";
+import { SLIDES_MAX } from "../picture/contract.ts";
 
 export interface PublishInput {
   /** The post's network as any source names it (Sprout network type, platform name). */
@@ -16,7 +18,7 @@ export interface PublishInput {
   /** When the post goes out (ISO). */
   sendAt?: string | null;
   now?: Date;
-  /** The post's format: a Story is posted by hand (_shared/design/story.ts). */
+  /** The post's format: a Story is posted by hand (_shared/design/story.ts), and a LinkedIn carousel goes as one PDF (sentAsPdf). */
   format?: string | null;
 }
 
@@ -87,6 +89,19 @@ export function networkKey(value: string | null | undefined): string {
 
 const VIDEO = /\.(mp4|mov|m4v|webm)(\?|#|$)/i;
 export const isVideoUrl = (url: string) => VIDEO.test(url) || /^data:video\//i.test(url);
+/**
+ * Whether the post goes to Sprout as one PDF: a LinkedIn carousel or document
+ * whose files are all images. LinkedIn's carousel is a document people swipe
+ * through; several images on LinkedIn are a photo grid (social team, 23 Dec
+ * 2026). The PDF is made when the post is sent (schedule-sprout-post/sprout/document.ts).
+ */
+export function sentAsPdf(post: { network: string | null | undefined; format?: string | null; mediaUrls: string[] }): boolean {
+  if (networkKey(post.network) !== "linkedin") return false;
+  const kind = formatKind(post.format, "linkedin");
+  const media = (post.mediaUrls ?? []).filter((u) => typeof u === "string" && u.trim());
+  return (kind === "carousel" || kind === "document") && media.length > 1 && !media.some((u) => isVideoUrl(u) || /\.pdf(\?|#|$)/i.test(u));
+}
+
 const count = (n: number) => n.toLocaleString("en-US");
 
 /**
@@ -122,7 +137,9 @@ export function publishProblems(input: PublishInput): string[] {
   const videos = media.filter(isVideoUrl).length;
   if (rule.needs === "media" && !media.length) out.push(`${rule.name} posts need an image or a video.`);
   if (rule.needs === "video" && !videos) out.push(`${rule.name} posts need a video.`);
-  if (media.length > rule.maxMedia) out.push(`${media.length} files are attached. ${rule.name} takes up to ${rule.maxMedia}.`);
+  if (sentAsPdf({ network: input.network, format: input.format, mediaUrls: media })) {
+    if (media.length > SLIDES_MAX) out.push(`${media.length} slides are attached. A LinkedIn carousel takes up to ${SLIDES_MAX}.`);
+  } else if (media.length > rule.maxMedia) out.push(`${media.length} files are attached. ${rule.name} takes up to ${rule.maxMedia}.`);
   if (rule.singleVideo && videos && media.length > 1) out.push(`${rule.name} takes a video on its own, without other files.`);
   return out;
 }

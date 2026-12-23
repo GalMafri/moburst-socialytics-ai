@@ -5,7 +5,8 @@
 // from the HTTP handler so the whole exchange with Sprout runs in tests
 // against Sprout's documented answers.
 
-import { publishProblems } from "../_shared/sprout/publishRules.ts";
+import { publishProblems, sentAsPdf } from "../_shared/sprout/publishRules.ts";
+import { DocumentNotMade } from "./sprout/document.ts";
 import { fitImage, ImageTooLarge } from "./sprout/media.ts";
 import { createDraftPost, earliestSendTime, profileGroupId, publishingToken, sproutMinute, SproutRefusal, uploadMediaFromUrl, type SproutMediaType } from "./sprout/publishing.ts";
 
@@ -16,6 +17,8 @@ export interface SendRequest {
   /** The client's assigned profile: its sprout_profiles row and Sprout's id for it. */
   profile: { rowId: string; sproutProfileId: number; networkType: string | null };
   platform: string | null;
+  /** The post's format, as the calendar holds it: a LinkedIn carousel goes as one PDF (publishRules.ts, sentAsPdf). */
+  format?: string | null;
   text: string;
   mediaUrls: string[];
   /** When the post goes out (ISO), as the person chose it. Unused when publishing now. */
@@ -88,7 +91,12 @@ export const WORKING_STATUSES = { sending: "sending", asked: "asked", unconfirme
  */
 export const HELD_STATUSES = [WORKING_STATUSES.sending, WORKING_STATUSES.asked, WORKING_STATUSES.unconfirmed] as const;
 
-export async function sendToSprout(req: SendRequest, store: SentStore, opts: { fetchImpl?: typeof fetch; waits?: number[] } = {}): Promise<Reply> {
+export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
+  fetchImpl?: typeof fetch;
+  waits?: number[];
+  /** Makes a carousel's slides one PDF and gives its address (sprout/document.ts). */
+  makePdf?: (slides: string[], text: string) => Promise<string>;
+} = {}): Promise<Reply> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const status = req.sendNow ? SENT_STATUSES.now : SENT_STATUSES.scheduled;
   let chosenAt: string | null = null;
@@ -102,7 +110,8 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: { f
 
   // The network's own rules, checked before Sprout is asked. The one-minute
   // rule (a time must be ahead) applies to a chosen time only.
-  const problems = publishProblems({ network: req.profile.networkType || req.platform, text: req.text, mediaUrls: req.mediaUrls, sendAt: chosenAt });
+  const network = req.profile.networkType || req.platform;
+  const problems = publishProblems({ network, format: req.format, text: req.text, mediaUrls: req.mediaUrls, sendAt: chosenAt });
   if (problems.length) return { status: 422, body: { error: problems.join(" "), code: "not_publishable", problems } };
 
   // A post already sent is not sent twice: for the same calendar post,
@@ -117,12 +126,28 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: { f
     if (already) return { status: 200, body: { success: true, already: true, recorded: true, status, scheduled_time: already } };
   }
 
+  // A LinkedIn carousel goes as one PDF, made from its slides at their full size. Never as loose images: when
+  // the PDF cannot be made, nothing is sent.
+  const mediaUrls: string[] = [];
+  const asPdf = sentAsPdf({ network, format: req.format, mediaUrls: req.mediaUrls });
+  if (asPdf) {
+    try {
+      if (!opts.makePdf) throw new DocumentNotMade(false, "no way to make a PDF was given");
+      mediaUrls.push(await opts.makePdf(req.mediaUrls, req.text));
+    } catch (e) {
+      if (!(e instanceof DocumentNotMade)) throw e;
+      console.error("The carousel's PDF was not made:", e.detail);
+      return e.again
+        ? { status: 502, body: { error: e.message, code: "document_not_made" } }
+        : { status: 422, body: { error: e.message, code: "not_publishable", problems: [e.message] } };
+    }
+  }
+
   // Each image fitted to what the network takes through Sprout
   // (schedule-sprout-post/sprout/media.ts): an image over the limit goes as a smaller
   // version of itself, and one that cannot be made to fit stops the post.
-  const mediaUrls: string[] = [];
   try {
-    for (const url of req.mediaUrls) mediaUrls.push(await fitImage(fetchImpl, url, req.profile.networkType || req.platform));
+    if (!asPdf) for (const url of req.mediaUrls) mediaUrls.push(await fitImage(fetchImpl, url, network));
   } catch (e) {
     if (!(e instanceof ImageTooLarge)) throw e;
     return { status: 422, body: { error: e.message, code: "not_publishable", problems: [e.message] } };

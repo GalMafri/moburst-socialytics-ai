@@ -16,7 +16,7 @@ import { dateInputOf, scheduledInstant, timeInputOf } from "@/lib/calendarDate";
 import { sendQuietly } from "@/lib/quietSend";
 import { invokeErrorCode } from "@/lib/invokeError";
 import { postCopyOf } from "@/lib/postCopy";
-import { publishProblems } from "../../../supabase/functions/_shared/sprout/publishRules";
+import { publishProblems, sentAsPdf } from "../../../supabase/functions/_shared/sprout/publishRules";
 import { SEND_RUN_LIMIT_MS, sendCanStillBeRunning } from "../../../supabase/functions/_shared/sprout/sendWindow";
 import { hashtagList } from "../../../supabase/functions/_shared/text/hashtags";
 
@@ -267,6 +267,7 @@ export function SchedulePostModal({
     sendAt: sendAt ?? "",
     format: post?.format,
   });
+  const asPdf = sentAsPdf({ network: selectedProfile?.network_type || post?.platform, format: post?.format, mediaUrls });
   // Everything that keeps the button waiting, in words. The profile list says
   // itself while it loads and when the client has no account for the network.
   const waitingFor = [
@@ -302,6 +303,7 @@ export function SchedulePostModal({
         calendar_post_key: post?._calendarPostKey ?? null,
         sprout_profile_id: Number(selectedProfileId),
         platform: post.platform,
+        format: post.format ?? null,
         ...(mode === "now" ? { send_now: true } : { scheduled_time: sendAt }),
         // Sending again a post Sprout never confirmed: that one earlier send is closed and this one goes.
         ...(supersede ? { supersede } : {}),
@@ -432,6 +434,7 @@ export function SchedulePostModal({
               <Label className="flex items-center gap-1">
                 <ImageIcon className="h-3 w-3" /> Attached media ({mediaUrls.length} {mediaUrls.length === 1 ? "file" : "files"})
               </Label>
+              {asPdf && <p className="t-secondary">These slides go to Sprout as one PDF, a slide per page.</p>}
               <div className={mediaUrls.length > 1 ? "grid grid-cols-2 gap-2" : ""}>
                 {mediaUrls.map((url, i) => {
                   const isDataImage = url.startsWith("data:image/");

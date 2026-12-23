@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeDb } from "../support/lifecycleFakeDb";
 import { STORY_NOT_SCHEDULABLE } from "../../functions/_shared/sprout/publishRules";
-import { storedStoryProblem } from "../../functions/schedule-sprout-post/story";
+import { storedPost, storyProblem } from "../../functions/schedule-sprout-post/story";
 
 // schedule-sprout-post refuses a Story by the format the calendar holds for
 // the post, whatever the request says.
@@ -13,7 +13,9 @@ const posts = [
   { client_id: "c2", post_key: "post:other-client", platform: "Instagram", format: "Story" },
 ];
 
-describe("storedStoryProblem", () => {
+const storedStoryProblem = async (db: unknown, clientId: string, key: string | null) => storyProblem(await storedPost(db, clientId, key));
+
+describe("the calendar's own format decides", () => {
   it("refuses a post the calendar holds as a Story", async () => {
     const db = fakeDb({ calendar_posts: posts });
     expect(await storedStoryProblem(db, "c1", "post:story")).toBe(STORY_NOT_SCHEDULABLE);

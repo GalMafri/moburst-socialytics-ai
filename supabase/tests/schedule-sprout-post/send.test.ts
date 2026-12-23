@@ -3,6 +3,7 @@
 // documented answers (api.sproutsocial.com/docs). The post has the shape of
 // a planned LinkedIn post with one finished design.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DocumentNotMade } from "../../functions/schedule-sprout-post/sprout/document";
 import { sendToSprout, type SendRequest, type SentStore } from "../../functions/schedule-sprout-post/send";
 
 const g = globalThis as { Deno?: unknown };
@@ -293,6 +294,46 @@ describe("scheduling a post to Sprout", () => {
     const reply = await sendToSprout(request, s, { fetchImpl, ...NO_WAIT });
     expect(reply).toMatchObject({ status: 502, body: { code: "not_recorded" } });
     expect(sent.some((x) => x.url.endsWith("/publishing/posts"))).toBe(false);
+  });
+});
+
+describe("a LinkedIn carousel", () => {
+  const SLIDES = Array.from({ length: 12 }, (_, i) => DESIGN_URL.replace("option-1", `slide-${i + 1}`));
+  const PDF = "https://fixture.supabase.co/storage/v1/object/public/generated-media/moburst-client/sprout-documents/ab12/three-things.pdf";
+
+  it.each(["Carousel", "document", "Document/PDF"])("goes to Sprout as one PDF document (%s), with every slide in order", async (format) => {
+    // 23 Dec 2026: five slides of a Moburst document reached Sprout as five PNGs.
+    const { sent, fetchImpl } = sprout();
+    const { rows, s } = store();
+    const made: unknown[] = [];
+    const makePdf = async (slides: string[], text: string) => { made.push([slides, text]); return PDF; };
+    const reply = await sendToSprout({ ...request, format, mediaUrls: SLIDES }, s, { fetchImpl, makePdf, ...NO_WAIT });
+    expect(reply.status).toBe(200);
+    expect(made).toEqual([[SLIDES, request.text]]);
+    const uploads = sent.filter((x) => x.url.endsWith("/media/"));
+    expect(uploads.map((x) => (x.body as FormData).get("media_url"))).toEqual([PDF]);
+    expect(JSON.parse(String(sent.at(-1)!.body)).media).toEqual([{ media_id: "565fc90f-dd98-4c84-ab17-6f051fb536ce", media_type: "DOCUMENT" }]);
+    expect(rows).toEqual([expect.objectContaining({ status: "scheduled", media_url: "12 attached" })]);
+  });
+
+  it.each([[true, 502, "document_not_made"], [false, 422, "not_publishable"]])("is never sent as loose images when the PDF cannot be made (can be tried again: %s)", async (again, status, code) => {
+    const { sent, fetchImpl } = sprout();
+    const { rows, s } = store();
+    const makePdf = async () => { throw new DocumentNotMade(again, "down"); };
+    const reply = await sendToSprout({ ...request, format: "Carousel", mediaUrls: SLIDES }, s, { fetchImpl, makePdf, ...NO_WAIT });
+    expect(reply).toMatchObject({ status, body: { code, error: "The carousel's PDF could not be made, so nothing was sent." } });
+    expect(sent).toHaveLength(0);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("is the only post made a PDF: a single image and an Instagram carousel keep their images", async () => {
+    const makePdf = async () => { throw new Error("not asked"); };
+    const one = sprout();
+    expect((await sendToSprout({ ...request, format: "Carousel" }, store().s, { fetchImpl: one.fetchImpl, makePdf, ...NO_WAIT })).status).toBe(200);
+    const instagram = sprout();
+    const profile = { ...request.profile, networkType: "fb_instagram_account" };
+    expect((await sendToSprout({ ...request, profile, platform: "Instagram", format: "Carousel", mediaUrls: SLIDES.slice(0, 3) }, store().s, { fetchImpl: instagram.fetchImpl, makePdf, ...NO_WAIT })).status).toBe(200);
+    expect(JSON.parse(String(instagram.sent.at(-1)!.body)).media.map((m: { media_type: string }) => m.media_type)).toEqual(["PHOTO", "PHOTO", "PHOTO"]);
   });
 });
 

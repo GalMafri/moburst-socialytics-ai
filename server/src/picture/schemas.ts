@@ -16,6 +16,7 @@
 // contract's request types.
 
 import { z } from "zod";
+import { SLIDES_MAX } from "../../../supabase/functions/_shared/picture/contract.ts";
 import { inStorage } from "../storage.ts";
 
 const meta = { job: z.string(), step: z.string() };
@@ -51,7 +52,7 @@ const match = z.strictObject({ x: z.int(), y: z.int(), width: side, height: side
 /** How far the searches of one picture got, as the service answered it (contract.ts, SearchSoFar): at most two finished searches, and how far the first pass of the next one is. */
 export const searchSoFar = z.strictObject({ of: z.string().min(1).max(64), done: z.array(match).max(2), at: z.strictObject({ size: side, row: side, best: match }).optional() });
 
-/** The ten bodies, for a service that reads and writes under `storage`. */
+/** The eleven bodies, for a service that reads and writes under `storage`. */
 export function pictureSchemas(storage: string) {
   const stored = z.string().refine((link) => inStorage(link, storage), "The link is not in the product's storage.");
   const template = z.strictObject({ file: fileName, logo: stored, ground: rgb, fixed: z.boolean().optional(), names: z.array(fileName).max(3).optional() });
@@ -121,5 +122,7 @@ export function pictureSchemas(storage: string) {
       if (body.drawn && !listed(body.drawn.file)) ctx.addIssue({ code: "custom", path: ["drawn", "file"], message: "The drawing's template is a listed file." });
     });
 
-  return { canvasBody, locateBody, readBody, finishBody, transcodeBody, titleReadBody, logoSetBody, postLogosBody, slotBody, slotFileBody };
+  const slidesBody = z.strictObject({ ...meta, slides: z.array(stored).min(1).max(SLIDES_MAX), title: z.string().max(200), out: stored });
+
+  return { canvasBody, locateBody, readBody, finishBody, transcodeBody, titleReadBody, logoSetBody, postLogosBody, slotBody, slotFileBody, slidesBody };
 }

@@ -576,6 +576,68 @@ describe("POST /api/picture/transcode", () => {
   });
 });
 
+describe("POST /api/picture/slides", () => {
+  /** What a reader follows: the table at the end, each object where the table says, and each page's box. */
+  function readPdf(bytes: Buffer) {
+    const text = bytes.toString("latin1");
+    const table = Number(/startxref\n(\d+)\n%%EOF\n$/.exec(text)![1]);
+    const [, count] = /^xref\n0 (\d+)\n/.exec(text.slice(table))!;
+    const entries = [...text.slice(table).matchAll(/^(\d{10}) (\d{5}) ([nf]) \n/gm)];
+    const placed = entries.slice(1).every((e, i) => text.startsWith(`${i + 1} 0 obj\n`, Number(e[1])));
+    const objects = entries.slice(1).map((e) => Number(e[1]));
+    const pictures = objects.filter((at) => text.slice(at, at + 80).includes("/Subtype /Image")).map((at) => {
+      const head = /\/Length (\d+) >>\nstream\n/.exec(text.slice(at))!;
+      const start = at + head.index + head[0].length;
+      expect(text.startsWith("\nendstream", start + Number(head[1]))).toBe(true);
+      return bytes.subarray(start, start + Number(head[1]));
+    });
+    return { text, placed, listed: entries.length === Number(count), boxes: [...text.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => [Number(m[1]), Number(m[2])]), pictures };
+  }
+
+  it.each([
+    ["vertical", 108, 135, [81, 101.25]],
+    ["horizontal", 192, 108, [144, 81]],
+  ])("makes a %s carousel one PDF, a page a slide in the slide's shape and in order", async (_name, w, h, box) => {
+    const slides = [flat(w, h, [220, 20, 30]), flat(w, h, [20, 200, 40]), flat(w, h, [30, 40, 210])];
+    const files = Object.fromEntries(await Promise.all(slides.map(async (s, i) => [`${i + 1}.png`, await encodePng(s)] as const)));
+    const { puts, call, lines } = harness(files);
+    const { status, json } = await call("slides", { ...meta, slides: [1, 2, 3].map((n) => `${GET}${n}.png`), title: "Five things (שלום)", out: `${PUT}deck.pdf` });
+
+    expect(status).toBe(200);
+    expect(json).toEqual({ ok: true, result: { pages: [1, 2, 3].map(() => ({ width: w, height: h })), bytes: puts["deck.pdf"].bytes.length }, ms: 5 });
+    expect(puts["deck.pdf"].contentType).toBe("application/pdf");
+    const pdf = readPdf(puts["deck.pdf"].bytes);
+    expect(pdf.text.startsWith("%PDF-1.4\n")).toBe(true);
+    expect([pdf.listed, pdf.placed]).toEqual([true, true]);
+    expect(pdf.boxes).toEqual([box, box, box]);
+    expect(pdf.text).toContain("/Count 3 ");
+    expect(pdf.text).toContain("/Title <FEFF0046006900760065");
+    for (const [i, jpeg] of pdf.pictures.entries()) {
+      const page = await decodeRaster(jpeg);
+      expect([page.width, page.height]).toEqual([w, h]);
+      const middle = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 4;
+      for (const c of [0, 1, 2]) expect(Math.abs(page.data[middle + c] - slides[i].data[middle + c])).toBeLessThan(6);
+    }
+    expect(pdf.pictures).toHaveLength(3);
+    expect(lines[0]).toMatchObject({ route: "slides", ok: true, in: { slide1: `${w}x${h}`, slide3: `${w}x${h}` } });
+  });
+
+  it("lays a clear slide on white", async () => {
+    const { puts, call } = harness({ "clear.png": await encodePng(raster(40, 50)) });
+    await call("slides", { ...meta, slides: [`${GET}clear.png`], title: "", out: `${PUT}deck.pdf` });
+    expect([...(await decodeRaster(readPdf(puts["deck.pdf"].bytes).pictures[0])).data.slice(0, 3)]).toEqual([255, 255, 255]);
+  });
+
+  it("stores nothing when a slide is missing or is not a picture, and refuses a link outside the storage", async () => {
+    const { puts, call } = harness({ "1.png": await encodePng(flat(8, 10, [1, 2, 3])), "notes.txt": new TextEncoder().encode("just some words") });
+    const ask = (second: string) => call("slides", { ...meta, slides: [`${GET}1.png`, second], title: "t", out: `${PUT}deck.pdf` });
+    expect(await ask(`${GET}missing.png`)).toEqual({ status: 200, json: { ok: false, reason: "A picture could not be read from storage." } });
+    expect(await ask(`${GET}notes.txt`)).toEqual({ status: 200, json: { ok: false, reason: "The file is not a picture that can be read." } });
+    expect(await ask("https://elsewhere.test/2.png")).toEqual({ status: 400, json: { ok: false, reason: "The request is not well formed: slides.1" } });
+    expect(puts).toEqual({});
+  });
+});
+
 describe("POST /api/picture/title-read", () => {
   it("answers the lettering's box and writes the read-back", async () => {
     const layer = raster(40, 30);

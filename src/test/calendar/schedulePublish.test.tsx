@@ -227,6 +227,21 @@ describe("Scheduling a LinkedIn post from its panel", () => {
   });
 });
 
+describe("A LinkedIn carousel", () => {
+  it("says it goes as one PDF, takes more than nine slides, and tells the function the post's format", async () => {
+    const slides = Array.from({ length: 10 }, (_, i) => DESIGN_URL.replace("option-1", `slide-${i + 1}`));
+    mountPanel([{ ...design, media_urls: slides }], { ...row, format: "Carousel" });
+    await openScheduler();
+    expect(await screen.findByText("These slides go to Sprout as one PDF, a slide per page.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("radio", { name: "Send to Sprout now" }));
+    const button = await screen.findByRole("button", { name: "Send" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(f.invokes.some((x) => x.name === "schedule-sprout-post")).toBe(true));
+    expect(f.invokes.find((x) => x.name === "schedule-sprout-post")!.body).toMatchObject({ format: "Carousel", media_urls: slides });
+  });
+});
+
 describe("Sending to Sprout now, as a draft", () => {
   it("offers two choices with one line under them, and no publishing words", async () => {
     mountPanel();
