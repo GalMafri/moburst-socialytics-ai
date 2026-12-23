@@ -5,9 +5,9 @@ import { compactNumber, formatDate } from "@/lib/display";
 import { COUNT_LABEL, hasSettled, typical, type CountKey } from "@/lib/tlPerformance";
 import type { TlPersonPost } from "@/lib/thoughtLeadership";
 
-const OURS = "#b9e045";
-const OTHERS = "#8b929e";
-const SURFACE = "#0b0c10";
+const OURS = "hsl(var(--primary))";
+const OTHERS = "#b1b7c1";
+const SURFACE = "hsl(var(--background))";
 
 interface Point { t: number; v: number; text: string; ours: boolean; settled: boolean }
 
