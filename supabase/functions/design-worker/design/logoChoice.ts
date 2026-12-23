@@ -25,7 +25,8 @@ import { callPictureWithin, carriedOf, PictureError, type CallOpener, type Carri
 import type { LocateResult, LogoFileName, PictureRequests, PictureResults, Placement, Rect, Rgb, SlotFileResult, SlotResult } from "../../_shared/picture/contract.ts";
 import { PICTURE_MAX_ASKS } from "../../_shared/picture/contract.ts";
 import { logoFound } from "../../_shared/design/logoMatch.ts";
-import { jobLogos, stampList, type JobLogos, type LogoSet, type StampEntry } from "../../_shared/design/logoTone.ts";
+import type { postLogos } from "../../_shared/canva/jobs.ts";
+import type { JobLogos, StampEntry } from "../../_shared/design/logoTone.ts";
 
 function hexRgb(hex: string): Rgb {
   const n = parseInt(String(hex || "#000000").replace("#", "").slice(0, 6), 16);
@@ -127,20 +128,12 @@ export function stampFile(input: { logo_path: string }, state: { logo_file?: unk
   return typeof state?.logo_file === "string" && state.logo_file ? state.logo_file : input.logo_path;
 }
 
-/**
- * What locate would be asked for a stored design if its job were started
- * from the client's set as it is now: the canvas file, its ground and the
- * set from the live settings row, with the job's own placement. Null when
- * the row has no current set. For the worker's tone_check, which reads and
- * reports and writes nothing.
- */
+/** Replay with the very same files a new still would receive, at the old placement. */
 export function checkInput(
-  row: { logo_path: string; background: string; source?: string | null; logo_set?: unknown },
+  live: NonNullable<Awaited<ReturnType<typeof postLogos>>>,
   job: { input: { placement: Placement } },
-): { logo_path: string; generate: { background: string }; logos: JobLogos; stamp: StampEntry[]; placement: Placement } | null {
-  const live = jobLogos(row);
-  if (!live) return null;
-  return { logo_path: live.logo_path, generate: { background: live.background }, logos: live.logos, stamp: stampList(row.logo_path, row.logo_set as Partial<LogoSet>), placement: job.input.placement };
+) {
+  return { logo_path: live.logo_path, generate: { background: live.background }, logos: live.logos, stamp: live.stamp, placement: job.input.placement };
 }
 
 // ── The slot (17 Nov 2026) ──────────────────────────────────────────────────

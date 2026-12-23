@@ -104,7 +104,6 @@ export function postReadPrompt(brand: string, checkLayout = false): string {
     (checkLayout ? layoutQuestion : "") +
     'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true,"empty_cards":0,"empty_where":""' +
     (checkLayout ? ',"layout":"clear"' : '') + '}';
-
 }
 
 /** What a reading returned: the post's own lines, the lettering on objects in its picture, whether that lettering is real words spelled right, and how many empty cards the picture shows and where (absent in a reading from before 17 Dec 2026: none). */

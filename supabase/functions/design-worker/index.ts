@@ -39,7 +39,7 @@ import { answerText, roomFor } from "../_shared/anthropicReply.ts";
 import { imageEdit } from "../_shared/media/imageEdit.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
-import { claimJob, endOverdueRequests, endRequest, renewJobLease, saveJobProgress, settleRequest, BUCKET } from "../_shared/canva/jobs.ts";
+import { claimJob, postLogos, endOverdueRequests, endRequest, renewJobLease, saveJobProgress, settleRequest, BUCKET } from "../_shared/canva/jobs.ts";
 import { FAILED_PLAN_MINUTES, MAX_PLAN_ATTEMPTS, REQUEST_MAX_MINUTES, planningStalled } from "../_shared/design/requestRules.ts";
 import { type GenerateInput, designPrompt } from "../_shared/canva/brief.ts";
 import { canvasPage, deliveredSize, pictureSize } from "../_shared/canva/finish.ts";
@@ -52,7 +52,7 @@ import { heldWork } from "../_shared/canva/hold.ts";
 import { DESIGN_LIMITS, MAX_DESIGN_ATTEMPTS, type StepResult, Stopped, advanceDesignJob } from "./design/advance.ts";
 import { type GenerateDeps, MAX_GENERATIONS, OF_THE_DESIGN, runGenerate, runUnlogo, slideAllowance } from "./design/modelSteps.ts";
 import { REASONS, type SlotPlan, type StampPlan, checkInput, slotPlan, slotSearch, slotState, stampFile, stampOutcome, stampPlan } from "./design/logoChoice.ts";
-import { jobLogos, postSearchPlan } from "../_shared/design/logoTone.ts";
+import { postSearchPlan } from "../_shared/design/logoTone.ts";
 import { POSTS_PER_CALL, type Reading, askLogoSet, liveIo, readNextPosts } from "../_shared/design/logoSetWork.ts";
 import { personOther } from "../_shared/lifecycle/designSettings.ts";
 import { logoAreaRect } from "./picture/geometry.ts";
@@ -851,7 +851,7 @@ const TONE_CHECK_MS = 100_000;
 async function toneCheck(admin: any, clientId: string, designs: number | null, skip = 0): Promise<Record<string, unknown>> {
   const started = Date.now();
   const timeUp = () => Date.now() - started > TONE_CHECK_MS;
-  const { data: row, error } = await admin.from("design_brand_settings").select("source, logo_path, placement, background, reference_paths, logo_set").eq("client_id", clientId).maybeSingle();
+  const { data: row, error } = await admin.from("design_brand_settings").select("client_id, source, logo_path, placement, background, reference_paths, logo_set").eq("client_id", clientId).maybeSingle();
   if (error) throw new Error(`Could not read the design settings: ${error.message}`);
   if (!row) return { elapsed_ms: Date.now() - started, settings: false };
   const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -895,7 +895,8 @@ async function toneCheck(admin: any, clientId: string, designs: number | null, s
     }
   }
 
-  if (!jobLogos(row)) return { elapsed_ms: Date.now() - started, set: false };
+  const live = await postLogos(admin, row);
+  if (!live) return { elapsed_ms: Date.now() - started, set: false };
   const { data: rows, error: jobsError } = await admin.from("canva_finish_jobs").select("id, input, state, status")
     .eq("client_id", clientId).in("status", ["done", "failed", "canceled"])
     .not("state->>design_path", "is", null)
@@ -910,7 +911,7 @@ async function toneCheck(admin: any, clientId: string, designs: number | null, s
     if (timeUp()) break;
     const t = Date.now();
     try {
-      const input = checkInput(row, r)!;
+      const input = checkInput(live, r);
       const plan = slotPlan(input);
       // Asked until the search ends, each call carrying on from the one before, as the locate step does (client.ts, searchToEnd). Nothing is kept on the job.
       const slot = await searchToEnd(admin, "slot", () => slotRequest(admin, plan, { job: r.id, step: "tone_check", designPath: r.state.design_path, placement: r.input.placement }), {}, timeUp);

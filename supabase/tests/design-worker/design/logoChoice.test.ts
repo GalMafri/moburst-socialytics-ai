@@ -3,6 +3,8 @@
 // from the answer, and the file finish stamps.
 import { describe, expect, it } from "vitest";
 import { REASONS, checkInput, locatePlan, locateRefusal, logoState, notThereYet, slotPlan, slotState, stampFile, stampOutcome, stampPlan, waitFor } from "../../../functions/design-worker/design/logoChoice";
+import { fakeDb } from "../../support/lifecycleFakeDb";
+import { postLogos } from "../../../functions/_shared/canva/jobs";
 import { PictureError } from "../../../functions/_shared/picture/client";
 import type { LocateResult, SlotResult } from "../../../functions/_shared/picture/contract";
 import type { JobLogos } from "../../../functions/_shared/design/logoTone";
@@ -132,10 +134,10 @@ describe("what the worker keeps from locate's answer", () => {
 });
 
 describe("a stored design checked against the client's live set", () => {
-  it("builds a stored design's locate from the client's live set and the job's own placement, and nothing when there is no current set", () => {
+  it("builds a stored design's locate from the client's live set and the job's own placement, and nothing when there is no current set", async () => {
     const placement = { anchor: "center" as const, width: 0.14, top: 0.928 };
     const row = {
-      logo_path: STORED, background: "#FFFFFF",
+      client_id: "c1", logo_path: STORED, background: "#FFFFFF",
       logo_set: {
         of: STORED, rule: 2, own: "light", both: false, inks: [[23, 87, 132]], other: { path: OTHER, from: "made", size: [300, 87] }, white: null, made: { other: OTHER, white: null }, site: null,
         posts: { read: 16, found: 5, shown: { stored: 0, other: 5, white: 0 } }, canvas: { file: "other", ground: "#0F294C", from: "client_posts" }, at: "2026-11-16T09:00:00.000Z",
@@ -143,20 +145,20 @@ describe("a stored design checked against the client's live set", () => {
     };
     // The job was made with one file on white; the check asks what the live set would recognize on its design.
     const job = { input: { logo_path: STORED, placement, generate: { background: "#FFFFFF" } } };
-    const input = checkInput(row, job)!;
+    const input = checkInput((await postLogos(fakeDb(), row))!, job);
     expect(input).toEqual({
-      logo_path: OTHER, generate: { background: "#0F294C" }, placement,
-      logos: { files: { stored: STORED, other: OTHER }, canvas: "other", second: { file: "stored", ground: "#FFFFFF" }, fixed: [], names: { canvas: [], second: [] } },
+      logo_path: STORED, generate: { background: "#FFFFFF" }, placement,
+      logos: { files: { stored: STORED }, canvas: "stored", second: null, fixed: [], names: { canvas: [], second: [] } },
       // The files a design started from this set may be stamped with (17 Nov 2026).
-      stamp: [{ file: "stored", path: STORED }, { file: "other", path: OTHER }],
+      stamp: [{ file: "stored", path: STORED }],
     });
     expect(locatePlan(input)).toEqual({
       shape: "set",
-      templates: [{ file: "other", path: OTHER, ground: [15, 41, 76], names: [] }, { file: "stored", path: STORED, ground: [255, 255, 255], names: [] }],
+      templates: [{ file: "stored", path: STORED, ground: [255, 255, 255], names: [] }],
       compare: [],
     });
-    expect(checkInput({ ...row, logo_set: null }, job)).toBeNull();
-    expect(checkInput({ ...row, logo_path: "c1/newer-logo.png" }, job)).toBeNull();
+    expect(await postLogos(fakeDb(), { ...row, logo_set: null })).toBeNull();
+    expect(await postLogos(fakeDb(), { ...row, logo_path: "c1/newer-logo.png" })).toBeNull();
   });
 });
 

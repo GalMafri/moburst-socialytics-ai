@@ -10,7 +10,7 @@
  * lifecycle has made it (16 Nov 2026): the logo for light and for dark
  * pictures and the logo in white, each only when a file serves it, with
  * where each file came from. No tile is ever empty, and nothing says how a
- * design is started. Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations. One
+ * design is started. New stills use only the main file and the team’s own alternate. One
  * quiet control beside the tiles lets the team choose a file of their own
  * for the pictures the client's logo file was not made for, or take it out
  * again; that acts at once, is no part of Save, and leaves the settings

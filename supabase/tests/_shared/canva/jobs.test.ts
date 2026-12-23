@@ -482,6 +482,7 @@ describe("startOption and the client's logo set", () => {
       ] as const) {
         const row = { ...settings, source, logo_set: { ...set(), ...extra } };
         const db = world(row);
+        db.uploads.set(BUCKET + "/" + path, pngHeader(701, 251));
         await startOption(db, request(), row, "Northwind Hockey", 0, 0);
         const { input } = db.tables.canva_finish_jobs[0];
         expect(input.logo_path).toBe(settings.logo_path);
@@ -490,6 +491,26 @@ describe("startOption and the client's logo set", () => {
         expect(input.logos.fixed).toEqual(allowed ? ["other"] : []);
       }
     }
+  });
+
+  it("drops a missing team alternate from every step but retries a storage outage", async () => {
+    const path = "c1/design-settings/logo-other-team.png";
+    const person = { path, of: settings.logo_path, at: "2026-12-22" };
+    const row = { ...settings, logo_set: set({ person }) };
+    const db = world(row);
+    await startOption(db, request(), row, "Northwind Hockey", 0, 0);
+    const { input } = db.tables.canva_finish_jobs[0];
+    expect(input.stamp).toEqual(PRIMARY);
+    expect(input.logos).toEqual(LOGOS);
+    expect(row.logo_set.person).toEqual(person);
+    const outage = world(row);
+    const bucket = outage.storage.from(BUCKET);
+    vi.spyOn(outage.storage, "from").mockReturnValue(bucket);
+    const download = bucket.download;
+    bucket.download = async (file: string) => file === path
+      ? { data: null, error: { message: "storage unavailable", status: 503 } } : download(file);
+    await expect(startOption(outage, request(), row, "Northwind Hockey", 0, 0)).rejects.toThrow("storage unavailable");
+    expect(outage.tables.canva_finish_jobs).toHaveLength(0);
   });
 
   it("leaves the settings it returns unchanged and gives a video job the stored file with its set's files", async () => {

@@ -5,6 +5,7 @@
 // (after every step, to record progress, hand finished options to the post,
 // and replace any option that did not finish).
 
+import type { createClient } from "../supabase.ts";
 import { type Brief, candidatesFor, optionStates, requestProgress, type JobState } from "./options.ts";
 import { REQUEST_MAX_MINUTES, requestOverdue, type EndReason } from "../design/requestRules.ts";
 import { STORY_PAGE, STORY_SURFACE, isStoryPost, storyLogoPlacement } from "../design/story.ts";
@@ -125,13 +126,27 @@ async function logoWholeOnce(admin: any, settings: Settings): Promise<{ whole: W
  * search, carousel agreement or stamp list. A replacement uploaded in
  * Designs takes effect immediately, even before the logo set refreshes.
  */
-export function postLogos(settings: Settings, whole?: Whole) {
+export async function postLogos(
+  admin: Pick<ReturnType<typeof createClient>, "storage">,
+  settings: Pick<Settings, "client_id" | "logo_path" | "background" | "source" | "logo_set">,
+  whole?: Whole,
+) {
   const set = settings.logo_set as Partial<LogoSet> | null;
   if (!set || set.of !== settings.logo_path) return null;
   const path = personOther(settings)?.path;
   const folder = settings.client_id + "/design-settings/";
-  const other = path?.startsWith(folder) && /^logo-other-[^/]+\.png$/.test(path.slice(folder.length))
+  let other = path?.startsWith(folder) && /^logo-other-[^/]+\.png$/.test(path.slice(folder.length))
     ? { from: "person", path } : null;
+  // The team choice can outlive the object. A missing alternate must
+  // disappear from both the template search and every later stamp.
+  if (other) {
+    try {
+      await logoBytes(admin, other.path);
+    } catch (e) {
+      if (!(e instanceof LogoGone)) throw e;
+      other = null;
+    }
+  }
   const canvas = set.canvas?.file === "stored" ? set.canvas
     : { file: "stored", ground: settings.background, from: "settings" };
   const start = jobLogos({ ...settings, logo_set: { ...set, canvas, other, white: null } }, whole);
@@ -162,11 +177,11 @@ export function postLogos(settings: Settings, whole?: Whole) {
  * Nothing of the row is written.
  */
 async function stillStart(admin: any, settings: Settings): Promise<{ logoPath: string; background: string; logos: JobLogos | null; stamp?: StampEntry[]; from: "set" | "file" | "row"; bytes?: Uint8Array }> {
-  const set = postLogos(settings);
+  const set = await postLogos(admin, settings);
   if (set) return { logoPath: set.logo_path, background: set.background, logos: set.logos, stamp: set.stamp, from: "set" };
   const { whole, bytes } = await logoWholeOnce(admin, settings);
   if (!whole) return { logoPath: settings.logo_path, background: settings.background, logos: null, from: "row", bytes };
-  const read = postLogos(settings, whole);
+  const read = await postLogos(admin, settings, whole);
   if (read) return { logoPath: read.logo_path, background: read.background, logos: read.logos, stamp: read.stamp, from: "file", ...(read.logo_path === settings.logo_path ? { bytes } : {}) };
   return { logoPath: settings.logo_path, background: restGround(whole.inks, settings.background, whole.own, settings.source === "person").ground, logos: null, from: "file", bytes };
 }
