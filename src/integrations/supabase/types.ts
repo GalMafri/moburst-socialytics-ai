@@ -5557,7 +5557,6 @@ export type Database = {
           id: string
           key: string
           person_id: string
-          piece_id: string | null
           published_at: string | null
           reactions: number | null
           read_at: string
@@ -5576,7 +5575,6 @@ export type Database = {
           id?: string
           key: string
           person_id: string
-          piece_id?: string | null
           published_at?: string | null
           reactions?: number | null
           read_at?: string
@@ -5594,7 +5592,6 @@ export type Database = {
           id?: string
           key?: string
           person_id?: string
-          piece_id?: string | null
           published_at?: string | null
           reactions?: number | null
           read_at?: string
