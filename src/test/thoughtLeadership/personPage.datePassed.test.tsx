@@ -71,7 +71,10 @@ describe("TLS-02", () => {
     expect(newDate.closest("button[aria-label^='Open']")).toBeNull();
     expect(within(card).getAllByText("Date passed").length).toBe(1);
     expect(card.querySelector("button[aria-label^='Open'] button")).toBeNull();
-    expect(within(screen.getByRole("region", { name: /^Week of/ })).queryByText(/Stale set-aside idea|Late article/)).toBeNull();
+    const week = screen.getByRole("region", { name: /^Week of/ });
+    expect(within(week).queryByText(/Stale set-aside idea|Late article/)).toBeNull();
+    // What is coming leads the plan; pieces whose day went by follow it (Lital, 23 Dec 2026: "shows old posts").
+    expect(week.compareDocumentPosition(late) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   // 16 Dec 2026, owner: "stale dates remaining". Pieces set aside weeks ago led every person's plan.

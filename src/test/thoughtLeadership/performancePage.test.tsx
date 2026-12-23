@@ -121,6 +121,26 @@ describe("the Performance page: a person", () => {
     expect(screen.getByText("Articles get about 80% less engagement than usual.")).toBeInTheDocument();
   });
 
+  // Lital, 23 Dec 2026: "What works" held only what does badly.
+  it("keeps what does badly out of What works, and names what does best", async () => {
+    const WORSE = "Articles get about 87% less engagement than usual.";
+    who.db.tables.tl_people[0].performance = { enough: true, statements: [{ text: WORSE, posts: 5 }], best: [{ label: "Text-only posts", posts: 9 }], built_at: "2026-12-21T04:40:00.000Z" };
+    at("/thought-leadership/performance?person=p1");
+    const works = await screen.findByRole("list", { name: "What works" });
+    expect(within(works).getByText("Text-only posts do best of all their formats.")).toBeInTheDocument();
+    expect(within(works).queryByText(WORSE)).toBeNull();
+    expect(within(screen.getByRole("list", { name: "What to avoid" })).getByText(WORSE)).toBeInTheDocument();
+  });
+
+  it("says nothing stands out when only what does badly is known", async () => {
+    const WORSE = "Articles get about 87% less engagement than usual.";
+    who.db.tables.tl_people[0].performance = { enough: true, statements: [{ text: WORSE, posts: 5 }], built_at: "2026-12-21T04:40:00.000Z" };
+    at("/thought-leadership/performance?person=p1");
+    expect(await screen.findByText("No clear pattern yet")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "What works" })).toBeNull();
+    expect(within(screen.getByRole("list", { name: "What to avoid" })).getByText(WORSE)).toBeInTheDocument();
+  });
+
   it("lists the period's posts with their counts and links, and marks the ones written here", async () => {
     at("/thought-leadership/performance?person=p1");
     const list = await screen.findByRole("list", { name: "Posts" });

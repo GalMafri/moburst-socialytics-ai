@@ -4,7 +4,7 @@
  * published, the same rule the plan and the drafts learn by (thought-leadership-jobs/learn/performance.ts).
  */
 
-import { lengthBandOf, MIN_AGE_DAYS, performanceStatements, readStatement, type StatementRead } from "../../supabase/functions/thought-leadership-jobs/learn/performance.ts";
+import { lengthBandOf, MIN_AGE_DAYS, performanceBest, performanceStatements, readStatement, type StatementRead } from "../../supabase/functions/thought-leadership-jobs/learn/performance.ts";
 import { personStatusLabel, type TlPersonPost, type TlPiece } from "@/lib/thoughtLeadership";
 
 const DAY = 86_400_000;
@@ -58,20 +58,19 @@ export function findingsOf(performance: unknown): Finding[] {
   const added = new Set(texts(stored(performance).changed?.added));
   return performanceStatements(performance).map((s) => ({ ...s, read: readStatement(s.text), isNew: added.has(s.text) }));
 }
+/** What does best of their own formats and lengths, when no finding says it already. */
+export const bestOf = (performance: unknown): Finding[] => performanceBest(performance).map((b) => ({ ...b, isNew: false }));
 /** What the read before said and this one no longer does. */
 export const droppedOf = (performance: unknown): string[] => (stored(performance).enough === true ? texts(stored(performance).changed?.dropped) : []);
 export const builtAt = (performance: unknown): string | null => { const at = stored(performance).built_at; return typeof at === "string" && at ? at : null; };
 
-/** "Short posts" from "Short posts (under 300 characters) get about ...". */
-const subjectOf = (text: string) => text.split(" get about ")[0].replace(/\s*\([^)]*\)\s*$/, "").trim();
+/** "Short posts" from "Short posts (under 300 characters) get about ..." or "... do best of ...". */
+const subjectOf = (text: string) => text.split(/ get about | do best of /)[0].replace(/\s*\([^)]*\)\s*$/, "").trim();
 
-/** A person's results in a few words: what works best, or what does worst when that is all there is to say. */
+/** What works best for a person, in a few words. What does badly is never the answer; it is on their own page. */
 export function worksBest(performance: unknown): string {
-  const found = findingsOf(performance);
-  const better = found.find((f) => f.read?.better);
-  if (better) return subjectOf(better.text);
-  const worse = found.find((f) => f.read && !f.read.better);
-  if (worse) return `${subjectOf(worse.text)} do worst`;
+  const best = [...findingsOf(performance), ...bestOf(performance)].find((f) => f.read?.better);
+  if (best) return subjectOf(best.text);
   return stored(performance).enough === true ? "No clear pattern yet" : "Too few posts yet";
 }
 

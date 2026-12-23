@@ -38,7 +38,10 @@ describe("worksBest", () => {
   const perf = (...texts: string[]) => ({ enough: true, statements: texts.map((text) => ({ text, posts: 6 })) });
   it.each([
     [perf("Articles get about 87% less engagement than usual.", "Long posts (over 1,200 characters) get about twice the usual engagement."), "Long posts"],
-    [perf("Articles get about 87% less engagement than usual."), "Articles do worst"],
+    // What does worst is never the answer to what works best (Lital, 23 Dec 2026).
+    [perf("Articles get about 87% less engagement than usual."), "No clear pattern yet"],
+    [{ ...perf("Articles get about 87% less engagement than usual."), best: [{ label: "Image posts", posts: 89 }] }, "Image posts"],
+    [{ enough: true, statements: [], best: [{ label: "Medium-length posts (300 to 1,200 characters)", posts: 80 }] }, "Medium-length posts"],
     [{ enough: true, statements: [] }, "No clear pattern yet"],
     [{ enough: false, statements: [] }, "Too few posts yet"],
     [null, "Too few posts yet"],

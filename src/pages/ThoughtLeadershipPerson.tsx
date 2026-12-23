@@ -362,16 +362,6 @@ export default function ThoughtLeadershipPerson() {
                   </div>
                   {shown.length === 0 ? <EmptyState compact title="Nothing here this time" /> : (
                     <div className="space-y-section">
-                      {/* Pieces whose day went by wait in one place for a new date, not in the weeks they were set for. */}
-                      {shownLate.length > 0 && (
-                        <section className="space-y-3" aria-label="Date passed">
-                          <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
-                            <span className="t-h4">Date passed</span>
-                            <span className="t-label">{shownLate.length === 1 ? "1 piece" : `${shownLate.length} pieces`}</span>
-                          </h3>
-                          <ul className={BOARD_LIST}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
-                        </section>
-                      )}
                       {byWeek(shownAhead).map(([monday, list]) => (
                         <section key={monday || "undated"} className="min-w-0 space-y-3" aria-label={monday ? `Week of ${shortDate(monday)}` : "Not dated"}>
                           <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
@@ -381,6 +371,17 @@ export default function ThoughtLeadershipPerson() {
                           <ul className={BOARD_LIST}>{list.map((x) => <PieceCard key={x.id} piece={x} first={first} late={false} canRedate={false} onOpen={() => setOpenId(x.id)} />)}</ul>
                         </section>
                       ))}
+                      {/* Pieces whose day went by wait in one place for a new date, not in the weeks they were set for,
+                          after what is still to come. */}
+                      {shownLate.length > 0 && (
+                        <section className="space-y-3" aria-label="Date passed">
+                          <h3 className="flex items-baseline gap-3 border-b border-[rgba(255,255,255,0.06)] pb-2">
+                            <span className="t-h4">Date passed</span>
+                            <span className="t-label">{shownLate.length === 1 ? "1 piece" : `${shownLate.length} pieces`}</span>
+                          </h3>
+                          <ul className={BOARD_LIST}>{shownLate.map((x) => <PieceCard key={x.id} piece={x} first={first} late canRedate={!!isMoburstStaff} onOpen={() => setOpenId(x.id)} />)}</ul>
+                        </section>
+                      )}
                     </div>
                   )}
                 </>

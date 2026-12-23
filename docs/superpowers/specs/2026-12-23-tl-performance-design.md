@@ -8,6 +8,7 @@ Pieces follow each person's voice. They should also follow what does well for th
 ## What it does
 - **Performance** is its own page, in the menu under Thought leadership: `/thought-leadership/performance`. It lists everyone the viewer can see: posts, the typical post's reactions, the change from the period before, and what works best. Filters: client and period (90 days, 6 months, a year, all).
 - A person opens on the same page (`?person=`): figures, results over time, posts written in Socialytics beside their other posts, what works with the posts behind each finding, how many of the next posts do it, what changed since the read before, and the posts themselves.
+- "Works best" is a finding that beats the person's usual, or else the format or length that clearly leads their others (30% ahead of the next, 5 posts each). What they post most is their usual, so it can lead without beating it. What does badly is never shown there: it has its own list, "What to avoid" (Lital, 23 Dec 2026).
 - Links in: the people cards, the person page, the company page, the section's first page and the client's Analytics page. The client's Analytics figures stay separate.
 - Staff see everyone. A client user sees only their own companies that have thought leadership on.
 - LinkedIn is read again every Monday, before the daily plan run. The read stores new posts and new counts, names the topic of new posts and works out again what performs. The plan and the drafts already read that result, so the next run uses it.

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { memDb } from "./memDb.ts";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types.ts";
 import type { PersonPost } from "../../functions/thought-leadership/reader.ts";
-import { changeSince, engagement, lengthBandOf, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
+import { changeSince, engagement, lengthBandOf, performanceBest, performanceOf, performanceStatements, readStatement } from "../../functions/thought-leadership-jobs/learn/performance.ts";
 import { ANGLE_BATCH, runTlLearn, runTlPref } from "../../functions/thought-leadership-jobs/learn/learnJob.ts";
 import { DECIDE, decideAt, lookPrompt, topicsPrompt } from "../../functions/thought-leadership-jobs/learn/prompts.ts";
 import { LOOK_VERSION, lookVersion } from "../../functions/_shared/design-prompts/personLook.ts";
@@ -107,6 +107,32 @@ describe("performanceOf", () => {
     for (const i of [1, 5, 9, 13, 17]) posts[i] = post(i, 10 + i * 6, 250, "text", "Security");
     const s = performanceOf(posts, NOW).statements.find((x) => /Security/.test(x.text));
     expect(s?.posts).toBe(5);
+  });
+
+  // Lital, 23 Dec 2026: "Works best" said "Articles do worst". Nearly every post of theirs was an image, so images were
+  // the usual and could never beat it, and nothing said that images do best.
+  it("names the format that does best even when it is what the person usually posts", () => {
+    const posts = Array.from({ length: 30 }, (_, i) => post(i, 10 + i * 3, 150, "image"));
+    for (const i of [2, 8, 14, 20, 26]) posts[i] = post(i, 10 + i * 3, 16, "article");
+    const out = performanceOf(posts, NOW);
+    expect(out.statements.map((s) => s.text)).toEqual([expect.stringMatching(/^Articles get about .* less engagement than usual\.$/)]);
+    expect(performanceBest(out)).toEqual([{ text: "Image posts do best of all their formats.", posts: 25, read: { dimension: "format", subject: "image", better: true } }]);
+  });
+
+  it("names no best format when two do about as well, when only one has 5 posts, or when a finding says it already", () => {
+    const even = Array.from({ length: 20 }, (_, i) => post(i, 10 + i * 3, i % 2 ? 110 : 100, i % 2 ? "image" : "video"));
+    expect(performanceBest(performanceOf(even, NOW))).toEqual([]);
+    const four = Array.from({ length: 20 }, (_, i) => post(i, 10 + i * 3, i % 5 === 2 ? 10 : 100, i % 5 === 2 ? "article" : "image"));
+    expect(performanceBest(performanceOf(four, NOW))).toEqual([]);
+    const stated = Array.from({ length: 25 }, (_, i) => post(i, 10 + i * 3, i % 5 === 2 ? 300 : 100, i % 5 === 2 ? "carousel" : "image"));
+    expect(performanceOf(stated, NOW).statements.some((s) => /^Carousels get about 3 times/.test(s.text))).toBe(true);
+    expect(performanceBest(performanceOf(stated, NOW))).toEqual([]);
+  });
+
+  it("reads no best from a performance stored before it was worked out, or from too few posts", () => {
+    expect(performanceBest({ enough: true, statements: [] })).toEqual([]);
+    expect(performanceBest({ enough: false, best: [{ label: "Image posts", posts: 9 }] })).toEqual([]);
+    expect(performanceBest(null)).toEqual([]);
   });
 });
 

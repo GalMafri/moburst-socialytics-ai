@@ -14,6 +14,12 @@ export type PerformancePost = PersonPost & { topic?: string | null };
 
 export interface Performance {
   statements: Array<{ text: string; posts: number }>;
+  /**
+   * The format or length that does best of the person's own, when it clearly leads and no statement says so. What they
+   * post most is their usual, so it never does better than usual (Lital, 23 Dec 2026: image posts, 89 of 103,
+   * did best and only "Articles do worst" was said).
+   */
+  best?: Array<{ label: string; posts: number }>;
   enough: boolean;
 }
 
@@ -73,24 +79,33 @@ export function performanceOf(posts: PerformancePost[], now: Date): Performance 
   });
 
   const bands = new Map<string, number[]>();
-  const add = (label: string, r: number) => (bands.get(label) ?? bands.set(label, []).get(label)!).push(r);
+  const kinds: Record<"format" | "length", Set<string>> = { format: new Set(), length: new Set() };
+  const add = (label: string, r: number, kind?: "format" | "length") => {
+    (bands.get(label) ?? bands.set(label, []).get(label)!).push(r);
+    if (kind) kinds[kind].add(label);
+  };
   for (const s of scored) {
-    add(FORMAT_LABEL[s.p.format] ?? `${s.p.format} posts`, s.ratio);
+    add(FORMAT_LABEL[s.p.format] ?? `${s.p.format} posts`, s.ratio, "format");
     // Only posts whose words are the post have a length. QA 2 Dec 2026, T2-02: article and video shares with no
     // words of their own were stated again as "Short posts".
-    if (WORDS_FORMATS.has(s.p.format) && (s.p.text ?? "").trim()) add(lengthBand(s.p.text ?? ""), s.ratio);
+    if (WORDS_FORMATS.has(s.p.format) && (s.p.text ?? "").trim()) add(lengthBand(s.p.text ?? ""), s.ratio, "length");
     const topic = typeof s.p.topic === "string" ? s.p.topic.trim() : "";
     if (topic) add(`Posts about ${topic}`, s.ratio);
   }
 
-  const statements = [...bands.entries()]
-    .filter(([, rs]) => rs.length >= MIN_BAND)
-    .map(([label, rs]) => ({ label, posts: rs.length, m: median(rs) }))
+  const judged = [...bands.entries()].filter(([, rs]) => rs.length >= MIN_BAND).map(([label, rs]) => ({ label, posts: rs.length, m: median(rs) }));
+  const statements = judged
     .filter((b) => Math.abs(b.m) >= Math.log(STATE_AT))
     .sort((a, b) => Math.abs(b.m) - Math.abs(a.m))
     .slice(0, MAX_STATEMENTS)
     .map((b) => ({ text: `${b.label} get ${howMuch(Math.exp(b.m))}.`, posts: b.posts }));
-  return { statements, enough: true };
+  const best = (["format", "length"] as const).flatMap((kind) => {
+    const [first, second] = judged.filter((b) => kinds[kind].has(b.label)).sort((a, b) => b.m - a.m);
+    // One alone has nothing to lead; one that beats the usual, or falls under it, is a statement above.
+    if (!second || first.m - second.m < Math.log(STATE_AT) || Math.abs(first.m) >= Math.log(STATE_AT)) return [];
+    return [{ label: first.label, posts: first.posts }];
+  });
+  return { statements, ...(best.length ? { best } : {}), enough: true };
 }
 
 /**
@@ -103,6 +118,18 @@ export function performanceStatements(p: unknown): Array<{ text: string; posts?:
   return (v.statements as Array<{ text?: unknown; posts?: unknown }>).flatMap((s) =>
     typeof s?.text === "string" && s.text.trim() ? [{ text: s.text.trim(), ...(typeof s.posts === "number" ? { posts: s.posts } : {}) }] : []
   );
+}
+
+/** What does best of the person's own formats or lengths, from a stored performance: in words, and read. */
+export function performanceBest(p: unknown): Array<{ text: string; posts?: number; read: StatementRead }> {
+  const v = (p && typeof p === "object" ? p : {}) as { enough?: unknown; best?: unknown };
+  if (v.enough !== true || !Array.isArray(v.best)) return [];
+  return (v.best as Array<{ label?: unknown; posts?: unknown }>).flatMap((b) => {
+    const label = typeof b?.label === "string" ? b.label.trim() : "";
+    const about = label ? readLabel(label) : null;
+    if (!about) return [];
+    return [{ text: `${label} do best of all their ${about.dimension === "length" ? "lengths" : "formats"}.`, ...(typeof b.posts === "number" ? { posts: b.posts } : {}), read: { ...about, better: true } }];
+  });
 }
 
 /** What the last change in the statements was: kept on the stored performance until the next one. */
@@ -131,6 +158,16 @@ export interface StatementRead { dimension: "format" | "length" | "topic"; subje
 const FORMAT_OF = new Map(Object.entries(FORMAT_LABEL).map(([k, v]) => [v.toLowerCase(), k]));
 const LENGTH_OF = new Map((Object.entries(LENGTH_LABEL) as Array<[LengthBand, string]>).map(([k, v]) => [v.toLowerCase(), k]));
 
+/** What a band's name speaks of: a format key, a length band or a topic. Null for a name it cannot read. */
+function readLabel(label: string): Omit<StatementRead, "better"> | null {
+  const topic = /^Posts about (.+)$/.exec(label);
+  if (topic) return { dimension: "topic", subject: topic[1].trim() };
+  const length = LENGTH_OF.get(label.toLowerCase());
+  if (length) return { dimension: "length", subject: length };
+  const format = FORMAT_OF.get(label.toLowerCase()) ?? (/^(\S+) posts$/i.exec(label)?.[1].toLowerCase() ?? null);
+  return format ? { dimension: "format", subject: format } : null;
+}
+
 /**
  * What one statement says, read from its words (stored rows hold only the words): its dimension, its subject (a
  * format key, a length band or a topic) and whether it does better than usual. Null for words it cannot read.
@@ -142,11 +179,6 @@ export function readStatement(text: string): StatementRead | null {
   const how = m[2];
   const better = /more engagement|times the usual|twice the usual/.test(how);
   if (!better && !/less engagement|half the usual/.test(how)) return null;
-  const label = m[1].trim();
-  const topic = /^Posts about (.+)$/.exec(label);
-  if (topic) return { dimension: "topic", subject: topic[1].trim(), better };
-  const length = LENGTH_OF.get(label.toLowerCase());
-  if (length) return { dimension: "length", subject: length, better };
-  const format = FORMAT_OF.get(label.toLowerCase()) ?? (/^(\S+) posts$/i.exec(label)?.[1].toLowerCase() ?? null);
-  return format ? { dimension: "format", subject: format, better } : null;
+  const about = readLabel(m[1].trim());
+  return about ? { ...about, better } : null;
 }

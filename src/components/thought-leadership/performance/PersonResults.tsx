@@ -1,6 +1,6 @@
 /**
  * One person's results: the period's figures, every post against their usual, the posts written here beside the rest,
- * what works with the posts behind it and what the next posts do with it, and the posts themselves.
+ * what works and what to avoid, with the posts behind it and what the next posts do with it, and the posts themselves.
  */
 
 import { useState } from "react";
@@ -16,7 +16,7 @@ import { PostRows } from "@/components/thought-leadership/performance/PostRows";
 import { ResultsChart } from "@/components/thought-leadership/performance/ResultsChart";
 import { compactNumber } from "@/lib/display";
 import {
-  COUNT_LABEL, droppedOf, findingsOf, followed, inPeriod, nextPieces, postsBehind, resultLine, typical,
+  bestOf, COUNT_LABEL, droppedOf, findingsOf, followed, inPeriod, nextPieces, postsBehind, resultLine, typical,
   type CountKey, type Finding, type ResultsRange,
 } from "@/lib/tlPerformance";
 import type { TlPersonPost, TlPiece } from "@/lib/thoughtLeadership";
@@ -66,6 +66,9 @@ export function PersonResults({ name, status, performance, posts, pieces, range 
   const period = inPeriod(posts, range);
   const ours = period.now.filter((p) => p.piece_id), others = period.now.filter((p) => !p.piece_id);
   const findings = findingsOf(performance);
+  const avoid = findings.filter((f) => f.read && !f.read.better);
+  const better = findings.filter((f) => !avoid.includes(f));
+  const works = [...better, ...bestOf(performance)];
   const line = resultLine({ status, performance });
   const dropped = droppedOf(performance);
   const upcoming = nextPieces(pieces, new Date().toISOString().slice(0, 10));
@@ -97,13 +100,13 @@ export function PersonResults({ name, status, performance, posts, pieces, range 
         {period.now.length ? <ResultsChart posts={period.now} metric={metric} /> : <EmptyState compact framed={false} title="No posts in this period" />}
       </Section>
 
-      <Section title="What works" description={`The next plan and drafts for ${name} follow this.`}>
-        {findings.length ? (
+      <Section title="What works" description={better.length ? `The next plan and drafts for ${name} follow this.` : undefined}>
+        {works.length ? (
           <ul className="space-y-2" aria-label="What works">
-            {findings.map((f) => <FindingRow key={f.text} finding={f} posts={posts} upcoming={upcoming} />)}
+            {works.map((f) => <FindingRow key={f.text} finding={f} posts={posts} upcoming={upcoming} />)}
           </ul>
         ) : (
-          <EmptyState compact framed={false} title={line} description={status !== "ready" ? "This shows once their posts are read." : line === "Too few posts yet" ? "This shows once 15 posts are at least a week old." : "Their formats, lengths and topics do about as well as each other."} />
+          <EmptyState compact framed={false} title={line} description={status !== "ready" ? "This shows once their posts are read." : line === "Too few posts yet" ? "This shows once 15 posts are at least a week old." : avoid.length ? "Nothing does clearly better than the rest." : "Their formats, lengths and topics do about as well as each other."} />
         )}
         {dropped.length > 0 && (
           <div className="space-y-1">
@@ -112,6 +115,14 @@ export function PersonResults({ name, status, performance, posts, pieces, range 
           </div>
         )}
       </Section>
+
+      {avoid.length > 0 && (
+        <Section title="What to avoid" description={`The next plan and drafts for ${name} are told to avoid this.`}>
+          <ul className="space-y-2" aria-label="What to avoid">
+            {avoid.map((f) => <FindingRow key={f.text} finding={f} posts={posts} upcoming={upcoming} />)}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Written in Socialytics and their other posts" meta={`${ours.length} of ${period.now.length} ${period.now.length === 1 ? "post" : "posts"}`}>
         {compared.length ? (
