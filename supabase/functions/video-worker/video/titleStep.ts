@@ -9,13 +9,13 @@
 // The services (fonts, the renderer, storage) are passed in, so the steps run
 // in a test; steps.ts gives them the real ones. Free of Deno and network imports.
 import type { Faces, Spec } from "../../_shared/render/layers.ts";
-import { layTitle, titleStyleOf, type Box } from "./titleLayer.ts";
+import { layTitle, sequenceStyle, titleStyleOf, type Box } from "./titleLayer.ts";
 import type { VideoFormatSpec } from "../../_shared/video/formats.ts";
 import type { VideoJob, VideoStepResult } from "./steps.ts";
 
 export interface TitleDeps {
   /** A font that draws `text`: the client's, else one for its script, else Inter (`used` says which; pickFace). */
-  faces(text: string): Promise<{ faces: Faces; used: string; asked: string; panel: string }>;
+  faces(text: string): Promise<{ faces: Faces; used: string; asked: string; panel: string; colors?: unknown[] }>;
   /** The layer rendered to a transparent PNG. */
   render(spec: Spec, faces: Faces): Promise<Uint8Array>;
   /** Stores the layer. */
@@ -67,6 +67,10 @@ export async function pickFace(text: string, asked: string, open: (family: strin
   throw failure ?? new Error("No font could be loaded for the headline.");
 }
 
+export function hasTitleSequence(input: { title_sequence?: boolean; footage_upload?: unknown; copy?: string[] | null }): boolean {
+  return input.title_sequence === true && !input.footage_upload && input.copy?.length === 2 && input.copy.every(line => !!line.trim());
+}
+
 const baseOf = (job: VideoJob) => `${job.client_id}/canva-finish/${job.id}`;
 
 /** Whether the job's headline is set as type (every video from 16 Dec 2026), not a layer drawn before. */
@@ -105,18 +109,30 @@ export async function setTitle(
   args: { frame: { width: number; height: number }; format: VideoFormatSpec; logo: Box | null; backing: { color: string } | null },
 ): Promise<string> {
   const s = job.state;
-  const style = titleStyleOf(job.input.text_style ?? "");
+  const sequence = hasTitleSequence(job.input);
   const text = job.input.copy.join(" ");
-  const { faces, used, asked } = await deps.faces(text);
-  const laid = layTitle({
-    copy: job.input.copy, frame: args.frame, spec: args.format, style,
-    measure: faces, family: used, logo: args.logo, backing: args.backing,
-  });
-  const png = await deps.render(laid.spec, faces);
-  s.titles = (s.titles ?? 0) + 1;
-  const path = `${baseOf(job)}/title-${s.titles}.png`;
-  await deps.store(path, png);
-  s.hook_path = path;
+  const { faces, used, asked, colors } = await deps.faces(text);
+  const description = job.input.text_style ?? "";
+  const style = sequence ? sequenceStyle(description, colors ?? []) : titleStyleOf(description);
+  const render = async (copy: string[]) => {
+    const laid = layTitle({
+      copy, frame: args.frame, spec: args.format, style,
+      measure: faces, family: used, logo: args.logo, backing: args.backing,
+    });
+    const png = await deps.render(laid.spec, faces);
+    s.titles = (s.titles ?? 0) + 1;
+    const path = `${baseOf(job)}/title-${s.titles}.png`;
+    await deps.store(path, png);
+    return { path, ...laid };
+  };
+  // Record neither path until both layers have reached storage.
+  const laid = await render(sequence ? [job.input.copy[0]] : job.input.copy);
+  if (sequence) {
+    const payoff = await render([job.input.copy[1]]);
+    s.payoff_path = payoff.path;
+    s.payoff_box = payoff.box;
+  }
+  s.hook_path = laid.path;
   s.hook_box = laid.box;
   s.hook_layer = { width: args.frame.width, height: args.frame.height };
   s.title_font = { asked, used };
@@ -125,5 +141,5 @@ export async function setTitle(
   s.title_backing = !!args.backing;
   // Letters no font could draw would leave the headline short or blank: the final check stops such a video.
   s.title_missing_letters = lettersOf(faces.drawable(text, style.weight, used)) < lettersOf(text);
-  return path;
+  return laid.path;
 }

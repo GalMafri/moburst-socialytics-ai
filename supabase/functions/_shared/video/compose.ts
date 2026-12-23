@@ -109,6 +109,8 @@ export interface ComposeInput {
   overlayUrl?: string;
   /** The hook's lettering on that layer, and where it goes on the frame; without them the layer covers the frame as drawn. */
   hook?: { crop: HookBox; at: { x: number; y: number; width: number } };
+  /** A second measured title on the same footage. It replaces the hook halfway to the closing logo or clip end. */
+  payoff?: { url: string; box: HookBox };
   /** The client's logo file; none when the client's videos show no logo over the footage. */
   logoUrl?: string;
   /** Where the logo file sits, in the frame's pixels; with end, only over the close. */
@@ -150,6 +152,9 @@ export function composeScript(input: ComposeInput): string {
   let next = 1;
   const hookIn = input.overlayUrl ? next++ : -1;
   if (input.overlayUrl) inputs.push("-loop 1 -i hook.png");
+  const payoff = input.overlayUrl ? input.payoff : undefined;
+  const payoffIn = payoff ? next++ : -1;
+  if (payoff) inputs.push("-loop 1 -i payoff.png");
   const logoIn = input.logoUrl && input.logo ? next++ : -1;
   if (logoIn >= 0) inputs.push("-loop 1 -i logo.png");
 
@@ -159,9 +164,16 @@ export function composeScript(input: ComposeInput): string {
     filter.push(input.hook
       ? `[${hookIn}:v]crop=${input.hook.crop.width}:${input.hook.crop.height}:${input.hook.crop.x}:${input.hook.crop.y},scale=${input.hook.at.width}:-1:flags=lanczos,format=rgba,fade=t=in:st=0:d=${TIMING.fadeIn}:alpha=1[hook]`
       : `[${hookIn}:v]scale=${frame.width}:${frame.height},format=rgba,fade=t=in:st=0:d=${TIMING.fadeIn}:alpha=1[hook]`);
-    // The text leaves as a closing logo arrives.
-    filter.push(`[${last}][hook]overlay=${input.hook ? `${input.hook.at.x}:${input.hook.at.y}` : "0:0"}:shortest=1${input.logo?.end && input.logoUrl ? ":enable='lt(t,@END@)'" : ""}[v1]`);
+    // A sequence shares the available time before the closing logo. The intervals never overlap.
+    const until = payoff ? "@SWITCH@" : input.logo?.end && input.logoUrl ? "@END@" : null;
+    filter.push(`[${last}][hook]overlay=${input.hook ? `${input.hook.at.x}:${input.hook.at.y}` : "0:0"}:shortest=1${until ? `:enable='lt(t,${until})'` : ""}[v1]`);
     last = "v1";
+  }
+  if (payoff) {
+    const b = payoff.box;
+    filter.push(`[${payoffIn}:v]crop=${b.width}:${b.height}:${b.x}:${b.y},format=rgba,fade=t=in:st=@SWITCH@:d=${TIMING.fadeIn}:alpha=1[payoff]`);
+    filter.push(`[${last}][payoff]overlay=${b.x}:${b.y}:shortest=1:enable='gte(t,@SWITCH@)*lt(t,@END@)'[revealed]`);
+    last = "revealed";
   }
   if (logoIn >= 0 && input.logo) {
     const closing = input.logo.end ? `,fade=t=in:st=@END@:d=${LOGO_END.fade}:alpha=1` : "";
@@ -183,6 +195,7 @@ export function composeScript(input: ComposeInput): string {
     "W=$(mktemp -d) && cd \"$W\"",
     `curl -fsSL --retry 3 -o clip.mp4 ${shellQuote(input.footageUrl)}`,
     ...(input.overlayUrl ? [`curl -fsSL --retry 3 -o hook.png ${shellQuote(input.overlayUrl)}`] : []),
+    ...(payoff ? [`curl -fsSL --retry 3 -o payoff.png ${shellQuote(payoff.url)}`] : []),
     ...(logoIn >= 0 && input.logoUrl ? [`curl -fsSL --retry 3 -o logo.png ${shellQuote(input.logoUrl)}`] : []),
     // The caption font (kept in the app's storage: the sandbox reaches nothing else), and the captions.
     ...(input.captions ? [
@@ -205,9 +218,13 @@ export function composeScript(input: ComposeInput): string {
       `curl -fsS --retry 3 -X PUT -H 'Content-Type: image/jpeg' -H 'x-upsert: true' --data-binary @still${i}.jpg ${shellQuote(url)} >/dev/null`,
     ]),
     // A closing logo starts a moment before the footage ends.
-    ...(input.logo?.end ? [`END=$(ffprobe -v error -show_entries format=duration -of csv=p=0 clip.mp4 | awk '{ s = $1 - ${LOGO_END.lead}; printf "%.2f", (s < 0 ? 0 : s) }')`] : []),
+    ...(input.logo?.end || payoff ? [`END=$(ffprobe -v error -show_entries format=duration -of csv=p=0 clip.mp4 | awk '{ s = $1 - ${input.logo?.end && input.logoUrl ? LOGO_END.lead : 0}; printf "%.2f", (s < 0 ? 0 : s) }')`] : []),
     `FILTER=${shellQuote(filter.join(";"))}`,
-    ...(input.logo?.end ? ['FILTER="${FILTER//@END@/$END}"'] : []),
+    ...(input.logo?.end || payoff ? ['FILTER="${FILTER//@END@/$END}"'] : []),
+    ...(payoff ? [
+      `SWITCH=$(awk -v end="$END" 'BEGIN { printf "%.3f", end / 2 }')`,
+      'FILTER="${FILTER//@SWITCH@/$SWITCH}"',
+    ] : []),
     ...(input.endCard ? [
       // With an end card of the frame's orientation, the clip and the card are joined; otherwise the clip stands alone.
       `if [ "\${EC:-0}" = 1 ]; then ECIN="-i endcard.mp4"; ECN=${inputs.length}; if [ "\${EC_SILENT:-0}" = 1 ]; then ECIN="$ECIN -f lavfi -t ${input.endCard.seconds.toFixed(1)} -i anullsrc=r=48000:cl=stereo"; ECA="$((ECN + 1)):a"; CAN=$((ECN + 2)); else ECA="$ECN:a"; CAN=$((ECN + 1)); fi; if [ "\${CLIP_SILENT:-0}" = 1 ]; then ECIN="$ECIN -f lavfi -t $CLIP_D -i anullsrc=r=48000:cl=stereo"; CA="$CAN:a"; else CA="0:a"; fi; END_F=${shellQuote(endFilter)}; END_F="\${END_F//@EC@/$ECN}"; END_F="\${END_F//@CA@/$CA}"; FILTER="$FILTER\${END_F//@ECA@/$ECA}"; MAPS='-map [vout] -map [aout]'; else ECIN=""; MAPS='-map [v] -map 0:a?'; fi`,

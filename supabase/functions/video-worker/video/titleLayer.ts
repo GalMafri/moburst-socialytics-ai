@@ -10,7 +10,7 @@
 // Free of Deno and network imports: the layout is measured with the
 // renderer's faces, or a test's stand-in.
 import type { Layer, Span, Spec, Weight } from "../../_shared/render/layers.ts";
-import { balancedLines, type Measure } from "../../_shared/satellite/cards/layout.ts";
+import { balancedLines, contrast, hex, type Measure } from "../../_shared/satellite/cards/layout.ts";
 import type { VideoFormatSpec } from "../../_shared/video/formats.ts";
 
 export type Box = { x: number; y: number; width: number; height: number };
@@ -21,6 +21,7 @@ export interface TitleStyle {
   weight: Weight;
   /** Set as a subtitle (narration or captions): smaller than a headline, down to SUBTITLE_FLOOR, so it keeps to its rows. */
   subtitle: boolean;
+  emphasis?: { phrase: string; color: string };
 }
 
 /** The smallest a subtitle-style headline is set, as a share of the frame's height (a headline's is the format's floor). */
@@ -68,6 +69,21 @@ function lightWeight(s: string): boolean {
   return /\b(regular|light|thin)[\s-]*(weight|type|typeface|font|sans|serif|lettering|letters|text|words)\b/.test(s);
 }
 
+/** Only accent quoted words of the copy, using a matching client color legible on the outline. */
+export function sequenceStyle(textStyle: string, colors: unknown[]): TitleStyle {
+  const style = titleStyleOf(textStyle);
+  const mark = /["'“‘]([^"'”’]+)["'”’] (?:picked out|highlighted|emphasized) in ([^,.;]+)/i.exec(textStyle);
+  if (mark && /\b(?:red|coral|orange)\b/i.test(mark[2])) {
+    const color = colors.map(hex).find(c => {
+      if (!c || contrast(c, OUTLINE_COLOR) < 3) return false;
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+      return r > Math.max(g, b) + 30;
+    });
+    if (color) style.emphasis = { phrase: mark[1], color };
+  }
+  return style;
+}
+
 /** A word too wide for the width at this size, broken at characters into pieces that fit. */
 function breakWide(m: Measure, word: string, size: number, width: number, weight: Weight, family: string): string[] {
   if (m.advance(word, size, weight, family) <= width) return [word];
@@ -112,15 +128,22 @@ export function layTitle(args: {
   const weight = style.weight;
   const floor = Math.round(H * (style.subtitle ? Math.min(spec.title.floor, SUBTITLE_FLOOR) : spec.title.floor));
 
+  const spans = (text: string): Span[] => {
+    const mark = style.emphasis;
+    if (!mark || !text.includes(mark.phrase)) return [{ text }];
+    const i = text.indexOf(mark.phrase);
+    return [{ text: text.slice(0, i) }, { text: mark.phrase, color: mark.color }, { text: text.slice(i + mark.phrase.length) }].filter(s => s.text);
+  };
+
   // Each copy line is its own block of rows (a paragraph).
   const setAt = (size: number, breakWords: boolean): Span[][][] => paragraphs.map((p) => {
     const width = available(size);
     const text = breakWords ? p.split(/\s+/).flatMap((w) => breakWide(m, w, size, width, weight, family)).join(" ") : p;
-    return balancedLines(m, [{ text }], size, width, weight, family).lines;
+    return balancedLines(m, spans(text), size, width, weight, family).lines;
   });
   const fitsAt = (size: number): Span[][][] | null => {
     const width = available(size);
-    const set = paragraphs.map((p) => balancedLines(m, [{ text: p }], size, width, weight, family));
+    const set = paragraphs.map((p) => balancedLines(m, spans(p), size, width, weight, family));
     const rows = set.reduce((n, l) => n + l.lines.length, 0);
     return set.every((l) => l.fits) && rows <= spec.title.rows ? set.map((l) => l.lines) : null;
   };

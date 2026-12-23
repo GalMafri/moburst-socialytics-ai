@@ -11,6 +11,7 @@
 //
 // Free of Deno and network imports.
 import { REASONS } from "../../_shared/video/clip.ts";
+import { hasTitleSequence } from "./titleStep.ts";
 import { logoNeedsPlate } from "./readable.ts";
 import type { VideoLogoPick } from "../../_shared/video/logoGround.ts";
 
@@ -41,7 +42,7 @@ export function reviewVideo(
   m: Made,
   want: Want,
   state: Record<string, any>,
-  input: { copy?: string[] | null; show_logo?: boolean | null; footage_upload?: unknown },
+  input: { title_sequence?: boolean; copy?: string[] | null; show_logo?: boolean | null; footage_upload?: unknown },
 ): { ok: true } | { ok: false; reason: string } {
   const no = (reason: string) => ({ ok: false as const, reason });
   if (typeof m.width === "number" && typeof m.height === "number" && (m.width !== want.width || m.height !== want.height)) return no(REVIEW_REASONS.size);
@@ -51,6 +52,7 @@ export function reviewVideo(
     if (m.audio < 1) return no(REASONS.silent);
     if (state.footage_writing?.writing) return no(REASONS.writing);
   }
+  if (hasTitleSequence(input) && (state.hook_kind !== "type" || !state.payoff_path || !state.payoff_box || state.payoff_path === state.hook_path)) return no(REVIEW_REASONS.type);
   if (input.copy?.length && state.hook_kind === "type") {
     if (!state.hook_path || !state.hook_box) return no(REVIEW_REASONS.type);
     if (state.title_missing_letters) return no(REVIEW_REASONS.letters);

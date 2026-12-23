@@ -56,7 +56,7 @@ import { FOOTAGE_STILLS, STYLE_FRAMES, audioScript, captionWeight, captionsAss, 
 import { callPicture, signedRead, signedWrite } from "../../_shared/picture/client.ts";
 import { heldWork } from "../../_shared/canva/hold.ts";
 import { VIDEO_LIMITS } from "./advance.ts";
-import { type TitleDeps, loadWeights, pickFace, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
+import { type TitleDeps, hasTitleSequence, loadWeights, pickFace, runTitle, runTitleCheck, setAsType, setTitle } from "./titleStep.ts";
 import { fontFamily, palette } from "../../_shared/satellite/cards/layout.ts";
 import { orientationOf, videoFormat } from "../../_shared/video/formats.ts";
 import { runFrame } from "./frame.ts";
@@ -418,20 +418,22 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       const logoBounds = { y: box.y, height: Math.round(box.width * lh / lw) };
       // The headline set as type on this frame, clear of the logo (titleStep.ts setTitle), once; then the footage
       // behind it is read, and it is set again on its backing when white type would not read there (readable.ts).
+      const sequence = setAsType(s) && hasTitleSequence(input);
       if (setAsType(s) && input.copy?.length) {
         // A closing logo comes in as the headline leaves (compose.ts), so it does not move the headline.
         const logoBox = input.show_logo === false || box.end ? null : { x: box.x, y: box.y, width: box.width, height: Math.round(box.width * lh / lw) };
         const deps = titleDeps(admin, job);
         const set = (backing: { color: string } | null) => setTitle(deps, job, { frame: F, format: videoFormat({}, orientationOf(F)), logo: logoBox, backing });
-        if (!s.hook_path) await set(null);
+        if (!s.hook_path || (sequence && !s.payoff_path)) await set(null);
+        // Each moving title has its own high-contrast stroke. A shared rectangular backing would obscure the scene.
         // The footage behind it is read once; what it showed is kept, so a later pass never reads it again.
-        if (s.title_needs_backing === undefined) {
+        if (!sequence && s.title_needs_backing === undefined) {
           const rect = groundRect(s.hook_box, s.hook_box.height, F);
           const read = rect ? await readGrounds(groundDeps(admin, job, "title_ground"), s, "title_ground", rect, F, false) : { unread: "unread" as const, why: "the headline's place is off the frame" };
           if (!read) return "wait";
           s.title_needs_backing = headlineNeedsBacking(read);
         }
-        if (s.title_needs_backing && !s.title_backing) await set({ color: (await deps.faces(input.copy.join(" "))).panel });
+        if (!sequence && s.title_needs_backing && !s.title_backing) await set({ color: (await deps.faces(input.copy.join(" "))).panel });
       }
       // The logo's plate and the headline's backing are decided (the final check holds the video to them).
       s.repairs = true;
@@ -461,6 +463,7 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
         composeScript({
           footageUrl: input.footage_upload ? await signedUrl(admin, FOOTAGE_BUCKET, input.footage_upload) : publicUrl(admin, BUCKET, s.footage_path),
           overlayUrl: s.hook_path ? publicUrl(admin, BUCKET, s.hook_path) : undefined,
+          payoff: sequence ? { url: publicUrl(admin, BUCKET, s.payoff_path), box: s.payoff_box } : undefined,
           hook: at && s.hook_box ? { crop: s.hook_box, at: { x: at.x, y: at.y, width: at.width } } : undefined,
           // The logo goes over the footage only when the client's own videos show it.
           logoUrl: input.show_logo === false ? undefined : publicUrl(admin, BUCKET, logoPath),
@@ -592,7 +595,7 @@ async function makePlate(admin: any, job: VideoJob, logoPath: string, width: num
 /** The headline's services (titleStep.ts): the client's font, the renderer and storage. */
 function titleDeps(admin: any, job: VideoJob): TitleDeps {
   // Loaded once for the pass: the fonts are fetched and parsed only when a headline is first set.
-  let got: Promise<{ faces: any; used: string; asked: string; panel: string }> | null = null;
+  let got: ReturnType<TitleDeps["faces"]> | null = null;
   return {
     // The client's font (brand_identity.font_family, its first family), at the weights the headline uses, else one
     // for the text's script, else Inter (titleStep.ts pickFace). The job keeps which was used (title_font).
@@ -606,7 +609,8 @@ function titleDeps(admin: any, job: VideoJob): TitleDeps {
       const panel = palette(client?.brand_identity ?? {}).background;
       const { faces, used } = await pickFace(text, asked, async (family) => new Faces(family, { [family]: await loadWeights((w) => fontBytes(admin, family, w)) }));
       if (used !== asked) console.warn(`[video-worker] job ${job.id}: the headline is set in ${used}, not ${asked}.`);
-      return { faces, used, asked, panel };
+      const brand = client?.brand_identity;
+      return { faces, used, asked, panel, colors: [brand?.primary_color, brand?.secondary_color, brand?.accent_color] };
     })(),
     render: async (spec, faces) => (await import("../../_shared/render/layers.ts")).renderLayers(admin, spec, faces),
     store: async (path, png) => {

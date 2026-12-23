@@ -57,3 +57,13 @@ describe("the final check", () => {
     expect(reviewVideo(made, want, old, input)).toEqual({ ok: true });
   });
 });
+
+it("rejects a missing or duplicated payoff only on a generated sequence", () => {
+  const pair = { copy: ["Hook", "Payoff"], title_sequence: true };
+  expect(reviewVideo(made, want, typed, pair)).toEqual({ ok: false, reason: REVIEW_REASONS.type });
+  const complete = { ...typed, payoff_box: typed.hook_box, payoff_path: "payoff.png" };
+  expect(reviewVideo(made, want, complete, pair)).toEqual({ ok: true });
+  expect(reviewVideo(made, want, { ...complete, payoff_path: typed.hook_path }, pair).ok).toBe(false);
+  expect(reviewVideo(made, want, typed, { ...pair, footage_upload: "clip.mp4" }).ok).toBe(true);
+  expect(reviewVideo(made, want, typed, { copy: pair.copy }).ok).toBe(true);
+});

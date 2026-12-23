@@ -23,7 +23,7 @@ vi.mock("../../../functions/_shared/anthropic.ts", () => ({
   anthropicFetch: vi.fn(),
 }));
 // The renderer: every character half the size wide; what it rendered is counted.
-const rendered = vi.hoisted(() => ({ specs: [] as Array<{ width: number; height: number; layers: Array<{ type: string }> }> }));
+const rendered = vi.hoisted(() => ({ specs: [] as Array<Spec> }));
 vi.mock("../../../functions/_shared/render/layers", () => ({
   Faces: class {
     files: Uint8Array[] = [];
@@ -31,7 +31,7 @@ vi.mock("../../../functions/_shared/render/layers", () => ({
     advance(text: string, size: number) { return [...text].length * size * 0.5; }
     drawable(text: string) { return text; }
   },
-  renderLayers: vi.fn(async (_db: unknown, spec: { width: number; height: number; layers: Array<{ type: string }> }) => { rendered.specs.push(spec); return new Uint8Array([1]); }),
+  renderLayers: vi.fn(async (_db: unknown, spec: Spec) => { rendered.specs.push(spec); return new Uint8Array([1]); }),
 }));
 vi.mock("../../../functions/_shared/render/fonts", () => ({ fontBytes: vi.fn(async () => new Uint8Array([2])) }));
 // The footage under a place: bright (a white desk) or dark (a night street).
@@ -50,6 +50,7 @@ vi.mock("../../../functions/_shared/lifecycle/imaging", () => ({ logoWhole: vi.f
 
 import { runVideoStep, type VideoJob } from "../../../functions/video-worker/video/steps";
 import { advanceVideoJob } from "../../../functions/video-worker/video/advance";
+import type { Spec } from "../../../functions/_shared/render/layers";
 import { hookPlacement } from "../../../functions/_shared/video/compose";
 import { jobRow } from "../../_shared/canva/jobRow";
 
@@ -74,7 +75,7 @@ function world(r: ReturnType<typeof jobRow>) {
   const stored: string[] = [];
   const admin = {
     from(table: string) {
-      if (table === "clients") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { brand_identity: { font_family: "Poppins", primary_color: "#1b2a4a" } }, error: null }) }) }) };
+      if (table === "clients") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { brand_identity: { font_family: "Poppins", primary_color: "#1b2a4a", secondary_color: "#ff6259", accent_color: "#48d16e" } }, error: null }) }) }) };
       if (table === "design_brand_settings") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
       return r.admin.from(table);
     },
@@ -180,5 +181,54 @@ describe("a one-file logo lost on its footage", () => {
     // A white logo goes on the dark plate.
     expect(rendered.specs[0].layers[0]).toMatchObject({ type: "panel", fill: "#0b0e1a" });
     expect(joinScript()).toContain("logo-plate.png");
+  });
+});
+
+describe("a generated hook followed by a payoff", () => {
+  const copy = ["Full fridge. Zero dinner ideas.", "the thinking is harder than the cooking"];
+  const text_style = "Heavy bold sentence-case sans in warm white, with 'Zero dinner ideas' picked out in PrepSmart coral-red, stacked tight at the top of the frame with a soft dark shadow so it stays crisp over the moving footage.";
+
+  it("keeps each line legible separately, clear of the logo and controls, in one join", async () => {
+    const r = typed({ copy, text_style, title_sequence: true, show_logo: true, logo_at: "top-center" });
+    footage.rgb = [18, 20, 27]; // The white logo needs no plate.
+    const { admin } = world(r);
+    await passes(r, admin, 5);
+    const s = r.row.state as Record<string, any>;
+    expect(r.row.step).toBe("assemble_wait");
+    expect(rendered.specs).toHaveLength(2);
+    for (const [index, spec] of rendered.specs.entries()) {
+      expect(spec.layers).toHaveLength(1);
+      const layer = spec.layers[0];
+      if (layer.type !== "text") throw Error("Expected only type over the moving footage");
+      expect(layer.lines.map(line => line.map((span, j) => (j && span.gap ? " " : "") + span.text).join("")).join(" ")).toBe(copy[index]);
+      expect(layer.outline?.width).toBeGreaterThan(0);
+      const accent = layer.lines.flat().filter(span => span.color === "#ff6259");
+      expect(accent.map(span => span.text).join(" ")).toBe(index ? "" : "Zero dinner ideas");
+    }
+    expect(s.hook_path).not.toEqual(s.payoff_path);
+    expect(s.hook_box).not.toEqual(s.payoff_box);
+    for (const [path, b] of [[s.hook_path, s.hook_box], [s.payoff_path, s.payoff_box]]) {
+      expect(joinScript()).toContain(path);
+      expect(joinScript()).toContain(`crop=${b.width}:${b.height}:${b.x}:${b.y}`);
+      expect(joinScript()).toContain(`overlay=${b.x}:${b.y}`);
+      expect(b.y).toBeGreaterThanOrEqual(230 + 72 + 58); // Top safe margin, logo, gap.
+      expect(b.y + b.height).toBeLessThanOrEqual(1498);
+      expect(b.x).toBeGreaterThanOrEqual(151);
+      expect(b.x + b.width).toBeLessThanOrEqual(929);
+    }
+    expect(s.composes).toBe(1);
+    expect(joinScript().match(/-i clip\.mp4 \-loop/g)).toHaveLength(1);
+    r.row.step = "assemble";
+    await passes(r, admin, 1);
+    expect(rendered.specs).toHaveLength(2); // Assembly resumes with both stored layers.
+  });
+
+  it("keeps an unmarked two-line title together on the old path", async () => {
+    footage.rgb = [18, 20, 27];
+    const r = typed({ copy });
+    await passes(r, world(r).admin, 4);
+    expect(rendered.specs).toHaveLength(1);
+    expect(rendered.specs[0].layers).toHaveLength(2);
+    expect(joinScript()).not.toContain("payoff.png");
   });
 });
