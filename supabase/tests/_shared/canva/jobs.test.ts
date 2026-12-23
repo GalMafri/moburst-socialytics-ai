@@ -784,6 +784,16 @@ describe("settleRequest", () => {
     expect(db.tables.post_iterations.find((r: { variant_group_id?: string }) => r.variant_group_id === "req-1")).toMatchObject({ is_selected: false });
   });
 
+  it.each([["after", "2026-11-10T09:00:00Z", true], ["before", "2026-11-10T07:00:00Z", false]])("a design a person uploaded %s the request began: in use still = %s", async (_when, uploadedAt, stays) => {
+    const db = world(request({ started_at: "2026-11-10T08:00:00Z" }), undefined);
+    db.tables.canva_finish_jobs[0] = { ...failedJob(undefined), status: "done", step: "finished", output_path: "c1/out.png", error: null };
+    const key = db.tables.design_requests[0].calendar_post_key;
+    db.tables.post_iterations.push({ id: "own", client_id: "c1", calendar_post_key: key, variant_angle: "Design option 1", source: "upload", media_urls: ["https://x/own.png"], is_selected: true, created_at: uploadedAt });
+    await settleRequest(db, "req-1");
+    expect(db.tables.post_iterations.find((r: { id: string }) => r.id === "own").is_selected).toBe(stays);
+    expect(db.tables.post_iterations.find((r: { variant_group_id?: string }) => r.variant_group_id === "req-1")).toMatchObject({ is_selected: !stays });
+  });
+
   it("still replaces a still design that did not finish, from the next brief", async () => {
     const req = request({ briefs: [0, 1, 2].map((i) => ({ headline: [`Line ${i}`], picture: `picture ${i}` })) });
     const db = world(req, undefined);

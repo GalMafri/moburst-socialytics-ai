@@ -3506,6 +3506,7 @@ export type Database = {
           created_by: string | null
           cta: string | null
           demo_job_id: string | null
+          document_url: string | null
           finishing: string
           format: string | null
           hashtags: string[] | null
@@ -3521,6 +3522,7 @@ export type Database = {
           rejection_reason: string | null
           report_id: string | null
           source: string | null
+          uploaded_by_name: string | null
           variant_angle: string | null
           variant_group_id: string | null
           version: number
@@ -3539,6 +3541,7 @@ export type Database = {
           created_by?: string | null
           cta?: string | null
           demo_job_id?: string | null
+          document_url?: string | null
           finishing?: string
           format?: string | null
           hashtags?: string[] | null
@@ -3554,6 +3557,7 @@ export type Database = {
           rejection_reason?: string | null
           report_id?: string | null
           source?: string | null
+          uploaded_by_name?: string | null
           variant_angle?: string | null
           variant_group_id?: string | null
           version?: number
@@ -3571,6 +3575,7 @@ export type Database = {
           created_by?: string | null
           cta?: string | null
           demo_job_id?: string | null
+          document_url?: string | null
           finishing?: string
           format?: string | null
           hashtags?: string[] | null
@@ -3586,6 +3591,7 @@ export type Database = {
           rejection_reason?: string | null
           report_id?: string | null
           source?: string | null
+          uploaded_by_name?: string | null
           variant_angle?: string | null
           variant_group_id?: string | null
           version?: number
@@ -4598,6 +4604,7 @@ export type Database = {
           client_id: string | null
           created_at: string | null
           created_by: string | null
+          document_title: string | null
           failure_reason: string | null
           id: string
           media_url: string | null
@@ -4618,6 +4625,7 @@ export type Database = {
           client_id?: string | null
           created_at?: string | null
           created_by?: string | null
+          document_title?: string | null
           failure_reason?: string | null
           id?: string
           media_url?: string | null
@@ -4637,6 +4645,7 @@ export type Database = {
           client_id?: string | null
           created_at?: string | null
           created_by?: string | null
+          document_title?: string | null
           failure_reason?: string | null
           id?: string
           media_url?: string | null

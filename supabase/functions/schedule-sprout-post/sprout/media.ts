@@ -55,6 +55,11 @@ async function headOf(fetchImpl: typeof fetch, url: string): Promise<{ bytes: nu
   }
 }
 
+/** A file's size in bytes; null where the storage does not say. */
+export async function fileBytes(fetchImpl: typeof fetch, url: string): Promise<number | null> {
+  return (await headOf(fetchImpl, url)).bytes;
+}
+
 /**
  * The address to hand Sprout for this file: the file itself when it fits or
  * is not an image, else a renderer version that fits. A file whose size the

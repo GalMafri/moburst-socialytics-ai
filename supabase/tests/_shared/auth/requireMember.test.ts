@@ -12,7 +12,7 @@ vi.mock("../../../functions/_shared/supabase.ts", () => ({
   }),
 }));
 
-import { requireMember } from "../../../functions/_shared/auth/requireMember.ts";
+import { memberOf, requireMember } from "../../../functions/_shared/auth/requireMember.ts";
 
 const request = () => new Request("http://x", { headers: { Authorization: "Bearer a.eyJzdWIiOiJ1MSJ9.s" } });
 
@@ -39,6 +39,18 @@ describe("requireMember", () => {
   it("admits on the check that answered yes, though the other one failed", async () => {
     rpc.fn.mockImplementation(async (name: string) => (name === "is_client_member" ? { data: true, error: null } : { data: null, error: { message: "timeout" } }));
     await expect(requireMember(request(), "c1")).resolves.toBe("u1");
+  });
+});
+
+// Lital, 23 Dec 2026: the client's own users send to Sprout too, with their own check on what they send.
+describe("memberOf", () => {
+  it("says who is staff and who is the client's own user, and refuses anyone else", async () => {
+    rpc.fn.mockImplementation(async (name: string) => ({ data: name === "can_write_client", error: null }));
+    await expect(memberOf(request(), "c1")).resolves.toEqual({ userId: "u1", staff: true });
+    rpc.fn.mockImplementation(async (name: string) => ({ data: name === "is_client_member", error: null }));
+    await expect(memberOf(request(), "c1")).resolves.toEqual({ userId: "u1", staff: false });
+    rpc.fn.mockImplementation(async () => ({ data: false, error: null }));
+    await expect(memberOf(request(), "c1")).rejects.toMatchObject({ status: 403 });
   });
 });
 

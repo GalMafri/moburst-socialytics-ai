@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { carouselPdf, DocumentNotMade, documentFileName, documentTitle } from "../../../functions/schedule-sprout-post/sprout/document";
+import { documentTitle, documentTitleOf } from "../../../functions/_shared/sprout/publishRules";
+import { carouselPdf, DocumentNotMade, documentFileName } from "../../../functions/schedule-sprout-post/sprout/document";
 
 const SLIDES = ["https://p.supabase.co/storage/v1/object/public/generated-media/c1/a.png", "https://p.supabase.co/storage/v1/object/public/generated-media/c1/b.png"];
 
@@ -22,11 +23,11 @@ describe("carouselPdf", () => {
   it("has the picture service make the PDF in the client's folder and gives its address, the same one for the same slides", async () => {
     const { asked, deps } = service(200, { ok: true, result: { pages: [], bytes: 9 }, ms: 1 });
     const { db, signed } = admin();
-    const ask = { clientId: "c1", slides: SLIDES, text: "Three things we changed 👇\n\n#PaidMedia" };
+    const ask = { clientId: "c1", slides: SLIDES, title: "Three things we changed" };
     const url = await carouselPdf(db, ask, deps);
     expect(url).toMatch(/\/generated-media\/c1\/sprout-documents\/[0-9a-f]{24}\/three-things-we-changed\.pdf$/);
     expect(asked[0].url).toMatch(/\/api\/picture\/slides$/);
-    expect(asked[0].body).toMatchObject({ slides: SLIDES, title: "Three things we changed 👇" });
+    expect(asked[0].body).toMatchObject({ slides: SLIDES, title: "Three things we changed" });
     expect(await carouselPdf(db, ask, deps)).toBe(url);
     expect(await carouselPdf(db, { ...ask, slides: [...SLIDES].reverse() }, deps)).not.toBe(url);
     expect(signed).toHaveLength(3);
@@ -34,9 +35,9 @@ describe("carouselPdf", () => {
 
   it("says whether it is worth trying again when the PDF is not made", async () => {
     const busy = service(503, { ok: false, reason: "A picture could not be read from storage." });
-    await expect(carouselPdf(admin().db, { clientId: "c1", slides: SLIDES, text: "t" }, busy.deps)).rejects.toMatchObject({ again: true });
+    await expect(carouselPdf(admin().db, { clientId: "c1", slides: SLIDES, title: "t" }, busy.deps)).rejects.toMatchObject({ again: true });
     const refused = service(200, { ok: false, reason: "The file is not a picture that can be read." });
-    const error = await carouselPdf(admin().db, { clientId: "c1", slides: SLIDES, text: "t" }, refused.deps).catch((e) => e);
+    const error = await carouselPdf(admin().db, { clientId: "c1", slides: SLIDES, title: "t" }, refused.deps).catch((e) => e);
     expect(error).toBeInstanceOf(DocumentNotMade);
     expect(error).toMatchObject({ again: false });
   });
@@ -49,6 +50,15 @@ describe("the document's title and file name", () => {
     const long = documentTitle("word ".repeat(40));
     expect(long.length).toBeLessThanOrEqual(100);
     expect(long.endsWith("word")).toBe(true);
+  });
+  it("is the first sentence alone when the line has more than one, with its question or exclamation mark", () => {
+    expect(documentTitle("Fix the store listing before you buy more installs! Here is how.\nMore")).toBe("Fix the store listing before you buy more installs!");
+    expect(documentTitle("We changed three things this quarter. The first one surprised us.")).toBe("We changed three things this quarter");
+  });
+  it("is the person's own when they wrote one, on one line and no longer than Sprout takes", () => {
+    expect(documentTitleOf("  Q4 paid social\nplaybook ", "The copy")).toBe("Q4 paid social playbook");
+    expect(documentTitleOf("   ", "The copy of the post")).toBe("The copy of the post");
+    expect(documentTitleOf("x".repeat(300), "The copy")).toHaveLength(200);
   });
   it("is a plain name", () => {
     expect(documentFileName("Crème brûlée: 5 ways we don't lose")).toBe("creme-brulee-5-ways-we-dont-lose.pdf");

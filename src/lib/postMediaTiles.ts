@@ -6,7 +6,16 @@ export interface Iteration {
   is_selected?: boolean | null;
   variant_group_id?: string | null;
   created_at?: string | null;
+  /** "upload" for a design a person made elsewhere (design-request/upload.ts). */
+  source?: string | null;
+  /** Who uploaded it. */
+  uploaded_by_name?: string | null;
+  /** The PDF a person uploaded; media_urls are its pages as pictures. */
+  document_url?: string | null;
 }
+
+/** A design a person made elsewhere and uploaded. */
+export const isUploadedDesign = (it: Pick<Iteration, "source"> | null | undefined): boolean => it?.source === "upload";
 
 export interface MediaTile {
   iterationId?: string;
@@ -81,10 +90,20 @@ const DESIGN_OPTION = /^Design option \d+$/;
  * is the design the team sees, whichever group it came from.
  */
 export function mediaInUse(iterations: Iteration[]): string[] {
+  return designsInUse(iterations).flatMap((it) => it.media_urls ?? []);
+}
+
+/** The PDF the post goes out with, when a person uploaded one as its design; null for any other design. */
+export function documentInUse(iterations: Iteration[]): string | null {
+  const inUse = designsInUse(iterations);
+  return inUse.length === 1 && isUploadedDesign(inUse[0]) ? inUse[0].document_url ?? null : null;
+}
+
+function designsInUse(iterations: Iteration[]): Iteration[] {
   const withMedia = (iterations ?? []).filter((it) => (it.media_urls ?? []).length > 0);
   const byAge = (a: Iteration, b: Iteration) => (a.created_at || "").localeCompare(b.created_at || "");
   const inUse = withMedia.filter((it) => it.is_selected).sort(byAge);
-  if (inUse.length) return inUse.flatMap((it) => it.media_urls ?? []);
+  if (inUse.length) return inUse;
   const newestDesign = withMedia.filter((it) => DESIGN_OPTION.test(String(it.variant_angle ?? ""))).sort(byAge).at(-1);
-  return newestDesign?.media_urls ?? [];
+  return newestDesign ? [newestDesign] : [];
 }

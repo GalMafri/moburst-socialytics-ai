@@ -5,10 +5,10 @@
 // from the HTTP handler so the whole exchange with Sprout runs in tests
 // against Sprout's documented answers.
 
-import { publishProblems, sentAsPdf } from "../_shared/sprout/publishRules.ts";
+import { documentTitleOf, isVideoUrl, networkKey, publishProblems, sentAsPdf } from "../_shared/sprout/publishRules.ts";
 import { DocumentNotMade } from "./sprout/document.ts";
-import { fitImage, ImageTooLarge } from "./sprout/media.ts";
-import { createDraftPost, earliestSendTime, profileGroupId, publishingToken, sproutMinute, SproutRefusal, uploadMediaFromUrl, type SproutMediaType } from "./sprout/publishing.ts";
+import { fileBytes, fitImage, ImageTooLarge } from "./sprout/media.ts";
+import { createDraftPost, earliestSendTime, MediaNotReady, profileGroupId, publishingToken, SIMPLE_UPLOAD_MAX_BYTES, sproutMinute, SproutRefusal, uploadLargeMediaFromUrl, uploadMediaFromUrl, type SproutMediaType } from "./sprout/publishing.ts";
 
 export interface SendRequest {
   clientId: string;
@@ -21,6 +21,10 @@ export interface SendRequest {
   format?: string | null;
   text: string;
   mediaUrls: string[];
+  /** The PDF a person uploaded as the post's design; mediaUrls are its pages. On LinkedIn the PDF itself is sent. */
+  documentUrl?: string | null;
+  /** The title a LinkedIn PDF goes with, as the person wrote it; the copy's first sentence when there is none. */
+  documentTitle?: string | null;
   /** When the post goes out (ISO), as the person chose it. Unused when publishing now. */
   scheduledTime: string | null;
   /**
@@ -94,8 +98,10 @@ export const HELD_STATUSES = [WORKING_STATUSES.sending, WORKING_STATUSES.asked, 
 export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   fetchImpl?: typeof fetch;
   waits?: number[];
-  /** Makes a carousel's slides one PDF and gives its address (sprout/document.ts). */
-  makePdf?: (slides: string[], text: string) => Promise<string>;
+  /** Makes a carousel's slides one PDF with this title and gives its address (sprout/document.ts). */
+  makePdf?: (slides: string[], title: string) => Promise<string>;
+  /** How a wait for Sprout to read a large file passes. */
+  sleep?: (ms: number) => Promise<void>;
 } = {}): Promise<Reply> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const status = req.sendNow ? SENT_STATUSES.now : SENT_STATUSES.scheduled;
@@ -111,7 +117,9 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   // The network's own rules, checked before Sprout is asked. The one-minute
   // rule (a time must be ahead) applies to a chosen time only.
   const network = req.profile.networkType || req.platform;
-  const problems = publishProblems({ network, format: req.format, text: req.text, mediaUrls: req.mediaUrls, sendAt: chosenAt });
+  // A PDF a person uploaded is one file on LinkedIn, however many pages it has.
+  const documentUrl = networkKey(network) === "linkedin" ? req.documentUrl ?? null : null;
+  const problems = publishProblems({ network, format: req.format, text: req.text, mediaUrls: documentUrl ? [documentUrl] : req.mediaUrls, sendAt: chosenAt });
   if (problems.length) return { status: 422, body: { error: problems.join(" "), code: "not_publishable", problems } };
 
   // A post already sent is not sent twice: for the same calendar post,
@@ -129,11 +137,15 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   // A LinkedIn carousel goes as one PDF, made from its slides at their full size. Never as loose images: when
   // the PDF cannot be made, nothing is sent.
   const mediaUrls: string[] = [];
-  const asPdf = sentAsPdf({ network, format: req.format, mediaUrls: req.mediaUrls });
+  const asPdf = !documentUrl && sentAsPdf({ network, format: req.format, mediaUrls: req.mediaUrls });
+  // Sprout's API has no field for a document's title, so it is written into the PDF and kept with the send, for
+  // the person to paste into Sprout's Document Title (api.sproutsocial.com/docs, read 23 Dec 2026).
+  const title = asPdf || documentUrl ? documentTitleOf(req.documentTitle, req.text) : null;
+  if (documentUrl) mediaUrls.push(documentUrl);
   if (asPdf) {
     try {
       if (!opts.makePdf) throw new DocumentNotMade(false, "no way to make a PDF was given");
-      mediaUrls.push(await opts.makePdf(req.mediaUrls, req.text));
+      mediaUrls.push(await opts.makePdf(req.mediaUrls, title!));
     } catch (e) {
       if (!(e instanceof DocumentNotMade)) throw e;
       console.error("The carousel's PDF was not made:", e.detail);
@@ -147,7 +159,7 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   // (schedule-sprout-post/sprout/media.ts): an image over the limit goes as a smaller
   // version of itself, and one that cannot be made to fit stops the post.
   try {
-    if (!asPdf) for (const url of req.mediaUrls) mediaUrls.push(await fitImage(fetchImpl, url, network));
+    if (!asPdf && !documentUrl) for (const url of req.mediaUrls) mediaUrls.push(await fitImage(fetchImpl, url, network));
   } catch (e) {
     if (!(e instanceof ImageTooLarge)) throw e;
     return { status: 422, body: { error: e.message, code: "not_publishable", problems: [e.message] } };
@@ -168,9 +180,14 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   if (!groupId) return { status: 409, body: { error: "The profile is in no Sprout group, so Sprout cannot make a post for it.", code: "profile_not_in_group" } };
   for (const url of mediaUrls) {
     try {
-      const uploaded = await uploadMediaFromUrl(fetchImpl, req.customerId, token, url, opts.waits);
+      // Only a video or a PDF can be over what Sprout's simple upload takes.
+      const large = (isVideoUrl(url) || /\.pdf(\?|#|$)/i.test(url)) && ((await fileBytes(fetchImpl, url)) ?? 0) > SIMPLE_UPLOAD_MAX_BYTES;
+      const uploaded = large
+        ? await uploadLargeMediaFromUrl(fetchImpl, req.customerId, token, url, { waits: opts.waits, sleep: opts.sleep })
+        : await uploadMediaFromUrl(fetchImpl, req.customerId, token, url, opts.waits);
       media.push({ media_id: uploaded.media_id, media_type: uploaded.media_type });
     } catch (e) {
+      if (e instanceof MediaNotReady) return { status: 502, body: { error: e.message, code: "media_not_ready" } };
       console.error("Sprout did not take a file:", e instanceof SproutRefusal ? `${e.status} ${e.detail}` : e);
     }
   }
@@ -195,6 +212,7 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
     created_by: req.createdBy,
     media_url: req.mediaUrls.length > 0 ? `${req.mediaUrls.length} attached` : null,
     ...(req.calendarPostKey ? { calendar_post_key: req.calendarPostKey } : {}),
+    ...(title ? { document_title: title } : {}),
   }, { supersede: req.supersede });
   if (claimed === "taken") return { status: 409, body: { error: "This post is already being sent to Sprout.", code: "send_in_progress" } };
   if (!claimed) return { status: 502, body: { error: "The send could not be started.", code: "not_recorded" } };
@@ -242,6 +260,6 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   const recorded = await store.settle(claimed.id, { sprout_post_id: created.publishingPostId, status }, WORKING_STATUSES.asked);
   return {
     status: 200,
-    body: { success: true, recorded, status, scheduled_time: sendAt, sprout_post_id: created.publishingPostId, sprout_link: created.permaLink, draft: true, media_attached: media.length },
+    body: { success: true, recorded, status, scheduled_time: sendAt, sprout_post_id: created.publishingPostId, sprout_link: created.permaLink, draft: true, media_attached: media.length, ...(title ? { document_title: title } : {}) },
   };
 }

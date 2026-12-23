@@ -3,6 +3,7 @@
 // documented answers (api.sproutsocial.com/docs). The post has the shape of
 // a planned LinkedIn post with one finished design.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { documentTitle } from "../../functions/_shared/sprout/publishRules";
 import { DocumentNotMade } from "../../functions/schedule-sprout-post/sprout/document";
 import { sendToSprout, type SendRequest, type SentStore } from "../../functions/schedule-sprout-post/send";
 
@@ -306,14 +307,30 @@ describe("a LinkedIn carousel", () => {
     const { sent, fetchImpl } = sprout();
     const { rows, s } = store();
     const made: unknown[] = [];
-    const makePdf = async (slides: string[], text: string) => { made.push([slides, text]); return PDF; };
+    const makePdf = async (slides: string[], title: string) => { made.push([slides, title]); return PDF; };
     const reply = await sendToSprout({ ...request, format, mediaUrls: SLIDES }, s, { fetchImpl, makePdf, ...NO_WAIT });
     expect(reply.status).toBe(200);
-    expect(made).toEqual([[SLIDES, request.text]]);
+    expect(made).toEqual([[SLIDES, documentTitle(request.text)]]);
     const uploads = sent.filter((x) => x.url.endsWith("/media/"));
     expect(uploads.map((x) => (x.body as FormData).get("media_url"))).toEqual([PDF]);
     expect(JSON.parse(String(sent.at(-1)!.body)).media).toEqual([{ media_id: "565fc90f-dd98-4c84-ab17-6f051fb536ce", media_type: "DOCUMENT" }]);
-    expect(rows).toEqual([expect.objectContaining({ status: "scheduled", media_url: "12 attached" })]);
+    expect(rows).toEqual([expect.objectContaining({ status: "scheduled", media_url: "12 attached", document_title: "Three things we changed in our paid social bidding this quarter" })]);
+    expect(reply.body).toMatchObject({ document_title: "Three things we changed in our paid social bidding this quarter" });
+  });
+
+  it("goes with the title the person wrote, and a post that is no PDF has none", async () => {
+    // Lital, 23 Dec 2026: Sprout asks for a Document Title on every LinkedIn PDF, and its API has no field for one.
+    const { fetchImpl } = sprout();
+    const { rows, s } = store();
+    const made: unknown[] = [];
+    const makePdf = async (_: string[], title: string) => { made.push(title); return PDF; };
+    await sendToSprout({ ...request, format: "Carousel", mediaUrls: SLIDES, documentTitle: "Q4 bidding playbook" }, s, { fetchImpl, makePdf, ...NO_WAIT });
+    expect(made).toEqual(["Q4 bidding playbook"]);
+    expect(rows).toEqual([expect.objectContaining({ document_title: "Q4 bidding playbook" })]);
+    const image = store();
+    const reply = await sendToSprout({ ...request, documentTitle: "Not used" }, image.s, { fetchImpl: sprout().fetchImpl, ...NO_WAIT });
+    expect(image.rows[0]).not.toHaveProperty("document_title");
+    expect(reply.body).not.toHaveProperty("document_title");
   });
 
   it.each([[true, 502, "document_not_made"], [false, 422, "not_publishable"]])("is never sent as loose images when the PDF cannot be made (can be tried again: %s)", async (again, status, code) => {
@@ -334,6 +351,57 @@ describe("a LinkedIn carousel", () => {
     const profile = { ...request.profile, networkType: "fb_instagram_account" };
     expect((await sendToSprout({ ...request, profile, platform: "Instagram", format: "Carousel", mediaUrls: SLIDES.slice(0, 3) }, store().s, { fetchImpl: instagram.fetchImpl, makePdf, ...NO_WAIT })).status).toBe(200);
     expect(JSON.parse(String(instagram.sent.at(-1)!.body)).media.map((m: { media_type: string }) => m.media_type)).toEqual(["PHOTO", "PHOTO", "PHOTO"]);
+  });
+});
+
+describe("a design a person uploaded", () => {
+  const OWN = "https://fixture.supabase.co/storage/v1/object/public/generated-media/moburst-client/uploads/u1";
+  const PAGES = Array.from({ length: 24 }, (_, i) => `${OWN}/${i + 1}.jpg`);
+
+  it("goes to LinkedIn as the PDF it is, with a title, whatever format the post was planned as", async () => {
+    const { sent, fetchImpl } = sprout();
+    const { rows, s } = store();
+    const makePdf = async () => { throw new Error("not asked"); };
+    const reply = await sendToSprout({ ...request, format: "Single image", mediaUrls: PAGES, documentUrl: `${OWN}/document.pdf` }, s, { fetchImpl, makePdf, ...NO_WAIT });
+    expect(reply.status).toBe(200);
+    expect(sent.filter((x) => x.url.endsWith("/media/")).map((x) => (x.body as FormData).get("media_url"))).toEqual([`${OWN}/document.pdf`]);
+    expect(JSON.parse(String(sent.at(-1)!.body)).media).toEqual([expect.objectContaining({ media_type: "DOCUMENT" })]);
+    expect(rows).toEqual([expect.objectContaining({ media_url: "24 attached", document_title: documentTitle(request.text) })]);
+  });
+
+  /** Sprout's multipart route beside the usual answers, for a file of 80 MB; `reading` is how many times it is still at it. */
+  const large = (reading: number) => {
+    const usual = sprout();
+    const asked: string[] = [];
+    let left = reading;
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      if (init?.method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": String(80 * 1024 * 1024) } });
+      if (!url.includes("/media/submission")) return usual.fetchImpl(url, init);
+      asked.push(`${init.method} ${url}`);
+      if (init.method === "POST") return new Response(JSON.stringify({ data: [{ submission_id: "sub-1" }] }), { status: 200 });
+      return left-- > 0 ? new Response(JSON.stringify({ data: [{ submission_id: "sub-1" }] }), { status: 202 }) : new Response(JSON.stringify({ data: [{ media_id: "big-1" }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    return { asked, fetchImpl, sent: usual.sent };
+  };
+  const video = { ...request, format: "Video", mediaUrls: [`${OWN}/1.mp4`] };
+
+  it("goes by Sprout's route for large files when it is over 50 MB, once Sprout has read it", async () => {
+    const { asked, fetchImpl, sent } = large(2);
+    const reply = await sendToSprout(video, store().s, { fetchImpl, sleep: async () => {}, ...NO_WAIT });
+    expect(reply.status).toBe(200);
+    expect(asked[0]).toBe("POST https://api.sproutsocial.com/v1/1676448/media/submission");
+    expect(asked.slice(1)).toEqual(Array(3).fill("GET https://api.sproutsocial.com/v1/1676448/media/submission/sub-1"));
+    expect(sent.some((x) => x.url.endsWith("/media/"))).toBe(false);
+    expect(JSON.parse(String(sent.at(-1)!.body)).media).toEqual([{ media_id: "big-1", media_type: "VIDEO" }]);
+  });
+
+  it("sends nothing, and says so, when Sprout is still reading it after the wait", async () => {
+    const { fetchImpl, sent } = large(1000);
+    const { rows, s } = store();
+    const reply = await sendToSprout(video, s, { fetchImpl, sleep: async () => {}, ...NO_WAIT });
+    expect(reply).toMatchObject({ status: 502, body: { code: "media_not_ready" } });
+    expect(sent.some((x) => x.url.endsWith("/publishing/posts"))).toBe(false);
+    expect(rows).toEqual([]);
   });
 });
 

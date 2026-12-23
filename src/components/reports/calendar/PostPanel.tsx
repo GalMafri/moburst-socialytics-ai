@@ -17,10 +17,12 @@ import { previewWeek, waitingLine } from "@/lib/designWeek";
 import { useDesignRequestForPost, useDesignRequests, useFilmedReasonForPost } from "./DesignRequestsContext";
 import { DesignRequestsPanelDock } from "./DesignRequestsDock";
 import { FeedbackDialog, PostDesign } from "./PostDesign";
+import { SentDocumentTitle } from "./DocumentTitle";
+import { UploadOwnDesign, UploadOwnHint } from "./UploadOwnDesign";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { NOT_YET, NotYet, useNotYet } from "@/components/ui/not-yet";
 import { CalendarPostActions } from "@/components/calendar/CalendarPostActions";
-import { ClipNotAccepted, createDesigns, designVersions, endedWithoutDesign, isDesignOption, isPreparing, ownStatusLine, putDesignInUse, sendDesignFeedback, uploadFilmedClip, type ShotBrief } from "@/lib/designRequests";
+import { ClipNotAccepted, createDesigns, currentDesign, designVersions, endedWithoutDesign, isDesignOption, isPreparing, isVideoMedia, ownStatusLine, putDesignInUse, sendDesignFeedback, uploadFilmedClip, type ShotBrief } from "@/lib/designRequests";
 import { useAuth } from "@/hooks/useAuth";
 import { PlatformBadge, PlatformIcon } from "@/lib/platform-config";
 import { CopyEditor } from "./CopyEditor";
@@ -38,7 +40,7 @@ import { tileAspectFor } from "@/lib/tileAspect";
 import { canChooseOrientation, orientationOf, type Orientation } from "@/lib/carouselOrientation";
 import { OrientationToggle } from "./OrientationToggle";
 import { useNaturalRatio, useVideoRatio, videoAspectClass } from "@/lib/naturalRatio";
-import { mediaInUse, tilesFromIterations, type Iteration, type MediaTile } from "@/lib/postMediaTiles";
+import { documentInUse, isUploadedDesign, mediaInUse, tilesFromIterations, type Iteration, type MediaTile } from "@/lib/postMediaTiles";
 import { supabase } from "@/integrations/supabase/client";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { postCopyOf } from "@/lib/postCopy";
@@ -161,7 +163,7 @@ export function PostPanel({
   const strategyOnly = useStrategyOnlyClients();
   const sendsToSprout = !strategyOnly.isLoading && !strategyOnly.has(clientId);
   // The post's state in Sprout: sent for a time, or not sent yet.
-  const { data: scheduledRows } = useScheduledPosts(clientId, open && !isClient && sendsToSprout);
+  const { data: scheduledRows } = useScheduledPosts(clientId, open && sendsToSprout);
   const scheduled = scheduledFor(scheduledRows, sourcePost);
   const sendClock = useSendClock(scheduled);
   // A filmed post's video can instead be made in the look of the client's
@@ -369,15 +371,31 @@ export function PostPanel({
   }, [videoDesignsReady, tab]);
   if (!post) return null;
 
-  const imageTiles = tilesFromIterations(postIterations, (u) => !isVideoUrl(u));
-  const videoTiles = tilesFromIterations(postIterations, isVideoUrl);
+  // A design a person uploaded shows in the Design tab whatever it is; the older tiles are of what was made here.
+  const madeHere = postIterations.filter((it) => !isUploadedDesign(it));
+  const imageTiles = tilesFromIterations(madeHere, (u) => !isVideoUrl(u));
+  const videoTiles = tilesFromIterations(madeHere, isVideoUrl);
   // One design per post; earlier ones stay on the post to switch back to. A
   // video post's design is its video (cover card, footage, end card).
   const videoDesigns = plannedVideo && designsReady;
   // The Video tab lists the videos a post already has; it makes none.
   const showVideoTab = !videoDesigns && !story && videoTiles.length > 0;
-  const showScheduleTab = !isClient && !story && sendsToSprout;
+  // The client's own users send their posts to Sprout too (Lital, 23 Dec 2026: "Clients send too").
+  const showScheduleTab = !story && sendsToSprout;
   const versions = designVersions(postIterations, videoDesigns ? isVideoUrl : (u) => !isVideoUrl(u));
+  const uploads = versions.filter((v) => v.uploaded);
+  const uploadOwn = clientId && post._calendarPostKey ? (
+    <UploadOwnDesign
+      key={post._calendarPostKey}
+      clientId={clientId}
+      reportId={reportId}
+      post={post}
+      inSprout={!story && !!scheduled}
+      onUploaded={async () => { await refreshMedia(); toast.success("In use for this post"); }}
+    />
+  ) : null;
+  const uploadHint = uploadOwn ? <UploadOwnHint platform={post.platform} /> : null;
+  const designAspect = tileAspectFor({ ...post, carousel_orientation: orientation }) || "aspect-[4/5]";
   const otherTiles = imageTiles.filter((t) => !isDesignOption({ variant_angle: t.variantAngle }));
   // The format as the cards show it: its kind's label, never the planner's raw text.
   const formatText = formatLabel(post.format, post.platform);
@@ -471,7 +489,7 @@ export function PostPanel({
               )}
               {designsReady ? (
                 <>
-                  <p className="t-h4">{videoDesigns ? "Video" : isCarouselPost ? "Carousel" : "Design"}</p>
+                  <p className="t-h4">{videoDesigns || isVideoMedia(currentDesign(versions)?.urls[0] ?? "") ? "Video" : isCarouselPost ? "Carousel" : "Design"}</p>
                   {canChooseOrientation(post) && !videoDesigns && (
                     <OrientationToggle value={orientation} onChange={(v) => setShapeFor({ key: post._calendarPostKey as string, value: v })} held={preparingDesigns ? "A carousel is being prepared. Choose the shape for the next one when it is ready." : null} />
                   )}
@@ -488,7 +506,7 @@ export function PostPanel({
                     uploadingClip={uploadingClip}
                     isStaff={isMoburstStaff}
                     // A video is made in its platform's upload size (the request's own): its frame has that shape until it loads.
-                    aspect={videoDesigns ? videoAspectClass(designRequest?.upload_size) : tileAspectFor({ ...post, carousel_orientation: orientation }) || "aspect-[4/5]"}
+                    aspect={videoDesigns ? videoAspectClass(designRequest?.upload_size) : designAspect}
                     filenameStub={`design-${post.platform || "post"}`}
                     onCreate={() => void startFromButton()}
                     onRegenerate={(note, logoSpot) => startDesigns(undefined, note, logoSpot)}
@@ -506,6 +524,8 @@ export function PostPanel({
                     waitingForCopy={!postCopyOf(post).trim()}
                     storyFileName={story ? storyFileName(clientContext?.client_name, String(post.date_label || "")) : null}
                     heldWhy={designHeldWhy}
+                    upload={uploadOwn}
+                    uploadHint={uploadHint}
                   />
                   {!isClient && otherTiles.length > 0 && (
                     <div className="space-y-2 pt-2">
@@ -532,7 +552,26 @@ export function PostPanel({
                 </>
               ) : (
                 <>
-                  <div className="min-w-0">
+                  {/* A design made elsewhere needs no design setup: it can be uploaded and used before that is ready. */}
+                  {uploads.length > 0 ? (
+                    <PostDesign
+                      key={post._calendarPostKey}
+                      versions={uploads}
+                      preparing={null}
+                      isStaff={isMoburstStaff}
+                      aspect={designAspect}
+                      filenameStub={`design-${post.platform || "post"}`}
+                      onCreate={() => {}}
+                      creating={false}
+                      onUse={applyDesign}
+                      usingId={usingId}
+                      onFeedback={designFeedback}
+                      storyFileName={story ? storyFileName(clientContext?.client_name, String(post.date_label || "")) : null}
+                      canMake={false}
+                      upload={uploadOwn}
+                    />
+                  ) : imageTiles.length > 0 && uploadOwn && <div className="flex flex-wrap items-center gap-3">{uploadOwn}{uploadHint}</div>}
+                  {(uploads.length === 0 || imageTiles.length > 0) && <div className="min-w-0">
                     <p className="t-h4">
                       {imageTiles.length > 0
                         ? `${imageTiles.length} design${imageTiles.length === 1 ? "" : "s"}`
@@ -543,7 +582,7 @@ export function PostPanel({
                         ? "Click a design to see it at full size."
                         : waitingText ?? "Designs for this post appear here."}
                     </p>
-                  </div>
+                  </div>}
 
                   {imageTiles.length > 0 ? (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -564,10 +603,11 @@ export function PostPanel({
                         />
                       ))}
                     </div>
-                  ) : (
+                  ) : uploads.length === 0 && (
                     <div className="glass-inner border-dashed border-white/10 p-8 text-center space-y-2">
                       <Sparkles className="h-6 w-6 mx-auto text-muted-foreground/60" />
                       <p className="t-secondary">No designs for this post yet.</p>
+                      {uploadOwn && <div className="space-y-2">{uploadOwn}{uploadHint}</div>}
                     </div>
                   )}
                 </>
@@ -609,8 +649,8 @@ export function PostPanel({
               )}
             </TabsContent>
 
-            {/* Schedule tab: hidden for clients, Stories and a strategy-only client. */}
-            {!isClient && showScheduleTab && (
+            {/* Schedule tab: hidden for Stories and a strategy-only client. */}
+            {showScheduleTab && (
               <TabsContent value="schedule" className="mt-4 space-y-3">
                 {/* The same state, in the same words, as the send dialog (sendStateOf). */}
                 <div className="glass-inner p-inner flex items-center gap-4" data-testid="schedule-summary">
@@ -635,6 +675,7 @@ export function PostPanel({
                   </div>
                 </div>
                 <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>
+                {scheduled?.document_title && <SentDocumentTitle title={scheduled.document_title} />}
                 {clientId ? (
                   <>
                     <Button data-track="post.schedule.send-to-sprout" onClick={() => setScheduleOpen(true)}>Send to Sprout</Button>
@@ -646,6 +687,8 @@ export function PostPanel({
                       reportId={reportId}
                       // What the Design tab shows as the post's media, from whichever group it is in.
                       generatedMediaUrls={mediaInUse(postIterations)}
+                      documentUrl={documentInUse(postIterations)}
+                      isClient={isClient}
                       clientTimezone={clientTimezone}
                     />
                   </>

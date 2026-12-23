@@ -154,9 +154,9 @@ describe('QA-06 actual schedule form',()=>{
 });
 
 describe('QA-13 and QA-15 actual UI branches',()=>{
- // Lital, 3 Nov 2026 (decision 1): the client's own users regenerate copy too; scheduling stays with staff.
- it('client can regenerate copy but cannot see scheduling',()=>{
-  f.role='client';mount(panels());expect(screen.getByRole('button',{name:'Regenerate copy'})).toBeInTheDocument();expect(screen.queryByRole('tab',{name:'Schedule'})).toBeNull();
+ // Lital, 3 Nov 2026 (decision 1): the client's own users regenerate copy too; 23 Dec 2026: "Clients send too".
+ it('client can regenerate copy and send the post to Sprout',async()=>{
+  f.role='client';mount(panels());expect(screen.getByRole('button',{name:'Regenerate copy'})).toBeInTheDocument();expect(await screen.findByRole('tab',{name:'Schedule'})).toBeInTheDocument();
  });
  it('shows independent activity counts without invented conversion',()=>{
   mount(<FunnelCard rows={[{step:'Analysis finished',step_order:1,users:1,events:1},{step:'Opened the report',step_order:2,users:5,events:5}]} windowDays={90}/>);

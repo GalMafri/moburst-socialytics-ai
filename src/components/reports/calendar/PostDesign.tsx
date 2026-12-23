@@ -9,7 +9,7 @@
  */
 
 import { Hint } from "@/components/ui/hint";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Expand, Loader2, RefreshCw, Sparkles, ThumbsDown, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -72,9 +72,14 @@ interface Props {
   storyFileName?: string | null;
   /** Why this person cannot ask for a design here (a Satellite site's posts are designed by an admin): the buttons say so, turned off. */
   heldWhy?: string | null;
+  /** Whether a design can be made here for this client: its design setup is ready. */
+  canMake?: boolean;
+  /** "Upload your own", with the line under it that says what it takes. */
+  upload?: ReactNode;
+  uploadHint?: ReactNode;
 }
 
-export function PostDesign({ versions, preparing, notMade, isStaff, aspect, filenameStub, onCreate, onRegenerate, brand, creating, onUse, usingId, onFeedback, feedbackLine, waitingForCopy, onCamera, textOnly, onUploadClip, uploadingClip, onMakeFromPosts, filmedReason, shotBrief, shotBriefMissing, onAskShotBrief, storyFileName, heldWhy }: Props) {
+export function PostDesign({ versions, preparing, notMade, isStaff, aspect, filenameStub, onCreate, onRegenerate, brand, creating, onUse, usingId, onFeedback, feedbackLine, waitingForCopy, onCamera, textOnly, onUploadClip, uploadingClip, onMakeFromPosts, filmedReason, shotBrief, shotBriefMissing, onAskShotBrief, storyFileName, heldWhy, canMake = true, upload, uploadHint }: Props) {
   const clipInput = useRef<HTMLInputElement>(null);
   const requests = useDesignRequests()?.requests;
   /** Regenerate's note box: open, its note, and whether the last press did not start. */
@@ -143,18 +148,24 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
                 )}
               </div>
             ) : textOnly ? (
-              <p className="t-secondary">This is a text post, so it has no design.</p>
+              <p className="t-secondary">This is a text post, so it needs no design.</p>
             ) : (
               <>
                 <p className="t-secondary">No design for this post yet.</p>
-                <Button data-track="post.design.create" size="sm" onClick={onCreate} disabled={creating || !!heldWhy} why={heldWhy ?? null}>
-                  {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
-                  Create design
-                </Button>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button data-track="post.design.create" size="sm" onClick={onCreate} disabled={creating || !!heldWhy} why={heldWhy ?? null}>
+                    {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 mr-1.5" />}
+                    Create design
+                  </Button>
+                  {upload}
+                </div>
+                {uploadHint}
               </>
             )}
+            {(waitingForCopy || onCamera || textOnly) && upload && <div className="space-y-2">{upload}{uploadHint}</div>}
           </div>
         )}
+        {preparing && upload && <div className="flex flex-wrap items-center gap-3">{upload}{uploadHint}</div>}
         {storyFileName && <p className="t-secondary">{STORY_POSTED_BY_HAND}</p>}
       </div>
     );
@@ -191,27 +202,30 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
             Use this {noun}
           </Button>
         )}
-        <Hint text={`Makes a new ${noun} from the current copy. This one stays until it's ready.`}>
+        {canMake && !(design.uploaded && textOnly) && <Hint text={`Makes a new ${noun} from the current copy. This one stays until it's ready.`}>
           {/* The wrapper keeps the tooltip working while the button is disabled. */}
           <span className="inline-flex">
-            <Button data-track="post.design.regenerate" size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen || !!heldWhy} why={heldWhy ? heldWhy : preparing ? `A new ${noun} is being prepared.` : noteOpen ? "Say what to change in the note below, or close it." : null}>
-              {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
-              Regenerate
+            <Button data-track="post.design.regenerate" size="sm" variant="outline" className="h-9" onClick={() => (onRegenerate && !design.uploaded ? setNoteOpen(true) : onCreate())} disabled={creating || regenerating || !!preparing || noteOpen || !!heldWhy} why={heldWhy ? heldWhy : preparing ? `A new ${noun} is being prepared.` : noteOpen ? "Say what to change in the note below, or close it." : null}>
+              {creating ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" /> : design.uploaded ? <Sparkles className="h-3.5 w-3.5 mr-1.5" /> : <RefreshCw className="h-3.5 w-3.5 mr-1.5" />}
+              {design.uploaded ? "Create design" : "Regenerate"}
             </Button>
           </span>
-        </Hint>
-        {storyFileName ? <StoryDownload url={design.urls[0]} filename={storyFileName} /> : <DownloadButton urls={design.urls} filenameStub={filenameStub} />}
+        </Hint>}
+        {upload}
+        {storyFileName && !design.uploaded ? <StoryDownload url={design.urls[0]} filename={storyFileName} /> : <DownloadButton urls={design.documentUrl ? [design.documentUrl] : design.urls} filenameStub={filenameStub} />}
         {/* A filmed post keeps the way to film it after a video was made from the posts. */}
         {filmedReason && onUploadClip && <ClipUpload input={clipInput} onUploadClip={onUploadClip} uploadingClip={uploadingClip} compact />}
         <div className="ml-auto flex items-center gap-1">
-          <Button data-track="post.design.reject" size="sm" variant="ghost" className="h-9" onClick={() => setRejecting(design.iterationId)} aria-label="Not right: tell us why">
+          {/* Not right teaches the designs made here; an uploaded one says nothing about them. */}
+          {!design.uploaded && <Button data-track="post.design.reject" size="sm" variant="ghost" className="h-9" onClick={() => setRejecting(design.iterationId)} aria-label="Not right: tell us why">
             <ThumbsDown className="h-3.5 w-3.5 mr-1.5" />Not right
-          </Button>
+          </Button>}
           <Button data-track="post.design.delete" size="icon" variant="ghost" className="h-9 w-9 text-muted-foreground hover:text-white" onClick={() => setDeleting(design.iterationId)} aria-label={`Delete this ${noun}`}>
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       </div>
+      {design.uploaded && <p className="t-label">{uploadedLine(design)}</p>}
       {noteOpen && !preparing && (
         <NoteBox
           track="post.design.note"
@@ -260,7 +274,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
                   </button>
                   <div className="p-2 space-y-1.5 bg-[rgba(0,0,0,0.4)]">
                     <div className="flex items-center justify-between gap-1">
-                      <p className="t-label">{dateLabel(v.createdAt)}</p>
+                      <p className="t-label">{v.uploaded ? uploadedLine(v) : dateLabel(v.createdAt)}</p>
                       <button data-track="post.design.delete-earlier" type="button" onClick={() => setDeleting(v.iterationId)} className="text-muted-foreground hover:text-white p-1 rounded" aria-label={`Delete the design from ${dateLabel(v.createdAt)}`}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -291,7 +305,7 @@ export function PostDesign({ versions, preparing, notMade, isStaff, aspect, file
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
         title={`Delete this ${noun}?`}
-        description="It's removed from this post. To say what was wrong so the next designs improve, use Not right instead."
+        description={versions.find((v) => v.iterationId === deleting)?.uploaded ? "It's removed from this post." : "It's removed from this post. To say what was wrong so the next designs improve, use Not right instead."}
         confirmLabel="Delete"
         onConfirm={async () => { if (deleting) await onFeedback(deleting, "deleted"); setDeleting(null); }}
       />
@@ -513,7 +527,8 @@ function DownloadButton({ urls, filenameStub }: { urls: string[]; filenameStub: 
         const blob = await res.blob();
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        const ext = isVideoMedia(urls[i]) ? "mp4" : "png";
+        // An uploaded file keeps its own type.
+        const ext = /\.(png|jpg|mp4|mov|pdf)(\?|#|$)/i.exec(urls[i])?.[1].toLowerCase() ?? (isVideoMedia(urls[i]) ? "mp4" : "png");
         a.download = urls.length > 1 ? `${filenameStub}-slide-${i + 1}.${ext}` : `${filenameStub}.${ext}`;
         a.click();
         URL.revokeObjectURL(a.href);
@@ -545,6 +560,11 @@ function StoryDownload({ url, filename }: { url: string; filename: string }) {
       </a>
     </Button>
   );
+}
+
+/** Who uploaded a design, and when. */
+function uploadedLine(v: DesignVersion): string {
+  return [`Uploaded${v.uploadedBy ? ` by ${v.uploadedBy}` : ""}`, dateLabel(v.createdAt)].filter(Boolean).join(", ");
 }
 
 function dateLabel(iso: string): string {

@@ -1,5 +1,6 @@
 import {describe,it,expect} from 'vitest';
-import {mediaInUse,tilesFromIterations} from '@/lib/postMediaTiles';
+import {documentInUse,mediaInUse,tilesFromIterations} from '@/lib/postMediaTiles';
+import {designVersions} from '@/lib/designRequests';
 
 describe('saved post media',()=>{
   const rows=[
@@ -35,5 +36,22 @@ describe('the media a post goes out with',()=>{
   });
   it('is nothing when the post has no media',()=>{
     expect(mediaInUse([{id:'copy',created_at:'2026-11-01',media_urls:[]}])).toEqual([]);
+  });
+});
+
+describe('a design a person uploaded',()=>{
+  const own={id:'own',created_at:'2026-12-23',source:'upload',uploaded_by_name:'Dana Levi',variant_angle:'Design option 1',media_urls:['1.jpg','2.jpg'],document_url:'document.pdf',is_selected:true};
+  it('gives its PDF while it is in use, and none once another design is',()=>{
+    expect(documentInUse([own])).toBe('document.pdf');
+    expect(documentInUse([{...own,is_selected:false},{id:'made',created_at:'2026-12-24',variant_angle:'Design option 1',media_urls:['made.png'],is_selected:true}])).toBeNull();
+    expect(documentInUse([{...own,document_url:null}])).toBeNull();
+    expect(documentInUse([])).toBeNull();
+  });
+  it('shows on the post whatever the post was planned as, with the name of who uploaded it',()=>{
+    const film={...own,id:'film',media_urls:['film.mp4'],document_url:null};
+    const stills=(u:string)=>!u.endsWith('.mp4');
+    expect(designVersions([film],stills)).toEqual([expect.objectContaining({iterationId:'film',urls:['film.mp4'],uploaded:true,uploadedBy:'Dana Levi'})]);
+    // A video made here still belongs to a video post only.
+    expect(designVersions([{...film,source:'calendar'}],stills)).toEqual([]);
   });
 });

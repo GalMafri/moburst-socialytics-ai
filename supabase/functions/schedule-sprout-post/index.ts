@@ -13,10 +13,12 @@ import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
-import { staffGate, requireStaff, AuthzError } from "../_shared/auth/requireStaff.ts";
+import { AuthzError } from "../_shared/auth/authz.ts";
+import { memberOf } from "../_shared/auth/requireMember.ts";
 import { sendToSprout } from "./send.ts";
 import { sentStore } from "./store.ts";
 import { carouselPdf } from "./sprout/document.ts";
+import { NOT_ON_A_POST, onTheClientsPosts, uploadedDocument } from "./ownMedia.ts";
 import { storedPost, storyProblem } from "./story.ts";
 
 const corsHeaders = {
@@ -27,22 +29,21 @@ const corsHeaders = {
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
-  // This publishes to a client's real social accounts through Sprout, so only staff may call it.
-  const denied = await staffGate(req, corsHeaders);
-  if (denied) return denied;
-
+  // This makes drafts for a client's real social accounts in Sprout, so only Moburst staff and that client's own
+  // users may call it (Lital, 23 Dec 2026: "Clients send too"): memberOf, before anything is read.
   try {
-    const { client_id, report_id, sprout_profile_id, platform, scheduled_time, send_now, supersede, post_content, media_url, media_urls, calendar_post_key, format } = await req.json();
+    const { client_id, report_id, sprout_profile_id, platform, scheduled_time, send_now, supersede, post_content, media_url, media_urls, calendar_post_key, format, document_title } = await req.json();
     const allMediaUrls: string[] = media_urls?.length > 0 ? media_urls : media_url ? [media_url] : [];
     const sendNow = send_now === true;
-    if (!client_id || !sprout_profile_id || (!post_content && !allMediaUrls.length)) {
+    if (typeof client_id !== "string" || !client_id) return json({ error: "client_id is required" }, 400);
+    const caller = await memberOf(req, client_id);
+    if (!sprout_profile_id || (!post_content && !allMediaUrls.length)) {
       return json({ error: "client_id, sprout_profile_id and the post are required" }, 400);
     }
     if (sendNow === !!scheduled_time) return json({ error: "Send either scheduled_time or send_now: true" }, 400);
 
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: client } = await supabase.from("clients").select("sprout_customer_id").eq("id", client_id).single();
-    const caller = await requireStaff(req, { writeClientId: client_id });
     if (!client) throw new AuthzError(404, "Client not found.");
     const { data: assigned, error: assignmentError } = await supabase.from("sprout_profiles")
       .select("id, network_type").eq("client_id", client_id)
@@ -60,6 +61,10 @@ serve(async (req) => {
     const story = storyProblem(held);
     if (story) return json({ error: story, code: "not_publishable", problems: [story] }, 422);
 
+    // A client's user sends only what is on that client's posts; staff send as before.
+    if (!caller.staff && !(await onTheClientsPosts(supabase, client_id, allMediaUrls))) return json({ error: NOT_ON_A_POST, code: "not_publishable", problems: [NOT_ON_A_POST] }, 422);
+    const documentUrl = await uploadedDocument(supabase, client_id, calendar_post_key, allMediaUrls);
+
     // The rows every screen reads: a post already sent is found, a send is written before Sprout is asked and written again when it is done.
     const store = sentStore(supabase);
 
@@ -73,12 +78,14 @@ serve(async (req) => {
       format: held?.format ?? (typeof format === "string" ? format : null),
       text: String(post_content ?? ""),
       mediaUrls: allMediaUrls,
+      documentUrl,
+      documentTitle: typeof document_title === "string" ? document_title : null,
       scheduledTime: scheduled_time ?? null,
       sendNow,
       customerId: String(client.sprout_customer_id || defaultSproutCustomerId()),
       createdBy: caller.userId ?? null,
       supersede: typeof supersede === "string" ? supersede : null,
-    }, store, { makePdf: (slides, text) => carouselPdf(supabase, { clientId: client_id, slides, text }) });
+    }, store, { makePdf: (slides, title) => carouselPdf(supabase, { clientId: client_id, slides, title }) });
     return json(reply.body, reply.status);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

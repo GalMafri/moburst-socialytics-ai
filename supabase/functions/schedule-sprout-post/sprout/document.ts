@@ -11,7 +11,6 @@
 import { callPicture, signedWrite, PictureError, type PictureDeps } from "../../_shared/picture/client.ts";
 
 const BUCKET = "generated-media";
-const TITLE_MAX = 100;
 
 /** The carousel's PDF could not be made. `again`: the service or storage was busy, so the same send can go through later. */
 export class DocumentNotMade extends Error {
@@ -19,16 +18,6 @@ export class DocumentNotMade extends Error {
     super("The carousel's PDF could not be made, so nothing was sent.");
     this.name = "DocumentNotMade";
   }
-}
-
-/** The document's title: the copy's first line, without links and hashtags, cut at a word. */
-export function documentTitle(text: string): string {
-  const line = text.split(/\r?\n/).map((l) => l.replace(/https?:\/\/\S+/gi, "").replace(/#[\p{L}\p{N}_]+/gu, "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
-  const chars = [...line];
-  if (chars.length <= TITLE_MAX) return line || "Carousel";
-  const cut = chars.slice(0, TITLE_MAX + 1).join("");
-  const space = cut.lastIndexOf(" ");
-  return space > 0 ? cut.slice(0, space) : chars.slice(0, TITLE_MAX).join("");
 }
 
 /** The PDF's file name: the title's plain letters and digits; "carousel" for a title with none (Hebrew, say). */
@@ -42,14 +31,13 @@ async function markOf(parts: string[]): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
 }
 
-/** Makes the slides one PDF, in order, and gives its web address. */
+/** Makes the slides one PDF, in order, with its title inside, and gives its web address. */
 // deno-lint-ignore no-explicit-any
-export async function carouselPdf(admin: any, p: { clientId: string; slides: string[]; text: string }, deps: PictureDeps = {}): Promise<string> {
-  const title = documentTitle(p.text);
-  const path = `${p.clientId}/sprout-documents/${await markOf([title, ...p.slides])}/${documentFileName(title)}`;
+export async function carouselPdf(admin: any, p: { clientId: string; slides: string[]; title: string }, deps: PictureDeps = {}): Promise<string> {
+  const path = `${p.clientId}/sprout-documents/${await markOf([p.title, ...p.slides])}/${documentFileName(p.title)}`;
   try {
     const out = await signedWrite(admin, BUCKET, path);
-    await callPicture(admin, "slides", { job: p.clientId, step: "sprout-document", slides: p.slides, title, out }, deps);
+    await callPicture(admin, "slides", { job: p.clientId, step: "sprout-document", slides: p.slides, title: p.title, out }, deps);
   } catch (e) {
     throw new DocumentNotMade(!(e instanceof PictureError) || e.transient, e instanceof Error ? e.message : String(e));
   }

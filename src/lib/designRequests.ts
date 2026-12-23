@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { describeInvokeError } from "@/lib/invokeError";
 import { invokeResendable, sendQuietly, uploadQuietly } from "@/lib/quietSend";
 import { postCopyOf } from "@/lib/postCopy";
-import type { Iteration } from "@/lib/postMediaTiles";
+import { isUploadedDesign, type Iteration } from "@/lib/postMediaTiles";
 import type { NoteLearned } from "@/lib/postNotes";
 
 export type DesignStage = "planning" | "designing" | "finishing" | "ready";
@@ -313,13 +313,20 @@ export interface DesignVersion {
   createdAt: string;
   /** The design request that made it (its note, and what the note taught). */
   requestId?: string | null;
+  /** A person made it elsewhere and uploaded it, with their name and the PDF when it was one. */
+  uploaded?: boolean;
+  uploadedBy?: string | null;
+  documentUrl?: string | null;
 }
 
-/** A post's designs, newest first. */
+/** A post's designs, newest first. An uploaded one always shows, image or video, whatever the post was planned as. */
 export function designVersions(iterations: Iteration[], isImage: (url: string) => boolean): DesignVersion[] {
   return iterations
-    .filter((it) => it.id && isDesignOption(it) && (it.media_urls || []).some(isImage))
-    .map((it) => ({ iterationId: it.id!, urls: (it.media_urls || []).filter(isImage), isSelected: !!it.is_selected, createdAt: it.created_at || "", requestId: it.variant_group_id ?? null }))
+    .filter((it) => it.id && isDesignOption(it) && (it.media_urls || []).some((u) => isUploadedDesign(it) || isImage(u)))
+    .map((it) => ({
+      iterationId: it.id!, urls: (it.media_urls || []).filter((u) => isUploadedDesign(it) || isImage(u)), isSelected: !!it.is_selected, createdAt: it.created_at || "", requestId: it.variant_group_id ?? null,
+      ...(isUploadedDesign(it) ? { uploaded: true, uploadedBy: it.uploaded_by_name ?? null, documentUrl: it.document_url ?? null } : {}),
+    }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

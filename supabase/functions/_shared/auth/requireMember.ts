@@ -9,7 +9,12 @@ import { bearerToken, OAUTH_READ_ONLY, oauthClientOf } from "./authz.ts";
 
 /** Returns the caller's user id. */
 export async function requireMember(req: Request, clientId: string): Promise<string> {
-  if (req.headers.get("x-socialytics-secret")) return (await requireStaff(req, { writeClientId: clientId })).userId;
+  return (await memberOf(req, clientId)).userId;
+}
+
+/** The caller, and whether they are Moburst staff with write access to the client or one of the client's own users. */
+export async function memberOf(req: Request, clientId: string): Promise<{ userId: string; staff: boolean }> {
+  if (req.headers.get("x-socialytics-secret")) return { userId: (await requireStaff(req, { writeClientId: clientId })).userId, staff: true };
   const jwt = bearerToken(req.headers.get("Authorization"));
   if (!jwt) throw new AuthzError(401, "Sign-in required.");
   // A token from Supabase's OAuth server (the Claude connector) only reads.
@@ -23,7 +28,7 @@ export async function requireMember(req: Request, clientId: string): Promise<str
     asCaller.rpc("can_write_client", { _client_id: clientId }),
     asCaller.rpc("is_client_member", { _client_id: clientId }),
   ]);
-  if (canWrite || member) return user.user.id;
+  if (canWrite || member) return { userId: user.user.id, staff: !!canWrite };
   // QA 22 Nov 2026 (P24-04): a check the database did not answer is a server
   // fault (resent quietly by the app), never "no access", as in requireStaff.
   const failed = writeErr ?? memberErr;

@@ -42,11 +42,13 @@ async function currentCopy(db: Db, post: { client_id: string; post_key: string; 
 }
 
 export async function designFeedback(d: FeedbackDeps, body: Row): Promise<Answer> {
-  const verdict = body.verdict === "rejected" ? "rejected" : body.verdict === "deleted" ? "archived" : null;
+  let verdict: "rejected" | "archived" | null = body.verdict === "rejected" ? "rejected" : body.verdict === "deleted" ? "archived" : null;
   if (!verdict) return { status: 400, body: { error: "verdict must be rejected or deleted." } };
-  const { data: it } = await d.db.from("post_iterations").select("id, client_id, calendar_post_key, report_id, platform, format, post_copy, visual_direction, variant_angle, concept, is_selected, variant_group_id, rejected_at").eq("id", String(body.iteration_id || "")).maybeSingle();
+  const { data: it } = await d.db.from("post_iterations").select("id, client_id, calendar_post_key, report_id, platform, format, post_copy, visual_direction, variant_angle, concept, is_selected, variant_group_id, rejected_at, source").eq("id", String(body.iteration_id || "")).maybeSingle();
   if (!it || !DESIGN_ANGLE.test(it.variant_angle ?? "")) return { status: 404, body: { error: "That design is no longer available." } };
   const userId = await d.requireMember(it.client_id);
+  // A design a person uploaded says nothing about the designs made here: it is only removed.
+  if (it.source === "upload") verdict = "archived";
   // QA 22 Nov 2026: the screen sends a "Not right" again quietly when no reply
   // came (src/lib/quietSend.ts), and a reply can be lost after this recorded
   // it. A design already turned down is not recorded or learned from again:

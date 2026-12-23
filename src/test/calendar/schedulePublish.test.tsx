@@ -20,11 +20,12 @@ const f = vi.hoisted(() => ({
   scheduleAnswer: { data: { success: true, recorded: true }, error: null } as { data: any; error: any },
   scheduled: [] as any[],
   success: vi.fn(),
+  client: false,
 }));
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("Unexpected outbound request"))));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isLoading: false, isAuthenticated: true, isMoburstStaff: true, isClient: false, isAdmin: false, user: { _id: "staff-user" } }) }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ isLoading: false, isAuthenticated: true, isMoburstStaff: !f.client, isClient: f.client, isAdmin: false, user: { _id: "staff-user" } }) }));
 vi.mock("@/lib/telemetry", () => ({ track: vi.fn(), editDistancePct: () => 0 }));
 vi.mock("sonner", () => ({ toast: { success: f.success, error: vi.fn(), warning: vi.fn() } }));
 
@@ -132,6 +133,7 @@ beforeEach(() => {
   f.profilesAnswer = "listed";
   f.scheduleAnswer = { data: { success: true, recorded: true }, error: null };
   f.scheduled = [];
+  f.client = false;
   f.success.mockClear();
 });
 afterEach(() => { cleanup(); clients.splice(0).forEach((c) => c.clear()); vi.useRealTimers(); });
@@ -238,7 +240,67 @@ describe("A LinkedIn carousel", () => {
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
     await waitFor(() => expect(f.invokes.some((x) => x.name === "schedule-sprout-post")).toBe(true));
-    expect(f.invokes.find((x) => x.name === "schedule-sprout-post")!.body).toMatchObject({ format: "Carousel", media_urls: slides });
+    expect(f.invokes.find((x) => x.name === "schedule-sprout-post")!.body).toMatchObject({ format: "Carousel", media_urls: slides, document_title: "Three things we changed in our paid social bidding this quarter" });
+  });
+
+  it("goes with the title the person writes, and waits while there is none", async () => {
+    mountPanel([{ ...design, media_urls: [DESIGN_URL, DESIGN_URL.replace("option-1", "slide-2")] }], { ...row, format: "Carousel" });
+    await openScheduler();
+    const title = await screen.findByLabelText("Document title");
+    fireEvent.change(title, { target: { value: "" } });
+    expect(await screen.findByText("Give the document a title.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    fireEvent.change(title, { target: { value: "Q4 bidding playbook" } });
+    const button = screen.getByRole("button", { name: "Send" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(f.invokes.some((x) => x.name === "schedule-sprout-post")).toBe(true));
+    expect(f.invokes.find((x) => x.name === "schedule-sprout-post")!.body).toMatchObject({ document_title: "Q4 bidding playbook" });
+  });
+
+  it("keeps the title on the Schedule tab once it is sent, to paste into Sprout", async () => {
+    f.scheduled = [{ id: "s1", calendar_post_key: `post:${POST_ID}`, platform: "LinkedIn", status: "scheduled", scheduled_time: "2026-11-09T23:45:00Z", document_title: "Q4 bidding playbook" }];
+    mountPanel();
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Schedule" }));
+    expect(await screen.findByText("Q4 bidding playbook")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy title" })).toBeEnabled();
+  });
+
+  it("asks for no document title when the post is a single image", async () => {
+    mountPanel();
+    await openScheduler();
+    await screen.findByLabelText("Date");
+    expect(screen.queryByLabelText("Document title")).toBeNull();
+  });
+});
+
+describe("A PDF a person uploaded", () => {
+  it("goes as it is, with a title, whatever format the post was planned as", async () => {
+    const pages = Array.from({ length: 12 }, (_, i) => DESIGN_URL.replace("option-1.png", `${i + 1}.jpg`));
+    mountPanel([{ ...design, source: "upload", media_urls: pages, document_url: DESIGN_URL.replace("option-1.png", "document.pdf") }]);
+    await openScheduler();
+    expect(await screen.findByText("The uploaded PDF goes to Sprout as it is.")).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "Send" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(f.invokes.some((x) => x.name === "schedule-sprout-post")).toBe(true));
+    expect(f.invokes.find((x) => x.name === "schedule-sprout-post")!.body).toMatchObject({ media_urls: pages, document_title: "Three things we changed in our paid social bidding this quarter" });
+  });
+});
+
+describe("The client's own users", () => {
+  // Lital, 23 Dec 2026: "Clients send too".
+  it("send their post, in words that are theirs, without asking for Moburst's profile list", async () => {
+    f.client = true;
+    mountPanel();
+    await openScheduler();
+    expect(await screen.findByText("Your LinkedIn account")).toBeInTheDocument();
+    expect(screen.getByText("It arrives in Sprout as a draft, and is posted once it's approved there.")).toBeInTheDocument();
+    const button = await screen.findByRole("button", { name: "Send" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() => expect(f.invokes.some((x) => x.name === "schedule-sprout-post")).toBe(true));
+    expect(f.invokes.some((x) => x.name === "sprout-profiles")).toBe(false);
   });
 });
 

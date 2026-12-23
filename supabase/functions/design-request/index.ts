@@ -24,6 +24,9 @@
 //        designs, and a new design is started with the note) or deletes it.
 //   POST {action:"undo_note", request_id}
 //        Takes back what a request's note taught the design memory (note.ts).
+//   POST {action:"upload", upload_id, client_id, calendar_post_key, paths, document_path?, ...}
+//        A design a person made elsewhere becomes the post's design as it is
+//        (upload.ts).
 //   POST {action:"use", iteration_id}
 //        Puts one finished design in use for its post; every other design of
 //        that post stops being in use.
@@ -73,6 +76,7 @@ import { footageFor } from "./footage.ts";
 import { shotBriefFor } from "./shotBrief.ts";
 import { designFeedback } from "./feedback.ts";
 import { putDesignInUse } from "./use.ts";
+import { uploadDesign } from "./upload.ts";
 import { type NoteDeps, type NoteLearned, learnDesignNote, noteLearnedOf, undoDesignNote } from "./note.ts";
 import { cleanNote } from "../_shared/notes/regenerateNote.ts";
 import { brandBookRules, brandGuideLines } from "./design/brandGuide.ts";
@@ -239,6 +243,11 @@ Deno.serve(async (req) => {
     // Take back what a note taught the brand's design memory (note.ts).
     if (body?.action === "undo_note") {
       const answer = await undoDesignNote(noteDeps(admin, req), body);
+      return json(answer.body, answer.status ?? 200);
+    }
+
+    if (body?.action === "upload") {
+      const answer = await uploadDesign({ db: admin, requireMember: (clientId) => requireMember(req, clientId) }, body);
       return json(answer.body, answer.status ?? 200);
     }
 

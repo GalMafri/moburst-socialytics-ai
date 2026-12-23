@@ -102,6 +102,31 @@ export function sentAsPdf(post: { network: string | null | undefined; format?: s
   return (kind === "carousel" || kind === "document") && media.length > 1 && !media.some((u) => isVideoUrl(u) || /\.pdf(\?|#|$)/i.test(u));
 }
 
+/** The longest title Sprout's Document Title box takes. */
+export const DOCUMENT_TITLE_MAX = 200;
+const FIRST_LINE_MAX = 100;
+
+/**
+ * The title a LinkedIn PDF goes with until a person writes their own: the
+ * copy's first sentence, from its first line, without links and hashtags, cut
+ * at a word. LinkedIn asks for a title on every document (Lital, 23 Dec 2026).
+ */
+export function documentTitle(text: string): string {
+  const line = text.split(/\r?\n/).map((l) => l.replace(/https?:\/\/\S+/gi, "").replace(/#[\p{L}\p{N}_]+/gu, "").replace(/\s+/g, " ").trim()).find(Boolean) ?? "";
+  const sentence = (/^.{12,}?[.!?…](?=\s|$)/u.exec(line)?.[0] ?? line).replace(/(?<!\.)\.$/, "");
+  const chars = [...sentence];
+  if (chars.length <= FIRST_LINE_MAX) return sentence || "Carousel";
+  const cut = chars.slice(0, FIRST_LINE_MAX + 1).join("");
+  const space = cut.lastIndexOf(" ");
+  return space > 0 ? cut.slice(0, space) : chars.slice(0, FIRST_LINE_MAX).join("");
+}
+
+/** A title as a person wrote it, on one line and no longer than Sprout takes; the copy's own when it is empty. */
+export function documentTitleOf(written: string | null | undefined, text: string): string {
+  const clean = String(written ?? "").replace(/\s+/g, " ").trim();
+  return clean ? [...clean].slice(0, DOCUMENT_TITLE_MAX).join("").trim() : documentTitle(text);
+}
+
 const count = (n: number) => n.toLocaleString("en-US");
 
 /**

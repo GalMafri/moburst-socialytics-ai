@@ -16,7 +16,8 @@ import { dateInputOf, scheduledInstant, timeInputOf } from "@/lib/calendarDate";
 import { sendQuietly } from "@/lib/quietSend";
 import { invokeErrorCode } from "@/lib/invokeError";
 import { postCopyOf } from "@/lib/postCopy";
-import { publishProblems, sentAsPdf } from "../../../supabase/functions/_shared/sprout/publishRules";
+import { CopyDocumentTitle } from "@/components/reports/calendar/DocumentTitle";
+import { DOCUMENT_TITLE_MAX, documentTitle, networkKey, publishProblems, sentAsPdf } from "../../../supabase/functions/_shared/sprout/publishRules";
 import { SEND_RUN_LIMIT_MS, sendCanStillBeRunning } from "../../../supabase/functions/_shared/sprout/sendWindow";
 import { hashtagList } from "../../../supabase/functions/_shared/text/hashtags";
 
@@ -28,10 +29,14 @@ interface SchedulePostModalProps {
   /** The report that planned the post; posts added to the calendar by hand have none. */
   reportId?: string;
   generatedMediaUrls?: string[];
+  /** The PDF a person uploaded as the post's design; generatedMediaUrls are its pages. */
+  documentUrl?: string | null;
   clientTimezone?: string;
+  /** One of the client's own users is sending: the words are theirs, and Moburst's own profile list is not asked for. */
+  isClient?: boolean;
 }
 
-export interface ScheduledRow { id: string; platform?: string | null; post_content?: string | null; scheduled_time?: string | null; status?: string | null; calendar_post_key?: string | null; sprout_post_id?: string | null; created_at?: string | null }
+export interface ScheduledRow { id: string; platform?: string | null; post_content?: string | null; scheduled_time?: string | null; status?: string | null; calendar_post_key?: string | null; sprout_post_id?: string | null; created_at?: string | null; document_title?: string | null }
 
 /**
  * A post sent to Sprout: "scheduled" for a set time, or "sent_now" for the earliest minute (schedule-sprout-post/send.ts).
@@ -157,7 +162,9 @@ export function SchedulePostModal({
   clientId,
   reportId,
   generatedMediaUrls = [],
+  documentUrl = null,
   clientTimezone = "UTC",
+  isClient = false,
 }: SchedulePostModalProps) {
   const queryClient = useQueryClient();
   const [selectedProfileId, setSelectedProfileId] = useState<string>("");
@@ -167,6 +174,10 @@ export function SchedulePostModal({
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [scheduling, setScheduling] = useState(false);
   const [notScheduled, setNotScheduled] = useState(false);
+  /** Sprout was still reading a large video when the send stopped waiting for it. */
+  const [stillReading, setStillReading] = useState(false);
+  /** A LinkedIn PDF's title as the person wrote it; null while it is the copy's own first sentence. */
+  const [writtenTitle, setWrittenTitle] = useState<string | null>(null);
   /**
    * The server held the last press because another send of this post holds it (code send_in_progress): the key
    * of the row that holds the post then. Said on screen only, for as long as that row is the one holding it.
@@ -190,7 +201,7 @@ export function SchedulePostModal({
       if (error || data?.error) throw new Error("not listed");
       return (data?.profiles || []) as any[];
     },
-    enabled: open,
+    enabled: open && !isClient,
     staleTime: 60_000,
   });
 
@@ -222,7 +233,7 @@ export function SchedulePostModal({
   const autoSelected = displayProfiles.length === 1;
 
   useEffect(() => {
-    if (!open) { setSelectedProfileId(""); setNotScheduled(false); setHeldOn(null); setJustSent(null); setMode("schedule"); return; }
+    if (!open) { setSelectedProfileId(""); setNotScheduled(false); setStillReading(false); setHeldOn(null); setJustSent(null); setMode("schedule"); return; }
     if (displayProfiles.length === 1) setSelectedProfileId(String(displayProfiles[0].id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, displayProfiles.length]);
@@ -245,6 +256,7 @@ export function SchedulePostModal({
         if (missingTags.length) content += "\n\n" + missingTags.join(" ");
       }
       setPostContent(content);
+      setWrittenTitle(null);
       setMediaUrls(JSON.parse(mediaSignature));
       setScheduledDate(dateInputOf(post.date_label));
       setScheduledTime(timeInputOf(post.posting_time));
@@ -260,23 +272,30 @@ export function SchedulePostModal({
   if (mode === "schedule" && scheduledDate && scheduledTime) {
     try { sendAt = scheduledInstant(scheduledDate, scheduledTime, clientTimezone); } catch (e) { timeProblem = e instanceof Error ? e.message : "Enter a valid date and time."; }
   }
+  const network = selectedProfile?.network_type || post?.platform;
+  // A PDF a person uploaded goes to LinkedIn as the file it is.
+  const ownPdf = networkKey(network) === "linkedin" ? documentUrl : null;
   const problems = publishProblems({
-    network: selectedProfile?.network_type || post?.platform,
+    network,
     text: postContent,
-    mediaUrls,
+    mediaUrls: ownPdf ? [ownPdf] : mediaUrls,
     sendAt: sendAt ?? "",
     format: post?.format,
   });
-  const asPdf = sentAsPdf({ network: selectedProfile?.network_type || post?.platform, format: post?.format, mediaUrls });
+  const asPdf = !ownPdf && sentAsPdf({ network, format: post?.format, mediaUrls });
+  const isDocument = asPdf || !!ownPdf;
+  const title = writtenTitle ?? documentTitle(postContent);
+  const titleMissing = isDocument && !title.trim();
   // Everything that keeps the button waiting, in words. The profile list says
   // itself while it loads and when the client has no account for the network.
   const waitingFor = [
     ...(displayProfiles.length > 1 && !selectedProfile ? ["Choose the profile to post to."] : []),
     ...(mode === "now" ? [] : !scheduledDate && !scheduledTime ? ["Choose a date and time."] : !scheduledDate ? ["Choose a date."] : !scheduledTime ? ["Choose a time."] : []),
     ...(timeProblem ? [timeProblem] : []),
+    ...(titleMissing ? ["Give the document a title."] : []),
     ...problems,
   ];
-  const ready = !!selectedProfile && (mode === "now" || !!sendAt) && problems.length === 0;
+  const ready = !!selectedProfile && (mode === "now" || !!sendAt) && problems.length === 0 && !titleMissing;
 
   const rememberSent = (row: ScheduledRow) =>
     setJustSent({ row, answeredAt: queryClient.getQueryState(["scheduled-posts-full", clientId])?.dataUpdatedAt ?? 0 });
@@ -285,6 +304,7 @@ export function SchedulePostModal({
     if (!ready || (mode === "schedule" && !sendAt)) return;
     setScheduling(true);
     setNotScheduled(false);
+    setStillReading(false);
     setHeldOn(null);
     setJustSent(null);
     // Where the post's send stands now, read from the rows as they are and the clock at this press: only a send
@@ -309,6 +329,7 @@ export function SchedulePostModal({
         ...(supersede ? { supersede } : {}),
         post_content: postContent,
         media_urls: mediaUrls.length > 0 ? mediaUrls : undefined,
+        ...(isDocument ? { document_title: title.trim() } : {}),
       },
     }));
     // QA 22 Nov 2026: the rows are read again, but the press waits for them only a short while. Their query is
@@ -336,12 +357,15 @@ export function SchedulePostModal({
       // the state from this local row until the rows query answers again, so it says so even when the refetch
       // did not.
       else if (code === "post_not_confirmed") { rememberSent({ id: "just-sent", status: "unconfirmed", scheduled_time: sendAt }); return; }
+      else if (code === "media_not_ready") setStillReading(true);
       else setNotScheduled(true);
       return;
     }
     const sent: ScheduledRow = { id: "just-sent", status: (data as any).status ?? (mode === "now" ? "sent_now" : "scheduled"), scheduled_time: (data as any).scheduled_time ?? sendAt };
     rememberSent(sent);
-    toast.success(sproutDraftLine(sent.scheduled_time, clientTimezone));
+    const said = sproutDraftLine(sent.scheduled_time, clientTimezone);
+    if (isDocument) toast.success(said, { description: "Its document title is on the Schedule tab, ready to copy into Sprout." });
+    else toast.success(said);
     onOpenChange(false);
   };
 
@@ -358,7 +382,7 @@ export function SchedulePostModal({
               : heldOnPress
               ? "This post is already being sent."
               : sendState === "none"
-              ? "The copy and media go to the client's Sprout profile."
+              ? isClient ? "The copy and media go to your Sprout profile." : "The copy and media go to the client's Sprout profile."
               : sendStateLine(sentState, clientTimezone, Date.now())}
           </DialogDescription>
         </DialogHeader>
@@ -377,7 +401,7 @@ export function SchedulePostModal({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border bg-[rgba(255,255,255,0.03)] px-3 py-2 t-body">
                 <span className="font-medium">{selectedProfile.name || selectedProfile.native_name || "Profile"}</span>
                 <Badge variant="secondary" className="t-label">{platformName(selectedProfile.network_type)}</Badge>
-                <span className="ml-auto t-secondary">The client's {platformName(post?.platform)} account</span>
+                <span className="ml-auto t-secondary">{isClient ? "Your" : "The client's"} {platformName(post?.platform)} account</span>
               </div>
             )}
 
@@ -397,7 +421,7 @@ export function SchedulePostModal({
             )}
 
             {dbProfiles && displayProfiles.length === 0 && (
-              <p className="t-secondary">This client has no {platformName(post?.platform) || "matching"} account in Sprout.</p>
+              <p className="t-secondary">{isClient ? "You have" : "This client has"} no {platformName(post?.platform) || "matching"} account in Sprout.</p>
             )}
           </div>
 
@@ -412,7 +436,7 @@ export function SchedulePostModal({
             </div>
           </RadioGroup>
 
-          <p className="t-secondary">It arrives in Sprout as a draft. Approve it there to post it.</p>
+          <p className="t-secondary">{isClient ? "It arrives in Sprout as a draft, and is posted once it's approved there." : "It arrives in Sprout as a draft. Approve it there to post it."}</p>
           {mode === "schedule" && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="schedule-date" className="flex items-center gap-1"><Calendar className="h-3 w-3" aria-hidden="true" /> Date</Label>
@@ -429,12 +453,24 @@ export function SchedulePostModal({
             <Textarea id="schedule-copy" value={postContent} onChange={(e) => setPostContent(e.target.value)} rows={6} className="whitespace-pre-wrap" />
           </div>
 
+          {isDocument && (
+            <div className="space-y-2">
+              <Label htmlFor="schedule-document-title">Document title</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input id="schedule-document-title" className="min-w-0 flex-1" value={title} maxLength={DOCUMENT_TITLE_MAX} onChange={(e) => setWrittenTitle(e.target.value)} />
+                <CopyDocumentTitle title={title.trim()} />
+              </div>
+              <p className="t-secondary">LinkedIn shows it on the PDF. Sprout doesn't accept it from here, so paste it into Document Title on the draft.</p>
+            </div>
+          )}
+
           {mediaUrls.length > 0 && (
             <div className="space-y-2">
               <Label className="flex items-center gap-1">
                 <ImageIcon className="h-3 w-3" /> Attached media ({mediaUrls.length} {mediaUrls.length === 1 ? "file" : "files"})
               </Label>
               {asPdf && <p className="t-secondary">These slides go to Sprout as one PDF, a slide per page.</p>}
+              {ownPdf && <p className="t-secondary">The uploaded PDF goes to Sprout as it is.</p>}
               <div className={mediaUrls.length > 1 ? "grid grid-cols-2 gap-2" : ""}>
                 {mediaUrls.map((url, i) => {
                   const isDataImage = url.startsWith("data:image/");
@@ -460,6 +496,7 @@ export function SchedulePostModal({
           {sendState === "sent" && !notScheduled && (
             <p className="t-secondary">Sending again makes a second draft in Sprout. The first draft stays there until it is removed in Sprout.</p>
           )}
+          {stillReading && <p role="status" className="t-secondary">Not sent yet: Sprout is still reading the video. Send it again in a few minutes.</p>}
           {notScheduled && (
             <p role="status" className="t-secondary">
               {sendState === "none" ? "Not sent to Sprout yet. Everything above is kept as it is." : "This send did not go through. Everything above is kept as it is."}

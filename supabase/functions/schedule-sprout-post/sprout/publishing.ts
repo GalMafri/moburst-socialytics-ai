@@ -13,6 +13,9 @@
 //     profile's "groups", the group ids it belongs to.
 //   "Simple Media Upload" (POST /v1/<customer>/media/): multipart/form-data
 //     with a media_url part (Link Download); the answer's data[0].media_id.
+//   "Multipart Media Upload" (POST /v1/<customer>/media/submission with a
+//     media_url part, then GET .../media/submission/<submission_id>): the way
+//     a file over 50 MiB goes; 202 while Sprout is still reading it.
 //   "Publishing Post Endpoints" (POST /v1/<customer>/publishing/posts):
 //     group_id, customer_profile_ids, is_draft, text, media as
 //     {media_id, media_type}, delivery {scheduled_times, type: "SCHEDULED"};
@@ -138,6 +141,47 @@ export async function uploadMediaFromUrl(fetchImpl: typeof fetch, customerId: st
   const item = Array.isArray(data?.data) ? data.data[0] : null;
   if (!item?.media_id) throw new SproutRefusal("media", r.status, "Sprout gave no media id for a file.");
   return { media_id: String(item.media_id), media_type: mediaTypeOf(url), expiration_time: item.expiration_time ? String(item.expiration_time) : null };
+}
+
+/** Files over this go by the multipart route ("Media files are limited to 50MiB in size" on the simple one). */
+export const SIMPLE_UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+/** How long a send waits for Sprout to read a large file: the screen's own request ends at 150 seconds. */
+const LARGE_FILE_WAIT_MS = 100_000;
+
+/** Sprout was still reading a large file when this send stopped waiting for it. */
+export class MediaNotReady extends Error {
+  constructor() {
+    super("Sprout is still reading the file, so nothing was sent.");
+    this.name = "MediaNotReady";
+  }
+}
+
+/** Hands Sprout a file over 50 MiB by its web address, and waits until Sprout has read it. */
+export async function uploadLargeMediaFromUrl(fetchImpl: typeof fetch, customerId: string, token: string, url: string, opts: { waits?: number[]; waitMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<{ media_id: string; media_type: SproutMediaType }> {
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const base = `${API_BASE}/${encodeURIComponent(customerId)}/media/submission`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  const started = await sproutRequest(fetchImpl, base, {
+    method: "POST", headers,
+    body: (() => { const form = new FormData(); form.append("media_url", url); return form; })(),
+  }, { resendOn: TRANSIENT, network: true, timeoutMs: 60_000, waits: opts.waits });
+  if (!started.ok) throw await refusal("media", started, "Sprout did not take a file");
+  const submission = (await started.json().catch(() => null))?.data?.[0]?.submission_id;
+  if (!submission) throw new SproutRefusal("media", started.status, "Sprout gave no submission id for a file.");
+  let left = opts.waitMs ?? LARGE_FILE_WAIT_MS;
+  for (;;) {
+    const r = await sproutRequest(fetchImpl, `${base}/${encodeURIComponent(String(submission))}`, { method: "GET", headers }, { resendOn: TRANSIENT, network: true, waits: opts.waits });
+    if (!r.ok) throw await refusal("media", r, "Sprout did not take a file");
+    const item = (await r.json().catch(() => null))?.data?.[0];
+    if (r.status !== 202 && item?.media_id) return { media_id: String(item.media_id), media_type: mediaTypeOf(url) };
+    if (r.status !== 202) throw new SproutRefusal("media", r.status, "Sprout gave no media id for a file.");
+    // Sprout says when to ask again; never sooner than 2 seconds or later than 10.
+    const until = Date.parse(String(item?.wait_until ?? "")) - Date.now();
+    const wait = Math.min(10_000, Math.max(2_000, Number.isFinite(until) ? until : 3_000));
+    if (wait > left) throw new MediaNotReady();
+    left -= wait;
+    await sleep(wait);
+  }
 }
 
 /** A send time as Sprout keeps it: UTC, whole minutes (Sprout rounds seconds down). */

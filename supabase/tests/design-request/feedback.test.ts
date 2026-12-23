@@ -44,6 +44,15 @@ describe("feedback", () => {
     expect(answer.body).toMatchObject({ ok: true, learnings: 0, request: null });
   });
 
+  it("only removes a design a person uploaded, even when it is turned down: it teaches nothing and starts nothing", async () => {
+    const { d } = setup({ rows: [design({ source: "upload" })] });
+    d.record.mockResolvedValue([]);
+    const answer = await designFeedback(d, { iteration_id: "it-1", verdict: "rejected", reason: "wrong_style" });
+    expect(d.record).toHaveBeenCalledWith(expect.anything(), "archived", undefined, undefined, "person-1");
+    expect(d.start).not.toHaveBeenCalled();
+    expect(answer.body).toMatchObject({ ok: true, request: null });
+  });
+
   it("starts no new design when asked not to, or when the client's designs are not confirmed", async () => {
     const { d } = setup();
     await designFeedback(d, { iteration_id: "it-1", verdict: "rejected", make_new: false });

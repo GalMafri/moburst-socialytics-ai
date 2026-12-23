@@ -53,6 +53,9 @@ export interface DesignRequest {
   status: string;
   kind?: "single" | "carousel" | "video";
   options_wanted: number;
+  created_at?: string;
+  /** When the current preparation began (a request can prepare again). */
+  started_at?: string | null;
   candidates_started: number;
   briefs: Brief[];
   /** A filmed clip uploaded for the post (post-footage bucket): the video's footage. */
@@ -370,12 +373,15 @@ export function isOtherMedia(r: { is_selected?: boolean | null; variant_angle?: 
  * Whether a finished design becomes the post's design. It does, replacing the
  * post's earlier designs, unless someone put other media in use for the post
  * (an upload, or an older generator's image); that choice is theirs to change.
+ * A design a person uploaded while this one was being made stays in use too.
  * Earlier designs stay on the post, so any of them can be put back in use.
  */
 async function takeOverPost(admin: any, req: DesignRequest): Promise<boolean> {
-  const { data: selected } = await admin.from("post_iterations").select("id, variant_angle, media_urls, is_selected")
+  const { data: selected } = await admin.from("post_iterations").select("id, variant_angle, media_urls, is_selected, source, created_at")
     .eq("client_id", req.client_id).eq("calendar_post_key", req.calendar_post_key).eq("is_selected", true);
   if ((selected ?? []).some(isOtherMedia)) return false;
+  const began = Date.parse(String(req.started_at ?? req.created_at ?? ""));
+  if ((selected ?? []).some((r: { source?: string | null; created_at?: string | null }) => r.source === "upload" && Date.parse(String(r.created_at ?? "")) > began)) return false;
   // Only the designs leave use; a saved copy edit stays as it is.
   const ids = (selected ?? []).filter((r: { variant_angle: string | null }) => DESIGN_ANGLE.test(r.variant_angle ?? "")).map((r: { id: string }) => r.id);
   if (ids.length) await admin.from("post_iterations").update({ is_selected: false }).in("id", ids);
