@@ -7,10 +7,9 @@
 // and the picture is then resampled to the delivered size with a Lanczos filter
 // (17 Dec 2026: the box average it used before smeared every edge).
 
-import { resampleRGBA } from "../../../supabase/functions/_shared/canva/brief.ts";
 import type { Rect, Size } from "../../../supabase/functions/_shared/picture/contract.ts";
 import { groundUnder } from "../../../supabase/functions/_shared/design/logoSlot.ts";
-import { featherGround, pictureRect, readableGround, stampInks } from "./logoProtection.ts";
+import { featherGround, pictureRect, readableGround, stampInks, visibleStamp } from "./logoProtection.ts";
 import { UnusableLogo } from "./tone.ts";
 import type { Raster } from "./raster.ts";
 
@@ -25,9 +24,9 @@ export function finishPicture(picture: Raster, logo: Raster, rect: Rect, frame: 
   const under = groundUnder(picture, r);
   const inks = stampInks(logo);
   const choice = under && inks && readableGround(inks, under.ground);
-  if (!choice) throw new UnusableLogo("The logo cannot be shown at this position.");
+  const lp = choice && visibleStamp(logo, picture, r);
+  if (!choice || !lp) throw new UnusableLogo("The logo cannot be shown at this position.");
   if (choice.adjusted) featherGround(picture, r, choice.ground);
-  const lp = resampleRGBA(logo.data, logo.width, logo.height, r.width, r.height);
   const px = picture.data;
   for (let y = 0; y < r.height; y++) {
     const ty = r.y + y;

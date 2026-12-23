@@ -81,6 +81,18 @@ describe("local logo contrast", () => {
     expect(stampOutcome({ files }, slot, "Example").next).toBe("clean");
   });
 
+  it("requires visible ink in the fitted page intersection while allowing transparent overhang", () => {
+    const padded = box(blank(160, 64), 16, 8, 144, 56, white);
+    const picture = flat(...frame, navy);
+    const hidden = { ...rect, x: 316 }, visible = { ...rect, x: 248 };
+    const stamps = [{ file: "stored" as const, raster: padded }];
+    const slot = slotFile(picture, hidden, frame, "stored", stamps);
+    expect.soft(stampOutcome({ files }, slot, "Example").next).toBe("again");
+    expect.soft(() => finishPicture(copyOf(picture), padded, hidden, frame, picture)).toThrow();
+    expect(slotFile(picture, visible, frame, "stored", stamps).file).toBe("stored");
+    expect(rgb(finishPicture(picture, padded, visible, frame, picture), 319, 56)).toEqual(white);
+  });
+
   it("refuses an empty file, an off-page slot and an original that loses a part on every neutral", () => {
     const allTones = blank(96, 16);
     for (let i = 0; i < 12; i++) {

@@ -16,7 +16,7 @@ import type { LogoFileName, Placement, Rect, Rgb, SlotFileResult, SlotResult } f
 import { toEnd } from "../../../supabase/functions/_shared/design/logoMatch.ts";
 import { fitRect, groundUnder, pickStamp, slotOf, stillDrawnSteps } from "../../../supabase/functions/_shared/design/logoSlot.ts";
 import { searchTemplatesSteps, type Searched, type TemplateIn } from "../../../supabase/functions/_shared/design/logoTone.ts";
-import { pictureRect, readableGround, stampInks } from "./logoProtection.ts";
+import { pictureRect, readableGround, stampInks, visibleStamp } from "./logoProtection.ts";
 import type { Raster } from "./raster.ts";
 
 /** One file that may be stamped, decoded. */
@@ -70,11 +70,13 @@ export function* slotFileSteps(picture: Raster, rect: Rect, frame: [number, numb
   const k = picture.width / frame[0];
   const at = pictureRect(rect, k);
   const rasterOf = (name: LogoFileName) => files.find((f) => f.file === name)?.raster ?? null;
+  let under = groundUnder(picture, at);
   const candidates = files.flatMap(({ file, raster, last }) => {
     const inks = stampInks(raster);
-    return inks ? [{ file, inks, last, fit: fitRect(rect, rasterOf(of), raster) }] : [];
+    const fit = fitRect(rect, rasterOf(of), raster);
+    if (!inks || (under && !visibleStamp(raster, picture, pictureRect(fit, k)))) return [];
+    return [{ file, inks, last, fit }];
   });
-  let under = groundUnder(picture, at);
   let picked = under ? pickStamp(candidates, under.ground) : { file: null, shows: {} };
   const original = candidates.find((f) => f.file === "stored");
   if (under && !picked.file && original) {
