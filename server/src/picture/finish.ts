@@ -9,6 +9,9 @@
 
 import { resampleRGBA } from "../../../supabase/functions/_shared/canva/brief.ts";
 import type { Rect, Size } from "../../../supabase/functions/_shared/picture/contract.ts";
+import { groundUnder } from "../../../supabase/functions/_shared/design/logoSlot.ts";
+import { featherGround, pictureRect, readableGround, stampInks } from "./logoProtection.ts";
+import { UnusableLogo } from "./tone.ts";
 import type { Raster } from "./raster.ts";
 
 /**
@@ -18,8 +21,12 @@ import type { Raster } from "./raster.ts";
  */
 export function finishPicture(picture: Raster, logo: Raster, rect: Rect, frame: [number, number], output: Size): Raster {
   const W = picture.width, H = picture.height;
-  const k = W / frame[0];
-  const r = { x: Math.round(rect.x * k), y: Math.round(rect.y * k), width: Math.round(rect.width * k), height: Math.round(rect.height * k) };
+  const r = pictureRect(rect, W / frame[0]);
+  const under = groundUnder(picture, r);
+  const inks = stampInks(logo);
+  const choice = under && inks && readableGround(inks, under.ground);
+  if (!choice) throw new UnusableLogo("The logo cannot be shown at this position.");
+  if (choice.adjusted) featherGround(picture, r, choice.ground);
   const lp = resampleRGBA(logo.data, logo.width, logo.height, r.width, r.height);
   const px = picture.data;
   for (let y = 0; y < r.height; y++) {

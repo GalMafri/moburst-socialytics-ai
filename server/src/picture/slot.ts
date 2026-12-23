@@ -15,7 +15,8 @@ import { canvasLogoRect } from "../../../supabase/functions/_shared/canva/brief.
 import type { LogoFileName, Placement, Rect, Rgb, SlotFileResult, SlotResult } from "../../../supabase/functions/_shared/picture/contract.ts";
 import { toEnd } from "../../../supabase/functions/_shared/design/logoMatch.ts";
 import { fitRect, groundUnder, pickStamp, slotOf, stillDrawnSteps } from "../../../supabase/functions/_shared/design/logoSlot.ts";
-import { searchTemplatesSteps, wholeInksOf, type Searched, type TemplateIn } from "../../../supabase/functions/_shared/design/logoTone.ts";
+import { searchTemplatesSteps, type Searched, type TemplateIn } from "../../../supabase/functions/_shared/design/logoTone.ts";
+import { pictureRect, readableGround, stampInks } from "./logoProtection.ts";
 import type { Raster } from "./raster.ts";
 
 /** One file that may be stamped, decoded. */
@@ -55,9 +56,9 @@ export function findSlot(design: Raster, templates: TemplateIn[], placement: Pla
  * rectangle it is stamped at is answered in `frame` pixels: the slot for a
  * file of the slot's own shape, else the same width and center with the
  * file's own proportions. With `drawn`, that file is looked for again at
- * the slot over that color. A slot with no pixel on the picture has no
- * ground to test: the first file is named. Beside the named file, every
- * listed file's whole ink colors and its own rectangle in the slot are
+ * the slot over that color. When no file works, try the original over a
+ * locally adjusted ground at its fitted size. An empty file or a slot
+ * outside the picture cannot be stamped. Each usable file's inks and fit are
  * answered (`inks`, `fits`).
  *
  * The look for the drawing is the one search of this route: after each step
@@ -67,11 +68,24 @@ export function findSlot(design: Raster, templates: TemplateIn[], placement: Pla
  */
 export function* slotFileSteps(picture: Raster, rect: Rect, frame: [number, number], of: LogoFileName, files: StampIn[], drawn?: { file: LogoFileName; ground: Rgb }, from?: Searched): Generator<Searched, SlotFileResult, void> {
   const k = picture.width / frame[0];
-  const at: Rect = { x: Math.round(rect.x * k), y: Math.round(rect.y * k), width: Math.round(rect.width * k), height: Math.round(rect.height * k) };
+  const at = pictureRect(rect, k);
   const rasterOf = (name: LogoFileName) => files.find((f) => f.file === name)?.raster ?? null;
-  const under = groundUnder(picture, at);
-  const picked = under ? pickStamp(files.map((f) => ({ file: f.file, inks: wholeInksOf(f.raster), last: f.last })), under.ground) : { file: files[0]?.file ?? null, shows: {} };
-  const named = picked.file ? rasterOf(picked.file) : null;
+  const candidates = files.flatMap(({ file, raster, last }) => {
+    const inks = stampInks(raster);
+    return inks ? [{ file, inks, last, fit: fitRect(rect, rasterOf(of), raster) }] : [];
+  });
+  let under = groundUnder(picture, at);
+  let picked = under ? pickStamp(candidates, under.ground) : { file: null, shows: {} };
+  const original = candidates.find((f) => f.file === "stored");
+  if (under && !picked.file && original) {
+    const fitted = original.fit === rect ? under : groundUnder(picture, pictureRect(original.fit, k));
+    const choice = fitted && readableGround(original.inks, fitted.ground);
+    if (fitted && choice) {
+      under = choice.adjusted ? { ground: choice.ground, flat: 1 } : fitted;
+      picked = { file: original.file, shows: pickStamp(candidates, choice.ground).shows };
+    }
+  }
+  const named = candidates.find((f) => f.file === picked.file);
   const template = drawn ? rasterOf(drawn.file) : null;
   let still: { score: number; found: boolean } | null = null;
   if (drawn && template) {
@@ -84,11 +98,11 @@ export function* slotFileSteps(picture: Raster, rect: Rect, frame: [number, numb
   }
   return {
     ground: under?.ground ?? null, flat: under?.flat ?? 0,
-    file: picked.file, rect: named ? fitRect(rect, rasterOf(of), named) : rect,
+    file: picked.file, rect: named?.fit ?? rect,
     shows: picked.shows,
-    // Every listed file's own colors and its own rectangle in this slot, whichever file was named: a carousel's file is chosen over all its slides (carouselLogo.ts).
-    inks: Object.fromEntries(files.map((f) => [f.file, wholeInksOf(f.raster)])),
-    fits: Object.fromEntries(files.map((f) => [f.file, fitRect(rect, rasterOf(of), f.raster)])),
+    // Every usable file's own colors and its own rectangle in this slot, whichever file was named: a carousel's file is chosen over all its slides (carouselLogo.ts).
+    inks: Object.fromEntries(candidates.map((f) => [f.file, f.inks])),
+    fits: Object.fromEntries(candidates.map((f) => [f.file, f.fit])),
     ...(still ? { drawn: still } : {}),
   };
 }

@@ -154,12 +154,13 @@ export type StampFile = { file: LogoFileName; logo: string; last?: boolean };
  * `drawn` names the listed file and the color of the template that found
  * the drawing, which is then looked for again at the slot.
  *
- * The answer: `ground` is the picture's own color under the slot (null when
- * the slot has no pixel on the picture) and `flat` how much of the slot is
- * near it; `file` is the first file whose whole parts all show there, null
- * when none does; `rect` is where it is stamped, in `frame` pixels; `shows`
+ * The answer: `ground` is the effective color under the logo (null off the
+ * picture) and `flat` how much of the slot is near it. The first readable
+ * file on the picture wins. If none works, finish can feather a suitable
+ * ground behind the original. With no safe choice `file` is null.
+ * `rect` is where it is stamped, in `frame` pixels. `shows`
  * is each file's weakest whole part against the ground. `inks` and `fits`
- * are the facts of every listed file, whichever was named (17 Nov 2026): a
+ * are the facts of every usable file, whichever was named (17 Nov 2026): a
  * carousel's slides are stamped with one file, chosen over all their
  * grounds by the worker (design-worker/design/carouselLogo.ts), which needs each
  * file's exact colors and its own rectangle in this slot for that. A
@@ -174,9 +175,9 @@ export type SlotFileResult = {
   ground: Rgb | null; flat: number;
   file: LogoFileName | null; rect: Rect;
   shows: Partial<Record<LogoFileName, number>>;
-  /** Each listed file's whole exposed ink colors (wholeInksOf): what a ground is tested against. */
+  /** Each usable file's whole exposed ink colors (wholeInksOf): what a ground is tested against. */
   inks: Partial<Record<LogoFileName, Rgb[]>>;
-  /** Where each listed file would be stamped in this slot, in `frame` pixels (fitRect). */
+  /** Where each usable file would be stamped in this slot, in `frame` pixels (fitRect). */
   fits: Partial<Record<LogoFileName, Rect>>;
   drawn?: { score: number; found: boolean };
   composed?: FirstPictureFacts;
