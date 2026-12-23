@@ -124,23 +124,48 @@ export const MAX_DESIGN_WORDS = 45;
 
 const wordCount = (s: string) => s.split(" ").filter(Boolean).length;
 
-/**
- * A slide's pieces of text as the planner wrote them, [] when it gave none or any is over a limit: a design over a
- * limit keeps its headline only, never fails for it.
- */
-function cleanWords(raw: unknown, headlineWords: number): string[] {
+// Compare whole phrases, never arbitrary shared words. Only split at a line break or
+// clause punctuation followed by space/end, leaving decimals, signs and product names intact.
+function phrases(text: string): string[] {
+  return text.normalize("NFC").toLowerCase().replace(/\p{Cf}/gu, "").replace(/[‑‐]/g, "-")
+    .split(/[.,:;!?，。：；！？،؛؟]+(?: |$)| [–—] /u).map((s) => s.trim()).filter(Boolean);
+}
+
+// Compare consecutive, complete pieces only. The planner limits this to at most
+// twelve headline parts and six labels, even when it moves a break between cards.
+function eachPhraseRun(parts: string[], visit: (phrase: string, start: number, end: number) => void) {
+  for (let i = 0; i < parts.length; i++) {
+    for (let end = i + 1; end <= parts.length; end++) visit(parts.slice(i, end).join(" "), i, end);
+  }
+}
+
+function distinctLabels(headline: string[], pieces: string[]): string[] {
+  const title = new Set<string>();
+  eachPhraseRun(headline.flatMap(phrases), (phrase) => title.add(phrase));
+
+  const labels = pieces.map((piece) => phrases(piece).join(" "));
+  const repeated = pieces.map(() => false);
+  eachPhraseRun(labels, (phrase, start, end) => {
+    if (title.has(phrase)) repeated.fill(true, start, end);
+  });
+  return pieces.filter((_, i) => !repeated[i] && labels.indexOf(labels[i]) === i);
+}
+
+/** An over-limit design still keeps its headline, without any cards. */
+function cleanWords(raw: unknown, headline: string[]): string[] {
   if (!Array.isArray(raw)) return [];
   // A slide number is never drawn (designPrompt: "no slide numbers"), so one given as words would fail the read-back every time.
-  const pieces = raw.map((w) => wordsOnly(String(w ?? "")).replace(/\s+/g, " ").trim()).filter((w) => /[\p{L}\p{N}]/u.test(w) && !SLIDE_NUMBER.test(w));
+  const pieces = raw.map((w) => wordsOnly(String(w ?? ""))).filter((w) => /[\p{L}\p{N}]/u.test(w) && !SLIDE_NUMBER.test(w));
   if (pieces.length > MAX_WORD_PIECES || pieces.some((w) => wordCount(w) > MAX_PIECE_WORDS)) return [];
-  return headlineWords + pieces.reduce((n, w) => n + wordCount(w), 0) > MAX_DESIGN_WORDS ? [] : pieces;
+  if (wordCount(headline.join(" ")) + pieces.reduce((n, w) => n + wordCount(w), 0) > MAX_DESIGN_WORDS) return [];
+  return distinctLabels(headline, pieces);
 }
 
 /**
  * What a design's cards carry (17 Dec 2026). Until then a design held its headline and no other lettering, so the
  * cards, screens and lists the client's posts are built from came out empty.
  */
-export const DESIGN_WORDS_RULE = "Where the posts you chose hold cards, panels, screens, lists, figures or quotes, this design holds them too, and each one carries real words: give them as the option's words. The words come only from the copy or the post's visual, never invented facts, figures, names or quotes. They name no brand, app or company (a named brand is drawn with its logo) and hold no slide numbers. A design that needs none gives an empty list.";
+export const DESIGN_WORDS_RULE = "Follow the chosen posts' layout for cards, panels, screens, lists, figures and quotes. Give each one a distinct label. Set the headline once, including any second line. Leave its phrases out of the labels, even if split differently. Omit any card or panel with no distinct content. The words come only from the copy or the post's visual, never invented facts, figures, names or quotes. They name no brand, app or company (a named brand is drawn with its logo) and hold no slide numbers. A design that needs none gives an empty list.";
 
 /** A slide counter such as "1/5" or "2 of 5". */
 const SLIDE_NUMBER = /^\d+\s*(\/|of)\s*\d+$/i;
@@ -190,7 +215,7 @@ function cleanSlide(o: unknown, guard = true): Slide | null {
   const picture = String((o as Slide)?.picture ?? "").replace(/\s+/g, " ").trim();
   const words = headline.join(" ").split(" ").filter(Boolean).length;
   if (!headline.length || !picture || words > MAX_HEADLINE_WORDS || (guard && asksForBlankSurface(picture))) return null;
-  const pieces = guard ? cleanWords((o as Slide)?.words, words) : [];
+  const pieces = guard ? cleanWords((o as Slide)?.words, headline) : [];
   return pieces.length ? { headline, words: pieces, picture } : { headline, picture };
 }
 
@@ -263,12 +288,8 @@ export function parseBriefs(text: string, library: string[] = []): Brief[] {
   if (!Array.isArray(raw)) return [];
   const out: Brief[] = [];
   for (const o of raw) {
-    const headline = Array.isArray((o as Brief)?.headline) ? (o as Brief).headline.map((l) => wordsOnly(String(l))).filter(Boolean).slice(0, 2) : [];
-    const picture = String((o as Brief)?.picture ?? "").replace(/\s+/g, " ").trim();
-    const words = headline.join(" ").split(" ").filter(Boolean).length;
-    if (!headline.length || !picture || words > MAX_HEADLINE_WORDS || asksForBlankSurface(picture)) continue;
-    const pieces = cleanWords((o as Brief)?.words, words);
-    out.push(withChoice(pieces.length ? { headline, words: pieces, picture } : { headline, picture }, o, library));
+    const slide = cleanSlide(o);
+    if (slide) out.push(withChoice(slide, o, library));
   }
   return out;
 }

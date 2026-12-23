@@ -73,7 +73,10 @@ export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | 
   const noted = (note ? (spot ? `Follow this note from the person who asked for the design: "${note}". ` : `Follow this note from the person who asked for the design, keeping the logo exactly as it is: "${note}". `) : "") +
     (spot ? `This design has the logo at the ${spotWords(spot)}, where the canvas carries it: keep clear space around it there and put nothing over it. ` : "");
   const refsWord = refCount === 1 ? "the other image, which is" : `the other ${numberWord(refCount)} images, which are`;
-  const type = typeDirection(g.background, history);
+  const group = !g.video_card && (slide || words.length || copy.length > 1)
+    ? "Set the headline and any second line together once. Use only the supplied labels for additional lettering and omit unused panels. "
+    : "";
+  const type = typeDirection(g.background, history) + group;
   if (g.video_card) {
     // The cards open and close a vertical video; the end card follows the cover's look.
     const which = g.video_card === "cover" ? "the opening card" : "the closing card";
