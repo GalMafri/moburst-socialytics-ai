@@ -21,6 +21,7 @@ export interface TitleStyle {
   weight: Weight;
   /** Set as a subtitle (narration or captions): smaller than a headline, down to SUBTITLE_FLOOR, so it keeps to its rows. */
   subtitle: boolean;
+  sequence?: boolean;
   emphasis?: { phrase: string; color: string };
 }
 
@@ -72,6 +73,7 @@ function lightWeight(s: string): boolean {
 /** Only accent quoted words of the copy, using a matching client color legible on the outline. */
 export function sequenceStyle(textStyle: string, colors: unknown[]): TitleStyle {
   const style = titleStyleOf(textStyle);
+  style.sequence = true;
   const mark = /["'“‘]([^"'”’]+)["'”’] (?:picked out|highlighted|emphasized) in ([^,.;]+)/i.exec(textStyle);
   if (mark && /\b(?:red|coral|orange)\b/i.test(mark[2])) {
     const color = colors.map(hex).find(c => {
@@ -121,7 +123,7 @@ export function layTitle(args: {
   const left = Math.round(W * spec.safe.left), right = Math.round(W * (1 - spec.safe.right));
   const top = Math.round(H * spec.safe.top), bottom = Math.round(H * (1 - spec.safe.bottom));
   const safeWidth = right - left;
-  const padding = (size: number) => args.backing ? Math.round(size * BACKING.pad) : Math.ceil(size * OUTLINE);
+  const padding = (size: number) => args.backing ? Math.round(size * BACKING.pad) : Math.ceil(size * (style.sequence ? 0.15 : OUTLINE));
   const available = (size: number) => Math.max(1, safeWidth - 2 * padding(size));
   const paragraphs = args.copy.map((l) => String(l ?? "").trim()).filter(Boolean)
     .map((l) => (style.upper ? l.toLocaleUpperCase() : l));
@@ -135,20 +137,34 @@ export function layTitle(args: {
     return [{ text: text.slice(0, i) }, { text: mark.phrase, color: mark.color }, { text: text.slice(i + mark.phrase.length) }].filter(s => s.text);
   };
 
+  // Prefer a sentence break when both phrases fit on their own lines.
+  const wrap = (text: string, size: number, width: number) => {
+    if (style.sequence) {
+      const pair = text.split(/(?<=[.!?])\s+/);
+      if (pair.length === 2) {
+        const phrases = pair.map(p => balancedLines(m, spans(p), size, width, weight, family));
+        if (phrases.every(p => p.fits && p.lines.length === 1)) {
+          return { fits: true, lines: phrases.flatMap(p => p.lines) };
+        }
+      }
+    }
+    return balancedLines(m, spans(text), size, width, weight, family);
+  };
   // Each copy line is its own block of rows (a paragraph).
   const setAt = (size: number, breakWords: boolean): Span[][][] => paragraphs.map((p) => {
     const width = available(size);
     const text = breakWords ? p.split(/\s+/).flatMap((w) => breakWide(m, w, size, width, weight, family)).join(" ") : p;
-    return balancedLines(m, spans(text), size, width, weight, family).lines;
+    return wrap(text, size, width).lines;
   });
   const fitsAt = (size: number): Span[][][] | null => {
     const width = available(size);
-    const set = paragraphs.map((p) => balancedLines(m, spans(p), size, width, weight, family));
+    const set = paragraphs.map((p) => wrap(p, size, width));
     const rows = set.reduce((n, l) => n + l.lines.length, 0);
     return set.every((l) => l.fits) && rows <= spec.title.rows ? set.map((l) => l.lines) : null;
   };
 
   let size = Math.round(H * spec.title.size);
+  if (style.sequence) size = Math.max(floor, Math.min(size, Math.round(W * 0.076)));
   let blocks = fitsAt(size);
   while (!blocks && size > floor) {
     size = Math.max(floor, Math.floor(size * STEP));
@@ -190,7 +206,7 @@ export function layTitle(args: {
     layers.push({
       type: "text", x: left + pad, y: y + pad + Math.round(rowsBefore * size * TITLE_LINE_HEIGHT) + i * gapPx, w: width, size,
       lineHeight: TITLE_LINE_HEIGHT, align: "center", weight, face: family, color: WHITE, lines: block,
-      ...(args.backing ? {} : { outline: { color: OUTLINE_COLOR, width: Math.max(1, Math.round(size * OUTLINE)) } }),
+      ...(args.backing ? {} : { outline: { color: OUTLINE_COLOR, width: Math.max(1, Math.round(size * (style.sequence ? 0.022 : OUTLINE))), ...(style.sequence ? { soft: true } : {}) } }),
     });
     rowsBefore += block.length;
   });

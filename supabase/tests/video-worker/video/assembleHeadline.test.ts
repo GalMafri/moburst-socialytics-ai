@@ -202,6 +202,10 @@ describe("a generated hook followed by a payoff", () => {
       if (layer.type !== "text") throw Error("Expected only type over the moving footage");
       expect(layer.lines.map(line => line.map((span, j) => (j && span.gap ? " " : "") + span.text).join("")).join(" ")).toBe(copy[index]);
       expect(layer.outline?.width).toBeGreaterThan(0);
+      expect(layer.outline?.soft).toBe(true);
+      expect(layer.outline?.width).toBeLessThanOrEqual(3);
+      expect(layer.size).toBeLessThanOrEqual(84);
+      if (index === 0) expect(layer.lines[0].map(span => span.text).join(" ")).toBe("Full fridge.");
       const accent = layer.lines.flat().filter(span => span.color === "#ff6259");
       expect(accent.map(span => span.text).join(" ")).toBe(index ? "" : "Zero dinner ideas");
     }

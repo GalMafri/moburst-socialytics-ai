@@ -17,7 +17,7 @@ export type Layer =
   | { type: 'background'; color: string; gradient?: Gradient }
   | { type: 'image'; href: string; x: number; y: number; w: number; h: number; fit?: 'cover' | 'contain'; opacity?: number; radius?: number; clip?: { x: number; y: number; w: number; h: number; radius?: number } }
   | { type: 'panel'; x: number; y: number; w: number; h: number; radius: number; fill: string; fillOpacity?: number; gradient?: Gradient; stroke?: string; strokeOpacity?: number; strokeWidth?: number; backdrop?: string }
-  | { type: 'text'; x: number; y: number; w: number; size: number; lineHeight?: number; align?: 'left' | 'center' | 'right'; weight?: Weight; face?: string; color: string; lines: Span[][]; letterSpacing?: number; outline?: { color: string; width: number } }
+  | { type: 'text'; x: number; y: number; w: number; size: number; lineHeight?: number; align?: 'left' | 'center' | 'right'; weight?: Weight; face?: string; color: string; lines: Span[][]; letterSpacing?: number; outline?: { color: string; width: number; soft?: boolean } }
   | { type: 'line'; x1: number; y1: number; x2: number; y2: number; color: string; opacity?: number; width: number }
   | { type: 'frame'; inset: number; width: number; radius: number; colors: string[] };
 export interface Spec { width: number; height: number; layers: Layer[] }
@@ -96,6 +96,11 @@ export function composeLayers(spec: Spec, faces: Faces): string {
       if (L.backdrop) { defs.push(`<clipPath id="${id}c"><rect x="${L.x}" y="${L.y}" width="${L.w}" height="${L.h}" rx="${L.radius}"/></clipPath>`); body.push(`<image href="${L.backdrop}" x="0" y="0" width="${spec.width}" height="${spec.height}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id}c)" image-rendering="optimizeQuality"/>`); }
       body.push(`<rect x="${L.x}" y="${L.y}" width="${L.w}" height="${L.h}" rx="${L.radius}" fill="${fill}" fill-opacity="${L.fillOpacity ?? 1}"${L.stroke ? ` stroke="${L.stroke}" stroke-opacity="${L.strokeOpacity ?? 1}" stroke-width="${L.strokeWidth ?? 1}"` : ''}/>`);
     } else if (L.type === 'text') {
+      // A small shadow follows the letterforms on moving footage without covering the scene.
+      if (L.outline?.soft) {
+        const blur = L.size * 0.042;
+        defs.push(`<filter id="${id}" x="-25%" y="-50%" width="150%" height="200%"><feGaussianBlur in="SourceAlpha" stdDeviation="${blur}" result="blur"/><feOffset in="blur" dy="${blur * 0.75}" result="shadow"/><feMerge><feMergeNode in="shadow"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`);
+      }
       const lh = L.lineHeight ?? 1.2; const base = L.weight ?? 400;
       const space = faces.advance(' ', L.size, base, L.face);
       L.lines.forEach((raw, i) => {
@@ -115,7 +120,7 @@ export function composeLayers(spec: Spec, faces: Faces): string {
           return `<tspan x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-family="${esc(s.face || L.face || faces.defaultFamily)}" font-weight="${s.weight ?? base}" fill="${s.color ?? L.color}">${esc(s.text)}</tspan>`;
         });
         // An outline (a video headline over footage) is drawn under the fill, so it shows its full width outside the letters.
-        const outline = L.outline ? ` stroke="${L.outline.color}" stroke-width="${2 * L.outline.width}" stroke-linejoin="round" paint-order="stroke"` : '';
+        const outline = L.outline ? ` stroke="${L.outline.color}" stroke-width="${2 * L.outline.width}" stroke-linejoin="round" paint-order="stroke"${L.outline.soft ? ` stroke-opacity="0.48" filter="url(#${id})"` : ""}` : '';
         body.push(`<text font-size="${L.size}"${L.letterSpacing ? ` letter-spacing="${L.letterSpacing}"` : ''}${outline}>${parts.join('')}</text>`);
       });
     } else if (L.type === 'line') {

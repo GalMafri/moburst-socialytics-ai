@@ -31,6 +31,18 @@ describe("the video brief survives the planner", () => {
     expect(directVideo(original, { visual_direction: 'An actor says "take two" while eating.' }).headline).toEqual(original.headline);
     expect(directVideo(original, { visual_direction: "Text: 'It's your turn.'" }).headline).toEqual(["It's your turn."]);
   });
+  it("reads the medium from positive visual directions only", () => {
+    for (const visual_direction of ["Live action kitchen. On-screen text “Animation starts here”", "No 3D animation. Use live action."]) {
+      expect(directVideo(original, {visual_direction}).footage).toContain("Visual medium: live action.");
+    }
+  });
+  it("honors a regeneration note that replaces or removes a prior quote", () => {
+    const visual_direction = "Closing line “Old copy”";
+    const replacement = directVideo(original, {visual_direction, note: "Replace the closing line “Old copy” with “New copy”"});
+    expect(replacement.headline).toEqual([original.headline[0], "New copy"]);
+    expect(directVideo(original, {visual_direction, note: "Remove the title “Old copy”"}).headline).toEqual(original.headline);
+    expect(directVideo(original, {visual_direction, note: "No on-screen text"}).headline).toEqual([]);
+  });
   it("does not restore copy explicitly removed or force animated captions to animate the scene", () => {
     expect(directVideo(original, { visual_direction: 'Remove the title “Old copy”. Keep the kitchen.' }).headline).toEqual(original.headline);
     expect(directVideo(original, { visual_direction: 'A busy kitchen with animated captions.' }).footage).toBe(original.footage);

@@ -12,25 +12,39 @@ const styles: [RegExp, string][] = [
   [/\b(?:animated|animation)\b(?![ -]+(?:text|type|captions?|titles?|lettering|overlay|headlines?|logo|subtitles?)\b)/i, "animation"],
   [/\b(?:photoreal(?:ism|istic)|live[ -]action|photograph(?:ic|y)?)\b/i, "live action"],
 ];
+const quotes = /“([^”\n]+)”|‘(.+?)’(?=\s|[.,!?;:]|$)|"([^"\n]+)"|(?:^|[\s:])'(.+?)'(?=\s|[.,!?;:]|$)/gu;
 function medium(text: string): string | undefined {
-  const source = text.replace(/\b(?:no|not|avoid|without|instead of)\s+(?:(?:a|an|any|the)\s+)?(?:live[ -]action|stop[ -]motion|hand[ -]drawn|\w+)/gi, "");
+  const source = text.replace(quotes, " ").replace(
+    /\b(?:no|not|avoid|without|instead of)\s+(?:(?:a|an|any|the)\s+)?(?:(?:[23]d|clay|watercolou?r|animated|hand[ -]drawn)\s+)?(?:live[ -]action|stop[ -]motion|hand[ -]drawn|\w+)/gi, "",
+  );
   return styles.find(([re]) => re.test(source))?.[1];
 }
 
 type Line = { text: string; final: boolean };
 function onScreen(source: string): Line[] {
   const lines: Line[] = [];
-  const quotes = /“([^”\n]+)”|‘(.+?)’(?=\s|[.,!?;:]|$)|"([^"\n]+)"|(?:^|[\s:])'(.+?)'(?=\s|[.,!?;:]|$)/gu;
   let previous = 0;
+  let replacing: boolean | undefined;
   for (const found of source.matchAll(quotes)) {
     const part = source.slice(previous, found.index).slice(-105);
     previous = found.index + found[0].length;
     const label = /\b(?:text|on[ -]screen|title|caption|hook|headline|super|overlay|tagline|payoff|punchline|closing line|final line|end card|reads?|ends? (?:with|on)|build(?:s|ing)? to)\b/i;
+    const text = (found[1] ?? found[2] ?? found[3] ?? found[4]).trim().replace(/\s+/g, " ");
+    if (replacing !== undefined && /^\s*(?:with|to|→|instead)\s*$/i.test(part)) {
+      if (text) lines.push({ text, final: replacing });
+      replacing = undefined;
+      continue;
+    }
+    const final = /\b(?:payoff|punchline|closing|end|ends|final|build(?:s|ing)? to|reveal)\b/i.test(part);
+    if (/\b(?:replace|change|swap)\b/i.test(part) && label.test(part)) {
+      replacing = final;
+      continue;
+    }
+    replacing = undefined;
     if (/\b(?:remove|drop|avoid|omit|without|delete|replace|no|do not use)\s+(?:the\s+)?(?:on[ -]screen\s+)?(?:text|title|headline|line|caption|words?|copy)\s*:?\s*$/i.test(part)) continue;
     if (!label.test(part) && !(lines.length && /^\s*[,;→-]?\s*(?:then|followed by|→)\s*$/i.test(part))) continue;
     if (/\b(?:dialogue|says?|speak(?:s|ing)?|replace|remove|delete|avoid|instead of)\s*:?\s*$/i.test(part)) continue;
-    const text = (found[1] ?? found[2] ?? found[3] ?? found[4]).trim().replace(/\s+/g, " ");
-    if (text) lines.push({ text, final: /\b(?:payoff|punchline|closing|end|ends|final|build(?:s|ing)? to|reveal)\b/i.test(part) });
+    if (text) lines.push({ text, final });
   }
   return lines;
 }
@@ -67,7 +81,9 @@ export function directVideo(brief: Brief, req: Request): Brief {
   if (req.footage_path) return brief;
   const note = req.note || "", visual = req.visual_direction || "";
   const revised = onScreen(note);
-  const headline = lockedTitle(brief.headline, revised.length ? revised : onScreen(visual));
+  const remove = /\b(?:remove|drop|avoid|without|delete|replace|no|do not use)\s+(?:the\s+)?(?:on[ -]screen\s+)?(?:text|title|headline|line|caption|words?|copy)\b/i.test(note);
+  const textless = /\b(?:no|without|remove all)\s+(?:on[ -]screen\s+)?(?:text|titles?|lettering)\b/i.test(note || visual);
+  const headline = textless ? [] : lockedTitle(brief.headline, revised.length || remove ? revised : onScreen(visual));
   const style = medium(note) ?? medium(visual);
   const raw = brief.footage || brief.picture;
   if (!style || directedMedium(raw) === style) return { ...brief, headline };
