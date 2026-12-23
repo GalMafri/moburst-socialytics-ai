@@ -5557,6 +5557,7 @@ export type Database = {
           id: string
           key: string
           person_id: string
+          piece_id: string | null
           published_at: string | null
           reactions: number | null
           read_at: string
@@ -5575,6 +5576,7 @@ export type Database = {
           id?: string
           key: string
           person_id: string
+          piece_id?: string | null
           published_at?: string | null
           reactions?: number | null
           read_at?: string
@@ -5592,6 +5594,7 @@ export type Database = {
           id?: string
           key?: string
           person_id?: string
+          piece_id?: string | null
           published_at?: string | null
           reactions?: number | null
           read_at?: string
@@ -5613,6 +5616,13 @@ export type Database = {
             columns: ["person_id", "client_id"]
             isOneToOne: false
             referencedRelation: "tl_people"
+            referencedColumns: ["id", "client_id"]
+          },
+          {
+            foreignKeyName: "tl_person_posts_piece_fk"
+            columns: ["piece_id", "client_id"]
+            isOneToOne: false
+            referencedRelation: "tl_pieces"
             referencedColumns: ["id", "client_id"]
           },
         ]
@@ -6739,6 +6749,10 @@ export type Database = {
       }
       enqueue_tl_look_upgrades: { Args: { p_version: number }; Returns: number }
       enqueue_tl_plan_jobs: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      enqueue_tl_result_reads: {
         Args: Record<PropertyKey, never>
         Returns: number
       }
