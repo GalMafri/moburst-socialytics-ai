@@ -272,6 +272,27 @@ describe("startOption", () => {
     expect(db.tables.canva_finish_jobs.map((j) => j.slide_index).sort()).toEqual([0, 1, 2]);
   });
 
+  it("queues one generated clip with timed copy and the brief's exact reveal, leaving filmed jobs alone", async () => {
+    for (const filmed of [false, true]) {
+      const db = fakeDb({ canva_finish_jobs: [], clients: [{ id: "c1", video_style: null }] });
+      db.uploads.set(BUCKET + "/" + settings.logo_path, pngHeader(701, 251));
+      const planned = ["Full fridge. Zero dinner ideas.", "Thinking beats cooking for hard."];
+      const req = request({
+        kind: "video", format: "Reel", approved_credits: 128,
+        visual_direction: "Illustrated fridge with text building to 'the thinking is harder than the cooking'.",
+        footage_path: filmed ? "kitchen.mov" : null,
+        briefs: [{ headline: planned, picture: "A refrigerator.", footage: "A refrigerator opens." }],
+      });
+      await startOption(db, req, settings, "PrepSmart", 0, 0);
+      expect(db.tables.canva_finish_jobs).toHaveLength(1);
+      const input = db.tables.canva_finish_jobs[0].input;
+      expect(input.approved_credits).toBe(128);
+      expect(input.copy).toEqual(filmed ? planned : [planned[0], "the thinking is harder than the cooking"]);
+      expect(input.title_sequence).toBe(filmed ? undefined : true);
+      if (!filmed) expect(input.video.prompt).toMatch(/illustrat/i);
+    }
+  });
+
   it("hands a video's job the price approved on its request, its one clip's prompt and no reference videos", async () => {
     const video = (over: Partial<DesignRequest> = {}) => request({
       kind: "video", format: "Reel", briefs: [{ headline: ["Captains pay last"], picture: "a hockey bench at dawn", footage: "slow push in on the bench", seconds: 12, refs: [] }], ...over,

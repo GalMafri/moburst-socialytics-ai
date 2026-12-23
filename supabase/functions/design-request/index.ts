@@ -40,6 +40,7 @@ import { AuthzError, requireStaff, requireStaffOrSystem } from "../_shared/auth/
 import { requireMember } from "../_shared/auth/requireMember.ts";
 import { anthropicMessages } from "../_shared/anthropic.ts";
 import { answerText, replySample, roomFor } from "../_shared/anthropicReply.ts";
+import { directVideo, planningRules } from "../_shared/video/creativeBrief.ts";
 import { BRIEFS_PLANNED, CAROUSEL_SLIDES, OPTIONS_WANTED, type RecentDesign, carouselPlannerPrompt, filmedNeed, parseBriefs, parseShotBrief, shotBriefPrompt, parseCarouselBriefs, parseVideoBriefs, plannerPrompt, recentLines, videoPlannerPrompt, withRefs } from "../_shared/canva/options.ts";
 import { type DesignRequest, type Settings, endRequest, startOption } from "../_shared/canva/jobs.ts";
 import { canFilm, filmingOutcome, postInstant } from "../_shared/design/requestRules.ts";
@@ -351,7 +352,7 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   const cost = requestCost(request, "design.plan");
   const carousel = request.kind === "carousel";
   const video = request.kind === "video";
-  const common = { brand, platform: request.platform ?? "social", copy: request.post_copy, voice, visual: (request as any).visual_direction ?? null, count: BRIEFS_PLANNED, postCount: library.length, recent, guidance, guide, otherPlatforms, note: request.note ?? null };
+  const common = { brand, platform: request.platform ?? "social", copy: request.post_copy, voice, visual: request.visual_direction ?? null, count: BRIEFS_PLANNED, postCount: library.length, recent, guidance, guide, otherPlatforms, note: request.note ?? null };
   // The note every planner is handed, with a line about the references the team supplied for this post (none: the note as it was).
   const toPlanners = { ...common, note: postReferenceNote(suppliedCount, common.note) };
   const filmed = video && request.footage_path ? (request.on_camera || "the speaker") : null;
@@ -361,7 +362,7 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
   // A video made from the posts still sets its hook the way the brand's own videos set text (29 Nov 2026).
   const learned = client?.video_style?.profile;
   const videoText = video && !videoStyle && learned && learned.on_screen_text !== "none" ? String(learned.text_style || "").trim() || null : null;
-  const instruction = video ? videoPlannerPrompt({ ...toPlanners, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) : carousel ? carouselPlannerPrompt({ ...toPlanners, shape, slides: CAROUSEL_SLIDES, logoSpot: request.logo_spot ?? null }) : plannerPrompt({ ...toPlanners, shape, story: isStoryPost(request), logoSpot: request.logo_spot ?? null });
+  const instruction = video ? videoPlannerPrompt({ ...toPlanners, filmed, style: videoStyle?.profile ?? null, videos: videoStyle?.videos, framesPer: videoStyle?.frames_per_video, frame: videoFrameOf(request.upload_size), videoText }) + planningRules(request) : carousel ? carouselPlannerPrompt({ ...toPlanners, shape, slides: CAROUSEL_SLIDES, logoSpot: request.logo_spot ?? null }) : plannerPrompt({ ...toPlanners, shape, story: isStoryPost(request), logoSpot: request.logo_spot ?? null });
   let briefs = [] as ReturnType<typeof parseBriefs>;
   for (let attempt = 0; attempt < 2 && briefs.length < OPTIONS_WANTED; attempt++) {
     const result = await anthropicMessages({
@@ -378,6 +379,7 @@ async function planNow(admin: any, request: DesignRequest, settings: Settings): 
     briefs = video ? parseVideoBriefs(plan, videoStyle ? [] : library, { filmed: !!filmed, textless: !!videoStyle && videoStyle.profile?.on_screen_text === "none" }) : carousel ? parseCarouselBriefs(plan, CAROUSEL_SLIDES, library) : parseBriefs(plan, library);
   }
   if (!briefs.length) throw new Error("The options could not be planned.");
+  if (video) briefs = briefs.map(brief => directVideo(brief, request));
   briefs = withRefs(briefs, library, recentList);
 
   // Stopped while it was being planned: nothing is started.

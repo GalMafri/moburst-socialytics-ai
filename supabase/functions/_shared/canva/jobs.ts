@@ -9,6 +9,7 @@ import type { createClient } from "../supabase.ts";
 import { type Brief, candidatesFor, optionStates, requestProgress, type JobState } from "./options.ts";
 import { REQUEST_MAX_MINUTES, requestOverdue, type EndReason } from "../design/requestRules.ts";
 import { STORY_PAGE, STORY_SURFACE, isStoryPost, storyLogoPlacement } from "../design/story.ts";
+import { directVideo } from "../video/creativeBrief.ts";
 import { videoRouteFor } from "../video/kit.ts";
 import { pngSize } from "../picture/headers.ts";
 import { settleLogo } from "../design/logoFit.ts";
@@ -47,6 +48,7 @@ export interface DesignRequest {
   platform: string | null;
   format: string | null;
   post_copy: string;
+  visual_direction?: string | null;
   requested_by: string | null;
   status: string;
   kind?: "single" | "carousel" | "video";
@@ -297,6 +299,7 @@ export async function startOption(admin: any, req: DesignRequest, given: Setting
  * (video-worker/video/steps.ts).
  */
 async function startVideoOption(admin: any, req: DesignRequest, settings: Settings, brandName: string, brief: Brief, optionIndex: number, logo: [number, number]): Promise<void> {
+  brief = directVideo(brief, req);
   const { data: client } = await admin.from("clients").select("video_references, video_style").eq("id", req.client_id).maybeSingle();
   // A filmed clip is edited the way the client's filmed videos are: captions, title, logo spot and their own end card.
   const filmed = req.footage_path ? (client?.video_style?.profile?.filmed ?? null) : null;
@@ -323,6 +326,7 @@ async function startVideoOption(admin: any, req: DesignRequest, settings: Settin
       title,
       brand_name: brandName,
       copy: brief.headline,
+      ...(!req.footage_path && brief.headline.length === 2 ? { title_sequence: true } : {}),
       text_style: brief.text_style ?? "bold white sans-serif with a soft shadow, centered in the lower third",
       logo_path: settings.logo_path,
       logo_size: logo,

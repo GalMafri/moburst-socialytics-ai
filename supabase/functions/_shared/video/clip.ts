@@ -5,6 +5,7 @@
 // the price Higgsfield quotes for the week is the price of the clip that is
 // later ordered. Free of Deno and network imports so it can be tested.
 
+import { directedMedium } from "./creativeBrief.ts";
 import { quoteVideo, VIDEO_MODEL, type ToolCaller, type VideoRequest } from "../higgsfield/generate.ts";
 import { CLIP_CREDIT_FLOOR } from "./credits.ts";
 import { CLIP_LOST_MS } from "./clipWindow.ts";
@@ -154,8 +155,10 @@ export function clipOutcome(
  * videos have them). The clip starts from this frame.
  */
 export function framePrompt(brief: string, rules: string, frame: VideoFrame = VERTICAL, rejected: string[] = []): string {
+  const style = directedMedium(brief);
+  const opening = style && style !== "live action" ? "a still in " + style : "one photograph";
   return [
-    `Draw the opening frame of a ${frame.word} ${frame.label} social video: the very first moment of this video, as one photograph.`,
+    `Draw the opening frame of a ${frame.word} ${frame.label} social video: the very first moment of this video, as ${opening}.`,
     `The video: ${brief.trim()}`,
     "When reference images are given, they are stills from the brand's own videos (no people in them): match their places, products, materials, light, color and grade, without copying any one of them.",
     "The frame is a whole scene that fills the picture edge to edge, with no border, band, panel or empty area.",
