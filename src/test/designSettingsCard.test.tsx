@@ -113,7 +113,10 @@ it('shows the logo for light and for dark pictures with where each came from', a
   expect(tileOf('Logo on dark pictures').text).toContain('A light version of it');
   expect(tileOf('Logo in white')).toMatchObject({ src: `https://x/${WHITE}`, ground: 'rgb(11, 14, 26)' });
   expect(tileOf('Logo in white').text).toContain('A white version of it');
-  expect(screen.getByText('Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations.')).toBeInTheDocument();
+  expect(tileOf('Logo in white').text).toContain('Preview only');
+  expect(tileOf('Logo on dark pictures').text).toContain('Preview only');
+  expect(tileOf('Logo on light pictures').text).not.toContain('Preview only');
+  expect(screen.getByText('Posts, Stories and videos use the main logo or a second file your team chose.')).toBeInTheDocument();
   expect(screen.getByText("The client's logo file, best as a PNG with a transparent background.")).toBeInTheDocument();
   // One quiet control beside the tiles, for the pictures the client's file was not made for. No tile has a control, and nothing asks for anything.
   expect(screen.getByText('Choose a file for dark pictures')).toBeInTheDocument();
@@ -159,6 +162,7 @@ it("replaces the second file without making the row the team's, and brings back 
   expect(f.writes).toEqual([]);
   await waitFor(() => expect(tileOf('Logo on dark pictures').src).toBe(`https://x/${path}`));
   expect(tileOf('Logo on dark pictures').text).toContain('Set by your team');
+  expect(tileOf('Logo on dark pictures').text).not.toContain('Preview only');
   // The row stays the lifecycle's: its badge still says so.
   expect(screen.getByText('Worked out automatically')).toBeInTheDocument();
   expect(await tooltipOf(screen.getByTestId('design-settings-origin'))).toMatch(/^Worked out automatically on Oct 19, 2026/);
@@ -197,7 +201,7 @@ it('looks as before when the set does not exist yet', async () => {
   expect(screen.queryByText('Logo on light pictures')).toBeNull();
   expect(screen.queryByText('Logo on dark pictures')).toBeNull();
   expect(screen.queryByText('Designs start from')).toBeNull();
-  expect(screen.queryByText('Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations.')).toBeNull();
+  expect(screen.queryByText('Posts, Stories and videos use the main logo or a second file your team chose.')).toBeNull();
   expect(screen.queryByText(/^Choose a file for/)).toBeNull();
   expect(document.querySelector('[data-logo-tile]')).toBeNull();
 });

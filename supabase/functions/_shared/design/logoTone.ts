@@ -30,7 +30,7 @@
 // the design worker and the tests all import it.
 
 import { canvasLogoRect, resampleRGBA } from "../canva/brief.ts";
-import { bestNeutral, contrast, groundRank, hidesInk, LOGO_TONE_READ_RULES, LOGO_TONE_RULE, NEUTRAL_DARK, NEUTRAL_LIGHT, weakestContrast } from "../lifecycle/designSettings.ts";
+import { personOther, bestNeutral, contrast, groundRank, hidesInk, LOGO_TONE_READ_RULES, LOGO_TONE_RULE, NEUTRAL_DARK, NEUTRAL_LIGHT, weakestContrast } from "../lifecycle/designSettings.ts";
 import type { Ground, Ink, LogoFileName, LogoSetResult, Placement, PostLogo, Rect, Rgb } from "../picture/contract.ts";
 import { findLogoSteps, logoFound, shrunkOf, toEnd, type Candidate, type SearchAt } from "./logoMatch.ts";
 
@@ -237,7 +237,31 @@ export function hidesPart(inks: Rgb[], ground: Rgb): boolean {
  */
 export function wholeInks(file: Raster): { inks: Rgb[]; own: Ground } {
   const parts = partsOf(file);
-  return { inks: distinctInks(wholeExposedInks(parts)), own: ownGround(parts) };
+  const inks = distinctInks(wholeExposedInks(parts));
+  // A small wordmark can consist entirely of disconnected letters below
+  // the per-part threshold. Count repeated light/dark neutral strokes as
+  // a group. A stray highlight or a single dust pixel cannot qualify.
+  for (const light of [true, false]) {
+    let total = 0, count = 0;
+    for (const p of parts.parts) {
+      if (!p.exposed || !isSmall(parts, p) || p.ink < 2) continue;
+      if (light ? Math.min(...p.color) < 240 : Math.max(...p.color) > 24) continue;
+      total += p.ink;
+      count++;
+    }
+    if (count >= 3 && total >= SMALL_PART * parts.ink) {
+      const ink: Rgb = light ? [255, 255, 255] : [0, 0, 0];
+      if (!inks.some(c => c.every((v,i) => v === ink[i]))) inks.push(ink);
+    }
+  }
+  return { inks, own: ownGround(parts) };
+}
+
+/** Only team uploads bound to the current primary can supplement it. */
+export function teamAlternate(logoPath: string, set: Partial<LogoSet>, clientId = logoPath.split("/")[0]): string | null {
+  const path = personOther({ logo_path: logoPath, logo_set: set })?.path;
+  const folder = clientId + "/design-settings/";
+  return set.of === logoPath && path?.startsWith(folder) && /^logo-other-[^/]+\.png$/.test(path.slice(folder.length)) ? path : null;
 }
 
 function distinctInks(inks: Ink[]): Rgb[] {

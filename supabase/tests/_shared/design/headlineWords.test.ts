@@ -97,11 +97,11 @@ describe("the verify step", () => {
   const worker = readFileSync(new URL("../../../functions/design-worker/index.ts", import.meta.url), "utf8");
   const verify = worker.slice(worker.indexOf('case "verify": {'), worker.indexOf("throw new Error(`FINAL: Unknown step"));
   it("reads the design and the Story's band in the two groups and judges both by readingFails", () => {
-    expect(verify.match(/parseReading/g)).toHaveLength(2);
+    expect(verify.match(/parseReading/g)).toHaveLength(1);
     expect(verify.match(/readingFails\(/g)).toHaveLength(2);
-    expect(verify).toContain("postReadPrompt(g.brand_name, checkLayout)");
-    expect(verify).toContain("checkLayout ? parsePostReading : parseReading");
-    expect(verify).toContain('designAgain(admin, job, "layout: " + reading.layout)');
+    expect(verify).toContain("postReadPrompt(g.brand_name, true)");
+    expect(verify).toContain("parsePostReading,");
+    expect(verify).toContain('designAgain(admin, job, "layout: " + reading.layout +');
     expect(verify).toContain("postReadPrompt(g.brand_name), wait), parseReading");
     expect(worker).toContain("job.input.words ?? [], job.state.redesigns");
     expect(verify).not.toMatch(/copyMatches|parseRead\b|[^t]readPrompt/);

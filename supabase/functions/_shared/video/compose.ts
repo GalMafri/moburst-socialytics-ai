@@ -16,7 +16,7 @@
 // takes the frame's size, and is given VIDEO_SIZE, the vertical frame every
 // video had before, when it is not told another.
 
-import { videoFormat } from "./formats.ts";
+import { orientationOf, videoFormat } from "./formats.ts";
 
 /** Caption sizes depend on neither the post nor the frame's shape (formats.ts). */
 const CAPTION_SIZES = videoFormat({}, "vertical").captions;
@@ -56,6 +56,23 @@ export function videoLogoBox(at: string, widthShare: number, logoAspect: number,
   const x = h === "left" ? Math.round(W * 0.06) : h === "right" ? W - width - Math.round(W * 0.06) : Math.round((W - width) / 2);
   const y = v === "bottom" ? Math.round(H * 0.84) - height : Math.round(H * 0.06);
   return { x, y, width, end: false };
+}
+
+/** Keep the measured logo, including its optional backing, away from platform controls. */
+export function safeVideoLogo<T extends LogoBox & { end: boolean }>(box: T, aspect: number, frame: FrameSize): T {
+  const safe = videoFormat({}, orientationOf(frame)).safe;
+  const W = frame.width, H = frame.height;
+  const left = Math.round(W * safe.left), right = W - Math.round(W * safe.right);
+  const top = Math.round(H * safe.top), bottom = H - Math.round(H * safe.bottom);
+  const maxW = box.end ? right - left : Math.min(W, H) * 0.24;
+  const maxH = box.end ? 2 * Math.min(H / 2 - top, bottom - H / 2) : H * 0.08;
+  const width = Math.max(1, Math.min(box.width, Math.floor(maxW), Math.floor(maxH * aspect)));
+  const height = Math.round(width / aspect);
+  const x = Math.round(box.x + (box.width - width) / 2);
+  const y = Math.round(box.y + (box.width / aspect - height) / 2);
+  return { ...box, width,
+    x: box.end ? Math.round((W - width) / 2) : Math.min(right - width, Math.max(left, x)),
+    y: box.end ? Math.round((H - height) / 2) : Math.min(bottom - height, Math.max(top, y)) };
 }
 
 /** Where the hook's lettering sits on its transparent layer, in that layer's pixels. */
@@ -374,7 +391,7 @@ export function captionFontName(family: string, weight: number): { name: string;
   return weight === 700 ? { name: family, bold: true } : weight === 400 ? { name: family, bold: false } : { name: `${family} ${named[weight] ?? "Bold"}`, bold: false };
 }
 
-export function captionsAss(words: SpokenWord[], f: { captions: "none" | "words" | "lines"; caption_style: string; caption_font: string; caption_color: string; highlight_color: string; caption_position: string; caption_y?: number }, breaks: number[] = [], frame: FrameSize = VIDEO_SIZE): string {
+export function captionsAss(words: SpokenWord[], f: { captions: "none" | "words" | "lines"; caption_style: string; caption_font: string; caption_color: string; highlight_color: string; caption_position: string; caption_y?: number }, breaks: number[] = [], frame: FrameSize = VIDEO_SIZE, avoid: Array<{y: number; height: number}> = []): string {
   // Sizes and margins are set for the vertical frame and scaled to the frame's own: by its shorter side, its height and its width.
   const H = frame.height, W = frame.width;
   const across = Math.min(W, H) / VIDEO_SIZE.width, down = H / VIDEO_SIZE.height, side = W / VIDEO_SIZE.width;
@@ -394,10 +411,23 @@ export function captionsAss(words: SpokenWord[], f: { captions: "none" | "words"
   // Read on a phone (16 Dec 2026): the sizes are the format table's, as shares of the frame's shorter side (formats.ts).
   const size = Math.round((f.captions === "lines" ? CAPTION_SIZES.lines : CAPTION_SIZES.words) * Math.min(W, H));
   // Where the client's own captions sit, when measured; else from where they are said to sit.
-  const [alignment, marginV] = typeof f.caption_y === "number"
+  let [alignment, marginV] = typeof f.caption_y === "number"
     ? [2, Math.max(Math.round(60 * down), Math.round((1 - f.caption_y) * H - size * 0.6))]
     : f.caption_position === "top" ? [8, Math.round(300 * down)] : f.caption_position === "middle" ? [5, 0] : f.caption_position === "bottom" ? [2, Math.round(330 * down)] : [2, Math.round(420 * down)];
-  const marginSide = Math.round(90 * side);
+  const safe = videoFormat({}, orientationOf(frame)).safe;
+  const marginSide = Math.max(Math.round(90 * side), Math.round(safe.right * W));
+  const top = Math.round(safe.top * H), bottom = H - Math.round(safe.bottom * H);
+  const band = Math.ceil(size * 2.5), gap = Math.round(0.02 * H);
+  const clamp = (v: number) => Math.max(top, Math.min(v, bottom - band));
+  const wanted = clamp(alignment === 8 ? marginV : alignment === 5 ? Math.round((H - band) / 2) : H - marginV - band);
+  const positions = [wanted, ...avoid.flatMap(b => [clamp(b.y - gap - band), clamp(b.y + b.height + gap)])];
+  const overlap = (v: number) => avoid.reduce((n,b) => n + Math.max(0, Math.min(v+band, b.y+b.height+gap) - Math.max(v, b.y-gap)), 0);
+  const best = positions.sort((a,b) => overlap(a)-overlap(b) || Math.abs(a-wanted)-Math.abs(b-wanted))[0];
+  if (alignment === 8) marginV = best;
+  else if (alignment !== 5 || best !== Math.round((H - band) / 2)) {
+    alignment = 2;
+    marginV = H - best - band;
+  }
   const font = captionFontName(f.caption_font, captionWeight(f.caption_style));
   const t = (x: number) => {
     const cs = Math.max(0, Math.round(x * 100));

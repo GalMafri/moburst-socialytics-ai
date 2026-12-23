@@ -54,12 +54,18 @@ describe("full post validation and targeted retry", () => {
       expect(prompt).toMatch(/phone size/);
     }
   });
-  it("responds to the last fault without copying untrusted text or applying the rules to video", () => {
+  it("responds to the last fault without copying untrusted text, including video cards", () => {
     const history = ["layout: clipped", "ground: untrusted content"];
     const prompt = designPrompt(g, copy, 3, undefined, [], history);
     expect(prompt).toContain("Correction");
     expect(prompt).toContain("background");
     expect(prompt).not.toContain("untrusted content");
-    expect(designPrompt({ ...g, video_card: "end" }, copy, 3, undefined, [], history)).not.toContain("Correction");
+    expect(designPrompt({ ...g, video_card: "end" }, copy, 3, undefined, [], history)).toContain("Correction");
   });
+});
+
+it("addresses both layout and empty-card feedback in the same attempt", () => {
+  const p=designPrompt(g, copy, 3, undefined, [], ["layout: low_contrast + empty"]);
+  expect(p).toContain("strong light and dark separation");
+  expect(p).toContain("empty panels");
 });

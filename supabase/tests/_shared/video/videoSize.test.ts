@@ -24,14 +24,15 @@ const saved = JSON.parse(readFileSync(join(functionsDir, "..", "fixtures", "vide
 // belong. The headline is no longer drawn by the image model (titleLayer.ts), so its prompt is gone. The join reports the
 // finished file's frame for the final check (review.ts). Everything else is pinned as it was.
 const WITH_FRAME = 'out.mp4 | wc -l) $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 out.mp4)"';
+// The vertical caption safe area now reserves 14% on each side and 22% at the bottom.
 const before = {
   ...saved,
   composeFull: saved.composeFull.replace('out.mp4 | wc -l)"', WITH_FRAME),
   composeBare: saved.composeBare.replace('out.mp4 | wc -l)"', WITH_FRAME),
-  captionsA: saved.captionsA.replace("Montserrat ExtraBold,78,", "Montserrat ExtraBold,100,"),
-  captionsB: saved.captionsB.replace("Inter,62,", "Inter,80,").replace(",90,90,539,1", ",90,90,528,1"),
-  captionsC: saved.captionsC.replace("Inter,62,", "Inter,80,"),
-  captionsD: saved.captionsD.replace("Inter,62,", "Inter,80,"),
+  captionsA: saved.captionsA.replace("Montserrat ExtraBold,78,", "Montserrat ExtraBold,100,").replace(",90,90,330,1", ",151,151,422,1"),
+  captionsB: saved.captionsB.replace("Inter,62,", "Inter,80,").replace(",90,90,539,1", ",151,151,528,1"),
+  captionsC: saved.captionsC.replace("Inter,62,", "Inter,80,").replace(",90,90,300,1", ",151,151,300,1"),
+  captionsD: saved.captionsD.replace("Inter,62,", "Inter,80,").replace(",90,90,420,1", ",151,151,422,1"),
   plannerPosts: saved.plannerPosts.replace("all of it in sharp focus. It holds no lettering, numbers, signs", `all of it in sharp focus. ${NO_SIGNAGE_SCENES} It holds no lettering, numbers, signs`),
   plannerStyle: saved.plannerStyle.replace("It holds no lettering, numbers, logos or brand marks, and names no brand.", `${NO_SIGNAGE_SCENES} It holds no lettering, numbers, logos or brand marks, and names no brand.`),
 };
@@ -153,7 +154,7 @@ describe("a vertical video is made exactly as before", () => {
     expect(composeScript(bare)).toBe(before.composeBare);
   });
 
-  it("places the logo, the title and the captions where it always did", () => {
+  it("preserves logo and title geometry and keeps captions inside the vertical safe area", () => {
     const boxes = ["end", "top-left", "top-right", "bottom-center", "top-center", "bottom-left"].flatMap((at) => [0.05, 0.2, 0.9].map((s) => videoLogoBox(at, s, 2.5, VERTICAL.size)));
     expect(boxes).toEqual(before.logoBoxes);
     const hooks = ["bold lower third", "top of frame", "centered", "upper part"].flatMap((st) => [0, 300].map((lb) => hookPlacement({ x: 40, y: 900, width: 1000, height: 260 }, VERTICAL.card, st, lb, VERTICAL.size)));

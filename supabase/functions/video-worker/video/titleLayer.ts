@@ -104,7 +104,9 @@ export function layTitle(args: {
   const W = frame.width, H = frame.height;
   const left = Math.round(W * spec.safe.left), right = Math.round(W * (1 - spec.safe.right));
   const top = Math.round(H * spec.safe.top), bottom = Math.round(H * (1 - spec.safe.bottom));
-  const width = right - left;
+  const safeWidth = right - left;
+  const padding = (size: number) => args.backing ? Math.round(size * BACKING.pad) : Math.ceil(size * OUTLINE);
+  const available = (size: number) => Math.max(1, safeWidth - 2 * padding(size));
   const paragraphs = args.copy.map((l) => String(l ?? "").trim()).filter(Boolean)
     .map((l) => (style.upper ? l.toLocaleUpperCase() : l));
   const weight = style.weight;
@@ -112,10 +114,12 @@ export function layTitle(args: {
 
   // Each copy line is its own block of rows (a paragraph).
   const setAt = (size: number, breakWords: boolean): Span[][][] => paragraphs.map((p) => {
+    const width = available(size);
     const text = breakWords ? p.split(/\s+/).flatMap((w) => breakWide(m, w, size, width, weight, family)).join(" ") : p;
     return balancedLines(m, [{ text }], size, width, weight, family).lines;
   });
   const fitsAt = (size: number): Span[][][] | null => {
+    const width = available(size);
     const set = paragraphs.map((p) => balancedLines(m, [{ text: p }], size, width, weight, family));
     const rows = set.reduce((n, l) => n + l.lines.length, 0);
     return set.every((l) => l.fits) && rows <= spec.title.rows ? set.map((l) => l.lines) : null;
@@ -131,10 +135,11 @@ export function layTitle(args: {
   if (!blocks) blocks = setAt(floor, true);
   const lines = blocks.flat();
 
+  const pad = padding(size);
+  const width = available(size);
   const gapPx = Math.round(size * PARAGRAPH_GAP);
   const blockW = Math.min(width, Math.max(0, ...lines.map((l) => m.advance(lineText(l), size, weight, family))));
   const blockH = Math.round(size * (1 + (lines.length - 1) * TITLE_LINE_HEIGHT)) + Math.max(0, blocks.length - 1) * gapPx;
-  const pad = args.backing ? Math.round(size * BACKING.pad) : Math.ceil(size * OUTLINE);
   const boxW = Math.round(blockW) + 2 * pad, boxH = blockH + 2 * pad;
 
   // Where the headline goes: its place in the safe area, then clear of the logo.
@@ -149,7 +154,7 @@ export function layTitle(args: {
   }
   // A block taller than the safe area still stays inside the frame, so the join can always cut it out.
   y = Math.max(0, Math.min(y, H - boxH));
-  const x = Math.max(0, Math.round(left + (width - boxW) / 2));
+  const x = Math.max(0, Math.round(left + (safeWidth - boxW) / 2));
   const box: Box = { x, y, width: Math.min(boxW, W - x), height: Math.min(boxH, H - y) };
 
   const layers: Layer[] = [];
@@ -160,7 +165,7 @@ export function layTitle(args: {
   let rowsBefore = 0;
   blocks.forEach((block, i) => {
     layers.push({
-      type: "text", x: left, y: y + pad + Math.round(rowsBefore * size * TITLE_LINE_HEIGHT) + i * gapPx, w: width, size,
+      type: "text", x: left + pad, y: y + pad + Math.round(rowsBefore * size * TITLE_LINE_HEIGHT) + i * gapPx, w: width, size,
       lineHeight: TITLE_LINE_HEIGHT, align: "center", weight, face: family, color: WHITE, lines: block,
       ...(args.backing ? {} : { outline: { color: OUTLINE_COLOR, width: Math.max(1, Math.round(size * OUTLINE)) } }),
     });

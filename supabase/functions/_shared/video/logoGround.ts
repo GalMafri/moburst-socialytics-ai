@@ -11,14 +11,13 @@
 // the file, so the weakest frame decides (pickStampOn, as a carousel's
 // slides do).
 //
-// Only the client's own files are used: the stored file and the copies its
-// logo set already holds (design/logoTone.ts, stampList). A client with one
-// file is made exactly as before and no frame is read.
+// Only the primary and current team-uploaded alternate are eligible.
+// A single file still gets a contrast check against the footage.
 //
 // Free of Deno and network imports: the video worker and the tests share it.
 
 import type { LogoFileName, Rect, Rgb } from "../picture/contract.ts";
-import { READ_RULES, stampList, type LogoSet, type Raster, type StampEntry } from "../design/logoTone.ts";
+import { READ_RULES, teamAlternate, type LogoSet, type Raster, type StampEntry } from "../design/logoTone.ts";
 import { groundUnder, pickStampOn } from "../design/logoSlot.ts";
 import { fitTo, LOGO_END, shellQuote, type FrameSize } from "./compose.ts";
 
@@ -63,7 +62,10 @@ export function stampFor(logoPath: string, row: { logo_path?: unknown; logo_set?
   if (!READ_RULES.includes(set.rule as number)) return null;
   const other = set.other && typeof set.other.path === "string" && set.other.path ? set.other : null;
   if (other?.from === "person" && !(set.person && set.person.path === other.path && set.person.of === logoPath)) return null;
-  return stampList(logoPath, set);
+  const path = teamAlternate(logoPath, set);
+  const files: StampEntry[] = [{ file: "stored", path: logoPath }];
+  if (path) files.push({ file: "other", path });
+  return files;
 }
 
 /** The logo's place on the frame, kept inside it: what is read on each frame. Null when nothing of it is on the frame. */

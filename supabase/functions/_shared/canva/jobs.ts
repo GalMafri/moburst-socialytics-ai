@@ -12,7 +12,7 @@ import { STORY_PAGE, STORY_SURFACE, isStoryPost, storyLogoPlacement } from "../d
 import { videoRouteFor } from "../video/kit.ts";
 import { pngSize } from "../picture/headers.ts";
 import { settleLogo } from "../design/logoFit.ts";
-import { jobLogos, restGround, type JobLogos, type LogoSet, type StampEntry } from "../design/logoTone.ts";
+import { hidesPart, jobLogos, teamAlternate, restGround, type JobLogos, type LogoSet, type StampEntry } from "../design/logoTone.ts";
 import { jobShape, pagePlacement } from "../design/platformSize.ts";
 import { isVertical, videoFrameOf } from "../video/videoSize.ts";
 import { stampFor } from "../video/logoGround.ts";
@@ -20,7 +20,7 @@ import { clipStillRendering } from "../video/clipWindow.ts";
 import { type CoverJob, forSameCover } from "../design/coverDesign.ts";
 import { holdRenewal } from "./hold.ts";
 import { cleanLogoSpot } from "../design/logoSpot.ts";
-import { houseLogoPlacement, personOther, placementAt } from "../lifecycle/designSettings.ts";
+import { houseLogoPlacement, placementAt } from "../lifecycle/designSettings.ts";
 
 export const BUCKET = "generated-media";
 
@@ -105,7 +105,7 @@ async function logoSize(admin: any, path: string): Promise<[number, number]> {
 type Whole = { inks: Array<[number, number, number]>; own: "light" | "dark" };
 const WHOLE = new WeakMap<Settings, { path: string; whole: Whole | null }>();
 /** `bytes` are the stored file's, when this call is the one that read them, so its size is not read from storage again. */
-async function logoWholeOnce(admin: any, settings: Settings): Promise<{ whole: Whole | null; bytes?: Uint8Array }> {
+export async function logoWholeOnce(admin: any, settings: Settings): Promise<{ whole: Whole | null; bytes?: Uint8Array }> {
   const kept = WHOLE.get(settings);
   if (kept && kept.path === settings.logo_path) return { whole: kept.whole };
   let whole: Whole | null = null;
@@ -122,7 +122,7 @@ async function logoWholeOnce(admin: any, settings: Settings): Promise<{ whole: W
 
 /**
  * New posts use the configured master. Automatic recolors and website
- * alternates are still available to video but never enter a still canvas,
+ * alternates never enter a new design canvas,
  * search, carousel agreement or stamp list. A replacement uploaded in
  * Designs takes effect immediately, even before the logo set refreshes.
  */
@@ -133,10 +133,8 @@ export async function postLogos(
 ) {
   const set = settings.logo_set as Partial<LogoSet> | null;
   if (!set || set.of !== settings.logo_path) return null;
-  const path = personOther(settings)?.path;
-  const folder = settings.client_id + "/design-settings/";
-  let other = path?.startsWith(folder) && /^logo-other-[^/]+\.png$/.test(path.slice(folder.length))
-    ? { from: "person", path } : null;
+  const path = teamAlternate(settings.logo_path, set, settings.client_id);
+  let other = path ? { from: "person", path } : null;
   // The team choice can outlive the object. A missing alternate must
   // disappear from both the template search and every later stamp.
   if (other) {
@@ -147,9 +145,12 @@ export async function postLogos(
       other = null;
     }
   }
-  const canvas = set.canvas?.file === "stored" ? set.canvas
+  const inks = whole?.inks ?? set.inks;
+  const original = set.canvas?.file === "stored" && set.canvas.from === "client_posts" && /^#[0-9A-F]{6}$/i.test(set.canvas.ground)
+    && (!inks || !hidesPart(inks, [1, 3, 5].map(i => parseInt(set.canvas!.ground.slice(i, i + 2), 16)) as [number, number, number]));
+  const canvas = original ? set.canvas
     : { file: "stored", ground: settings.background, from: "settings" };
-  const start = jobLogos({ ...settings, logo_set: { ...set, canvas, other, white: null } }, whole);
+  const start = jobLogos({ ...settings, logo_set: { ...set, inks, canvas, other, white: null } }, whole);
   if (!start) return null;
   const stamp: StampEntry[] = [{ file: "stored", path: settings.logo_path }];
   if (other) stamp.push({ file: "other", path: other.path });
@@ -177,12 +178,10 @@ export async function postLogos(
  * Nothing of the row is written.
  */
 async function stillStart(admin: any, settings: Settings): Promise<{ logoPath: string; background: string; logos: JobLogos | null; stamp?: StampEntry[]; from: "set" | "file" | "row"; bytes?: Uint8Array }> {
-  const set = await postLogos(admin, settings);
-  if (set) return { logoPath: set.logo_path, background: set.background, logos: set.logos, stamp: set.stamp, from: "set" };
   const { whole, bytes } = await logoWholeOnce(admin, settings);
+  const set = await postLogos(admin, settings, whole ?? undefined);
+  if (set) return { logoPath: set.logo_path, background: set.background, logos: set.logos, stamp: set.stamp, from: whole ? "file" : "set", bytes };
   if (!whole) return { logoPath: settings.logo_path, background: settings.background, logos: null, from: "row", bytes };
-  const read = await postLogos(admin, settings, whole);
-  if (read) return { logoPath: read.logo_path, background: read.background, logos: read.logos, stamp: read.stamp, from: "file", ...(read.logo_path === settings.logo_path ? { bytes } : {}) };
   return { logoPath: settings.logo_path, background: restGround(whole.inks, settings.background, whole.own, settings.source === "person").ground, logos: null, from: "file", bytes };
 }
 

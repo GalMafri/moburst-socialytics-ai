@@ -22,8 +22,11 @@ function correction(history: unknown): string {
   const last = Array.isArray(history) ? history[history.length - 1] : null;
   if (typeof last !== "string") return "";
   if (last.startsWith("layout: ")) {
-    const code = last.slice("layout: ".length);
-    if (isLayout(code) && code !== "clear") return corrections[code];
+    const [code, extra] = last.slice("layout: ".length).split(" + ");
+    if (isLayout(code) && code !== "clear") {
+      const other = extra === "empty" || extra === "scene" || extra === "words" ? correction([extra + ":"]) : "";
+      return [corrections[code], other].filter(Boolean).join(" ");
+    }
   }
   if (last.startsWith("ground:") || last.startsWith("logo's place:")) {
     return "Extend the canvas background color through the logo area and move all competing detail away from it.";

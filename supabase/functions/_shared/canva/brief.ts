@@ -73,6 +73,7 @@ export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | 
   const noted = (note ? (spot ? `Follow this note from the person who asked for the design: "${note}". ` : `Follow this note from the person who asked for the design, keeping the logo exactly as it is: "${note}". `) : "") +
     (spot ? `This design has the logo at the ${spotWords(spot)}, where the canvas carries it: keep clear space around it there and put nothing over it. ` : "");
   const refsWord = refCount === 1 ? "the other image, which is" : `the other ${numberWord(refCount)} images, which are`;
+  const type = typeDirection(g.background, history);
   if (g.video_card) {
     // The cards open and close a vertical video; the end card follows the cover's look.
     const which = g.video_card === "cover" ? "the opening card" : "the closing card";
@@ -83,9 +84,8 @@ export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | 
     return `The first image is the canvas for ${which} of a new ${g.brand_name} ${g.platform} vertical video (9:16). Its logo is final: keep it exactly as it is, where it is, with clear space around it and nothing over it or touching it. ` +
       cover +
       `Design the card around the logo in the visual language of ${refs} ${g.brand_name}'s own posts, filling the tall frame. The picture shows ${g.concept}. ${noted}` +
-      `${lines} Add no other text and no other logo. ${SHARP}`;
+      `${type}${lines} Add no other text and no other logo. ${SHARP}`;
   }
-  const type = typeDirection(g.background, history);
   if (g.surface === STORY_SURFACE) {
     // Seen full screen for a few seconds: the picture fills the tall frame, the words stay in Meta's band.
     const pct = (n: number) => `${Math.round(n * 100)}%`;

@@ -39,7 +39,7 @@ import { answerText, roomFor } from "../_shared/anthropicReply.ts";
 import { imageEdit } from "../_shared/media/imageEdit.ts";
 import type { CostContext } from "../_shared/cost/context.ts";
 import { costCtx, hasKey } from "../_shared/paid/index.ts";
-import { claimJob, postLogos, endOverdueRequests, endRequest, renewJobLease, saveJobProgress, settleRequest, BUCKET } from "../_shared/canva/jobs.ts";
+import { claimJob, logoWholeOnce, postLogos, endOverdueRequests, endRequest, renewJobLease, saveJobProgress, settleRequest, BUCKET } from "../_shared/canva/jobs.ts";
 import { FAILED_PLAN_MINUTES, MAX_PLAN_ATTEMPTS, REQUEST_MAX_MINUTES, planningStalled } from "../_shared/design/requestRules.ts";
 import { type GenerateInput, designPrompt } from "../_shared/canva/brief.ts";
 import { canvasPage, deliveredSize, pictureSize } from "../_shared/canva/finish.ts";
@@ -499,21 +499,20 @@ async function runStep(admin: any, job: Job): Promise<StepResult> {
       notePicture(s, "read", ms);
       const jpeg = base64Encode((await download(admin, `${stem}.jpg`)) as unknown as ArrayBuffer);
       // The post's own words and the lettering on objects in its picture are read apart (_shared/design/pipeline.ts, postReadPrompt).
-      const checkLayout = !g.video_card && job.input.kind !== "video_card";
-      const reading = await readCheck((wait) => askAbout(job, "image/jpeg", jpeg, postReadPrompt(g.brand_name, checkLayout), wait),
-        checkLayout ? parsePostReading : parseReading, "The words on the design");
+      const reading = await readCheck((wait) => askAbout(job, "image/jpeg", jpeg, postReadPrompt(g.brand_name, true), wait),
+        parsePostReading, "The words on the design");
       const lines = reading.lines;
       s.read = lines;
       s.read_scene = reading.scene;
       const wrong = readingFails(reading, job.input.copy, job.input.words ?? []);
+      if (reading.layout && reading.layout !== "clear") {
+        await designAgain(admin, job, "layout: " + reading.layout + (wrong ? " + " + wrong : ""));
+        return "next";
+      }
       if (wrong) {
         // Wrong words are never fixed by hand: the design is made again.
         console.warn(`[design-worker] job ${job.id}: read ${JSON.stringify(lines)} and on objects ${JSON.stringify(reading.scene)}, wanted ${JSON.stringify(job.input.copy)}`);
         await designAgain(admin, job, wrong === "words" ? REASONS.words(lines) : wrong === "empty" ? emptyReason(reading.emptyCards ?? 0, reading.emptyWhere ?? "") : REASONS.scene(reading.scene));
-        return "next";
-      }
-      if (checkLayout && reading.layout && reading.layout !== "clear") {
-        await designAgain(admin, job, "layout: " + reading.layout);
         return "next";
       }
       // A Story's words all sit in Meta's band (_shared/design/story.ts): the band alone is read, and holds the whole copy.
@@ -895,7 +894,7 @@ async function toneCheck(admin: any, clientId: string, designs: number | null, s
     }
   }
 
-  const live = await postLogos(admin, row);
+  const live = await postLogos(admin, row, (await logoWholeOnce(admin, row)).whole ?? undefined);
   if (!live) return { elapsed_ms: Date.now() - started, set: false };
   const { data: rows, error: jobsError } = await admin.from("canva_finish_jobs").select("id, input, state, status")
     .eq("client_id", clientId).in("status", ["done", "failed", "canceled"])

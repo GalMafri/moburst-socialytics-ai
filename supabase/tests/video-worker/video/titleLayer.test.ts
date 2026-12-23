@@ -128,3 +128,15 @@ describe("the headline set as type", () => {
     expect(words(lay(["We 💛 our regulars"]))).toBe("We our regulars");
   });
 });
+
+it("reserves the backing padding and a consistent text center in all orientations", () => {
+  for (const [orientation, frame] of [["vertical", V], ["square", {width:1080, height:1080}], ["landscape", {width:1920, height:1080}]] as const) {
+    const spec = videoFormat({}, orientation);
+    for (let n = 8; n < 28; ++n) {
+      const r = lay(["x".repeat(n)], {spec,frame,backing:{color:"#000000"}});
+      expect(r.box.x).toBeGreaterThanOrEqual(Math.round(spec.safe.left*frame.width));
+      expect(r.box.x+r.box.width).toBeLessThanOrEqual(Math.round((1-spec.safe.right)*frame.width));
+      expect(Math.abs(r.box.x*2+r.box.width-frame.width)).toBeLessThanOrEqual(1);
+    }
+  }
+});

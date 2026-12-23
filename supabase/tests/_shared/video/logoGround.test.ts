@@ -6,7 +6,7 @@ const WHITE_INKS: Array<[number, number, number]> = [[255, 255, 255], [200, 30, 
 const DARK_INKS: Array<[number, number, number]> = [[22, 22, 26], [200, 30, 40]];
 const files = [
   { file: "stored" as const, path: "c/logo.png", inks: WHITE_INKS, size: [600, 200] as [number, number] },
-  { file: "other" as const, path: "c/logo-dark.png", inks: DARK_INKS, size: [600, 200] as [number, number] },
+  { file: "other" as const, path: "c/design-settings/logo-other-dark.png", inks: DARK_INKS, size: [600, 200] as [number, number] },
 ];
 const own = { path: "c/logo.png", size: [600, 200] as [number, number] };
 const WHITE_DESK: [number, number, number] = [244, 243, 240];
@@ -15,8 +15,8 @@ const DARK_ROOM: [number, number, number] = [24, 26, 32];
 
 const set = {
   of: "c/logo.png", rule: 2, own: "dark", both: false, inks: WHITE_INKS,
-  other: { path: "c/logo-dark.png", from: "site", size: [600, 200] }, white: null,
-  made: { other: "c/made-other.png", white: null }, site: "c/logo-dark.png",
+  other: { path: "c/design-settings/logo-other-dark.png", from: "person", size: [600, 200] }, person: { of: "c/logo.png", path: "c/design-settings/logo-other-dark.png", at: "x" }, white: null,
+  made: { other: "c/made-other.png", white: null }, site: "c/design-settings/logo-other-dark.png",
   posts: { read: 6, found: 5, shown: { stored: 5, other: 0, white: 0 } },
   canvas: { file: "stored", ground: "#101010", from: "client_posts" }, at: "2026-11-17T00:00:00Z",
 };
@@ -25,7 +25,7 @@ describe("the video's logo file, chosen by the footage's ground", () => {
   it("a light ground under the logo takes the client's dark copy, not the white wordmark", () => {
     const p = chooseVideoLogo(files, [WHITE_DESK, WHITE_DESK, [236, 236, 230], WHITE_DESK], own);
     expect(p.file).toBe("other");
-    expect(p.path).toBe("c/logo-dark.png");
+    expect(p.path).toBe("c/design-settings/logo-other-dark.png");
     expect(p.by).toBe("grounds");
     expect(p.shows!.stored!).toBeLessThan(1.5);
   });
@@ -65,21 +65,28 @@ describe("the video's logo file, chosen by the footage's ground", () => {
 
 describe("which files a video may carry", () => {
   const row = { logo_path: "c/logo.png", logo_set: set };
+  it("excludes any recolored, discovered or cross-client alternate from a video", () => {
+    for (const person of [null, { of: set.of, path: "different/design-settings/logo-other-fake.png" }]) {
+      const about = { ...set, person, other: { ...set.other, from: "site" }, made: { other: "generated", white: "generated-white" } };
+      expect(videoStampFiles({ logo_path: set.of }, { ...row, logo_set: about })).toEqual([{file: "stored",path:set.of}]);
+    }
+  });
+
   it("a job started now keeps the files of its list that the client's set still holds", () => {
-    const stamp = [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/logo-dark.png" }];
+    const stamp = [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/design-settings/logo-other-dark.png" }];
     expect(videoStampFiles({ logo_path: "c/logo.png", stamp }, row)).toEqual(stamp);
   });
 
   it("a client with only one file: the video has that file alone and nothing is chosen", () => {
     expect(videoStampFiles({ logo_path: "c/logo.png", stamp: [{ file: "stored", path: "c/logo.png" }] }, row)).toEqual([{ file: "stored", path: "c/logo.png" }]);
     expect(videoStampFiles({ logo_path: "c/logo.png" }, { logo_path: "c/logo.png", logo_set: null })).toEqual([{ file: "stored", path: "c/logo.png" }]);
-    expect(videoStampFiles({ logo_path: "c/logo.png", stamp: [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/logo-dark.png" }] }, null)).toEqual([{ file: "stored", path: "c/logo.png" }]);
+    expect(videoStampFiles({ logo_path: "c/logo.png", stamp: [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/design-settings/logo-other-dark.png" }] }, null)).toEqual([{ file: "stored", path: "c/logo.png" }]);
   });
 
   it("a job already in flight (no list) reads the client's set as it is now, when it is still the job's file", () => {
     const list = videoStampFiles({ logo_path: "c/logo.png" }, row);
     expect(list.map((f) => f.file)).toEqual(["stored", "other"]);
-    expect(list[1].path).toBe("c/logo-dark.png");
+    expect(list[1].path).toBe("c/design-settings/logo-other-dark.png");
   });
 
   it("a job in flight whose client changed its logo since keeps its own one file", () => {
@@ -93,14 +100,14 @@ describe("which files a video may carry", () => {
   });
 
   it("never stamps a person's file the team removed", () => {
-    const person = { ...set, other: { path: "c/person.png", from: "person", size: [600, 200] } };
-    const kept = { ...person, person: { path: "c/person.png", of: "c/logo.png", at: "2026-11-10T00:00:00Z" } };
-    expect(stampFor("c/logo.png", { logo_path: "c/logo.png", logo_set: kept })!.map((f) => f.path)).toContain("c/person.png");
+    const person = { ...set, person: undefined, other: { path: "c/design-settings/logo-other-person.png", from: "person", size: [600, 200] } };
+    const kept = { ...person, person: { path: "c/design-settings/logo-other-person.png", of: "c/logo.png", at: "2026-11-10T00:00:00Z" } };
+    expect(stampFor("c/logo.png", { logo_path: "c/logo.png", logo_set: kept })!.map((f) => f.path)).toContain("c/design-settings/logo-other-person.png");
     // Removed: the person key no longer names the file, or names it for another logo.
     expect(stampFor("c/logo.png", { logo_path: "c/logo.png", logo_set: person })).toBeNull();
-    expect(stampFor("c/logo.png", { logo_path: "c/logo.png", logo_set: { ...person, person: { path: "c/person.png", of: "c/older.png", at: "x" } } })).toBeNull();
+    expect(stampFor("c/logo.png", { logo_path: "c/logo.png", logo_set: { ...person, person: { path: "c/design-settings/logo-other-person.png", of: "c/older.png", at: "x" } } })).toBeNull();
     // A job that started with that file carries it, and does not stamp it once it is gone.
-    const stamp = [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/person.png" }];
+    const stamp = [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/design-settings/logo-other-person.png" }];
     expect(videoStampFiles({ logo_path: "c/logo.png", stamp }, { logo_path: "c/logo.png", logo_set: person })).toEqual([{ file: "stored", path: "c/logo.png" }]);
   });
 });
@@ -170,14 +177,14 @@ function fake(opts: { ground?: [number, number, number]; fail?: Phase; failAlway
     end: async () => { calls.push("end"); throw new Error("already gone"); },
     save: async () => { calls.push("save"); },
     readFrame: async () => { boom("frame"); return flat(opts.ground ?? WHITE_DESK); },
-    readLogo: async (path) => { if (opts.fail === "logo" && path === "c/logo-dark.png") throw new Error("bad png"); return path === "c/logo.png" ? { inks: WHITE_INKS, size: [600, 200] } : { inks: DARK_INKS, size: [600, 200] }; },
+    readLogo: async (path) => { if (opts.fail === "logo" && path === "c/design-settings/logo-other-dark.png") throw new Error("bad png"); return path === "c/logo.png" ? { inks: WHITE_INKS, size: [600, 200] } : { inks: DARK_INKS, size: [600, 200] }; },
     now: () => clock,
     log: () => {},
   };
   return { deps, calls, tick: (ms = GROUND_POLL_MS + 1) => { clock += ms; } };
 }
 
-const jobInput = { logo_path: "c/logo.png", logo_size: [600, 200] as [number, number], stamp: [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/logo-dark.png" }] };
+const jobInput = { logo_path: "c/logo.png", logo_size: [600, 200] as [number, number], stamp: [{ file: "stored", path: "c/logo.png" }, { file: "other", path: "c/design-settings/logo-other-dark.png" }] };
 const corner = { x: 1500, y: 60, width: 340, end: false };
 const LANDSCAPE = { width: 1920, height: 1080 };
 
@@ -195,7 +202,7 @@ describe("pickVideoLogo", () => {
   it("light footage: cuts the frames once and carries the dark copy", async () => {
     const f = fake({ ground: WHITE_DESK });
     const { got, state } = await settle(f);
-    expect(got.path).toBe("c/logo-dark.png");
+    expect(got.path).toBe("c/design-settings/logo-other-dark.png");
     expect(got.by).toBe("grounds");
     expect(f.calls.filter((c) => c === "start")).toHaveLength(1);
     expect(state.logo_ground.session).toBeUndefined();
@@ -222,7 +229,7 @@ describe("pickVideoLogo", () => {
   it("a job in flight with no list reads the live set and still picks", async () => {
     const f = fake({ ground: PINK_COUNTER });
     const { got } = await settle(f, {}, { logo_path: "c/logo.png", logo_size: [600, 200] });
-    expect(got.path).toBe("c/logo-dark.png");
+    expect(got.path).toBe("c/design-settings/logo-other-dark.png");
   });
 
   for (const phase of ["footage", "uploads", "start", "check", "frame"] as const) {
@@ -239,7 +246,7 @@ describe("pickVideoLogo", () => {
     it(`an error at ${phase} once is tried again and the pick still happens`, async () => {
       const f = fake({ fail: phase, failAlways: false, ground: WHITE_DESK });
       const { got } = await settle(f);
-      expect(got.path).toBe("c/logo-dark.png");
+      expect(got.path).toBe("c/design-settings/logo-other-dark.png");
     });
   }
 

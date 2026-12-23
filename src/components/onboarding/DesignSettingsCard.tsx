@@ -352,11 +352,11 @@ export function DesignSettingsCard({ clientId, onDirtyChange }: {
                     <div data-logo-ground className="h-14 w-40 rounded-[12px] flex items-center justify-center p-2 border border-white/10" style={{ background: t.ground }}>
                       <img src={publicUrl(t.path)} alt="" className="max-h-full max-w-full object-contain" />
                     </div>
-                    <p className="t-label">{t.caption}</p>
+                    <p className="t-label">{t.caption}{t.path !== data?.settings?.logo_path && (t.key === "white" || !control?.removable) && " · Preview only"}</p>
                   </div>
                 ))}
               </div>
-              <p className="t-label">Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations.</p>
+              <p className="t-label">Posts, Stories and videos use the main logo or a second file your team chose.</p>
               {control && (
                 <div className="flex flex-wrap items-center gap-x-5">
                   <Button asChild variant="link" size="sm" className="px-0" disabled={other.uploading}>

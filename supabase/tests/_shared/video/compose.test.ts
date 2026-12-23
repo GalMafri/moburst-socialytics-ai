@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, it, expect } from "vitest";
-import { VIDEO_SIZE, audioScript, captionFontName, captionWeight, captionsAss, framesScript, parseAudio, parseFrames, videoLogoBox, composeScript, footageTextPrompt, hookPlacement, parseComposed, parseFootageText, shellQuote, writingCounts } from "../../../functions/_shared/video/compose";
+import { safeVideoLogo, VIDEO_SIZE, audioScript, captionFontName, captionWeight, captionsAss, framesScript, parseAudio, parseFrames, videoLogoBox, composeScript, footageTextPrompt, hookPlacement, parseComposed, parseFootageText, shellQuote, writingCounts } from "../../../functions/_shared/video/compose";
 import { filmedNeed, parseShotBrief, parseVideoBriefs, parseVideoStyle, sceneLettering, shotBriefPrompt, videoPlannerPrompt, videoStylePrompt } from "../../../functions/_shared/canva/options";
 
 describe("video assembly", () => {
@@ -322,8 +322,8 @@ describe("a filmed clip edited the way the client's filmed videos are", () => {
     expect(ass).toContain("Style: Cap,Montserrat ExtraBold,100,");
     expect(ass).toContain("{\\c&H002B00E4&}money");
     expect(ass).toContain("Dialogue: 0,0:00:00.20,0:00:00.70,Cap,,0,0,0,,{\\c&H002B00E4&}Rent?");
-    const marginV = Math.round((1 - 0.76) * 1920 - 100 * 0.6);
-    expect(ass).toContain(`,2,90,90,${marginV},1`);
+    const marginV = Math.round(1920 * 0.22);
+    expect(ass).toContain(`,2,151,151,${marginV},1`);
   });
   it("never runs a caption across a sentence", () => {
     const words = [{ word: "simple", start: 1.0, end: 1.3 }, { word: "This", start: 1.4, end: 1.6 }, { word: "place", start: 1.6, end: 1.9 }];
@@ -413,4 +413,21 @@ describe("caption size", () => {
     expect(fontSize(captionsAssFor(words, f)) / 1920).toBeGreaterThanOrEqual(0.04);
     expect(fontSize(captionsAssFor(words, { ...f, captions: "words" })) / 1920).toBeGreaterThanOrEqual(0.05);
   });
+});
+
+it("keeps a corner or closing mark inside the actual video safe area, including padding", () => {
+  for (const frame of [VIDEO_SIZE, {width:1080,height:1080}, {width:1920,height:1080}]) {
+    for (const end of [true,false]) {
+      const box = safeVideoLogo({x:frame.width-15,y:frame.height-14,width:590,end}, 0.6, frame);
+      expect(box.x).toBeGreaterThanOrEqual(frame.width*0.06-1);
+      expect(box.x+box.width).toBeLessThanOrEqual(frame.width*(frame===VIDEO_SIZE?0.86:0.94)+1);
+      expect(box.y+box.width/0.6).toBeLessThanOrEqual(frame.height*(frame===VIDEO_SIZE?0.78:0.94)+1);
+      if(end) expect(Math.abs(2*box.x+box.width-frame.width)).toBeLessThanOrEqual(1);
+    }
+  }
+});
+it("moves a low caption above the actual title and a lower logo", () => {
+  const ass = captionsAss([{word:"Ready",start:0,end:1}], {captions:"lines", caption_style:"bold",caption_font:"Inter",caption_color:"#FFFFFF",highlight_color:"",caption_position:"bottom"}, [], VIDEO_SIZE, [{y:1090,height:250},{y:1370,height:110}]);
+  const parts = ass.split("\n").find(x=>x.startsWith("Style:"))!.split(",");
+  expect(Number(parts.at(-2))).toBeGreaterThanOrEqual(1920-1090);
 });

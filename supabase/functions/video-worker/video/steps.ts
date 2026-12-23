@@ -52,7 +52,7 @@ import { KIT_MAKE_MS, KIT_MAX, KIT_MIN, MAX_KIT_TRIES, parseKitPick, kitCleanPro
 import { cleanKitStills, keepKitError } from "./kitStep.ts";
 import { marksPrompt, parseMarks } from "../../_shared/design/pipeline.ts";
 import { parseVideoStyle, videoStylePrompt } from "../../_shared/canva/options.ts";
-import { FOOTAGE_STILLS, STYLE_FRAMES, audioScript, captionWeight, captionsAss, framesScript, hookPlacement, parseAudio, videoLogoBox, parseFrames, composeScript, footageTextPrompt, parseComposed, parseFootageText } from "../../_shared/video/compose.ts";
+import { FOOTAGE_STILLS, STYLE_FRAMES, audioScript, captionWeight, captionsAss, framesScript, hookPlacement, parseAudio, safeVideoLogo, videoLogoBox, parseFrames, composeScript, footageTextPrompt, parseComposed, parseFootageText } from "../../_shared/video/compose.ts";
 import { callPicture, signedRead, signedWrite } from "../../_shared/picture/client.ts";
 import { heldWork } from "../../_shared/canva/hold.ts";
 import { VIDEO_LIMITS } from "./advance.ts";
@@ -389,9 +389,10 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
       // as a still's is onto its page (platformSize.ts pagePlacement); a vertical frame takes it as it always did.
       const placeLogo = (lw: number, lh: number) => {
         const postSpot = isVertical(frame) ? input.placement : pagePlacement(input.placement, lw, lh, F);
-        return input.logo_at
+        const requested = input.logo_at
           ? videoLogoBox(input.logo_at, input.logo_at === "end" ? Math.max(input.logo_width ?? 0, input.placement.width) : input.logo_width ?? input.placement.width, lw / lh, F)
           : { ...canvasLogoRect(postSpot, lw, lh, F.width, F.height), end: false };
+        return safeVideoLogo(requested, lw / lh, F);
       };
       // The logo file is chosen by the footage's ground under the logo's place (logoGround.ts), read on
       // frames of the footage at the stored file's place, as a still's file is chosen by the ground under its slot.
@@ -413,6 +414,8 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
         logoPath = p.path; [lw, lh] = p.size;
         box = { ...box, x: Math.max(0, box.x - p.pad), y: Math.max(0, box.y - p.pad), width: box.width + 2 * p.pad };
       }
+      box = safeVideoLogo(box, lw / lh, F);
+      const logoBounds = { y: box.y, height: Math.round(box.width * lh / lw) };
       // The headline set as type on this frame, clear of the logo (titleStep.ts setTitle), once; then the footage
       // behind it is read, and it is set again on its backing when white type would not read there (readable.ts).
       if (setAsType(s) && input.copy?.length) {
@@ -465,7 +468,7 @@ export async function runVideoStep(admin: any, job: VideoJob): Promise<VideoStep
           uploadUrl: signed.signedUrl,
           frameUploads,
           captions: filmed && filmed.captions !== "none" && Array.isArray(s.words) && s.words.length
-            ? { assB64: base64Encode(new TextEncoder().encode(captionsAss(s.words, filmed, s.sentence_starts ?? [], F)) as unknown as ArrayBuffer), fontUrl: await captionFontUrl(admin, filmed.caption_font, captionWeight(filmed.caption_style)) }
+            ? { assB64: base64Encode(new TextEncoder().encode(captionsAss(s.words, filmed, s.sentence_starts ?? [], F, [...(s.hook_box ? [s.hook_box] : []), ...(input.show_logo === false ? [] : [logoBounds])])) as unknown as ArrayBuffer), fontUrl: await captionFontUrl(admin, filmed.caption_font, captionWeight(filmed.caption_style)) }
             : undefined,
           endCard: filmed && input.end_card?.url ? { url: input.end_card.url, seconds: input.end_card.seconds } : undefined,
           // Written only when it is not the vertical frame, so a vertical video's script is the one it always was.

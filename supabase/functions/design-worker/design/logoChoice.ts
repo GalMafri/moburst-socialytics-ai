@@ -25,7 +25,6 @@ import { callPictureWithin, carriedOf, PictureError, type CallOpener, type Carri
 import type { LocateResult, LogoFileName, PictureRequests, PictureResults, Placement, Rect, Rgb, SlotFileResult, SlotResult } from "../../_shared/picture/contract.ts";
 import { PICTURE_MAX_ASKS } from "../../_shared/picture/contract.ts";
 import { logoFound } from "../../_shared/design/logoMatch.ts";
-import type { postLogos } from "../../_shared/canva/jobs.ts";
 import type { JobLogos, StampEntry } from "../../_shared/design/logoTone.ts";
 
 function hexRgb(hex: string): Rgb {
@@ -130,7 +129,7 @@ export function stampFile(input: { logo_path: string }, state: { logo_file?: unk
 
 /** Replay with the very same files a new still would receive, at the old placement. */
 export function checkInput(
-  live: NonNullable<Awaited<ReturnType<typeof postLogos>>>,
+  live: { logo_path: string; background: string; logos: JobLogos; stamp: StampEntry[] },
   job: { input: { placement: Placement } },
 ) {
   return { logo_path: live.logo_path, generate: { background: live.background }, logos: live.logos, stamp: live.stamp, placement: job.input.placement };
