@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { competitiveRangeError, socialRangeError } from "../../../functions/_shared/reports/competitiveRange.ts";
+import { competitiveRangeError, socialRangeError } from "../../../functions/run-report/competitiveRange.ts";
 
 // 22:30 UTC on 12 Nov 2026 is already 13 Nov in Israel and still 12 Nov in New York.
 const now = new Date("2026-11-12T22:30:00Z");

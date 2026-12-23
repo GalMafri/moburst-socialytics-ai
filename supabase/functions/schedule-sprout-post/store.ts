@@ -3,7 +3,7 @@
 // table that holds the one-held-row-per-post index.
 
 import type { SentStore } from "./send.ts";
-import { SEND_RUN_LIMIT_MS } from "../_shared/sprout/sendWindow.ts";
+import { SEND_RUN_LIMIT_MS } from "./sendWindow.ts";
 
 /** The slice of the Supabase client this uses. */
 // deno-lint-ignore no-explicit-any

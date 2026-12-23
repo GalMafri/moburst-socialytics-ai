@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scheduledFor, sendStateLine, sendStateOf } from "@/components/reports/SchedulePostModal";
-import { SEND_RUN_LIMIT_MS } from "../../../supabase/functions/_shared/sprout/sendWindow";
+import { SEND_RUN_LIMIT_MS } from "../../../supabase/functions/schedule-sprout-post/sendWindow";
 
 const key = "post:5f0c2a1e-7d3b-4c8e-9a61-2b4d8e9f0c17";
 const NOW = Date.parse("2026-11-12T12:00:00Z");

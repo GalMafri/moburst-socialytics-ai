@@ -18,7 +18,7 @@ import { invokeErrorCode } from "@/lib/invokeError";
 import { postCopyOf } from "@/lib/postCopy";
 import { CopyDocumentTitle } from "@/components/reports/calendar/DocumentTitle";
 import { DOCUMENT_TITLE_MAX, documentTitle, networkKey, publishProblems, sentAsPdf } from "../../../supabase/functions/_shared/sprout/publishRules";
-import { SEND_RUN_LIMIT_MS, sendCanStillBeRunning } from "../../../supabase/functions/_shared/sprout/sendWindow";
+import { SEND_RUN_LIMIT_MS, sendCanStillBeRunning } from "../../../supabase/functions/schedule-sprout-post/sendWindow";
 import { hashtagList } from "../../../supabase/functions/_shared/text/hashtags";
 
 interface SchedulePostModalProps {

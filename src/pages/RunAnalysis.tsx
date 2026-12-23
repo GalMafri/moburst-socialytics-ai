@@ -21,7 +21,7 @@ import { useRealtimeReports } from "@/hooks/useRealtimeReport";
 import { Navigate } from "react-router-dom";
 import { todayInZone } from "@/lib/weekWindow";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
-import { socialRangeError } from "../../supabase/functions/_shared/reports/competitiveRange";
+import { socialRangeError } from "../../supabase/functions/run-report/competitiveRange";
 
 // A person's monthly report run. Asking queues it (run-report); the
 // scheduled path makes the report and runs it again quietly when it does not

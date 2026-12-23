@@ -1,4 +1,4 @@
-import { competitiveRangeError } from "../../supabase/functions/_shared/reports/competitiveRange";
+import { competitiveRangeError } from "../../supabase/functions/run-report/competitiveRange";
 import { useReportRun } from "@/hooks/useReportRun";
 import { useTrackingStep } from "@/hooks/useTrackingStep";
 import { ReportRunStatus } from "@/components/reports/ReportRunStatus";

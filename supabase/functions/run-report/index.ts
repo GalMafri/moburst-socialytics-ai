@@ -1,4 +1,4 @@
-import { competitiveRangeError, dayInZone, socialRangeError } from "../_shared/reports/competitiveRange.ts";
+import { competitiveRangeError, dayInZone, socialRangeError } from "./competitiveRange.ts";
 // supabase/functions/run-report/index.ts
 //
 // A person asks for a report for a period. Every run the app starts by hand

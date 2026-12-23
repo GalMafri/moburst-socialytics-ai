@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { sendToSprout, type SendRequest } from "../../functions/schedule-sprout-post/send";
 import { sentStore, SUPERSEDED_REASON } from "../../functions/schedule-sprout-post/store";
-import { SEND_RUN_LIMIT_MS } from "../../functions/_shared/sprout/sendWindow";
+import { SEND_RUN_LIMIT_MS } from "../../functions/schedule-sprout-post/sendWindow";
 import { sendStateOf } from "../../../src/components/reports/SchedulePostModal";
 
 type Row = Record<string, unknown>;

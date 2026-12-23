@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { PostPanel } from "@/components/reports/calendar/PostPanel";
-import { SEND_RUN_LIMIT_MS } from "../../../supabase/functions/_shared/sprout/sendWindow";
+import { SEND_RUN_LIMIT_MS } from "../../../supabase/functions/schedule-sprout-post/sendWindow";
 
 const f = vi.hoisted(() => ({ rows: [] as any[] }));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });

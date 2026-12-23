@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SchedulePostModal } from "@/components/reports/SchedulePostModal";
-import { SEND_RUN_LIMIT_MS } from "../../../supabase/functions/_shared/sprout/sendWindow";
+import { SEND_RUN_LIMIT_MS } from "../../../supabase/functions/schedule-sprout-post/sendWindow";
 
 const f = vi.hoisted(() => ({ rows: [] as any[], invokes: [] as any[], reply: { data: { success: true }, error: null } as any }));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
