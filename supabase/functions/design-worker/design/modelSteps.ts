@@ -64,6 +64,7 @@ export interface GenerateDeps {
  */
 export function endedFor(redesigns: unknown): string {
   const last = Array.isArray(redesigns) && redesigns.length ? String(redesigns[redesigns.length - 1]) : "";
+  if (last.startsWith("layout:")) return "The text could not be made readable and aligned within the design.";
   if (last.startsWith("scene:")) return "The design could not be made with clear, correctly spelled lettering in its picture.";
   if (last.startsWith("words:")) return "The design could not be made with the headline's exact words.";
   if (last.startsWith("marks:")) return "The design could not be made free of logos and brand marks drawn in the picture.";

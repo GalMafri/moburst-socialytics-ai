@@ -99,7 +99,11 @@ describe("the verify step", () => {
   it("reads the design and the Story's band in the two groups and judges both by readingFails", () => {
     expect(verify.match(/parseReading/g)).toHaveLength(2);
     expect(verify.match(/readingFails\(/g)).toHaveLength(2);
-    expect(verify.match(/postReadPrompt\(g\.brand_name\)/g)).toHaveLength(2);
+    expect(verify).toContain("postReadPrompt(g.brand_name, checkLayout)");
+    expect(verify).toContain("checkLayout ? parsePostReading : parseReading");
+    expect(verify).toContain('designAgain(admin, job, "layout: " + reading.layout)');
+    expect(verify).toContain("postReadPrompt(g.brand_name), wait), parseReading");
+    expect(worker).toContain("job.input.words ?? [], job.state.redesigns");
     expect(verify).not.toMatch(/copyMatches|parseRead\b|[^t]readPrompt/);
     expect(verify).toContain("REASONS.scene(reading.scene)");
     // The Story's band names lettering on an object as such, and its own words as the band's.

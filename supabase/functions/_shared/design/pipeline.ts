@@ -34,6 +34,7 @@
 //
 // Free of Deno and network imports so it can be tested.
 
+import { isLayout, layoutQuestion, type Layout } from "./postLayout.ts";
 import { wordsOnly } from "./words.ts";
 
 /** The instruction for step 3. */
@@ -87,7 +88,7 @@ export function readPrompt(brand: string): string {
  * panels). The planned picture is only checked for the words "blank" and
  * "empty" (canva/options.ts, asksForBlankSurface), so the finished one is read.
  */
-export function postReadPrompt(brand: string): string {
+export function postReadPrompt(brand: string, checkLayout = false): string {
   return "Read the text in this social post image in two groups, each exactly as written, in reading order, keeping spelling, capitalization and punctuation. " +
     `Leave out the ${brand} logo. ` +
     '"lines": the post\'s own words, set as text on the design wherever they are: headline, other lines, captions, labels, buttons and badges. ' +
@@ -100,11 +101,14 @@ export function postReadPrompt(brand: string): string {
     // 17 Dec 2026: a Bader Law design was made again twice for a blank licence plate, which the no-lettering rule asks for.
     "Count only design elements meant to hold information (cards, panels, screens, rows, tiles, slabs, bubbles). Do not count everyday objects kept plain because the picture carries no lettering on objects, such as licence plates, packaging, book covers or signs on buildings. 0 when there are none. " +
     '"empty_where": a short phrase saying what and where, or empty. ' +
-    'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true,"empty_cards":0,"empty_where":""}';
+    (checkLayout ? layoutQuestion : "") +
+    'Reply with JSON only: {"lines":["..."],"scene":["..."],"scene_spelled":true,"empty_cards":0,"empty_where":""' +
+    (checkLayout ? ',"layout":"clear"' : '') + '}';
+
 }
 
 /** What a reading returned: the post's own lines, the lettering on objects in its picture, whether that lettering is real words spelled right, and how many empty cards the picture shows and where (absent in a reading from before 17 Dec 2026: none). */
-export type Reading = { lines: string[]; scene: string[]; sceneSpelled: boolean; emptyCards?: number; emptyWhere?: string };
+export type Reading = { lines: string[]; scene: string[]; sceneSpelled: boolean; emptyCards?: number; emptyWhere?: string; layout?: Layout };
 
 /** The reading in a reply, or null when it is not the JSON asked for. */
 export function parseReading(text: string): Reading | null {
@@ -119,10 +123,16 @@ export function parseReading(text: string): Reading | null {
     const n = Math.floor(Number(v.empty_cards));
     const emptyCards = Number.isFinite(n) && n > 0 ? n : 0;
     const emptyWhere = typeof v.empty_where === "string" ? v.empty_where.trim() : "";
-    return { lines: v.lines.map(String), scene, sceneSpelled: scene.length === 0 || v.scene_spelled === true, emptyCards, emptyWhere };
+    return { lines: v.lines.map(String), ...(isLayout(v.layout) ? { layout: v.layout } : {}), scene, sceneSpelled: scene.length === 0 || v.scene_spelled === true, emptyCards, emptyWhere };
   } catch {
     return null;
   }
+}
+
+/** Missing layout on a full post is an unreadable response, never a pass. Crops use parseReading. */
+export function parsePostReading(text: string): Reading | null {
+  const reading = parseReading(text);
+  return reading?.layout ? reading : null;
 }
 
 /** The lines a reading returned, or null when it is not the JSON asked for. */
@@ -166,18 +176,24 @@ function wordsOrScene(reading: Reading, headline: string[], words: string[]): "w
   return reading.sceneSpelled ? null : "scene";
 }
 
-/** Whether the words read are the headline's and the planned pieces', each exactly once, in any order, with nothing added or missing. */
+/**
+ * The headline and up to six labels can appear in any order. Match intact
+ * phrases, including amounts and punctuation, regardless of wrapping.
+ * Trying each unused phrase handles duplicate labels and shared prefixes.
+ */
 export function plannedWordsMatch(read: string[], headline: string[], words: string[]): boolean {
-  const count = (list: string[]) => {
-    const m = new Map<string, number>();
-    for (const w of list) m.set(w, (m.get(w) ?? 0) + 1);
-    return m;
+  const blocks = [headline.join(" "), ...words].map(readable).filter(Boolean);
+  const text = readable(read.join(" "));
+  if (blocks.join(" ").length !== text.length) return false;
+  const match = (at: number, left: string[]): boolean => {
+    if (!left.length) return at === text.length;
+    return left.some((part, i) => {
+      const end = at + part.length;
+      if (!text.startsWith(part, at) || (end < text.length && text[end] !== " ")) return false;
+      return match(end < text.length ? end + 1 : end, left.filter((_, j) => j !== i));
+    });
   };
-  const got = count(wordsOf(read.join(" ")));
-  const want = count(wordsOf([...headline, ...words].join(" ")));
-  if (got.size !== want.size) return false;
-  for (const [w, n] of want) if (got.get(w) !== n) return false;
-  return true;
+  return match(0, blocks);
 }
 
 /** A text's words as a reader compares them (readable), with the punctuation around each word left off. */

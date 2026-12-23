@@ -11,9 +11,10 @@
 //   - the picture as a positive description in the client's own visual
 //     vocabulary (naming what to avoid invites it);
 //   - the post's copy, to be spelled exactly.
-// Its drawn logo and lettering are replaced afterwards with exact layers in
-// Canva (canva-finish), so nothing here has to be relied on for exactness.
+// The worker replaces the drawn mark with the real file. Type remains
+// part of the picture, so the worker checks it before delivery.
 
+import { typeDirection } from "../design/postLayout.ts";
 import { STORY_SAFE, STORY_SURFACE } from "../design/story.ts";
 import { shapeLabel } from "../design/shape.ts";
 import { cleanLogoSpot, spotWords } from "../design/logoSpot.ts";
@@ -58,7 +59,7 @@ export interface SlideContext {
   withCover: boolean;
 }
 
-export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | "concept" | "video_card" | "surface" | "note" | "size" | "logo_spot">, copy: string[], refCount: number, slide?: SlideContext, words: string[] = []): string {
+export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | "concept" | "video_card" | "surface" | "note" | "size" | "logo_spot"> & { background?: string }, copy: string[], refCount: number, slide?: SlideContext, words: string[] = [], history?: unknown): string {
   // The shape of the page a post or a carousel slide is drawn on: 4:5 unless the job carries another. A Story and a video card name their own.
   const shape = g.size ? shapeLabel(g.size) : "4:5";
   // The text the design's cards carry beyond the headline (17 Dec 2026, Slide.words); a design without any reads as it always did.
@@ -84,17 +85,18 @@ export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | 
       `Design the card around the logo in the visual language of ${refs} ${g.brand_name}'s own posts, filling the tall frame. The picture shows ${g.concept}. ${noted}` +
       `${lines} Add no other text and no other logo. ${SHARP}`;
   }
+  const type = typeDirection(g.background, history);
   if (g.surface === STORY_SURFACE) {
     // Seen full screen for a few seconds: the picture fills the tall frame, the words stay in Meta's band.
     const pct = (n: number) => `${Math.round(n * 100)}%`;
     return `The first image is the canvas for a new ${g.brand_name} ${g.platform} Story (9:16), seen full screen on a phone. Its logo is final: keep it exactly as it is, where it is, with clear space around it and nothing over it or touching it. ` +
       `Design the whole Story around it in the visual language of ${refsWord} ${g.brand_name}'s own posts, the picture filling the tall frame from edge to edge. The picture shows ${g.concept}. ${noted}` +
-      `${lines} Every word sits inside the band that leaves out the top ${pct(STORY_SAFE.top)}, the bottom ${pct(STORY_SAFE.bottom)} and ${pct(STORY_SAFE.left)} at each side of the frame. Add no other text and no other logo. ${SHARP}`;
+      `${type}${lines} Every word sits inside the band that leaves out the top ${pct(STORY_SAFE.top)}, the bottom ${pct(STORY_SAFE.bottom)} and ${pct(STORY_SAFE.left)} at each side of the frame. Add no other text and no other logo. ${SHARP}`;
   }
   if (!slide) {
     return `The first image is the canvas for a new ${g.brand_name} ${g.platform} post (${shape}). Its logo is final: keep it exactly as it is, where it is, with clear space around it and nothing over it or touching it. ` +
       `Design the whole post around it in the visual language of ${refsWord} ${g.brand_name}'s own posts. The picture shows ${g.concept}. ${noted}` +
-      `${lines} Add no other text and no other logo. ${SHARP}`;
+      `${type}${lines} Add no other text and no other logo. ${SHARP}`;
   }
   const which = slide.index === 0 ? `the cover, slide 1 of ${slide.count}` : `slide ${slide.index + 1} of ${slide.count}`;
   const cover = slide.withCover
@@ -106,7 +108,7 @@ export function designPrompt(g: Pick<GenerateInput, "brand_name" | "platform" | 
   return `The first image is the canvas for ${which} of a new ${g.brand_name} ${g.platform} carousel (${shape}). Its logo is final: keep it exactly as it is, where it is, with clear space around it and nothing over it or touching it. ` +
     cover +
     `Design the slide around the logo in the visual language of ${refs} ${g.brand_name}'s own posts. The picture shows ${g.concept}. ${noted}` +
-    `${lines} Add no other text, no slide numbers and no other logo. ${SHARP}`;
+    `${type}${lines} Add no other text, no slide numbers and no other logo. ${SHARP}`;
 }
 
 /**
