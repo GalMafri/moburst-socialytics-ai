@@ -32,7 +32,8 @@ update storage.buckets set file_size_limit = 524288000 where id = 'generated-med
 
 -- A large file Sprout is still reading when a send stops waiting for it: the
 -- next press asks about the same submission. Only schedule-sprout-post (the
--- service role) reads or writes it: row level security is on with no policy.
+-- service role) reads or writes it: no policy lets a person in, and the
+-- connector's sessions are kept out by name, as on every table.
 create table if not exists public.sprout_large_files (
   customer_id text not null,
   media_url text not null,
@@ -41,5 +42,14 @@ create table if not exists public.sprout_large_files (
   primary key (customer_id, media_url)
 );
 alter table public.sprout_large_files enable row level security;
+drop policy if exists "OAuth sessions cannot insert" on public.sprout_large_files;
+create policy "OAuth sessions cannot insert" on public.sprout_large_files as restrictive for insert to authenticated
+  with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot update" on public.sprout_large_files;
+create policy "OAuth sessions cannot update" on public.sprout_large_files as restrictive for update to authenticated
+  using (not (select public.is_oauth_session())) with check (not (select public.is_oauth_session()));
+drop policy if exists "OAuth sessions cannot delete" on public.sprout_large_files;
+create policy "OAuth sessions cannot delete" on public.sprout_large_files as restrictive for delete to authenticated
+  using (not (select public.is_oauth_session()));
 revoke all on public.sprout_large_files from anon, authenticated;
 grant all on public.sprout_large_files to service_role;

@@ -48,7 +48,8 @@ export async function designFeedback(d: FeedbackDeps, body: Row): Promise<Answer
   if (!it || !DESIGN_ANGLE.test(it.variant_angle ?? "")) return { status: 404, body: { error: "That design is no longer available." } };
   const userId = await d.requireMember(it.client_id);
   // A design a person uploaded says nothing about the designs made here: it is only removed.
-  if (it.source === "upload") verdict = "archived";
+  const uploaded = it.source === "upload";
+  if (uploaded) verdict = "archived";
   // QA 22 Nov 2026: the screen sends a "Not right" again quietly when no reply
   // came (src/lib/quietSend.ts), and a reply can be lost after this recorded
   // it. A design already turned down is not recorded or learned from again:
@@ -56,7 +57,7 @@ export async function designFeedback(d: FeedbackDeps, body: Row): Promise<Answer
   // the open request startRequest finds, as before.
   const learnings: Learning[] = verdict === "rejected" && it.rejected_at
     ? ((await d.db.from("design_learnings").select("id, pattern_type, pattern_description").eq("source_iteration_id", it.id)).data ?? [])
-    : await d.record(it, verdict, body.reason, body.note, userId);
+    : await d.record(it, verdict, uploaded ? undefined : body.reason, uploaded ? undefined : body.note, userId);
 
   let request: Row | null = null;
   if (verdict === "rejected" && body.make_new !== false && it.calendar_post_key) {

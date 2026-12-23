@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { acceptedFiles, acceptedLine, fileKind, ownDesignProblems, type OwnFile } from "../../../functions/_shared/design/ownDesign";
+import { acceptedFiles, acceptedLine, fileKind, ownDesignProblems, type OwnFile } from "../../functions/design-request/ownDesign";
 
 const MB = 1024 * 1024;
 const file = (name: string, type: string, over: Partial<OwnFile> = {}): OwnFile => ({ name, type, size: MB, ...over });

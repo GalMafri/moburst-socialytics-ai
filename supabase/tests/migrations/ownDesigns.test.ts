@@ -13,6 +13,7 @@ beforeAll(async () => {
   db = new PGlite();
   await db.exec(`
     create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
+    create function public.is_oauth_session() returns boolean language sql stable as $$ select false $$;
     create schema storage;
     create table storage.buckets (id text primary key, file_size_limit bigint);
     insert into storage.buckets values ('generated-media', 52428800), ('report-decks', 52428800);

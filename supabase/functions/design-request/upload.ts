@@ -7,13 +7,13 @@
 //        use. For Moburst staff and the client's own users.
 //
 // The files are read from storage, never from what the screen says about
-// them, and checked by the rules the screen showed (_shared/design/ownDesign.ts).
+// them, and checked by the rules the screen showed (ownDesign.ts).
 // A PDF's pages come as images (paths) with the PDF itself as document_path.
 // The upload's id is the design's id, so a request sent again after a lost
 // answer writes nothing twice. Free of Deno and network imports: index.ts
 // hands in the database and the membership check.
 
-import { fileKind, ownDesignProblems } from "../_shared/design/ownDesign.ts";
+import { fileKind, ownDesignProblems } from "./ownDesign.ts";
 import { SLIDES_MAX } from "../_shared/picture/contract.ts";
 
 // deno-lint-ignore no-explicit-any

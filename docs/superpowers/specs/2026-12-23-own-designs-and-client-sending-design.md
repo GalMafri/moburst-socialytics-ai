@@ -50,7 +50,7 @@ quoted by a web search on 23 Dec 2026; the page refuses automated reading.
 - [ ] Title: `documentTitle` in `publishRules.ts`, `documentTitle` on the send, the dialog's field and Copy, the Schedule tab's line.
 - [ ] Large files: `uploadMediaFromUrl` takes the multipart link download for a video or PDF over 50 MB.
 - [ ] Migration `20261223200000_own_designs.sql`; types.
-- [ ] Rules: `_shared/design/ownDesign.ts` (`fileKind`, `ownDesignProblems`), read by the dialog and the server.
+- [ ] Rules: `design-request/ownDesign.ts` (`fileKind`, `ownDesignProblems`), read by the dialog and the server.
 - [ ] Server: `design-request/upload.ts`; `takeOverPost` keeps a later upload; feedback on an upload only removes it.
 - [ ] Sending: `schedule-sprout-post` lets the client's members in, checks their media, sends an uploaded PDF as it is.
 - [ ] Screen: `UploadOwnDesign.tsx`, `src/lib/ownDesign.ts`, `src/lib/pdfPages.ts`; the Design tab; the Schedule tab for clients.

@@ -1,16 +1,16 @@
 // A design a person made elsewhere, uploaded to a post as it is (Lital, 23
 // Dec 2026). The files go straight to the client's own folder in storage,
 // then design-request (upload.ts) makes them the post's design. What a post
-// takes is decided in supabase/functions/_shared/design/ownDesign.ts, which
+// takes is decided in supabase/functions/design-request/ownDesign.ts, which
 // the server reads too.
 
 import { supabase } from "@/integrations/supabase/client";
 import { describeInvokeError, invokeErrorCode } from "@/lib/invokeError";
 import { postCopyOf } from "@/lib/postCopy";
 import { invokeResendable, sendQuietly, uploadQuietly } from "@/lib/quietSend";
-import { fileKind, type OwnFile } from "../../supabase/functions/_shared/design/ownDesign";
+import { fileKind, type OwnFile } from "../../supabase/functions/design-request/ownDesign";
 
-export { acceptedFiles, acceptedLine, fileKind, ownDesignProblems } from "../../supabase/functions/_shared/design/ownDesign";
+export { acceptedFiles, acceptedLine, fileKind, ownDesignProblems } from "../../supabase/functions/design-request/ownDesign";
 
 const BUCKET = "generated-media";
 /** How many files go up side by side. */

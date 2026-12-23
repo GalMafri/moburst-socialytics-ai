@@ -1,4 +1,4 @@
-// supabase/functions/_shared/design/ownDesign.ts
+// supabase/functions/design-request/ownDesign.ts
 //
 // A design a person made elsewhere and uploads to a post (Lital, 23 Dec
 // 2026: "upload their own design/video for the post"): which files a post
@@ -11,9 +11,9 @@
 // per Network with Sprout Publishing", support.sproutsocial.com, as quoted by
 // a web search on 23 Dec 2026).
 
-import { SLIDES_MAX } from "../picture/contract.ts";
-import { networkKey, publishProblems } from "../sprout/publishRules.ts";
-import { isStoryPost } from "./story.ts";
+import { SLIDES_MAX } from "../_shared/picture/contract.ts";
+import { networkKey, publishProblems } from "../_shared/sprout/publishRules.ts";
+import { isStoryPost } from "../_shared/design/story.ts";
 
 export type OwnFileKind = "image" | "video" | "pdf";
 
