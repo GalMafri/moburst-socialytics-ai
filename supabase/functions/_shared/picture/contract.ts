@@ -154,10 +154,9 @@ export type StampFile = { file: LogoFileName; logo: string; last?: boolean };
  * `drawn` names the listed file and the color of the template that found
  * the drawing, which is then looked for again at the slot.
  *
- * The answer: `ground` is the effective color under the logo (null off the
+ * The answer: `ground` is the measured color under the logo (null off the
  * picture) and `flat` how much of the slot is near it. The first readable
- * file on the picture wins. If none works, finish can feather a suitable
- * ground behind the original. With no safe choice `file` is null.
+ * file on the picture wins. With no safe choice `file` is null.
  * `rect` is where it is stamped, in `frame` pixels. `shows`
  * is each file's weakest whole part against the ground. `inks` and `fits`
  * are the facts of every usable file, whichever was named (17 Nov 2026): a

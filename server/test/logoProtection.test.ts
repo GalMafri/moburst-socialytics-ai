@@ -22,34 +22,16 @@ function rgb(picture: Raster, x: number, y: number) {
 }
 
 describe("local logo contrast", () => {
-  it("keeps a multicolor original on difficult grounds and reports the contrast actually stamped", () => {
+  it("rejects a hidden mark without painting a halo over the original picture", () => {
     for (const ground of [blue, purple, [89, 81, 76]] as Rgb[]) {
       const picture = flat(...frame, ground);
+      const original = copyOf(picture);
       const slot = slotFile(picture, rect, frame, "stored", [{ file: "stored", raster: logo }]);
-      expect(stampOutcome({ files }, slot, "Example")).toMatchObject({
-        next: "stamp", state: { logo_file: "original.png", logo_rect: rect, logo_ground: navy, logo_shows: { stored: 2.21 } },
-      });
-      // Checks of the cleaned picture must still see the actual picture.
-      expect(rgb(picture, 140, 50)).toEqual(ground);
-      const out = finishPicture(picture, logo, slot.rect, frame, picture);
-      expect(rgb(out, 140, 50)).toEqual(navy);
-      expect(rgb(out, 122, 50)).toEqual(blue);
-      expect(rgb(out, 176, 50)).toEqual(purple);
-      expect(rgb(out, 183, 70)).toEqual(white);
+      expect.soft(slot.ground).toEqual(ground);
+      expect.soft(stampOutcome({ files }, slot, "Example").next).toBe("again");
+      expect.soft(() => finishPicture(picture, logo, rect, frame, picture)).toThrow();
+      expect.soft(Buffer.from(original.data).equals(Buffer.from(picture.data))).toBe(true);
     }
-  });
-
-  it("fades smoothly in picture pixels around the fitted mark and leaves distant artwork intact", () => {
-    const picture = flat(640, 480, blue);
-    const out = finishPicture(picture, logo, rect, frame, picture);
-    const ramp = Array.from({ length: 180 }, (_, i) => rgb(out, 80 + i, 100)[2]);
-    expect(ramp[0]).toBe(165);
-    expect(new Set(ramp.slice(0, 160)).size).toBeGreaterThan(12);
-    expect(ramp[159]).toBeCloseTo(26, -1);
-    expect(Math.max(...ramp.slice(1, 160).map((v, i) => Math.abs(v - ramp[i])))).toBeLessThan(10);
-    // Above the logo a rectangular patch would be uniformly dark across the whole row.
-    expect(rgb(out, 240, 68)[2]).toBeGreaterThan(rgb(out, 320, 68)[2]);
-    expect(rgb(out, 308, 300)).toEqual(blue);
   });
 
   it("leaves a working background byte-for-byte alone and still prefers a listed alternate that works", () => {
@@ -62,16 +44,6 @@ describe("local logo contrast", () => {
       const out = finishPicture(picture, other, slot.rect, frame, picture);
       expect(Buffer.from(out.data).equals(Buffer.from(expected.data))).toBe(true);
     }
-  });
-
-  it("protects the original at its own proportions when an alternate defined the slot", () => {
-    const picture = flat(...frame, blue);
-    const slot = slotFile(picture, { x: 120, y: 24, width: 80, height: 80 }, frame, "other", [
-      { file: "stored", raster: logo }, { file: "other", raster: mark(80, 80, blue) },
-    ]);
-    expect(slot).toMatchObject({ file: "stored", rect, ground: navy });
-    const out = finishPicture(picture, logo, slot.rect, frame, picture);
-    expect(rgb(out, 140, 50)).toEqual(navy);
   });
 
   it("keeps looking for a leftover drawing on the unmodified ground", () => {

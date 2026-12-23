@@ -16,7 +16,7 @@ import type { LogoFileName, Placement, Rect, Rgb, SlotFileResult, SlotResult } f
 import { toEnd } from "../../../supabase/functions/_shared/design/logoMatch.ts";
 import { fitRect, groundUnder, pickStamp, slotOf, stillDrawnSteps } from "../../../supabase/functions/_shared/design/logoSlot.ts";
 import { searchTemplatesSteps, type Searched, type TemplateIn } from "../../../supabase/functions/_shared/design/logoTone.ts";
-import { pictureRect, readableGround, stampInks, visibleStamp } from "./logoProtection.ts";
+import { pictureRect, stampInks, visibleStamp } from "./logoProtection.ts";
 import type { Raster } from "./raster.ts";
 
 /** One file that may be stamped, decoded. */
@@ -56,8 +56,7 @@ export function findSlot(design: Raster, templates: TemplateIn[], placement: Pla
  * rectangle it is stamped at is answered in `frame` pixels: the slot for a
  * file of the slot's own shape, else the same width and center with the
  * file's own proportions. With `drawn`, that file is looked for again at
- * the slot over that color. When no file works, try the original over a
- * locally adjusted ground at its fitted size. An empty file or a slot
+ * the slot over that color. Never change the background to force a match. An empty file or a slot
  * outside the picture cannot be stamped. Each usable file's inks and fit are
  * answered (`inks`, `fits`).
  *
@@ -70,23 +69,14 @@ export function* slotFileSteps(picture: Raster, rect: Rect, frame: [number, numb
   const k = picture.width / frame[0];
   const at = pictureRect(rect, k);
   const rasterOf = (name: LogoFileName) => files.find((f) => f.file === name)?.raster ?? null;
-  let under = groundUnder(picture, at);
+  const under = groundUnder(picture, at);
   const candidates = files.flatMap(({ file, raster, last }) => {
     const inks = stampInks(raster);
     const fit = fitRect(rect, rasterOf(of), raster);
     if (!inks || (under && !visibleStamp(raster, picture, pictureRect(fit, k)))) return [];
     return [{ file, inks, last, fit }];
   });
-  let picked = under ? pickStamp(candidates, under.ground) : { file: null, shows: {} };
-  const original = candidates.find((f) => f.file === "stored");
-  if (under && !picked.file && original) {
-    const fitted = original.fit === rect ? under : groundUnder(picture, pictureRect(original.fit, k));
-    const choice = fitted && readableGround(original.inks, fitted.ground);
-    if (fitted && choice) {
-      under = choice.adjusted ? { ground: choice.ground, flat: 1 } : fitted;
-      picked = { file: original.file, shows: pickStamp(candidates, choice.ground).shows };
-    }
-  }
+  const picked = under ? pickStamp(candidates, under.ground) : { file: null, shows: {} };
   const named = candidates.find((f) => f.file === picked.file);
   const template = drawn ? rasterOf(drawn.file) : null;
   let still: { score: number; found: boolean } | null = null;
