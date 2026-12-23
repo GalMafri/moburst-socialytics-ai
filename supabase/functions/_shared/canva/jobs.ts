@@ -11,7 +11,7 @@ import { STORY_PAGE, STORY_SURFACE, isStoryPost, storyLogoPlacement } from "../d
 import { videoRouteFor } from "../video/kit.ts";
 import { pngSize } from "../picture/headers.ts";
 import { settleLogo } from "../design/logoFit.ts";
-import { jobLogos, restGround, stampList, type JobLogos, type LogoSet, type StampEntry } from "../design/logoTone.ts";
+import { jobLogos, restGround, type JobLogos, type LogoSet, type StampEntry } from "../design/logoTone.ts";
 import { jobShape, pagePlacement } from "../design/platformSize.ts";
 import { isVertical, videoFrameOf } from "../video/videoSize.ts";
 import { stampFor } from "../video/logoGround.ts";
@@ -19,7 +19,7 @@ import { clipStillRendering } from "../video/clipWindow.ts";
 import { type CoverJob, forSameCover } from "../design/coverDesign.ts";
 import { holdRenewal } from "./hold.ts";
 import { cleanLogoSpot } from "../design/logoSpot.ts";
-import { houseLogoPlacement, placementAt } from "../lifecycle/designSettings.ts";
+import { houseLogoPlacement, personOther, placementAt } from "../lifecycle/designSettings.ts";
 
 export const BUCKET = "generated-media";
 
@@ -120,6 +120,28 @@ async function logoWholeOnce(admin: any, settings: Settings): Promise<{ whole: W
 }
 
 /**
+ * New posts use the configured master. Automatic recolors and website
+ * alternates are still available to video but never enter a still canvas,
+ * search, carousel agreement or stamp list. A replacement uploaded in
+ * Designs takes effect immediately, even before the logo set refreshes.
+ */
+export function postLogos(settings: Settings, whole?: Whole) {
+  const set = settings.logo_set as Partial<LogoSet> | null;
+  if (!set || set.of !== settings.logo_path) return null;
+  const path = personOther(settings)?.path;
+  const folder = settings.client_id + "/design-settings/";
+  const other = path?.startsWith(folder) && /^logo-other-[^/]+\.png$/.test(path.slice(folder.length))
+    ? { from: "person", path } : null;
+  const canvas = set.canvas?.file === "stored" ? set.canvas
+    : { file: "stored", ground: settings.background, from: "settings" };
+  const start = jobLogos({ ...settings, logo_set: { ...set, canvas, other, white: null } }, whole);
+  if (!start) return null;
+  const stamp: StampEntry[] = [{ file: "stored", path: settings.logo_path }];
+  if (other) stamp.push({ file: "other", path: other.path });
+  return { ...start, stamp };
+}
+
+/**
  * What a still starts from (17 Nov 2026): the file on the canvas, the color
  * behind it, the set the job carries, and where the color came from, which
  * is kept on the job (`input.generate.background_from`).
@@ -137,21 +159,15 @@ async function logoWholeOnce(admin: any, settings: Settings): Promise<{ whole: W
  *           one file on the row's background as it is. Recorded, so a job
  *           that started this way can be told from the others.
  *
- * A job that carries a set also carries the files it may be stamped with
- * (`input.stamp`): the stored file, the second file and the white copy,
- * with the copies the service made whether or not a post shows them.
- *
  * Nothing of the row is written.
  */
 async function stillStart(admin: any, settings: Settings): Promise<{ logoPath: string; background: string; logos: JobLogos | null; stamp?: StampEntry[]; from: "set" | "file" | "row"; bytes?: Uint8Array }> {
-  // The files the design may be stamped with, from the same set the logos are read from (logoTone.ts, stampList).
-  const stamp = () => stampList(settings.logo_path, settings.logo_set as Partial<LogoSet>);
-  const set = jobLogos(settings);
-  if (set) return { logoPath: set.logo_path, background: set.background, logos: set.logos, stamp: stamp(), from: "set" };
+  const set = postLogos(settings);
+  if (set) return { logoPath: set.logo_path, background: set.background, logos: set.logos, stamp: set.stamp, from: "set" };
   const { whole, bytes } = await logoWholeOnce(admin, settings);
   if (!whole) return { logoPath: settings.logo_path, background: settings.background, logos: null, from: "row", bytes };
-  const read = jobLogos(settings, whole);
-  if (read) return { logoPath: read.logo_path, background: read.background, logos: read.logos, stamp: stamp(), from: "file", ...(read.logo_path === settings.logo_path ? { bytes } : {}) };
+  const read = postLogos(settings, whole);
+  if (read) return { logoPath: read.logo_path, background: read.background, logos: read.logos, stamp: read.stamp, from: "file", ...(read.logo_path === settings.logo_path ? { bytes } : {}) };
   return { logoPath: settings.logo_path, background: restGround(whole.inks, settings.background, whole.own, settings.source === "person").ground, logos: null, from: "file", bytes };
 }
 
@@ -183,8 +199,8 @@ async function insertJobs(admin: any, requestId: string, optionIndex: number, ro
  * the next option of the same request starts from them.
  *
  * A still starts from the client's logo set when the row has one to read
- * (16 Nov 2026): the canvas carries the file most of the client's posts show,
- * on the ground they show it on, and the job carries the set (input.logos)
+ * (16 Nov 2026): the canvas carries the primary logo,
+ * and the job carries only its permitted files (input.logos)
  * for locate. With no set to read (none settled yet, or the logo changed
  * since, as when it was trimmed at this very start) the job has the one
  * file, and nothing waits. Either way the color behind the file is one the

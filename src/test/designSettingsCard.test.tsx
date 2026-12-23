@@ -113,7 +113,7 @@ it('shows the logo for light and for dark pictures with where each came from', a
   expect(tileOf('Logo on dark pictures').text).toContain('A light version of it');
   expect(tileOf('Logo in white')).toMatchObject({ src: `https://x/${WHITE}`, ground: 'rgb(11, 14, 26)' });
   expect(tileOf('Logo in white').text).toContain('A white version of it');
-  expect(screen.getByText('Each design carries the one its picture calls for.')).toBeInTheDocument();
+  expect(screen.getByText('Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations.')).toBeInTheDocument();
   expect(screen.getByText("The client's logo file, best as a PNG with a transparent background.")).toBeInTheDocument();
   // One quiet control beside the tiles, for the pictures the client's file was not made for. No tile has a control, and nothing asks for anything.
   expect(screen.getByText('Choose a file for dark pictures')).toBeInTheDocument();
@@ -197,7 +197,7 @@ it('looks as before when the set does not exist yet', async () => {
   expect(screen.queryByText('Logo on light pictures')).toBeNull();
   expect(screen.queryByText('Logo on dark pictures')).toBeNull();
   expect(screen.queryByText('Designs start from')).toBeNull();
-  expect(screen.queryByText('Each design carries the one its picture calls for.')).toBeNull();
+  expect(screen.queryByText('Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations.')).toBeNull();
   expect(screen.queryByText(/^Choose a file for/)).toBeNull();
   expect(document.querySelector('[data-logo-tile]')).toBeNull();
 });

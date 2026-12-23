@@ -445,7 +445,8 @@ describe("startOption and the client's logo set", () => {
     posts: { read: 8, found: 5, shown: { stored: 1, other: 3, white: 1 } },
     canvas: { file: "other", ground: "#0F294C", from: "client_posts" }, at: "2026-11-16T09:00:00.000Z", ...over,
   });
-  const LOGOS = { files: { stored: "c1/logo.png", other: OTHER, white: WHITE }, canvas: "other", second: { file: "stored", ground: "#FFFFFF" }, fixed: [], names: { canvas: ["white"], second: [] } };
+  const LOGOS = { files: { stored: "c1/logo.png" }, canvas: "stored", second: null, fixed: [], names: { canvas: [], second: [] } };
+  const PRIMARY = [{ file: "stored", path: "c1/logo.png" }];
   const world = (row: Settings, tables: Record<string, unknown[]> = {}) => {
     const db = fakeDb({ canva_finish_jobs: [], ...tables });
     db.uploads.set(`${BUCKET}/c1/logo.png`, pngHeader(701, 251));
@@ -455,35 +456,40 @@ describe("startOption and the client's logo set", () => {
     return db;
   };
 
-  it("carries the canvas file, its size, its ground and the set in a still job's input", async () => {
+  it("uses the primary logo even if most reference posts match a recolored copy", async () => {
     const row: Settings = { ...settings, logo_set: set() };
     const db = world(row);
     await startOption(db, request(), row, "Northwind Hockey", 0, 0);
     const [job] = db.tables.canva_finish_jobs;
-    expect(job.input.logo_path).toBe(OTHER);
-    expect(job.input.logo_size).toEqual([600, 300]);
-    expect(job.input.generate.background).toBe("#0F294C");
+    expect(job.input.logo_path).toBe(settings.logo_path);
+    expect(job.input.logo_size).toEqual([701, 251]);
+    expect(job.input.generate.background).toBe("#FFFFFF");
     expect(job.input.logos).toEqual(LOGOS);
     expect(job.input.placement).toEqual(settings.placement);
   });
 
-  it("carries the files the design may be stamped with beside the set: the copies the service made, whether or not a post shows them", async () => {
-    // The set holds no second file and no white file (no post shows one), and the service made both copies.
-    const row: Settings = { ...settings, logo_set: set({ other: null, white: null, canvas: { file: "stored", ground: "#F7E8E5", from: "client_posts" }, posts: { read: 8, found: 0, shown: { stored: 0, other: 0, white: 0 } } }) };
-    const db = world(row);
-    await startOption(db, request(), row, "Northwind Hockey", 0, 0);
-    const [job] = db.tables.canva_finish_jobs;
-    expect(job.input.logos.files).toEqual({ stored: "c1/logo.png" });
-    expect(job.input.stamp).toEqual([{ file: "stored", path: "c1/logo.png" }, { file: "other", path: OTHER }, { file: "white", path: WHITE }]);
-    // Logos were found on the client's posts and none shows the white copy: it is tried last.
-    const seen: Settings = { ...settings, logo_set: set({ white: null, posts: { read: 8, found: 4, shown: { stored: 1, other: 3, white: 0 } } }) };
-    const other = world(seen);
-    await startOption(other, request(), seen, "Northwind Hockey", 0, 0);
-    expect(other.tables.canva_finish_jobs[0].input.stamp).toEqual([{ file: "stored", path: "c1/logo.png" }, { file: "other", path: OTHER }, { file: "white", path: WHITE, last: true }]);
-    // A job with one file has no list, and neither has a video.
-    const one = world({ ...settings });
-    await startOption(one, request(), { ...settings }, "Northwind Hockey", 0, 0);
-    expect("stamp" in one.tables.canva_finish_jobs[0].input).toBe(false);
+  it("allows only an alternate the team supplied for this exact primary, including before refresh", async () => {
+    const path = "c1/design-settings/logo-other-team.png";
+    const person = { path, of: settings.logo_path, at: "2026-12-22" };
+    for (const source of ["person", "lifecycle"]) {
+      for (const [extra, allowed] of [
+        [{ other: null, white: null }, false],
+        [{ other: { path, from: "site", size: [701, 251] } }, false],
+        [{ other: { path, from: "person", size: [701, 251] } }, false],
+        [{ person: { ...person, of: "older.png" } }, false],
+        [{ person: { ...person, path: "c2/design-settings/logo-other-team.png" } }, false],
+        [{ person }, true],
+      ] as const) {
+        const row = { ...settings, source, logo_set: { ...set(), ...extra } };
+        const db = world(row);
+        await startOption(db, request(), row, "Northwind Hockey", 0, 0);
+        const { input } = db.tables.canva_finish_jobs[0];
+        expect(input.logo_path).toBe(settings.logo_path);
+        expect(input.stamp).toEqual(allowed ? [...PRIMARY, { file: "other", path }] : PRIMARY);
+        expect(input.logos.files).toEqual(allowed ? { stored: settings.logo_path, other: path } : LOGOS.files);
+        expect(input.logos.fixed).toEqual(allowed ? ["other"] : []);
+      }
+    }
   });
 
   it("leaves the settings it returns unchanged and gives a video job the stored file with its set's files", async () => {
@@ -521,16 +527,15 @@ describe("startOption and the client's logo set", () => {
     }
   });
 
-  it("reads a set of the rule of 16 Nov as it is when its canvas needs nothing else, and says where the ground came from", async () => {
+  it("falls back to the primary when a legacy set has no readable ink data", async () => {
     const { inks: _inks, ...rule1 } = { ...set(), rule: 1 };
     const row = { ...settings, logo_set: rule1 } as Settings;
     const db = world(row);
     await startOption(db, request(), row, "Northwind Hockey", 0, 0);
     const [job] = db.tables.canva_finish_jobs;
-    expect(job.input.logo_path).toBe(OTHER);
-    expect(job.input.generate.background).toBe("#0F294C");
-    expect(job.input.generate.background_from).toBe("set");
-    expect(job.input.logos).toEqual(LOGOS);
+    expect(job.input.logo_path).toBe(settings.logo_path);
+    expect(job.input.generate.background_from).toBe("row");
+    expect(job.input.stamp).toBeUndefined();
   });
 
   it("works out a Story's placement from the canvas file's size", async () => {
@@ -540,9 +545,9 @@ describe("startOption and the client's logo set", () => {
     const db = world(row);
     await startOption(db, request({ format: "Story" }), row, "Northwind Hockey", 0, 0);
     const [job] = db.tables.canva_finish_jobs;
-    expect(job.input.placement).toEqual(storyLogoPlacement(houseLogoPlacement(low, 2), 600, 300));
-    expect(job.input.placement).not.toEqual(storyLogoPlacement(houseLogoPlacement(low, 701 / 251), 701, 251));
-    expect(job.input.generate.background).toBe("#0F294C");
+    expect(job.input.placement).toEqual(storyLogoPlacement(houseLogoPlacement(low, 701 / 251), 701, 251));
+    expect(job.input.placement).not.toEqual(storyLogoPlacement(houseLogoPlacement(low, 2), 600, 300));
+    expect(job.input.generate.background).toBe("#FFFFFF");
     expect(job.input.logos).toEqual(LOGOS);
   });
 
@@ -553,9 +558,11 @@ describe("startOption and the client's logo set", () => {
     await startOption(db, carousel, row, "Northwind Hockey", 0, 0);
     expect(db.tables.canva_finish_jobs).toHaveLength(3);
     for (const job of db.tables.canva_finish_jobs) {
-      expect(job.input.logo_path).toBe(OTHER);
-      expect(job.input.generate.background).toBe("#0F294C");
+      expect(job.input.logo_path).toBe(settings.logo_path);
+      expect(job.input.generate.background).toBe("#FFFFFF");
       expect(job.input.logos).toEqual(LOGOS);
+      expect(job.input.stamp).toEqual(PRIMARY);
+      expect(job.input.placement).toEqual(settings.placement);
     }
   });
 
@@ -566,10 +573,10 @@ describe("startOption and the client's logo set", () => {
     const db = world({ ...dark, logo_set: twoInks });
     await startOption(db, request(), { ...dark, logo_set: twoInks }, "Northwind Hockey", 0, 0);
     const [job] = db.tables.canva_finish_jobs;
-    // The canvas is the stored file on the neutral of its own ground, and locate looks for it there and for the copy on a dark one.
+    // The canvas is the stored file on the neutral of its own ground, and locate has no recolored template.
     expect(job.input.logo_path).toBe("c1/logo.png");
     expect(job.input.generate.background).toBe("#FFFFFF");
-    expect(job.input.logos).toEqual({ files: { stored: "c1/logo.png", other: OTHER }, canvas: "stored", second: { file: "other", ground: "#0B0E1A" }, fixed: [], names: { canvas: [], second: [] } });
+    expect(job.input.logos).toEqual(LOGOS);
     // Its posts show the stored file on a light gray: the canvas is that ground, whatever the settings background is.
     const fromPosts = { ...twoInks, canvas: { file: "stored", ground: "#E8E8E8", from: "client_posts" } };
     const again = world({ ...dark, logo_set: fromPosts });
@@ -608,13 +615,13 @@ describe("startOption and the client's logo set", () => {
       expect(stored.background).toBe("#1A1A1A");
     }
     // The set of 16 Nov of that client (rule 1: the stored file on the settings background, the copy for dark pictures beside it)
-    // is read with the file's own parts: the stored file on white, and the copy keeps its template for dark pictures.
+    // is read with the file's own parts: the stored file on white, with no template for a recolored copy.
     const { inks: _inks, ...rule1 } = { ...set({ white: null, made: { other: OTHER, white: null }, canvas: { file: "stored", ground: "#1A1A1A", from: "settings" } }), rule: 1 };
     const window = await start({ ...settings, background: "#1A1A1A", logo_set: rule1 } as Settings);
     expect(window.job.input.logo_path).toBe("c1/logo.png");
     expect(window.job.input.generate.background).toBe("#FFFFFF");
     expect(window.job.input.generate.background_from).toBe("file");
-    expect(window.job.input.logos).toEqual({ files: { stored: "c1/logo.png", other: OTHER }, canvas: "stored", second: { file: "other", ground: "#0B0E1A" }, fixed: [], names: { canvas: [], second: [] } });
+    expect(window.job.input.logos).toEqual(LOGOS);
     // A background the file shows whole on is where it starts.
     expect((await start({ ...settings, background: "#f4f4f0", logo_set: null } as Settings)).job.input.generate.background).toBe("#F4F4F0");
     // A person's row whose background a part of their file does not show on; their background is never written.
@@ -654,7 +661,7 @@ describe("startOption and the client's logo set", () => {
     const [job] = db.tables.canva_finish_jobs;
     expect(db.tables.design_brand_settings[0].logo_path).toBe("c1/logo.png");
     expect(db.tables.design_brand_settings[0].derived).toMatchObject({ logo_checked: "c1/logo.png" });
-    expect(job.input.logo_path).toBe(OTHER);
+    expect(job.input.logo_path).toBe(settings.logo_path);
     expect(job.input.logos).toEqual(LOGOS);
   });
 

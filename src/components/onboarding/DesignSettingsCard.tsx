@@ -10,7 +10,7 @@
  * lifecycle has made it (16 Nov 2026): the logo for light and for dark
  * pictures and the logo in white, each only when a file serves it, with
  * where each file came from. No tile is ever empty, and nothing says how a
- * design is started. Each design carries the one its picture calls for. One
+ * design is started. Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations. One
  * quiet control beside the tiles lets the team choose a file of their own
  * for the pictures the client's logo file was not made for, or take it out
  * again; that acts at once, is no part of Save, and leaves the settings
@@ -356,7 +356,7 @@ export function DesignSettingsCard({ clientId, onDirtyChange }: {
                   </div>
                 ))}
               </div>
-              <p className="t-label">Each design carries the one its picture calls for.</p>
+              <p className="t-label">Posts and Stories use the main logo or a second file your team chose. Videos can also use automatic variations.</p>
               {control && (
                 <div className="flex flex-wrap items-center gap-x-5">
                   <Button asChild variant="link" size="sm" className="px-0" disabled={other.uploading}>
