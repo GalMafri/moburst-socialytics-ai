@@ -18,7 +18,7 @@ import { useDesignRequestForPost, useDesignRequests, useFilmedReasonForPost } fr
 import { DesignRequestsPanelDock } from "./DesignRequestsDock";
 import { FeedbackDialog, PostDesign } from "./PostDesign";
 import { SentDocumentTitle } from "./DocumentTitle";
-import { UploadOwnDesign, UploadOwnHint } from "./UploadOwnDesign";
+import { UploadOwnButton, UploadOwnDesign, UploadOwnHint } from "./UploadOwnDesign";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { NOT_YET, NotYet, useNotYet } from "@/components/ui/not-yet";
 import { CalendarPostActions } from "@/components/calendar/CalendarPostActions";
@@ -94,6 +94,8 @@ export function PostPanel({
   initialTab,
 }: Props) {
   const { isClient, isMoburstStaff, isAdmin } = useAuth();
+  /** Opens the upload's file picker; the window itself is mounted once, under the tabs. */
+  const pickOwn = useRef<(() => void) | null>(null);
   const queryClient = useQueryClient();
   // Settles once the posts' designs were read again: a press keeps its button busy until then (QA 15 Dec 2026, D3).
   const refreshMedia = () => queryClient.invalidateQueries({ queryKey: ["post-iterations", clientId] });
@@ -384,16 +386,7 @@ export function PostPanel({
   const showScheduleTab = !story && sendsToSprout;
   const versions = designVersions(postIterations, videoDesigns ? isVideoUrl : (u) => !isVideoUrl(u));
   const uploads = versions.filter((v) => v.uploaded);
-  const uploadOwn = clientId && post._calendarPostKey ? (
-    <UploadOwnDesign
-      key={post._calendarPostKey}
-      clientId={clientId}
-      reportId={reportId}
-      post={post}
-      inSprout={!story && !!scheduled}
-      onUploaded={async () => { await refreshMedia(); toast.success("In use for this post"); }}
-    />
-  ) : null;
+  const uploadOwn = clientId && post._calendarPostKey ? <UploadOwnButton pick={pickOwn} /> : null;
   const uploadHint = uploadOwn ? <UploadOwnHint platform={post.platform} /> : null;
   const designAspect = tileAspectFor({ ...post, carousel_orientation: orientation }) || "aspect-[4/5]";
   const otherTiles = imageTiles.filter((t) => !isDesignOption({ variant_angle: t.variantAngle }));
@@ -704,6 +697,17 @@ export function PostPanel({
           {/* The Design tab says this post's own status; on the other tabs one line does. */}
           {tab !== "design" && ownStatusLine(designRequest) && <NotYet className="mt-6">{ownStatusLine(designRequest)}</NotYet>}
           <DesignRequestsPanelDock exceptPost={post._calendarPostKey} />
+          {uploadOwn && (
+            <UploadOwnDesign
+              key={post._calendarPostKey}
+              pick={pickOwn}
+              clientId={clientId}
+              reportId={reportId}
+              post={post}
+              inSprout={!story && !!scheduled}
+              onUploaded={async () => { await refreshMedia(); toast.success("In use for this post"); }}
+            />
+          )}
         </SheetContent>
       </Sheet>
 

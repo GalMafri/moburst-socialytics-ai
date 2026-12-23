@@ -3,8 +3,8 @@
 // becomes the post's design as it is.
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { UploadOwnDesign } from "@/components/reports/calendar/UploadOwnDesign";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { UploadOwnButton, UploadOwnDesign } from "@/components/reports/calendar/UploadOwnDesign";
 
 const f = vi.hoisted(() => ({
   uploads: [] as Array<{ bucket: string; path: string; type: string; upsert: boolean }>,
@@ -25,8 +25,16 @@ const pdf = new File(["%PDF"], "deck.pdf", { type: "application/pdf" });
 const instagram = { _calendarPostKey: "post:1", platform: "Instagram", format: "Carousel", copy: "The copy" };
 const linkedin = { ...instagram, platform: "LinkedIn", format: "Document" };
 
+let showButton: (on: boolean) => void;
+/** The panel's part: one window for the post, and a button that comes and goes with what the Design tab draws. */
+function Host({ post, onUploaded }: { post: typeof instagram; onUploaded: () => void }) {
+  const pick = React.useRef<(() => void) | null>(null);
+  const [button, setButton] = React.useState(true);
+  showButton = setButton;
+  return <>{button && <UploadOwnButton pick={pick} />}<UploadOwnDesign pick={pick} clientId={CLIENT} post={post} onUploaded={onUploaded} /></>;
+}
 function mount(post = instagram, onUploaded = vi.fn()) {
-  render(<UploadOwnDesign clientId={CLIENT} post={post} onUploaded={onUploaded} />);
+  render(<Host post={post} onUploaded={onUploaded} />);
   return onUploaded;
 }
 const choose = (...files: File[]) => fireEvent.change(screen.getByLabelText("Your own design"), { target: { files } });
@@ -57,6 +65,18 @@ describe("Upload your own", () => {
     expect(body).toMatchObject({ action: "upload", client_id: CLIENT, calendar_post_key: "post:1", platform: "Instagram", post_copy: "The copy" });
     expect(body.paths).toEqual([`${CLIENT}/uploads/${body.upload_id}/1.png`, `${CLIENT}/uploads/${body.upload_id}/2.png`]);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("opens the file picker from its button, and keeps the chosen files when the tab draws something else", async () => {
+    mount();
+    const click = vi.spyOn(HTMLInputElement.prototype, "click");
+    fireEvent.click(screen.getByRole("button", { name: "Upload your own" }));
+    expect(click).toHaveBeenCalledTimes(1);
+    click.mockRestore();
+    choose(image("one.png"));
+    await screen.findByRole("dialog");
+    act(() => showButton(false));
+    expect(screen.getByText("one.png")).toBeInTheDocument();
   });
 
   it("says what the post does not take, and holds the upload until it is removed", async () => {

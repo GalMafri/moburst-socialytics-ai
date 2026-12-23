@@ -66,6 +66,12 @@ describe("a Story card", () => {
     expect(container.querySelector("[data-story-thumb] img")?.getAttribute("src")).toBe("https://x.test/a.png");
   });
 
+  it("plays an uploaded video in its frame", () => {
+    const { container } = render(<PostCard post={story} iteration={{ ...designed, media_urls: ["https://x.test/a.mp4"] }} status="designed" onOpen={() => {}} />);
+    expect(container.querySelector("[data-story-thumb] video")?.getAttribute("src")).toBe("https://x.test/a.mp4");
+    expect(container.querySelector("[data-story-thumb] img")).toBeNull();
+  });
+
   it("shows only a small spinner while its design is being made", () => {
     f.request = { ...preparing, calendar_post_key: "post:2" };
     const { container } = render(<PostCard post={story} iteration={null} status="draft" onOpen={() => {}} />);

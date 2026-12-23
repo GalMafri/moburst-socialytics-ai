@@ -460,7 +460,7 @@ export function SchedulePostModal({
                 <Input id="schedule-document-title" className="min-w-0 flex-1" value={title} maxLength={DOCUMENT_TITLE_MAX} onChange={(e) => setWrittenTitle(e.target.value)} />
                 <CopyDocumentTitle title={title.trim()} />
               </div>
-              <p className="t-secondary">LinkedIn shows it on the PDF. Sprout doesn't accept it from here, so paste it into Document Title on the draft.</p>
+              <p className="t-secondary">LinkedIn shows it on the PDF. Sprout doesn't accept it from here, so paste it into the draft's document title there.</p>
             </div>
           )}
 

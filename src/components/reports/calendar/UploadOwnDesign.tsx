@@ -6,7 +6,7 @@
  * before anything is uploaded.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ArrowLeft, ArrowRight, FileText, Loader2, Plus, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +23,8 @@ const NOT_UPLOADED = "Not uploaded yet. Your files are still here.";
 const NOT_READ = "This PDF can't be read. Save it again without a password and choose it again.";
 
 interface Props {
+  /** Opens the file picker: UploadOwnButton presses it. */
+  pick: MutableRefObject<(() => void) | null>;
   clientId: string;
   reportId?: string;
   post: { _calendarPostKey?: string; platform?: string; format?: string; copy?: string; [k: string]: unknown };
@@ -32,7 +34,12 @@ interface Props {
   onUploaded: () => Promise<unknown> | void;
 }
 
-export function UploadOwnDesign({ clientId, reportId, post, inSprout, onUploaded }: Props) {
+/**
+ * The window, kept apart from its button: the panel holds one of it for as
+ * long as the post is open, so the chosen files stay when the Design tab
+ * draws something else (a design finishing, another tab).
+ */
+export function UploadOwnDesign({ pick, clientId, reportId, post, inSprout, onUploaded }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<Chosen[]>([]);
@@ -56,6 +63,10 @@ export function UploadOwnDesign({ clientId, reportId, post, inSprout, onUploaded
     urls.current.clear();
   };
   useEffect(() => clearPreviews, []);
+  useEffect(() => {
+    pick.current = () => input.current?.click();
+    return () => { pick.current = null; };
+  }, [pick]);
 
   const change = (next: Chosen[]) => {
     uploadId.current = crypto.randomUUID();
@@ -160,9 +171,6 @@ export function UploadOwnDesign({ clientId, reportId, post, inSprout, onUploaded
           void add(list);
         }}
       />
-      <Button data-track="post.design.upload-own" size="sm" variant="outline" className="h-9" onClick={() => input.current?.click()}>
-        <Upload className="h-3.5 w-3.5 mr-1.5" />Upload your own
-      </Button>
       <Dialog open={open} onOpenChange={(o) => { if (!o && !uploading) close(); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -219,6 +227,15 @@ export function UploadOwnDesign({ clientId, reportId, post, inSprout, onUploaded
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** The button that opens the file picker, wherever the Design tab has room for it. */
+export function UploadOwnButton({ pick }: { pick: MutableRefObject<(() => void) | null> }) {
+  return (
+    <Button data-track="post.design.upload-own" size="sm" variant="outline" className="h-9" onClick={() => pick.current?.()}>
+      <Upload className="h-3.5 w-3.5 mr-1.5" />Upload your own
+    </Button>
   );
 }
 

@@ -12,7 +12,7 @@
 import { Clock, Loader2 } from "lucide-react";
 import { platformName } from "@/lib/display";
 import { copyOpening, postCopyOf } from "@/lib/postCopy";
-import { isPreparing } from "@/lib/designRequests";
+import { isPreparing, isVideoMedia } from "@/lib/designRequests";
 import { useAuth } from "@/hooks/useAuth";
 import { PostStatusChip } from "./PostStatusChip";
 import type { PostStatus } from "./postStatus";
@@ -59,7 +59,10 @@ export function StoryCard({ post, iteration, status, onOpen, onToggleApproved }:
         {/* QA 2 Dec 2026: a Story with no design shows no empty frame; while one is being made, only a small spinner. */}
         {thumb ? (
           <div data-story-thumb className="relative w-14 shrink-0 aspect-[9/16] rounded-[8px] overflow-hidden">
-            <img src={thumb} alt="" className="w-full h-full object-cover bg-black" />
+            {/* A Story a person uploaded can be a video. */}
+            {isVideoMedia(thumb)
+              ? <video src={thumb} className="w-full h-full object-cover bg-black" muted preload="metadata" />
+              : <img src={thumb} alt="" className="w-full h-full object-cover bg-black" />}
             {designing && (
               <span className="absolute inset-0 flex items-center justify-center bg-black/60">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b9e045]" aria-hidden />

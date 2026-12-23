@@ -29,3 +29,17 @@ alter table public.scheduled_posts add column if not exists document_title text;
 
 -- A finished video a person uploads can be larger than the pictures the app makes.
 update storage.buckets set file_size_limit = 524288000 where id = 'generated-media';
+
+-- A large file Sprout is still reading when a send stops waiting for it: the
+-- next press asks about the same submission. Only schedule-sprout-post (the
+-- service role) reads or writes it: row level security is on with no policy.
+create table if not exists public.sprout_large_files (
+  customer_id text not null,
+  media_url text not null,
+  submission_id text not null,
+  created_at timestamptz not null default now(),
+  primary key (customer_id, media_url)
+);
+alter table public.sprout_large_files enable row level security;
+revoke all on public.sprout_large_files from anon, authenticated;
+grant all on public.sprout_large_files to service_role;

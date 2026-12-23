@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { documentTitle } from "../../functions/_shared/sprout/publishRules";
 import { DocumentNotMade } from "../../functions/schedule-sprout-post/sprout/document";
+import { fakeDb } from "../support/lifecycleFakeDb";
+import { keptSubmissions } from "../../functions/schedule-sprout-post/largeFiles";
 import { sendToSprout, type SendRequest, type SentStore } from "../../functions/schedule-sprout-post/send";
 
 const g = globalThis as { Deno?: unknown };
@@ -384,10 +386,12 @@ describe("a design a person uploaded", () => {
     return { asked, fetchImpl, sent: usual.sent };
   };
   const video = { ...request, format: "Video", mediaUrls: [`${OWN}/1.mp4`] };
+  /** Time passes while the send waits: the fake clock moves on. */
+  const sleep = async (ms: number) => { vi.setSystemTime(Date.now() + ms); };
 
   it("goes by Sprout's route for large files when it is over 50 MB, once Sprout has read it", async () => {
     const { asked, fetchImpl, sent } = large(2);
-    const reply = await sendToSprout(video, store().s, { fetchImpl, sleep: async () => {}, ...NO_WAIT });
+    const reply = await sendToSprout(video, store().s, { fetchImpl, sleep, ...NO_WAIT });
     expect(reply.status).toBe(200);
     expect(asked[0]).toBe("POST https://api.sproutsocial.com/v1/1676448/media/submission");
     expect(asked.slice(1)).toEqual(Array(3).fill("GET https://api.sproutsocial.com/v1/1676448/media/submission/sub-1"));
@@ -398,10 +402,37 @@ describe("a design a person uploaded", () => {
   it("sends nothing, and says so, when Sprout is still reading it after the wait", async () => {
     const { fetchImpl, sent } = large(1000);
     const { rows, s } = store();
-    const reply = await sendToSprout(video, s, { fetchImpl, sleep: async () => {}, ...NO_WAIT });
+    const reply = await sendToSprout(video, s, { fetchImpl, sleep, ...NO_WAIT });
     expect(reply).toMatchObject({ status: 502, body: { code: "media_not_ready" } });
     expect(sent.some((x) => x.url.endsWith("/publishing/posts"))).toBe(false);
     expect(rows).toEqual([]);
+  });
+
+  it("asks about the same file at the next press, so a slow video gets there", async () => {
+    const db = fakeDb();
+    const kept = keptSubmissions(db, request.customerId);
+    // Asked every 3 seconds for 100: one press sees 34 answers, two see more than 40.
+    const { asked, fetchImpl } = large(40);
+    expect(await sendToSprout(video, store().s, { fetchImpl, sleep, kept, ...NO_WAIT })).toMatchObject({ body: { code: "media_not_ready" } });
+    expect(await sendToSprout(video, store().s, { fetchImpl, sleep, kept, ...NO_WAIT })).toMatchObject({ status: 200 });
+    expect(asked.filter((a) => a.startsWith("POST"))).toHaveLength(1);
+    // Read: nothing is kept for a later send.
+    expect(db.tables.sprout_large_files).toEqual([]);
+  });
+
+  it("hands the file over again when Sprout no longer knows the earlier one", async () => {
+    const db = fakeDb({ sprout_large_files: [{ customer_id: request.customerId, media_url: `${OWN}/1.mp4`, submission_id: "gone", created_at: "2026-11-02T13:00:00Z" }] });
+    const { asked, fetchImpl: known } = large(0);
+    const fetchImpl = (async (url: string, init: RequestInit) => url.endsWith("/gone") ? new Response("{}", { status: 404 }) : known(url, init)) as unknown as typeof fetch;
+    expect(await sendToSprout(video, store().s, { fetchImpl, sleep, kept: keptSubmissions(db, request.customerId), ...NO_WAIT })).toMatchObject({ status: 200 });
+    expect(asked).toEqual(["POST https://api.sproutsocial.com/v1/1676448/media/submission", "GET https://api.sproutsocial.com/v1/1676448/media/submission/sub-1"]);
+  });
+
+  it("never asks about a submission older than Sprout keeps", async () => {
+    const db = fakeDb({ sprout_large_files: [{ customer_id: "1", media_url: "a.mp4", submission_id: "old", created_at: "2026-11-01T13:00:00.000Z" }, { customer_id: "1", media_url: "b.mp4", submission_id: "new", created_at: "2026-11-02T13:00:00.000Z" }] });
+    expect(await keptSubmissions(db, "1").find("a.mp4")).toBeNull();
+    expect(await keptSubmissions(db, "1").find("b.mp4")).toBe("new");
+    expect(await keptSubmissions(db, "2").find("b.mp4")).toBeNull();
   });
 });
 

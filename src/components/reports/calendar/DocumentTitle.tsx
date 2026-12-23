@@ -31,7 +31,7 @@ export function SentDocumentTitle({ title }: { title: string }) {
         <p className="t-body min-w-0 flex-1 break-words">{title}</p>
         <CopyDocumentTitle title={title} />
       </div>
-      <p className="t-secondary">Paste it into Document Title on the draft in Sprout. Sprout doesn't accept it from here.</p>
+      <p className="t-secondary">Paste it into the draft's document title in Sprout. Sprout doesn't accept it from here.</p>
     </div>
   );
 }

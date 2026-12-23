@@ -8,7 +8,7 @@
 import { documentTitleOf, isVideoUrl, networkKey, publishProblems, sentAsPdf } from "../_shared/sprout/publishRules.ts";
 import { DocumentNotMade } from "./sprout/document.ts";
 import { fileBytes, fitImage, ImageTooLarge } from "./sprout/media.ts";
-import { createDraftPost, earliestSendTime, MediaNotReady, profileGroupId, publishingToken, SIMPLE_UPLOAD_MAX_BYTES, sproutMinute, SproutRefusal, uploadLargeMediaFromUrl, uploadMediaFromUrl, type SproutMediaType } from "./sprout/publishing.ts";
+import { createDraftPost, earliestSendTime, MediaNotReady, type KeptSubmissions, profileGroupId, publishingToken, SIMPLE_UPLOAD_MAX_BYTES, sproutMinute, SproutRefusal, uploadLargeMediaFromUrl, uploadMediaFromUrl, type SproutMediaType } from "./sprout/publishing.ts";
 
 export interface SendRequest {
   clientId: string;
@@ -102,6 +102,8 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   makePdf?: (slides: string[], title: string) => Promise<string>;
   /** How a wait for Sprout to read a large file passes. */
   sleep?: (ms: number) => Promise<void>;
+  /** Large files Sprout was still reading at an earlier press (largeFiles.ts). */
+  kept?: KeptSubmissions;
 } = {}): Promise<Reply> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const status = req.sendNow ? SENT_STATUSES.now : SENT_STATUSES.scheduled;
@@ -183,7 +185,7 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
       // Only a video or a PDF can be over what Sprout's simple upload takes.
       const large = (isVideoUrl(url) || /\.pdf(\?|#|$)/i.test(url)) && ((await fileBytes(fetchImpl, url)) ?? 0) > SIMPLE_UPLOAD_MAX_BYTES;
       const uploaded = large
-        ? await uploadLargeMediaFromUrl(fetchImpl, req.customerId, token, url, { waits: opts.waits, sleep: opts.sleep })
+        ? await uploadLargeMediaFromUrl(fetchImpl, req.customerId, token, url, { waits: opts.waits, sleep: opts.sleep, kept: opts.kept })
         : await uploadMediaFromUrl(fetchImpl, req.customerId, token, url, opts.waits);
       media.push({ media_id: uploaded.media_id, media_type: uploaded.media_type });
     } catch (e) {

@@ -207,10 +207,17 @@ const isMarkup = (text: string) => /^\s*<[!a-zA-Z]/.test(text) && /<\/|\/>/.test
 
 const readableText = (text: string) => text.split("\u0000").join("{}");
 
-/** The one place a rule may name a vendor without a staff gate: a page that is that vendor's own connection screen. */
+/** The only places a vendor is named without a staff gate: its own connection screen, and the screens where a client works with it. */
 const OWN_PAGE_OF: Record<string, string[]> = {
   // Supabase Auth's consent step for the Claude connector: it is Claude's own sign-in page.
   "pages/OAuthConsent.tsx": ["Claude"],
+  // Lital, 23 Dec 2026, "Clients send too": the client's own users send their posts to their own Sprout account and
+  // approve the drafts there, so the screens that send, and the lines about a sent post, name it.
+  "components/reports/SchedulePostModal.tsx": ["Sprout"],
+  "components/reports/calendar/PostPanel.tsx": ["Sprout"],
+  "components/reports/calendar/DocumentTitle.tsx": ["Sprout"],
+  "components/reports/calendar/UploadOwnDesign.tsx": ["Sprout"],
+  "lib/display.ts": ["Sprout"],
 };
 
 const VENDORS = /\b(?:OpenAI|Anthropic|Claude|Sonnet|Opus|Haiku|Gemini|GPT|Higgsfield|Apify|RivalIQ|Supabase|Sprout|Lovable|Vercel|Snowflake|n8n)\b/g;

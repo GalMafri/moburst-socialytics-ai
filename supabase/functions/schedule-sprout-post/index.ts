@@ -17,6 +17,7 @@ import { AuthzError } from "../_shared/auth/authz.ts";
 import { memberOf } from "../_shared/auth/requireMember.ts";
 import { sendToSprout } from "./send.ts";
 import { sentStore } from "./store.ts";
+import { keptSubmissions } from "./largeFiles.ts";
 import { carouselPdf } from "./sprout/document.ts";
 import { NOT_ON_A_POST, onTheClientsPosts, uploadedDocument } from "./ownMedia.ts";
 import { storedPost, storyProblem } from "./story.ts";
@@ -68,6 +69,7 @@ serve(async (req) => {
     // The rows every screen reads: a post already sent is found, a send is written before Sprout is asked and written again when it is done.
     const store = sentStore(supabase);
 
+    const customerId = String(client.sprout_customer_id || defaultSproutCustomerId());
     const reply = await sendToSprout({
       clientId: client_id,
       reportId: report_id ?? null,
@@ -82,10 +84,10 @@ serve(async (req) => {
       documentTitle: typeof document_title === "string" ? document_title : null,
       scheduledTime: scheduled_time ?? null,
       sendNow,
-      customerId: String(client.sprout_customer_id || defaultSproutCustomerId()),
+      customerId,
       createdBy: caller.userId ?? null,
       supersede: typeof supersede === "string" ? supersede : null,
-    }, store, { makePdf: (slides, title) => carouselPdf(supabase, { clientId: client_id, slides, title }) });
+    }, store, { kept: keptSubmissions(supabase, customerId), makePdf: (slides, title) => carouselPdf(supabase, { clientId: client_id, slides, title }) });
     return json(reply.body, reply.status);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
