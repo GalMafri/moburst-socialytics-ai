@@ -3,7 +3,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipPortal, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 // The gap between icon and label is the button's own (gap-2), and every icon
@@ -129,7 +129,10 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
               {saying && <span id={id} className="sr-only">{why}</span>}
             </span>
           </TooltipTrigger>
-          <TooltipContent side="top" className="max-w-[280px] text-[13px] leading-[18px]">{why}</TooltipContent>
+          {/* Drawn on the page itself: a card or pop-up that hides what runs past its edge would cut the reason off. */}
+          <TooltipPortal>
+            <TooltipContent side="top" className="max-w-[280px] text-[13px] leading-[18px]">{why}</TooltipContent>
+          </TooltipPortal>
         </Tooltip>
       </TooltipProvider>
     );

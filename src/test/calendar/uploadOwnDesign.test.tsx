@@ -67,6 +67,15 @@ describe("Upload your own", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  // 27 Dec 2026: the window put the focus on the first image's turned-off arrow, which opened its reason.
+  it("opens with no hint showing: the window itself takes the focus", async () => {
+    mount();
+    choose(image("one.png"), image("two.png"));
+    const dialog = await screen.findByRole("dialog", { name: "Upload your own design" });
+    await waitFor(() => expect(dialog).toHaveFocus());
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   it("opens the file picker from its button, and keeps the chosen files when the tab draws something else", async () => {
     mount();
     const click = vi.spyOn(HTMLInputElement.prototype, "click");

@@ -172,7 +172,8 @@ export function UploadOwnDesign({ pick, clientId, reportId, post, inSprout, onUp
         }}
       />
       <Dialog open={open} onOpenChange={(o) => { if (!o && !uploading) close(); }}>
-        <DialogContent className="max-w-lg">
+        {/* The window takes the focus itself: its first control can be the first image's turned-off arrow, whose reason would open with it. */}
+        <DialogContent className="max-w-lg focus:outline-none" onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}>
           <DialogHeader>
             <DialogTitle className="t-h3">Upload your own design</DialogTitle>
             <DialogDescription>It's used exactly as you made it, and becomes the design for this post. Earlier designs stay on the post.</DialogDescription>

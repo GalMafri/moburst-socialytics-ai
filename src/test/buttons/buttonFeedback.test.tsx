@@ -65,6 +65,15 @@ describe("a turned-off button says why", () => {
     expect(button).toHaveAccessibleDescription("Give the token a name first.");
   });
 
+  it("draws the reason outside the card it sits in, which would cut it off", async () => {
+    render(<div data-testid="card" className="overflow-hidden"><Button disabled why="This is the first image.">Earlier</Button></div>);
+    const card = screen.getByTestId("card");
+    fireEvent.focus(card.querySelector("[tabindex='0']")!);
+    const reason = await screen.findByRole("tooltip");
+    expect(reason).toHaveTextContent("This is the first image.");
+    expect(card).not.toContainElement(reason);
+  });
+
   it("adds nothing around an enabled button, or a turned-off one with no reason", () => {
     const { container, rerender } = render(<Button why="Give the token a name first.">Create</Button>);
     expect(container.querySelector("[tabindex='0']")).toBeNull();
