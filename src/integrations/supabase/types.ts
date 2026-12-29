@@ -1219,7 +1219,6 @@ export type Database = {
           pillars_derived_at: string | null
           pillars_source: string | null
           posting_rhythm: Json | null
-          posts_lookback_months: number
           primary_platforms: string[] | null
           satellite_site_id: number | null
           social_keywords: string[] | null
@@ -1270,7 +1269,6 @@ export type Database = {
           pillars_derived_at?: string | null
           pillars_source?: string | null
           posting_rhythm?: Json | null
-          posts_lookback_months?: number
           primary_platforms?: string[] | null
           satellite_site_id?: number | null
           social_keywords?: string[] | null
@@ -1320,7 +1318,6 @@ export type Database = {
           pillars_derived_at?: string | null
           pillars_source?: string | null
           posting_rhythm?: Json | null
-          posts_lookback_months?: number
           primary_platforms?: string[] | null
           satellite_site_id?: number | null
           social_keywords?: string[] | null
@@ -4099,74 +4096,6 @@ export type Database = {
           },
         ]
       }
-      report_slides: {
-        Row: {
-          client_id: string
-          competitive_report_id: string | null
-          created_at: string
-          file_id: string | null
-          id: string
-          made_at: string | null
-          report_id: string | null
-          requested_by: string | null
-          requester_name: string
-          status: string
-          updated_at: string
-          url: string | null
-        }
-        ComputedFields: never
-        Insert: {
-          client_id: string
-          competitive_report_id?: string | null
-          created_at?: string
-          file_id?: string | null
-          id?: string
-          made_at?: string | null
-          report_id?: string | null
-          requested_by?: string | null
-          requester_name?: string
-          status?: string
-          updated_at?: string
-          url?: string | null
-        }
-        Update: {
-          client_id?: string
-          competitive_report_id?: string | null
-          created_at?: string
-          file_id?: string | null
-          id?: string
-          made_at?: string | null
-          report_id?: string | null
-          requested_by?: string | null
-          requester_name?: string
-          status?: string
-          updated_at?: string
-          url?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "report_slides_client_id_fkey"
-            columns: ["client_id"]
-            isOneToOne: false
-            referencedRelation: "clients"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "report_slides_competitive_report_id_fkey"
-            columns: ["competitive_report_id"]
-            isOneToOne: false
-            referencedRelation: "competitive_reports"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "report_slides_report_id_fkey"
-            columns: ["report_id"]
-            isOneToOne: false
-            referencedRelation: "reports"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       reports: {
         Row: {
           client_id: string
@@ -6812,10 +6741,6 @@ export type Database = {
           isSetofReturn: true
         }
       }
-      client_lookback_set: {
-        Args: { p_client: string; p_months: number }
-        Returns: number
-      }
       design_reference_choose: {
         Args: { p_choice: string; p_client: string; p_path: string }
         Returns: Json
@@ -7156,10 +7081,6 @@ export type Database = {
       report_schedule_first_run: {
         Args: { p_frequency: string; p_from: string; p_run_day: number }
         Returns: string
-      }
-      report_slides_request: {
-        Args: { p_report: string; p_table: string }
-        Returns: Json
       }
       report_text_enqueue: {
         Args: {
