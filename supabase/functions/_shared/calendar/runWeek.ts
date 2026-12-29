@@ -210,6 +210,7 @@ export async function ownPosts(admin: Db, client: Record<string, unknown>, snaps
   let posts: OwnPost[] = [];
   let stories: string[] = [];
   let sprout = "not_connected";
+  let olderFailed: unknown = null;
   const covered = new Set<string>();
   try {
     const owned = await collectOwnedCompetitive(admin, client, { start, end }, { fields: ["is_boosted"], stories: true });
@@ -223,19 +224,21 @@ export async function ownPosts(admin: Db, client: Record<string, unknown>, snaps
     });
     posts = (owned.posts ?? []).map(sproutPost);
     if (oldest < start) {
-      // The part of the look-back before the 90 days. A read that fails leaves the 90 days.
+      // The part of the look-back before the 90 days. A read that fails is the caller's to try again: 90 days are not
+      // what was asked for, and would pass for the whole period.
       try {
         const have = new Set(posts.map((p) => p.id));
         const older = await olderOwnedPosts(client, owned.profiles ?? [], { start: oldest, end: addDays(start, -1) });
         posts = [...posts, ...older.map(sproutPost).filter((p: OwnPost) => !have.has(p.id))];
       } catch (e) {
-        console.warn("[calendar] older Sprout posts could not be read:", e instanceof Error ? e.message : String(e));
+        olderFailed = e;
       }
     }
   } catch (e) {
     sprout = "failed";
     console.warn("[calendar] Sprout posts could not be read:", e instanceof Error ? e.message : String(e));
   }
+  if (olderFailed) throw new Error(`The older posts could not be read: ${olderFailed instanceof Error ? olderFailed.message : String(olderFailed)}`);
   const seen = new Set(posts.map((p) => p.id));
   // Platforms Sprout doesn't cover, from the client's own public profiles. A read that fails leaves them to the feed.
   try {

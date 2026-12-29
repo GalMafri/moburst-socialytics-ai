@@ -44,6 +44,9 @@ begin
     values ('voice_profile', p_client, 'voice_profile:' || p_client || ':lookback:' || p_months || ':' || gen_random_uuid(), 14, now());
   end if;
   perform public.lifecycle_request(p_client, 'design_refs');
+  -- A check already running was started for the old period, and the request above leaves it alone. This look comes after
+  -- it: the period is part of what the check is keyed on, so it runs again for the new one, and otherwise nothing does.
+  perform public.lifecycle_enqueue(p_client, 30::smallint, now() + interval '10 minutes');
   return p_months;
 end $$;
 

@@ -9,6 +9,17 @@ import { planSocialDeck, socialDeckName } from "./social.ts";
 
 const DONE = ["complete", "completed"];
 
+/** The period's stored weekly themes, as the report's page has them: the weeks whose Monday falls inside it (src/lib/reportFigures.ts themesInPeriod). */
+// deno-lint-ignore no-explicit-any
+async function periodThemes(db: any, clientId: string, start: unknown, end: unknown): Promise<any[]> {
+  const from = String(start ?? "").slice(0, 10), to = String(end ?? "").slice(0, 10);
+  if (!from || !to) return [];
+  const { data, error } = await db.rpc("trend_themes_in_range", { p_client: clientId, p_from: from, p_to: to });
+  if (error) throw new Error(`Could not read the period's trends: ${error.message}`);
+  // deno-lint-ignore no-explicit-any
+  return (Array.isArray(data?.themes) ? data.themes : []).filter((t: any) => { const week = String(t?.week_start ?? "").slice(0, 10); return !!week && week >= from && week <= to; });
+}
+
 export const reportSource: DeckSource = {
   table: "report_slides",
   async plan(db, row, measure) {
@@ -24,7 +35,7 @@ export const reportSource: DeckSource = {
     if (!report?.report_data || !client || report.client_id !== row.client_id || !DONE.includes(String(report.status))) return null;
     const name = String(client.name);
     const about = { client: name, start: report.date_range_start ?? null, end: report.date_range_end ?? null, report: report.report_data, insights };
-    if (!competitive) return { name: socialDeckName(name, about.end), plan: planSocialDeck(about, measure) };
+    if (!competitive) return { name: socialDeckName(name, about.end), plan: planSocialDeck({ ...about, themes: await periodThemes(db, row.client_id, about.start, about.end) }, measure) };
     const { data: feedback, error: fErr } = await db.from("competitive_insight_feedback").select("insight_key, verdict, edited").eq("client_id", row.client_id);
     if (fErr) throw new Error(`Could not read the team's choices: ${fErr.message}`);
     return { name: competitiveDeckName(name, about.end), plan: planCompetitiveDeck({ ...about, feedback: feedback ?? [] }, measure) };

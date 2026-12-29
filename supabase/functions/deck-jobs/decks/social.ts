@@ -23,6 +23,8 @@ export interface SocialDeckInput {
   /** The report's stored report_data. */
   report: Any;
   insights: ShownInsightsRow | null;
+  /** The stored weekly themes of the report's period (report.ts); none for a period without them. */
+  themes?: Any[];
 }
 
 /** The figures a report shows, in its page's order and words. */
@@ -72,7 +74,11 @@ export function planSocialDeck(input: SocialDeckInput, measure: Measure): DeckPl
 
   deck.chart("This Period and the Last", "Each figure on its own scale", "period", figures.some((f) => f.previous !== null) ? periodChart("organic", figures) : null);
 
-  const platforms = (Array.isArray(sprout.platform_breakdown) ? sprout.platform_breakdown : []).filter((p: Any) => p?.network);
+  // An older report has each platform's current figures alone (platform_metrics), as its page reads them.
+  const breakdown: Any[] = Array.isArray(sprout.platform_breakdown) && sprout.platform_breakdown.length
+    ? sprout.platform_breakdown
+    : Object.entries((sprout.platform_metrics ?? {}) as Record<string, Any>).map(([network, m]) => ({ network, current: m, post_count: m?.post_count, changes: Object.fromEntries(METRICS.map(([key]) => [key, { current: m?.[key] }])) }));
+  const platforms = breakdown.filter((p: Any) => p?.network).sort((a: Any, b: Any) => (num(b.current?.impressions) ?? 0) - (num(a.current?.impressions) ?? 0));
   const share = (key: string) => platforms.map((p: Any) => ({ name: platformName(p.network), value: num(p.current?.[key]) ?? 0, brand: true }));
   if (platforms.length > 1) {
     deck.chart("Platforms", "Where the results came from", "platforms", rankedChart("organic", [{ title: "Impressions", rows: share("impressions") }, { title: "Engagements", rows: share("engagements") }], measure));
@@ -104,12 +110,12 @@ export function planSocialDeck(input: SocialDeckInput, measure: Measure): DeckPl
 
   deck.cards("Against Competitors", "What the field tells us", points(shown.takeaways));
 
-  const themes = rd.industry_trends?.themes;
+  const themes = input.themes ?? [];
   const trends = reportTrends(shown.analysis, themes);
   const analysis = industryTrendsAnalysis(shown.analysis);
   const listed: Card[] = analysis?.themes.length
     ? analysis.themes.map((t) => ({ label: t.title, body: paras([t.note, t.platforms.map(platformName).join(", ")]) }))
-    : (Array.isArray(themes) ? themes : []).map((t: Any) => ({ label: String(t?.title ?? ""), body: String(t?.happening ?? "") }));
+    : themes.map((t: Any) => ({ label: String(t?.title ?? ""), body: String(t?.happening ?? "") }));
   if (trends.source === "industry") deck.cards("Industry Trends", "What ran through our industry this period", listed.slice(0, 6), { max: 3 });
   deck.cards("Trend Opportunities", `Where ${input.client} can join in`, trends.items.slice(0, 6).map((t, i) => ({ label: t.theme ?? `${i + 1}`, body: t.text })));
 

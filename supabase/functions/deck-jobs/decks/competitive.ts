@@ -11,7 +11,7 @@ import { shownCompetitive, type ShownInsightsRow } from "../../_shared/reports/s
 import { rankedChart, type RankedRow } from "../deck/charts.ts";
 import { deckBuilder, lines, paras, type Card, type Measure } from "../deck/builder.ts";
 import type { DeckPlan } from "../deck/fill.ts";
-import { monthOf, periodWords, points } from "./words.ts";
+import { monthOf, periodWords, points, zoneWords } from "./words.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -57,11 +57,13 @@ export function planCompetitiveDeck(input: CompetitiveDeckInput, measure: Measur
   deck.cards("Summary", period || "The field in short", points(shown.summary.flatMap((p) => p.text.split(/\n{2,}/))));
 
   const field = (value: (c: Any) => number | null): RankedRow[] => companies.flatMap((c) => { const v = value(c); return v === null ? [] : [{ name: str(c.name), value: v, brand: !!c.is_client }]; });
+  // A brand with no posts in the period has no rate to rank.
+  const rate = (c: Any) => (num(c.post_count) === 0 ? null : num(c.engagement_rate_avg));
   deck.chart("How We Compare", "The period's posts of every brand", "field", rankedChart("organic", [
     { title: "Posts a week", rows: field((c) => num(c.cadence_per_week)) },
     basis === "followers"
-      ? { title: "Engagements per 1,000 followers", rows: field((c) => { const r = num(c.engagement_rate_avg); return r === null ? null : r * 1000; }) }
-      : { title: "Engagement rate", rows: field((c) => num(c.engagement_rate_avg)), show: (v: number) => formatRate(v, basis) },
+      ? { title: "Engagements per 1,000 followers", rows: field((c) => { const r = rate(c); return r === null ? null : r * 1000; }) }
+      : { title: "Engagement rate", rows: field(rate), show: (v: number) => formatRate(v, basis) },
   ], measure));
   deck.chart("Audience and Output", "Followers and posts in the period", "audience", rankedChart("organic", [
     { title: "Followers", rows: field((c) => num((c.comparison_metrics ?? c.rivaliq_metrics)?.audience?.current)) },
@@ -86,7 +88,7 @@ export function planCompetitiveDeck(input: CompetitiveDeckInput, measure: Measur
   const each = (n: unknown) => `${n} post${Number(n) === 1 ? "" : "s"}`;
   deck.cards("When to Post", "The rhythm we suggest", [
     { label: "Days", body: lines(Object.keys(DAYS).flatMap((d) => picks(schedule.by_weekday).filter(([k]) => k === d).map(([, n]) => `${DAYS[d]}: ${each(n)}`))) },
-    { label: "Hours", body: lines(picks(schedule.by_hour).sort((a, b) => Number(a[0]) - Number(b[0])).map(([h, n]) => `${hour(Number(h))}: ${each(n)}`)) },
+    { label: `Hours, ${zoneWords(rd.aggregates?.time_zone)}`, body: lines(picks(schedule.by_hour).sort((a, b) => Number(a[0]) - Number(b[0])).map(([h, n]) => `${hour(Number(h))}: ${each(n)}`)) },
     { label: "Why", body: str(schedule.rationale) },
     { label: "What We Saw", body: str(ai.posting_time_insights?.summary) },
   ].filter((c) => c.body));

@@ -747,12 +747,12 @@ describe("runVoiceProfile", () => {
     expect(m.older).toHaveBeenCalledTimes(1);
     expect(month.map((p: { id: string }) => p.id)).toEqual(["new"]);
     expect(monthOpts).toMatchObject({ days: 30 });
-    // An older read that fails leaves the 90 days to learn from.
+    // An older read that fails is tried again: 90 days never pass for the longer period, and the style it had stays.
     m.older.mockRejectedValue(new Error("Sprout did not answer"));
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect((await learn(6))[2].map((p: { id: string }) => p.id)).toEqual(["new"]);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    m.buildVoiceProfile.mockClear();
+    const out = await runVoiceProfile(fakeDb({ clients: [{ ...CLIENT, posts_lookback_months: 6 }] }), job({ kind: "voice_profile", attempts: 1, max_attempts: 3 }), NOW);
+    expect(out).toMatchObject({ status: "queued", reason: "The older posts could not be read: Sprout did not answer" });
+    expect(m.buildVoiceProfile).not.toHaveBeenCalled();
   });
 
   it("never fails the voice job when the merge fails", async () => {

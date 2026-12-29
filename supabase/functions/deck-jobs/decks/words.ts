@@ -38,3 +38,13 @@ export function quoted(text: unknown, max = 180): string {
   const cut = t.slice(0, max);
   return `"${cut.slice(0, cut.lastIndexOf(" ") > max / 2 ? cut.lastIndexOf(" ") : max).replace(/[\s,.;:]+$/, "")}..."`;
 }
+
+/** The zone a report's posting hours were counted in, as its page names it (src/lib/display.ts timeZoneName); UTC when it stored none. */
+export function zoneWords(zone: unknown): string {
+  if (typeof zone !== "string" || !zone || zone === "UTC") return "UTC";
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longGeneric" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")?.value;
+    if (part && !/^GMT/.test(part)) return part;
+  } catch { /* A zone this runtime does not know is named by its city. */ }
+  return zone.split("/").pop()!.replace(/_/g, " ");
+}

@@ -4,9 +4,9 @@
 // the folder, permissions.create as writer with no notification email, the
 // trash, and one batchUpdate. Retries on 429 and 5xx; no token in an error.
 import { describe, expect, it } from "vitest";
-import { googleApi } from "../../../functions/deck-jobs/google/api";
-import { copyFile, createFolder, createSlides, presentationUrl, shareAsEditor, trashFile } from "../../../functions/deck-jobs/google/drive";
-import { batchUpdate, getPresentation } from "../../../functions/deck-jobs/google/slides";
+import { googleApi } from "../../functions/deck-jobs/google/api";
+import { copyFile, createFolder, createSlides, presentationUrl, shareAsEditor, trashFile } from "../../functions/deck-jobs/google/drive";
+import { batchUpdate, getPresentation } from "../../functions/deck-jobs/google/slides";
 
 const TOKEN = "ya29.access-token-value";
 function fake(...answers: Array<{ status?: number; body?: unknown; headers?: Record<string, string> }>) {

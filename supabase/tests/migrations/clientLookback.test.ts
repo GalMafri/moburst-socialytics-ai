@@ -21,6 +21,8 @@ create function public.is_oauth_session() returns boolean language sql as $$ sel
 create function public.is_moburst_staff() returns boolean language sql as $$ select current_setting('test.staff', true) = 'on' $$;
 create function public.can_access_client(_client_id uuid) returns boolean language sql as $$ select current_setting('test.access', true) = 'on' $$;
 create function public.lifecycle_request(p_client uuid, p_step text) returns void language sql as $$ insert into public.requested values (p_client, p_step) $$;
+create table public.looks (client_id uuid, at timestamptz);
+create function public.lifecycle_enqueue(p_client uuid, p_priority smallint default 30, p_at timestamptz default now()) returns void language sql as $$ insert into public.looks values (p_client, p_at) $$;
 insert into public.clients values ('${C}', '{"built_at": "2026-12-07T08:00:00Z"}'), ('${NEW}', null);
 `;
 
@@ -46,7 +48,7 @@ const jobs = async () => (await db.query<{ kind: string; client_id: string; prio
 const requested = async () => (await db.query<{ step: string }>(`select step from public.requested`)).rows.map((r) => r.step);
 
 beforeEach(async () => {
-  await db.exec(`delete from public.scheduled_jobs; delete from public.requested; update public.clients set posts_lookback_months = 3;`);
+  await db.exec(`delete from public.scheduled_jobs; delete from public.requested; delete from public.looks; update public.clients set posts_lookback_months = 3;`);
   await as({ staff: true, access: true });
 });
 
@@ -62,6 +64,12 @@ describe("client_lookback_set", () => {
     await set(12);
     expect(await jobs()).toEqual([{ kind: "voice_profile", client_id: C, priority: 14 }]);
     expect(await requested()).toEqual(["design_refs"]);
+  });
+
+  it("looks at the client again ten minutes later, so a check that was running for the old period is followed by one for the new", async () => {
+    await set(6);
+    const { rows } = await db.query<{ later: boolean }>(`select at between now() + interval '9 minutes' and now() + interval '11 minutes' as later from public.looks where client_id = '${C}'`);
+    expect(rows).toEqual([{ later: true }]);
   });
 
   it("queues one read of the writing style while one is waiting, and another once that one has started", async () => {

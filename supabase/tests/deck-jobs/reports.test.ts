@@ -46,12 +46,19 @@ describe("a monthly report's deck", () => {
   });
 
   it("shows the period's industry trends once, with their opportunities, and none when there were none", () => {
-    const report = { ...STORED.report_data, industry_trends: { themes: [{ title: "AI planning in public", happening: "Teams share how they plan.", angle: "Show our own planning.", platforms: ["tiktok"] }], posts: [] } };
-    const plan = planSocialDeck(social({ report }), measure);
+    const plan = planSocialDeck(social({ themes: [{ title: "AI planning in public", happening: "Teams share how they plan.", angle: "Show our own planning.", platforms: ["tiktok"] }] }), measure);
     expect(slidesOf(plan, "Industry Trends")[0].text).toMatchObject({ c1_label: "AI planning in public" });
     expect(wordsOf(plan, "Trend Opportunities")).toContain("Show our own planning.");
     expect(titles(planSocialDeck(social(), measure))).not.toContain("Industry Trends");
     expect(finished(plan)).toHaveLength(plan.slides.length);
+  });
+
+  it("has an older report's platforms, which carry their current figures alone", () => {
+    const { platform_breakdown: _none, ...sprout } = STORED.report_data.sprout_performance as Any;
+    const report = { ...STORED.report_data, sprout_performance: { ...sprout, platform_metrics: { linkedin: { impressions: 900, engagements: 40, reactions: 30, post_count: 3 }, instagram: { impressions: 2100, engagements: 55, post_count: 1 } } } };
+    const plan = planSocialDeck(social({ report }), measure);
+    expect(titles(plan)).toContain("Platforms");
+    expect(slidesOf(plan, "Platform by Platform")[0].text).toMatchObject({ c1_label: "Instagram", c1_body: "1 post\nImpressions: 2,100", c2_label: "LinkedIn", c2_body: "3 posts\nImpressions: 900\nReactions: 30" });
   });
 
   it("is still a deck for a report with no figures", () => {
@@ -93,9 +100,18 @@ describe("a competitive report's deck", () => {
     expect(titles(plan)).toEqual(expect.arrayContaining(["How We Compare", "Audience and Output", "Gaps to Fill", "What Works for Others", "Brand by Brand", "When to Post"]));
     expect(slidesOf(plan, "Gaps to Fill")[0].text).toMatchObject({ c1_label: "TikTok", c1_body: "No short video\n\nThe field leads with it.\n\nTry: Test one clip a week." });
     expect(slidesOf(plan, "What Works for Others")[0].links).toEqual({ c1_label: "https://x.example/p/9" });
-    expect(slidesOf(plan, "When to Post")[0].text).toMatchObject({ c1_body: "Tuesday: 2 posts\nThursday: 1 post", c2_body: "9 AM: 1 post\n1 PM: 2 posts" });
+    expect(slidesOf(plan, "When to Post")[0].text).toMatchObject({ c1_body: "Tuesday: 2 posts\nThursday: 1 post", c2_label: "Hours, UTC", c2_body: "9 AM: 1 post\n1 PM: 2 posts" });
+    const eastern = planCompetitiveDeck(competitive({ report: { ...COMPETITIVE, aggregates: { ...COMPETITIVE.aggregates, time_zone: "America/New_York" } } }), measure);
+    expect(slidesOf(eastern, "When to Post")[0].text.c2_label).toBe("Hours, Eastern Time");
     expect(plan.over).toEqual([]);
     expect(finished(plan).flatMap(textsOf).join("\n")).not.toMatch(JUNK);
+  });
+
+  it("ranks no engagement rate for a brand that posted nothing", () => {
+    const quiet = { ...COMPETITIVE, aggregates: { ...COMPETITIVE.aggregates, companies: [...COMPETITIVE.aggregates.companies, company("Quiet Club", false, 0, 0)] } };
+    const chart = JSON.stringify(planCompetitiveDeck(competitive({ report: quiet }), measure).charts.field);
+    // Its posts a week (0) are a figure; its rate is not.
+    expect(chart.split("Quiet Club").length - 1).toBe(1);
   });
 
   it("follows the team: a suggestion they turned down is out, one they marked comes first, their wording stands", () => {
@@ -115,12 +131,21 @@ describe("a competitive report's deck", () => {
 });
 
 describe("the report a deck is about", () => {
-  const db = () => fakeDb({
+  const themes = [
+    { week_start: "2026-08-31", title: "The month before", happening: "Old.", angle: "No.", platforms: [] },
+    { week_start: "2026-09-07", title: "AI planning in public", happening: "Teams share how they plan.", angle: "Show our own planning.", platforms: ["tiktok"] },
+  ];
+  const db = (inRange: unknown[] = []) => fakeDb({
     clients: [{ id: "c1", name: "Acme" }],
     reports: [{ id: "r1", client_id: "c1", status: "completed", report_data: STORED.report_data, date_range_start: "2026-09-01", date_range_end: "2026-09-30" }, { id: "r2", client_id: "c1", status: "running", report_data: {} }],
     competitive_reports: [{ id: "k1", client_id: "c1", status: "complete", report_data: COMPETITIVE, date_range_start: "2026-11-01", date_range_end: "2026-11-30" }],
     competitive_insight_feedback: [{ client_id: "c1", insight_key: "no-short-video", verdict: "down", edited: null }],
     report_insights: [],
+  }, { trend_themes_in_range: () => ({ collected: true, themes: inRange }) });
+  it("shows the stored themes of the weeks that begin in its period, as its page does", async () => {
+    const { plan } = (await reportSource.plan(db(themes), { client_id: "c1", report_id: "r1", competitive_report_id: null }, measure))!;
+    expect(slidesOf(plan, "Industry Trends").flatMap((s) => Object.values(s.text))).toContain("AI planning in public");
+    expect(wordsOf(plan, "Industry Trends")).not.toContain("The month before");
   });
   it("is read by its kind, named for the client, the kind and the month", async () => {
     expect((await reportSource.plan(db(), { client_id: "c1", report_id: "r1", competitive_report_id: null }, measure))!.name).toBe("Acme | Monthly Report | Sep 2026");
