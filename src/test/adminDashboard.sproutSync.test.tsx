@@ -94,7 +94,7 @@ describe("who sees Sync from Sprout", () => {
     fireEvent.click(button());
     await tick();
     expect(f.calls).toEqual([]);
-    expect(screen.getByRole("status").textContent).toContain("The sync from Sprout did not start. The weekly sync still runs.");
+    expect(screen.getByRole("status").textContent).toContain("The sync from Sprout did not start. The daily sync still runs.");
   });
 
   it("is beside both Add client buttons when there are no clients yet", async () => {
@@ -206,7 +206,7 @@ describe("when the run is over", () => {
   it("says calmly that a run did not finish, with the button ready again and nothing that reads as an error", async () => {
     await runTo({ finished: false, added: [] });
     const line = screen.getByRole("status").textContent ?? "";
-    expect(line).toBe("The sync from Sprout did not finish. The weekly sync still runs.");
+    expect(line).toBe("The sync from Sprout did not finish. The daily sync still runs.");
     expect(line).not.toMatch(/fail|error|could not|wrong|tried/i);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(button().textContent).toBe("Sync from Sprout");
@@ -215,7 +215,7 @@ describe("when the run is over", () => {
 
   it("names what a run added before it stopped", async () => {
     await runTo({ finished: false, added: [NORTH] });
-    expect(screen.getByRole("status").textContent).toBe("Added 1 new client from Sprout: Northwind Fixture. The sync from Sprout did not finish. The weekly sync still runs.");
+    expect(screen.getByRole("status").textContent).toBe("Added 1 new client from Sprout: Northwind Fixture. The sync from Sprout did not finish. The daily sync still runs.");
   });
 
   it("says calmly that a run did not start when the press got no answer, with the button ready again", async () => {
@@ -223,7 +223,7 @@ describe("when the run is over", () => {
     await mount();
     fireEvent.click(button());
     await tick();
-    expect(screen.getByRole("status").textContent).toBe("The sync from Sprout did not start. The weekly sync still runs.");
+    expect(screen.getByRole("status").textContent).toBe("The sync from Sprout did not start. The daily sync still runs.");
     expect(button().textContent).toBe("Sync from Sprout");
     expect(button()).toBeEnabled();
   });

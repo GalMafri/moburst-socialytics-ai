@@ -1,6 +1,6 @@
 // "Sync from Sprout" on the staff dashboard (the owner, 18 Nov 2026: a
 // button that syncs all clients from Sprout whenever a staff member wants,
-// on top of the weekly sync). The button only queues the run the weekly
+// on top of the automatic sync). The button only queues the run the daily
 // clock queues (supabase/functions/sprout-profiles/sprout/syncNow.ts); the run
 // happens on the server, one at a time. This is what the dashboard asks the
 // server and the words it shows: whether a run is under way, and one line
@@ -28,8 +28,8 @@ export const SYNC_LABEL = "Sync from Sprout";
 export const SYNC_BUSY = "Syncing from Sprout…";
 export const SYNC_SLOW = "Syncing from Sprout is taking longer than usual. It keeps trying.";
 export const SYNC_NOTHING_NEW = "No new brands in Sprout. Everything is up to date.";
-export const SYNC_NOT_FINISHED = "The sync from Sprout did not finish. The weekly sync still runs.";
-export const SYNC_NOT_STARTED = "The sync from Sprout did not start. The weekly sync still runs.";
+export const SYNC_NOT_FINISHED = "The sync from Sprout did not finish. The daily sync still runs.";
+export const SYNC_NOT_STARTED = "The sync from Sprout did not start. The daily sync still runs.";
 
 /** "Added 2 new clients from Sprout:", before their names. */
 export const addedLead = (count: number): string => `Added ${count} new ${count === 1 ? "client" : "clients"} from Sprout:`;

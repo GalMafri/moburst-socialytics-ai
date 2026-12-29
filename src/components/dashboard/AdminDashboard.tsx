@@ -87,7 +87,7 @@ export function AdminDashboard() {
   const [showArchived, setShowArchived] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
-  // "Sync from Sprout", for the people who can add a client: the run the weekly sync does, now.
+  // "Sync from Sprout", for the people who can add a client: the run the daily sync does, now.
   const sproutSync = useSproutSync(canManageClients);
 
   // Each of these repeats safely, so one that does not get through is sent

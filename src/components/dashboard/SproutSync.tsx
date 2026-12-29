@@ -1,6 +1,6 @@
 /**
  * "Sync from Sprout" on the staff dashboard, beside "Add client" (the owner,
- * 18 Nov 2026). Pressing it starts the run the weekly sync does, now. The
+ * 18 Nov 2026). Pressing it starts the run the daily sync does, now. The
  * run is queued on the server and never two at once, so a press while one
  * is under way (the weekly one, or one another staff member started) starts
  * nothing and shows that run.

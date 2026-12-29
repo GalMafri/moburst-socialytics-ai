@@ -1,10 +1,10 @@
-// The weekly Sprout onboarding job (spec: docs/superpowers/specs/2026-11-02-
+// The daily Sprout onboarding job (weekly until 29 Dec 2026; spec: docs/superpowers/specs/2026-11-02-
 // sprout-auto-onboarding-design.md). Lital, 2 Nov 2026: "do a weekly sample
 // of our Sprout Social clients and then whoever is not built into Sociallytics
 // onboard them automatically."
 //
-// enqueue_sprout_onboarding_job queues one run on Monday (or after 8 days
-// with none). A run lists Sprout's profiles and groups, takes each Sprout
+// enqueue_sprout_onboarding_job queues one run a day
+// (20261229160000_sprout_daily.sql). A run lists Sprout's profiles and groups, takes each Sprout
 // group as one brand (_shared/sprout/brands.ts; profiles in no group by the
 // name rule), named as people know it from its profiles' names (the client
 // goes by that name; its origin keeps the group's label), leaves a brand a
