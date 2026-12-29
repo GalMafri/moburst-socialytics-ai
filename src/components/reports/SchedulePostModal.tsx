@@ -16,10 +16,12 @@ import { dateInputOf, scheduledInstant, timeInputOf } from "@/lib/calendarDate";
 import { sendQuietly } from "@/lib/quietSend";
 import { invokeErrorCode } from "@/lib/invokeError";
 import { postCopyOf } from "@/lib/postCopy";
+import { PlatformIcon } from "@/lib/platform-config";
 import { CopyDocumentTitle } from "@/components/reports/calendar/DocumentTitle";
 import { DOCUMENT_TITLE_MAX, documentTitle, networkKey, publishProblems, sentAsPdf } from "../../../supabase/functions/_shared/sprout/publishRules";
 import { SEND_RUN_LIMIT_MS, sendCanStillBeRunning } from "../../../supabase/functions/schedule-sprout-post/sendWindow";
 import { hashtagList } from "../../../supabase/functions/_shared/text/hashtags";
+import { pagesOf } from "../../../supabase/functions/_shared/calendar/bothPages";
 
 interface SchedulePostModalProps {
   open: boolean;
@@ -113,15 +115,43 @@ function standingRow(rows: ScheduledRow[]): ScheduledRow | null {
   return rows.reduce((a, b) => (Date.parse(b.created_at ?? "") > Date.parse(a.created_at ?? "") ? b : a));
 }
 
-/** This post's Sprout post, if it has one: by the calendar post's key, else by platform and the start of the copy. */
-export function scheduledFor(rows: ScheduledRow[] | null | undefined, post: { _calendarPostKey?: string; platform?: string; copy?: string } | null): ScheduledRow | null {
+/**
+ * This post's Sprout post, if it has one: by the calendar post's key, else by platform and the start of the copy.
+ * `page` names one platform of a shared post (Facebook and Instagram): each has a send of its own.
+ */
+export function scheduledFor(rows: ScheduledRow[] | null | undefined, post: { _calendarPostKey?: string; platform?: string; copy?: string } | null, page?: string): ScheduledRow | null {
   if (!post) return null;
   const live = (rows ?? []).filter((r) => SENT.includes(r.status ?? "scheduled"));
+  if (page) return standingRow(live.filter((r) => !!post._calendarPostKey && r.calendar_post_key === post._calendarPostKey && platformKey(r.platform || post.platform) === platformKey(page)));
   const byKey = post._calendarPostKey ? standingRow(live.filter((r) => r.calendar_post_key === post._calendarPostKey)) : null;
   if (byKey) return byKey;
   const platform = (post.platform || "").toLowerCase();
   const copy = postCopyOf(post).trim().slice(0, 200);
   return standingRow(live.filter((r) => !r.calendar_post_key && (r.platform || "").toLowerCase() === platform && copy && (r.post_content || "").trim().slice(0, 200) === copy));
+}
+
+/** One page a post goes to, and where its send stands. */
+export interface PageSend { page: string; row: ScheduledRow | null; state: SendState }
+
+/** Where a post stands on each page it goes to: one for every post, two for a shared one. */
+export function pageSends(rows: ScheduledRow[] | null | undefined, post: Parameters<typeof scheduledFor>[1] & { _alsoOn?: string; format?: string } | null, now: number = Date.now()): PageSend[] {
+  const pages = pagesOf(post);
+  if (pages.length < 2) {
+    const row = scheduledFor(rows, post);
+    return [{ page: post?.platform ?? "", row, state: sendStateOf(row, now) }];
+  }
+  return pages.map((page) => { const row = scheduledFor(rows, post, page); return { page, row, state: sendStateOf(row, now) }; });
+}
+
+/** "partial": a shared post that is in Sprout for one of its two pages. */
+export type PostSendState = SendState | "partial";
+
+/** One state for the whole post, for its card and chip. */
+export function postSendState(sends: PageSend[]): PostSendState {
+  if (sends.some((s) => s.state === "being_sent")) return "being_sent";
+  const missing = sends.filter((s) => s.state === "none").length;
+  if (missing) return missing === sends.length ? "none" : "partial";
+  return sends.some((s) => s.state === "unconfirmed") ? "unconfirmed" : "sent";
 }
 
 /** How long a send waits for the client's rows to be read again before it settles on the function's answer. */
@@ -167,31 +197,36 @@ export function SchedulePostModal({
   isClient = false,
 }: SchedulePostModalProps) {
   const queryClient = useQueryClient();
-  const [selectedProfileId, setSelectedProfileId] = useState<string>("");
+  // A shared post (Facebook and Instagram, bothPages.ts) goes to two pages in one press; every other post to one.
+  // What a page's send came to is kept by page, so one that did not go through is sent again alone.
+  const postPages = pagesOf(post);
+  const pages = postPages.length ? postPages : [String(post?.platform ?? "")];
+  const shared = pages.length > 1;
+  const [selectedProfiles, setSelectedProfiles] = useState<Record<string, string>>({});
   const [scheduledDate, setScheduledDate] = useState("");
   const [scheduledTime, setScheduledTime] = useState("");
   const [postContent, setPostContent] = useState("");
   const [mediaUrls, setMediaUrls] = useState<string[]>([]);
   const [scheduling, setScheduling] = useState(false);
-  const [notScheduled, setNotScheduled] = useState(false);
-  /** Sprout was still reading a large video when the send stopped waiting for it. */
-  const [stillReading, setStillReading] = useState(false);
+  /** The pages this press did not reach. */
+  const [notScheduledOn, setNotScheduledOn] = useState<string[]>([]);
+  /** The pages where Sprout was still reading a large video when the send stopped waiting for it. */
+  const [stillReadingOn, setStillReadingOn] = useState<string[]>([]);
   /** A LinkedIn PDF's title as the person wrote it; null while it is the copy's own first sentence. */
   const [writtenTitle, setWrittenTitle] = useState<string | null>(null);
   /**
    * The server held the last press because another send of this post holds it (code send_in_progress): the key
-   * of the row that holds the post then. Said on screen only, for as long as that row is the one holding it.
+   * of the row that holds the post then, by page. Said on screen only, for as long as that row is the one holding it.
    */
-  const [heldOn, setHeldOn] = useState<string | null>(null);
-  /** The row this press made, as the server said it, with the answer of the rows query that stood when it was set. */
-  const [justSent, setJustSent] = useState<{ row: ScheduledRow; answeredAt: number } | null>(null);
+  const [heldOn, setHeldOn] = useState<Record<string, string>>({});
+  /** The row this press made on each page, as the server said it, with the answer of the rows query that stood when it was set. */
+  const [justSent, setJustSent] = useState<Record<string, { row: ScheduledRow; answeredAt: number }>>({});
   /** "schedule": the set date and time. "now": the earliest minute Sprout takes. */
   const [mode, setMode] = useState<"schedule" | "now">("schedule");
   const mediaSignature = JSON.stringify(generatedMediaUrls);
 
   // QA 2 Dec 2026, C1-04: a profile matches the post by network, keyed one way for both (Sprout's "twitter" and the
   // calendar's "X" are one network). A hand-kept list of names had no "x", so no X post found its profile.
-  const postNetwork = platformKey(post?.platform);
 
   // Sprout's own data for the profiles, when it answers; the assigned rows are enough without it.
   const { data: apiProfiles } = useQuery({
@@ -218,25 +253,45 @@ export function SchedulePostModal({
   });
 
   const { data: scheduledRows, dataUpdatedAt } = useScheduledPosts(clientId, open);
-  const scheduled = scheduledFor(scheduledRows, post);
-  // The press's own row stands in only until the rows query answers again: from then on the rows say where the
-  // post stands, so a change made elsewhere (another person's send, confirmed) shows here.
-  const sentState = justSent && justSent.answeredAt === dataUpdatedAt ? justSent.row : scheduled;
-  const sendState = sendStateOf(sentState, useSendClock(sentState));
-  const heldOnPress = heldOn !== null && rowKey(scheduled) === heldOn;
-
-  const assignedForPlatform = (dbProfiles || []).filter((p: any) => !!postNetwork && platformKey(p.network_type) === postNetwork);
-  const displayProfiles = assignedForPlatform.map((dbP: any) => {
+  const profilesFor = (page: string) => (dbProfiles || []).filter((p: any) => !!platformKey(page) && platformKey(p.network_type) === platformKey(page)).map((dbP: any) => {
     const apiMatch = (apiProfiles || []).find((ap: any) => String(ap.id) === String(dbP.sprout_profile_id));
     return apiMatch ?? { ...dbP, id: dbP.sprout_profile_id, name: dbP.profile_name };
   });
+  /** This post's row in Sprout for a page; a post on one platform has one row whatever its platform reads. */
+  const rowOn = (rows: ScheduledRow[] | null | undefined, page: string) => scheduledFor(rows, post, shared ? page : undefined);
+  const standing = pages.map((page) => {
+    const scheduled = rowOn(scheduledRows, page);
+    // The press's own row stands in only until the rows query answers again: from then on the rows say where the
+    // post stands, so a change made elsewhere (another person's send, confirmed) shows here.
+    const own = justSent[page];
+    return { page, scheduled, sentState: own && own.answeredAt === dataUpdatedAt ? own.row : scheduled };
+  });
+  const clock = useSendClock(standing.flatMap((v) => (v.sentState ? [v.sentState] : [])));
+  const views = standing.map((v) => {
+    const profiles = profilesFor(v.page);
+    return {
+      ...v,
+      profiles,
+      profile: profiles.find((p: any) => String(p.id) === selectedProfiles[v.page]),
+      state: sendStateOf(v.sentState, clock),
+      held: heldOn[v.page] !== undefined && rowKey(v.scheduled) === heldOn[v.page],
+      notScheduled: notScheduledOn.includes(v.page),
+      stillReading: stillReadingOn.includes(v.page),
+    };
+  });
+  /** The pages the next press sends to: those not in Sprout yet; when every page is, all of them again. */
+  const pending = views.filter((v) => v.state !== "sent");
+  const toSend = pending.length ? pending : views;
+  // What a post on one platform says about its one page.
+  const { sentState, state: sendState, held: heldOnPress, profiles: displayProfiles, profile: selectedProfile, notScheduled, stillReading } = views[0];
   const autoSelected = displayProfiles.length === 1;
+  const onlyProfiles = JSON.stringify(views.map((v) => [v.page, v.profiles.length === 1 ? String(v.profiles[0].id) : null]));
 
   useEffect(() => {
-    if (!open) { setSelectedProfileId(""); setNotScheduled(false); setStillReading(false); setHeldOn(null); setJustSent(null); setMode("schedule"); return; }
-    if (displayProfiles.length === 1) setSelectedProfileId(String(displayProfiles[0].id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, displayProfiles.length]);
+    if (!open) { setSelectedProfiles({}); setNotScheduledOn([]); setStillReadingOn([]); setHeldOn({}); setJustSent({}); setMode("schedule"); return; }
+    const only = (JSON.parse(onlyProfiles) as Array<[string, string | null]>).filter((x): x is [string, string] => !!x[1]);
+    if (only.length) setSelectedProfiles((cur) => ({ ...cur, ...Object.fromEntries(only) }));
+  }, [open, onlyProfiles]);
 
   // ── Populate form fields ────────────────────────────────────────────────────
   // Filled when the dialog opens and when the post itself changes. The
@@ -264,7 +319,6 @@ export function SchedulePostModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, postSignature, mediaSignature]);
 
-  const selectedProfile = displayProfiles.find((p: any) => String(p.id) === selectedProfileId);
   // The send time in the client's zone. A time the clock change skips or
   // repeats, or a zone that is not one, is said in its own words.
   let sendAt: string | null = null;
@@ -275,13 +329,14 @@ export function SchedulePostModal({
   const network = selectedProfile?.network_type || post?.platform;
   // A PDF a person uploaded goes to LinkedIn as the file it is.
   const ownPdf = networkKey(network) === "linkedin" ? documentUrl : null;
-  const problems = publishProblems({
-    network,
+  // A shared post is checked against each page it is about to go to; what both say is said once.
+  const problems = [...new Set((shared ? toSend.map((v) => v.profile?.network_type || v.page) : [network]).flatMap((on) => publishProblems({
+    network: on,
     text: postContent,
     mediaUrls: ownPdf ? [ownPdf] : mediaUrls,
     sendAt: sendAt ?? "",
     format: post?.format,
-  });
+  })))];
   const asPdf = !ownPdf && sentAsPdf({ network, format: post?.format, mediaUrls });
   const isDocument = asPdf || !!ownPdf;
   const title = writtenTitle ?? documentTitle(postContent);
@@ -289,31 +344,22 @@ export function SchedulePostModal({
   // Everything that keeps the button waiting, in words. The profile list says
   // itself while it loads and when the client has no account for the network.
   const waitingFor = [
-    ...(displayProfiles.length > 1 && !selectedProfile ? ["Choose the profile to post to."] : []),
+    ...toSend.filter((v) => v.profiles.length > 1 && !v.profile).map((v) => (shared ? `Choose the ${v.page} profile to post to.` : "Choose the profile to post to.")),
     ...(mode === "now" ? [] : !scheduledDate && !scheduledTime ? ["Choose a date and time."] : !scheduledDate ? ["Choose a date."] : !scheduledTime ? ["Choose a time."] : []),
     ...(timeProblem ? [timeProblem] : []),
     ...(titleMissing ? ["Give the document a title."] : []),
     ...problems,
   ];
-  const ready = !!selectedProfile && (mode === "now" || !!sendAt) && problems.length === 0 && !titleMissing;
+  const ready = toSend.every((v) => !!v.profile) && (mode === "now" || !!sendAt) && problems.length === 0 && !titleMissing;
 
-  const rememberSent = (row: ScheduledRow) =>
-    setJustSent({ row, answeredAt: queryClient.getQueryState(["scheduled-posts-full", clientId])?.dataUpdatedAt ?? 0 });
+  const rememberSent = (page: string, row: ScheduledRow) => {
+    const answeredAt = queryClient.getQueryState(["scheduled-posts-full", clientId])?.dataUpdatedAt ?? 0;
+    setJustSent((cur) => ({ ...cur, [page]: { row, answeredAt } }));
+  };
 
-  const handleSend = async () => {
-    if (!ready || (mode === "schedule" && !sendAt)) return;
-    setScheduling(true);
-    setNotScheduled(false);
-    setStillReading(false);
-    setHeldOn(null);
-    setJustSent(null);
-    // Where the post's send stands now, read from the rows as they are and the clock at this press: only a send
-    // that is over and was never confirmed is closed by this one.
-    let rows = scheduledRows;
-    try {
-      rows = await queryClient.fetchQuery({ queryKey: ["scheduled-posts-full", clientId], queryFn: () => readScheduledPosts(clientId), staleTime: 0, retry: false });
-    } catch { /* the rows on screen */ }
-    const holder = scheduledFor(rows, post);
+  /** One page's send: the row it came to, or null when it did not go through (said on screen by page). */
+  const sendPage = async (page: string, profileId: string, rows: ScheduledRow[] | null | undefined): Promise<ScheduledRow | null> => {
+    const holder = rowOn(rows, page);
     const supersede = sendStateOf(holder, Date.now()) === "unconfirmed" ? holder?.id : undefined;
     // Sent again only when it never reached the server; the server retries Sprout itself.
     const { data, error } = await sendQuietly(() => supabase.functions.invoke("schedule-sprout-post", {
@@ -321,8 +367,8 @@ export function SchedulePostModal({
         client_id: clientId,
         report_id: reportId ?? null,
         calendar_post_key: post?._calendarPostKey ?? null,
-        sprout_profile_id: Number(selectedProfileId),
-        platform: post.platform,
+        sprout_profile_id: Number(profileId),
+        platform: shared ? page : post.platform,
         format: post.format ?? null,
         ...(mode === "now" ? { send_now: true } : { scheduled_time: sendAt }),
         // Sending again a post Sprout never confirmed: that one earlier send is closed and this one goes.
@@ -343,7 +389,6 @@ export function SchedulePostModal({
       ]),
       new Promise((resolve) => setTimeout(resolve, ROWS_WAIT_MS)),
     ]);
-    setScheduling(false);
     if (error || !(data as any)?.success) {
       console.warn("[schedule] not sent yet", error ?? (data as any)?.error);
       const replied = (data as { code?: unknown } | null)?.code;
@@ -351,21 +396,57 @@ export function SchedulePostModal({
       // Another send of this post is going: the server says so by its code (a 409 can also be a profile in no
       // Sprout group, where nothing is being sent). The line stays while the refetched row that holds the post
       // is the one that held it, and goes when that row changes.
-      if (code === "send_in_progress") setHeldOn(rowKey(scheduledFor(queryClient.getQueryData<ScheduledRow[]>(["scheduled-posts-full", clientId]), post)));
+      if (code === "send_in_progress") {
+        const key = rowKey(rowOn(queryClient.getQueryData<ScheduledRow[]>(["scheduled-posts-full", clientId]), page));
+        setHeldOn((cur) => ({ ...cur, [page]: key }));
+      }
       // The send ended without Sprout's answer: the post may be there, and the row says so in the description
       // ("Sprout did not confirm this post"). "This send did not go through" would say it is not. The dialog reads
       // the state from this local row until the rows query answers again, so it says so even when the refetch
       // did not.
-      else if (code === "post_not_confirmed") { rememberSent({ id: "just-sent", status: "unconfirmed", scheduled_time: sendAt }); return; }
-      else if (code === "media_not_ready") setStillReading(true);
-      else setNotScheduled(true);
-      return;
+      else if (code === "post_not_confirmed") rememberSent(page, { id: "just-sent", status: "unconfirmed", scheduled_time: sendAt });
+      else if (code === "media_not_ready") setStillReadingOn((cur) => [...cur, page]);
+      else setNotScheduledOn((cur) => [...cur, page]);
+      return null;
     }
     const sent: ScheduledRow = { id: "just-sent", status: (data as any).status ?? (mode === "now" ? "sent_now" : "scheduled"), scheduled_time: (data as any).scheduled_time ?? sendAt };
-    rememberSent(sent);
-    const said = sproutDraftLine(sent.scheduled_time, clientTimezone);
-    if (isDocument) toast.success(said, { description: "Its document title is on the Schedule tab, ready to copy into Sprout." });
-    else toast.success(said);
+    rememberSent(page, sent);
+    return sent;
+  };
+
+  const handleSend = async () => {
+    if (!ready || (mode === "schedule" && !sendAt)) return;
+    setScheduling(true);
+    setNotScheduledOn([]);
+    setStillReadingOn([]);
+    setHeldOn({});
+    // Where the post's send stands now, read from the rows as they are and the clock at this press: only a send
+    // that is over and was never confirmed is closed by this one.
+    let rows = scheduledRows;
+    let readNow = false;
+    try {
+      rows = await queryClient.fetchQuery({ queryKey: ["scheduled-posts-full", clientId], queryFn: () => readScheduledPosts(clientId), staleTime: 0, retry: false });
+      readNow = true;
+    } catch { /* the rows on screen */ }
+    // A page's own answer is kept when the rows could not be read: without it a page already sent would read as not sent.
+    if (readNow || !shared) setJustSent({});
+    const again = !pending.length;
+    const sent: ScheduledRow[] = [];
+    let missed = false;
+    // One page after another. A page someone else sent meanwhile is left as it is.
+    for (const v of toSend) {
+      if (shared && !again && sendStateOf(rowOn(rows, v.page), Date.now()) === "sent") continue;
+      const row = await sendPage(v.page, String(v.profile.id), rows);
+      if (row) sent.push(row);
+      else missed = true;
+    }
+    setScheduling(false);
+    if (missed) return;
+    const said = sent.length > 1 ? `Two drafts sent to Sprout, one for ${pages[0]} and one for ${pages[1]}.` : sent.length ? sproutDraftLine(sent[0].scheduled_time, clientTimezone) : null;
+    if (said) {
+      if (isDocument) toast.success(said, { description: "Its document title is on the Schedule tab, ready to copy into Sprout." });
+      else toast.success(said);
+    }
     onOpenChange(false);
   };
 
@@ -377,7 +458,9 @@ export function SchedulePostModal({
             <Send className="h-4 w-4" /> Send to Sprout
           </DialogTitle>
           <DialogDescription>
-            {sendState === "unconfirmed"
+            {shared
+              ? isClient ? "Each page gets its own draft in Sprout, with the same copy and media." : "Each of the client's pages gets its own draft in Sprout, with the same copy and media."
+              : sendState === "unconfirmed"
               ? sendStateLine(sentState, clientTimezone, Date.now())
               : heldOnPress
               ? "This post is already being sent."
@@ -389,7 +472,7 @@ export function SchedulePostModal({
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="schedule-profile">Sprout profile</Label>
+            <Label htmlFor="schedule-profile">{shared ? "Sprout profiles" : "Sprout profile"}</Label>
 
             {!dbProfiles && (
               <div className="flex items-center gap-2 t-secondary py-2">
@@ -397,7 +480,31 @@ export function SchedulePostModal({
               </div>
             )}
 
-            {autoSelected && selectedProfile && (
+            {shared && dbProfiles && views.map((v) => (
+              <div key={v.page} role="group" aria-label={v.page} className="rounded-md border bg-[rgba(255,255,255,0.03)] px-3 py-2 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 t-body">
+                  <PlatformIcon platform={v.page} className="h-4 w-4 shrink-0" />
+                  <span className="font-medium">{v.page}</span>
+                  {v.profiles.length === 1 && <span className="t-secondary">{v.profiles[0].name || v.profiles[0].native_name || "Profile"}</span>}
+                </div>
+                {v.profiles.length > 1 && (
+                  <Select value={selectedProfiles[v.page] ?? ""} onValueChange={(id) => setSelectedProfiles((cur) => ({ ...cur, [v.page]: id }))}>
+                    <SelectTrigger aria-label={`${v.page} profile`}><SelectValue placeholder="Select profile" /></SelectTrigger>
+                    <SelectContent>
+                      {v.profiles.map((profile: any) => <SelectItem key={String(profile.id)} value={String(profile.id)}>{profile.name || profile.native_name || "Profile"}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+                <p role="status" className="t-secondary">
+                  {!v.profiles.length ? `${isClient ? "You have" : "This client has"} no ${v.page} account in Sprout.`
+                    : v.stillReading ? "Not sent yet: Sprout is still reading the video. Send it again in a few minutes."
+                    : v.held ? "This post is already being sent."
+                    : sendStateLine(v.sentState, clientTimezone, clock)}
+                </p>
+              </div>
+            ))}
+
+            {!shared && autoSelected && selectedProfile && (
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border bg-[rgba(255,255,255,0.03)] px-3 py-2 t-body">
                 <span className="font-medium">{selectedProfile.name || selectedProfile.native_name || "Profile"}</span>
                 <Badge variant="secondary" className="t-label">{platformName(selectedProfile.network_type)}</Badge>
@@ -405,8 +512,8 @@ export function SchedulePostModal({
               </div>
             )}
 
-            {!autoSelected && displayProfiles.length > 0 && (
-              <Select value={selectedProfileId} onValueChange={setSelectedProfileId}>
+            {!shared && !autoSelected && displayProfiles.length > 0 && (
+              <Select value={selectedProfiles[pages[0]] ?? ""} onValueChange={(id) => setSelectedProfiles({ [pages[0]]: id })}>
                 <SelectTrigger id="schedule-profile">
                   <SelectValue placeholder="Select profile" />
                 </SelectTrigger>
@@ -420,7 +527,7 @@ export function SchedulePostModal({
               </Select>
             )}
 
-            {dbProfiles && displayProfiles.length === 0 && (
+            {!shared && dbProfiles && displayProfiles.length === 0 && (
               <p className="t-secondary">{isClient ? "You have" : "This client has"} no {platformName(post?.platform) || "matching"} account in Sprout.</p>
             )}
           </div>
@@ -486,18 +593,19 @@ export function SchedulePostModal({
           )}
 
           {/* What the post still needs, as facts about the post; the button waits for them. */}
-          {dbProfiles && displayProfiles.length > 0 && waitingFor.length > 0 && (
+          {dbProfiles && views.some((v) => v.profiles.length > 0) && waitingFor.length > 0 && (
             <ul className="space-y-1" role="status">
               {waitingFor.map((p) => <li key={p} className="t-secondary">{p}</li>)}
             </ul>
           )}
           {/* The outcome of this press. With no earlier send, the post is not in Sprout; with one, only this press failed. */}
           {/* QA 22 Nov 2026 (P61-02): Sprout drafts cannot be changed or removed from here, so a second send adds a second draft. */}
-          {sendState === "sent" && !notScheduled && (
-            <p className="t-secondary">Sending again makes a second draft in Sprout. The first draft stays there until it is removed in Sprout.</p>
+          {!pending.length && !notScheduled && (
+            <p className="t-secondary">{shared ? "Sending again makes a second draft in Sprout for each page. The first drafts stay there until they are removed in Sprout." : "Sending again makes a second draft in Sprout. The first draft stays there until it is removed in Sprout."}</p>
           )}
-          {stillReading && <p role="status" className="t-secondary">Not sent yet: Sprout is still reading the video. Send it again in a few minutes.</p>}
-          {notScheduled && (
+          {!shared && stillReading && <p role="status" className="t-secondary">Not sent yet: Sprout is still reading the video. Send it again in a few minutes.</p>}
+          {shared && notScheduledOn.length > 0 && <p role="status" className="t-secondary">{`The draft for ${notScheduledOn.join(" and ")} did not go through. Everything above is kept as it is.`}</p>}
+          {!shared && notScheduled && (
             <p role="status" className="t-secondary">
               {sendState === "none" ? "Not sent to Sprout yet. Everything above is kept as it is." : "This send did not go through. Everything above is kept as it is."}
             </p>
@@ -509,7 +617,7 @@ export function SchedulePostModal({
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={() => void handleSend()} disabled={scheduling || !ready} why={!ready ? "Choose the profile, date and time first, and fix any line above." : null}>
             {scheduling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-            {sentState ? "Send again" : "Send"}
+            {shared ? (!pending.length ? "Send again" : pending.length < pages.length ? `Send to ${pending[0].page}` : "Send") : sentState ? "Send again" : "Send"}
           </Button>
         </DialogFooter>
       </DialogContent>

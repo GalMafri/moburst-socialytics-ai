@@ -2,7 +2,8 @@ import { PostCard } from "./PostCard";
 import { resolvePostStatus } from "./postStatus";
 import type { PostStatus } from "./postStatus";
 import type { CalendarFilterState } from "./CalendarFilters";
-import { scheduledFor, sendStateOf, useSendClock, type ScheduledRow, type SendState } from "@/components/reports/SchedulePostModal";
+import { pageSends, postSendState, useSendClock, type PostSendState, type ScheduledRow } from "@/components/reports/SchedulePostModal";
+import { pagesOf } from "../../../../supabase/functions/_shared/calendar/bothPages";
 import { iterationMatchesPost, type CalendarPost } from "@/lib/calendarRevision";
 import { isStoryPost, normalizePlatform } from "@/lib/platform";
 import { dayCountLabel } from "@/lib/calendarPosts";
@@ -64,7 +65,8 @@ function matchesFilters(
   status: PostStatus,
   filters: CalendarFilterState,
 ): boolean {
-  if (filters.platform !== "all" && normalizePlatform(post.platform) !== normalizePlatform(filters.platform)) return false;
+  // A post for both Facebook and Instagram is on each of them.
+  if (filters.platform !== "all" && !pagesOf(post).some((p) => normalizePlatform(p) === normalizePlatform(filters.platform))) return false;
   if (filters.status !== "all" && status !== filters.status) return false;
   if (filters.language !== "all" && post.language !== filters.language) return false;
   return true;
@@ -75,7 +77,7 @@ export interface BoardCard {
   iteration: Iteration | null;
   status: PostStatus;
   /** Where the post's send stands, read from the same row and rule as its panel's Schedule tab. */
-  sendState: SendState;
+  sendState: PostSendState;
 }
 
 /**
@@ -97,15 +99,15 @@ export function visibleBoard(
     const dayEntry = contentCalendar.find((d) => d.day === dayName);
     const cards = (dayEntry?.posts || []).map((post: CalendarPost): BoardCard => {
       const iteration = findLatestSelectedIteration(postIterations, post);
-      const sent = scheduledFor(scheduledPosts, post);
+      const sent = postSendState(pageSends(scheduledPosts, post, now));
       const status = resolvePostStatus({
         mediaUrls: iteration?.media_urls || [],
         isSelectedAny: !!iteration?.is_selected,
         isApproved: !!iteration?.is_approved,
-        hasScheduledPost: !!sent,
+        hasScheduledPost: sent !== "none",
         story: isStoryPost(post),
       });
-      return { post, iteration, status, sendState: status === "scheduled" ? sendStateOf(sent, now) : "none" };
+      return { post, iteration, status, sendState: status === "scheduled" ? sent : "none" };
     });
     return { day: dayName, date_label: dayEntry?.date_label, posts: cards.filter((c) => matchesFilters(c.post, c.status, filters)) };
   });

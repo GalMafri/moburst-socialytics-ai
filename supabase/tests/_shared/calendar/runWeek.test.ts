@@ -90,6 +90,26 @@ describe("runWeekPlan", () => {
     expect(ready?.rhythm).toEqual(expect.objectContaining({ applied: expect.any(Array), learned: expect.any(Array), sources: expect.any(Object) }));
   });
 
+  it("makes one post for Instagram and Facebook when the client shares them, and one for each when it does not", async () => {
+    m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
+    m.anthropic.mockResolvedValue({ text: JSON.stringify({ posts: [
+      { date: "2026-10-27", platform: "Instagram", copy: "Captains, this one is for you.", reason_type: "performance", evidence_ids: [] },
+      { date: "2026-10-28", platform: "Facebook", copy: "Rosters are open.", reason_type: "performance", evidence_ids: [] },
+    ] }), raw: {} });
+    const rowsFor = async (client: Record<string, unknown>) => {
+      const db = fakeDb({ calendar_plans: [plan], clients: [client] });
+      expect((await runWeekPlan(db, job(), NOW)).status).toBe("done");
+      return (db.writes.find((w) => w.table === "calendar_posts" && w.op === "insert")?.value as Array<Record<string, unknown>>).map((r) => [r.platform, r.also_on, r.format]);
+    };
+    const setting = { posting_rhythm: { Instagram: 2, Facebook: 3 } };
+    // The Story stays an Instagram Story, and the Facebook post the planner wrote anyway is left out.
+    expect(await rowsFor({ ...CLIENT, ...setting, share_meta_posts: true })).toEqual([["Instagram", "Facebook", null], ["Instagram", undefined, "Story"]]);
+    expect(m.anthropic.mock.calls.at(-1)![0].body.messages[0].content).toMatch(/- Instagram: 3 posts[^\n]*Each is also published on Facebook/);
+    const each = await rowsFor({ ...CLIENT, ...setting, share_meta_posts: false });
+    expect(each.filter(([, , format]) => format !== "Story")).toEqual([["Instagram", undefined, null], ["Facebook", undefined, null]]);
+    expect(m.anthropic.mock.calls.at(-1)![0].body.messages[0].content).not.toContain("also published on");
+  });
+
   it("waits for the week's dated moments, queuing them once, and plans without them when their job ended without them", async () => {
     m.owned.mockResolvedValue({ coverage: "not_connected", profiles: [], posts: [] });
     m.anthropic.mockResolvedValue({ text: JSON.stringify({ posts: [{ date: "2026-10-27", platform: "Instagram", copy: "Captains.", reason_type: "performance", evidence_ids: [] }] }), raw: {} });

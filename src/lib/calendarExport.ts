@@ -20,6 +20,7 @@
  * the browser's print dialog saves it as a PDF. No library, no paid call.
  */
 
+import { pagesOf } from "../../supabase/functions/_shared/calendar/bothPages";
 import { PopupBlockedError } from "./exportPdf";
 import { addDays, boardPost, mondayOf, shortDate, storiesAfterTheirPosts, weekLabel, type CalendarPostRow } from "./calendarPosts";
 import { canChooseOrientation, orientationOf, type Orientation } from "./carouselOrientation";
@@ -45,6 +46,8 @@ export interface ExportPost {
   time: string;
   platform: string;
   platformKey: string;
+  /** The other platform of a post for both Facebook and Instagram; absent for every other post. */
+  alsoOn?: string;
   format: string;
   isStory: boolean;
   textOnly: boolean;
@@ -115,8 +118,11 @@ export function exportPlatforms(rows: CalendarPostRow[], from: string, to: strin
   const seen = new Map<string, string>();
   for (const r of rows) {
     if (!inRange(r, from, to)) continue;
-    const key = platformKey(r.platform);
-    if (key && !notNow.has(key) && !seen.has(key)) seen.set(key, platformName(r.platform));
+    // A post for both Facebook and Instagram is on each of them.
+    for (const page of pagesOf(r)) {
+      const key = platformKey(page);
+      if (key && !notNow.has(key) && !seen.has(key)) seen.set(key, platformName(page));
+    }
   }
   return [...seen.entries()].map(([key, name]) => ({ key, name }));
 }
@@ -137,6 +143,7 @@ function exportPost(row: CalendarPostRow, iterations: ExportIteration[], timeZon
     time: postingTimeText(row.posting_time, timeZone, row.post_date),
     platform: platformName(row.platform),
     platformKey: platformKey(row.platform),
+    ...(pagesOf(row).length > 1 ? { alsoOn: platformName(pagesOf(row)[1]) } : {}),
     format: formatLabel(row.format, row.platform) || String(row.format ?? ""),
     isStory: isStoryPost(row),
     textOnly: isTextOnlyFormat(row.format),
@@ -166,8 +173,7 @@ export function buildCalendarExport(input: {
 }): CalendarExport {
   const chosen = input.platforms ? new Set(input.platforms) : null;
   const kept = input.rows.filter((r) => {
-    const key = platformKey(r.platform);
-    return inRange(r, input.from, input.to) && !input.notNow.has(key) && (!chosen || chosen.has(key));
+    return inRange(r, input.from, input.to) && pagesOf(r).map((p) => platformKey(p)).some((key) => !input.notNow.has(key) && (!chosen || chosen.has(key)));
   });
   const byKey = new Map(kept.map((r) => [r.post_key, exportPost(r, input.iterations, input.timeZone)]));
   const nested = new Set<string>();
@@ -192,7 +198,7 @@ export function buildCalendarExport(input: {
   return {
     days,
     counts: { posts: all.length - stories, stories },
-    platforms: [...new Set(all.map((p) => p.platform))],
+    platforms: [...new Set(all.flatMap((p) => (p.alsoOn ? [p.platform, p.alsoOn] : [p.platform])))],
   };
 }
 
@@ -228,7 +234,7 @@ function mediaHtml(p: ExportPost, story: boolean): string {
 }
 
 function detailsHtml(p: ExportPost): string {
-  const chips = [p.platform, p.format].filter(Boolean).map((c, i) => `<span class="chip${i === 0 ? " chip-platform" : ""}">${esc(c)}</span>`).join("");
+  const chips = [p.alsoOn ? `${p.platform} and ${p.alsoOn}` : p.platform, p.format].filter(Boolean).map((c, i) => `<span class="chip${i === 0 ? " chip-platform" : ""}">${esc(c)}</span>`).join("");
   const when = [dayLabel(p.date), p.time].filter(Boolean).join(" at ");
   const copy = p.copy.trim() ? `<div class="copy">${esc(p.copy)}</div>` : `<div class="copy copy-empty">No copy yet.</div>`;
   const tags = p.hashtags.length ? `<div class="field"><span class="label">Hashtags</span><span class="value tags">${esc(p.hashtags.join(" "))}</span></div>` : "";

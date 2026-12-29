@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { platformLabel } from "@/lib/platform";
 import { firstWords, postDay, readSeen, unseenFeedback, writeSeen, type FeedbackRow } from "@/lib/calendarApproval";
 import { useClientFeedbackQuery } from "./ClientFeedbackContext";
+import { pagesOf } from "../../../../supabase/functions/_shared/calendar/bothPages";
 
 /** What the bar needs of a calendar post, to date an answer and to open its post. */
-export interface FeedbackPost { id: string; post_key: string; post_date: string; platform: string; story_of?: string | null }
+export interface FeedbackPost { id: string; post_key: string; post_date: string; platform: string; also_on?: string | null; story_of?: string | null }
 
 const WHAT = { approve: "Approved", changes: "Asked for changes", comment: "Commented" } as const;
 const SHOWN = 6;
@@ -66,7 +67,7 @@ export function ClientFeedbackBar({ clientId, posts, onOpen }: { clientId: strin
               >
                 <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${row.kind === "approve" ? "text-primary" : row.kind === "changes" ? "text-warning" : "text-foreground"}`} aria-hidden />
                 <span className="min-w-0 space-y-0.5">
-                  <span className="t-label block font-medium">{`${postDay(post.post_date)} · ${platformLabel(post.platform)} · ${WHAT[row.kind]} by ${row.author_name}`}</span>
+                  <span className="t-label block font-medium">{`${postDay(post.post_date)} · ${pagesOf(post).map((p) => platformLabel(p)).join(" and ")} · ${WHAT[row.kind]} by ${row.author_name}`}</span>
                   {row.comment && <span className="t-secondary block break-words">{firstWords(row.comment, 140)}</span>}
                 </span>
               </button>

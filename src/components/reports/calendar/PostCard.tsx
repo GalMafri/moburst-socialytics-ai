@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { pagesOf } from "../../../../supabase/functions/_shared/calendar/bothPages";
 import { formatLabel, isStoryPost, isTextOnlyFormat } from "@/lib/platform";
 import { Badge } from "@/components/ui/badge";
 import { PlatformBadge } from "@/lib/platform-config";
@@ -8,7 +9,7 @@ import { cardAspectFor } from "@/lib/tileAspect";
 import { reasonWords, type PostReason } from "@/lib/calendarPosts";
 import { PostStatusChip } from "./PostStatusChip";
 import type { PostStatus } from "./postStatus";
-import type { SendState } from "@/components/reports/SchedulePostModal";
+import type { PostSendState } from "@/components/reports/SchedulePostModal";
 import { copyOpening, postCopyOf } from "@/lib/postCopy";
 import { useAuth } from "@/hooks/useAuth";
 import { useDesignRequestForPost, useWeekStateForPost } from "./DesignRequestsContext";
@@ -35,13 +36,15 @@ interface Props {
     pillar?: string;
     /** The key of the Story made from this post, when it has one (calendarPosts.ts weekBoard). */
     _storyKey?: string;
+    /** The other platform of a post for both Facebook and Instagram. */
+    _alsoOn?: string;
     /** A Story placed right after its post. */
     _storyFollows?: boolean;
   };
   iteration: Iteration | null;
   status: PostStatus;
   /** For a sent post: where its send stands (sendStateOf on the row that holds it). */
-  sendState?: SendState;
+  sendState?: PostSendState;
   onOpen: () => void;
   onToggleApproved?: () => void;
 }
@@ -116,7 +119,7 @@ function FeedPostCard({ post, iteration, status, sendState, onOpen, onToggleAppr
           pushed alone onto a line of its own (the chips wrap among themselves). */}
       <div className="flex items-start gap-2 min-w-0">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-          {post.platform && <PlatformBadge platform={post.platform} size="sm" />}
+          {pagesOf(post).map((p) => <PlatformBadge key={p} platform={p} size="sm" />)}
           {post.format && (
             <Badge
               variant="outline"

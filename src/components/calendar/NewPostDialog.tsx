@@ -21,7 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { mondayOf } from "@/lib/calendarPosts";
-import { formatChoices, platformChoices, platformOnFormat } from "@/lib/newPostChoices";
+import { formatChoices, onePostPlatforms, platformChoices, platformOnFormat, savedPlatforms } from "@/lib/newPostChoices";
 import { commonPostingTime, timeInputOf } from "@/lib/calendarDate";
 import { FormatChoices } from "./FormatChoices";
 import { BulkPostsForm } from "./BulkPostsForm";
@@ -56,6 +56,8 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
   const several = mode === "several" && !reason;
   const [date, setDate] = useState(defaultDate);
   const [platform, setPlatform] = useState("");
+  /** Where the post goes: one platform, or Facebook and Instagram as one post (calendar_posts.also_on). */
+  const saved = savedPlatforms(platform);
   const [format, setFormat] = useState("auto");
   const [idea, setIdea] = useState(initialIdea ?? "");
   /** The time as typed; null until someone types one, so the suggestion shows. */
@@ -71,7 +73,7 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
       const read = async (onPlatform: boolean) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         let q = (supabase.from("calendar_posts" as never) as any).select("posting_time").eq("client_id", clientId).not("posting_time", "is", null);
-        if (onPlatform) q = q.ilike("platform", platform);
+        if (onPlatform) q = q.ilike("platform", saved.platform);
         const { data, error } = await q.order("post_date", { ascending: false }).limit(200);
         if (error) throw error;
         return commonPostingTime(((data ?? []) as Array<{ posting_time: string | null }>).map((r) => r.posting_time));
@@ -92,7 +94,7 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
     try {
       // A new post each time, so it is sent again only when it never reached the server.
       const { data, error } = await sendQuietly(() => supabase.functions.invoke("generate-ad-hoc-post", {
-        body: { client_id: clientId, platform, topic: idea.trim(), creative_type: format === "auto" ? undefined : format },
+        body: { client_id: clientId, platform: saved.platform, topic: idea.trim(), creative_type: format === "auto" ? undefined : format },
       }));
       if (error || !data?.post) throw error ?? new Error("generate-ad-hoc-post returned no post");
       const p = data.post;
@@ -108,7 +110,8 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
         client_id: clientId,
         post_date: date,
         posting_time: timeInputOf(time) || null,
-        platform: p.platform || platform,
+        platform: saved.also_on ? saved.platform : p.platform || platform,
+        ...(saved.also_on ? { also_on: saved.also_on } : {}),
         format: p.format || (format === "auto" ? null : format),
         pillar: p.pillar || null,
         copy: p.caption_angle || p.concept || "",
@@ -180,7 +183,7 @@ export function NewPostDialog({ clientId, platforms, defaultDate, onCreated, ini
               <Select value={platform} onValueChange={setPlatform}>
                 <SelectTrigger aria-label="Platform"><SelectValue placeholder="Choose" /></SelectTrigger>
                 <SelectContent>
-                  {platformChoices(platforms, format).map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                  {onePostPlatforms(platforms, format).map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

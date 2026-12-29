@@ -20,7 +20,7 @@ import { sentStore } from "./store.ts";
 import { keptSubmissions } from "./largeFiles.ts";
 import { carouselPdf } from "./sprout/document.ts";
 import { NOT_ON_A_POST, onTheClientsPosts, uploadedDocument } from "./ownMedia.ts";
-import { storedPost, storyProblem } from "./story.ts";
+import { pageProblem, sentPlatform, storedPost, storyProblem } from "./story.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -59,7 +59,7 @@ serve(async (req) => {
 
     // A Story is posted by hand: refused by the format the calendar holds for the post (story.ts), before Sprout is asked anything.
     const held = await storedPost(supabase, client_id, calendar_post_key);
-    const story = storyProblem(held);
+    const story = storyProblem(held) ?? pageProblem(held, assigned.network_type);
     if (story) return json({ error: story, code: "not_publishable", problems: [story] }, 422);
 
     // A client's user sends only what is on that client's posts; staff send as before.
@@ -75,7 +75,7 @@ serve(async (req) => {
       reportId: report_id ?? null,
       calendarPostKey: calendar_post_key ?? null,
       profile: { rowId: assigned.id, sproutProfileId: Number(sprout_profile_id), networkType: assigned.network_type },
-      platform: platform ?? null,
+      platform: sentPlatform(held, assigned.network_type, platform ?? null),
       // The calendar's own format first; a post the calendar doesn't hold (a report's plan) says its own.
       format: held?.format ?? (typeof format === "string" ? format : null),
       text: String(post_content ?? ""),

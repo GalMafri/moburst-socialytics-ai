@@ -7,6 +7,7 @@ import type { CalendarPost } from "@/lib/calendarRevision";
 import { evidenceSentence, wordReason } from "../../supabase/functions/_shared/calendar/reasonText";
 import { planInFlight, plannable } from "../../supabase/functions/_shared/calendar/planState";
 import { isStoryPost } from "../../supabase/functions/_shared/design/story";
+import { pagesOf } from "../../supabase/functions/_shared/calendar/bothPages";
 import { platformKey, platformName } from "./display";
 
 export { evidenceSentence };
@@ -77,6 +78,8 @@ export interface CalendarPostRow {
   post_key: string;
   /** A Story made from a feed post: that post's key (supabase/functions/_shared/design/story.ts). */
   story_of?: string | null;
+  /** The other platform of a post that goes out on both Facebook and Instagram (_shared/calendar/bothPages.ts). */
+  also_on?: string | null;
   raw: Record<string, unknown> | null;
   created_at: string;
 }
@@ -220,6 +223,8 @@ export function boardPost(row: CalendarPostRow): CalendarPost {
     _source: row.source,
     // A Story links back to the post it was made from.
     _storyOf: row.story_of ?? undefined,
+    // The other platform of a shared post.
+    _alsoOn: row.also_on ?? undefined,
   };
 }
 
@@ -297,12 +302,12 @@ export function calendarPlatforms(own: { primary?: string[] | null; profiles?: s
   return seen.size ? [...seen.values()] : ["Instagram", "LinkedIn", "TikTok", "Facebook", "X"];
 }
 
-/** The networks that have posts among these, in the order they first appear. */
-export function postedPlatforms(posts: Array<{ platform?: string | null }>): string[] {
+/** The networks that have posts among these, in the order they first appear; a shared post is on both of its. */
+export function postedPlatforms(posts: Array<{ platform?: string | null; also_on?: string | null; format?: string | null }>): string[] {
   const seen = new Map<string, string>();
-  for (const p of posts) {
-    const key = platformKey(p.platform);
-    if (key && !seen.has(key)) seen.set(key, platformName(p.platform));
+  for (const page of posts.flatMap((p) => pagesOf(p))) {
+    const key = platformKey(page);
+    if (key && !seen.has(key)) seen.set(key, platformName(page));
   }
   return [...seen.values()];
 }

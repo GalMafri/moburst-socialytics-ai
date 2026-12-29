@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
 import { canAct } from "@/lib/whoActs";
 import { statusLabel, type PostStatus } from "./postStatus";
-import type { SendState } from "@/components/reports/SchedulePostModal";
+import type { PostSendState } from "@/components/reports/SchedulePostModal";
 
 const STATUS_CLASS: Record<PostStatus, string> = {
   draft: "bg-muted text-muted-foreground",
@@ -19,7 +19,7 @@ interface Props {
    */
   onToggleApproved?: () => void;
   /** For a sent post: where its send stands (sendStateOf), so the chip says what the post's panel says. */
-  sendState?: SendState;
+  sendState?: PostSendState;
 }
 
 export function PostStatusChip({ status, onToggleApproved, sendState }: Props) {

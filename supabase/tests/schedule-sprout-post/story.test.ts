@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeDb } from "../support/lifecycleFakeDb";
 import { STORY_NOT_SCHEDULABLE } from "../../functions/_shared/sprout/publishRules";
-import { storedPost, storyProblem } from "../../functions/schedule-sprout-post/story";
+import { pageProblem, sentPlatform, storedPost, storyProblem } from "../../functions/schedule-sprout-post/story";
 
 // schedule-sprout-post refuses a Story by the format the calendar holds for
 // the post, whatever the request says.
@@ -28,5 +28,26 @@ describe("the calendar's own format decides", () => {
     expect(await storedStoryProblem(db, "c1", "post:missing")).toBeNull();
     expect(await storedStoryProblem(db, "c1", "post:other-client")).toBeNull();
     expect(await storedStoryProblem(db, "c1", null)).toBeNull();
+  });
+});
+
+describe("the page a shared post is sent to", () => {
+  const shared = { platform: "Instagram", format: "Carousel", also_on: "Facebook" };
+
+  it("names the send after the page's own network", () => {
+    expect(sentPlatform(shared, "facebook", "Instagram")).toBe("Facebook");
+    expect(sentPlatform(shared, "fb_instagram_account", "Facebook")).toBe("Instagram");
+  });
+
+  it("keeps what the request says for every other post", () => {
+    expect(sentPlatform({ platform: "LinkedIn", format: "Carousel" }, "linkedin_company", "LinkedIn")).toBe("LinkedIn");
+    expect(sentPlatform(null, "facebook", "Facebook")).toBe("Facebook");
+    expect(sentPlatform(null, "facebook", null)).toBeNull();
+  });
+
+  it("refuses a page the post is not for", () => {
+    expect(pageProblem(shared, "linkedin_company")).toBe("This post is for Instagram and Facebook.");
+    expect(pageProblem(shared, "facebook")).toBeNull();
+    expect(pageProblem({ platform: "LinkedIn", format: "Carousel" }, "linkedin_company")).toBeNull();
   });
 });

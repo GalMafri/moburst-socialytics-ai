@@ -21,6 +21,8 @@ export interface SnapshotPost {
   time: string;
   platform: string;
   platformKey: string;
+  /** The other platform of a post for both Facebook and Instagram; absent on every other post and on links sent before 29 Dec 2026. */
+  alsoOn?: string;
   format: string;
   isStory: boolean;
   textOnly: boolean;

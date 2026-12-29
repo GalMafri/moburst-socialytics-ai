@@ -31,6 +31,8 @@ export interface CalendarRow {
   post_date: string;
   posting_time: string | null;
   platform: string;
+  /** The other platform of a post on both Facebook and Instagram. */
+  also_on?: string | null;
   format: string | null;
   pillar: string | null;
   copy: string | null;
@@ -225,7 +227,7 @@ export const READ_TOOLS: ReadSpec[] = [
       const rows = await at.reads.calendarPosts(client.id, start, end);
       const worked = await Promise.all(rows.map((p) => at.reads.worked(client.id, p)));
       const posts = rows.map((p, i) => ({
-        post_key: p.post_key, date: p.post_date, time: p.posting_time ?? null, platform: p.platform, format: p.format ?? null, pillar: p.pillar ?? null,
+        post_key: p.post_key, date: p.post_date, time: p.posting_time ?? null, platform: p.platform, ...(p.also_on ? { also_on: p.also_on } : {}), format: p.format ?? null, pillar: p.pillar ?? null,
         copy: p.copy ?? "", hashtags: Array.isArray(p.hashtags) ? p.hashtags : [], cta: p.cta ?? null,
         why: (Array.isArray(p.reasons) && p.reasons[0] ? wordReason(p.reasons[0]) || String(p.reasons[0].label ?? "") : ""),
         worked_on: worked[i], updated_at: p.updated_at,
@@ -303,7 +305,7 @@ export async function runRead(name: string, args: Record<string, unknown>, perso
 // deno-lint-ignore no-explicit-any
 type Db = any;
 
-const CALENDAR_COLUMNS = "post_key, post_date, posting_time, platform, format, pillar, copy, hashtags, cta, reasons, touched_at, updated_at";
+const CALENDAR_COLUMNS = "post_key, post_date, posting_time, platform, also_on, format, pillar, copy, hashtags, cta, reasons, touched_at, updated_at";
 
 async function must<T>(p: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T> {
   const { data, error } = await p;

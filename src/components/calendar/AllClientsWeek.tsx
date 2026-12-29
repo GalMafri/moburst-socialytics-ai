@@ -5,6 +5,7 @@
  * "Story" label and a 9:16 frame, right after its post (3 Nov 2026).
  */
 
+import { pagesOf } from "../../../supabase/functions/_shared/calendar/bothPages";
 import { useMemo } from "react";
 import { isVideoMedia } from "@/lib/designRequests";
 import { isStoryPost, isTextOnlyFormat } from "@/lib/platform";
@@ -92,7 +93,7 @@ export function AllClientsWeek({ posts, week }: { posts: ClientPost[]; week: str
                 type="button"
                 onClick={() => navigate(`/clients/${p.client_id}/calendar?week=${week}&post=${encodeURIComponent(p.id)}`)}
                 className="w-full text-left glass-inner p-2 space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                aria-label={`Open ${p.client_name}'s ${platformName(p.platform)} ${story ? "Story" : "post"}`}
+                aria-label={`Open ${p.client_name}'s ${pagesOf(p).map((page) => platformName(page)).join(" and ")} ${story ? "Story" : "post"}`}
               >
                 {designs[p.post_key] ? (
                   isVideoMedia(designs[p.post_key]) ? (
@@ -109,7 +110,7 @@ export function AllClientsWeek({ posts, week }: { posts: ClientPost[]; week: str
                 ) : null /* QA 2 Dec 2026: no design, nothing in its place (as the client calendar and TL cards). */}
                 <p className="t-label font-semibold !text-white break-words">{p.client_name}</p>
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <PlatformBadge platform={p.platform} size="sm" />
+                  {pagesOf(p).map((page) => <PlatformBadge key={page} platform={page} size="sm" />)}
                   {story && <span className="inline-flex items-center px-1.5 py-0.5 rounded-full border border-white/15 t-badge text-white">Story</span>}
                   {p.posting_time && <span className="t-label inline-flex items-center gap-1"><Clock className="h-3 w-3" aria-hidden />{postingTimeText(p.posting_time, p.client_timezone, p.post_date)}</span>}
                 </div>

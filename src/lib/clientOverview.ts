@@ -86,7 +86,7 @@ export function competitiveStanding(ctx: {
   };
 }
 
-export interface WeekPost { id: string; post_key: string; post_date: string; platform: string; source: string; copy: string; format?: string | null }
+export interface WeekPost { id: string; post_key: string; post_date: string; platform: string; source: string; copy: string; format?: string | null; also_on?: string | null }
 export interface PostMedia { calendar_post_key: string | null; is_selected: boolean | null; is_approved: boolean | null; media_urls: string[] | null }
 
 export interface ContentWeek {

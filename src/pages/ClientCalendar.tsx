@@ -121,7 +121,7 @@ export default function ClientCalendar() {
   const prevPlanned = [...all].reverse().find((p) => p.post_date < week);
   // The networks come from the client's own data: what it is set up for, its connected profiles and what is already on its calendar.
   // The filter offers only the networks that have posts this week.
-  const platforms = calendarPlatforms({ primary: clientContext.primary_platforms, profiles: profiles.data, posted: all.map((p) => p.platform) });
+  const platforms = calendarPlatforms({ primary: clientContext.primary_platforms, profiles: profiles.data, posted: postedPlatforms(all) });
   const filterPlatforms = postedPlatforms(inWeek);
   const languages = [...new Set(all.map((p) => p.language).filter(Boolean))] as string[];
   // QA 22 Nov 2026: `post` and `tab` say which post to open on arriving from a

@@ -23,7 +23,7 @@ import { buildCompetitiveContext } from "@/components/competitive/CompetitiveSna
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { readShownInsights } from "../../../supabase/functions/_shared/reports/shownFields";
 import { actionItems, competitiveStanding, contentWeek, reportHeadline, type PostMedia, type WeekPost } from "@/lib/clientOverview";
-import { scheduledFor, type ScheduledRow } from "@/components/reports/SchedulePostModal";
+import { pageSends, type ScheduledRow } from "@/components/reports/SchedulePostModal";
 import { isStoryPost } from "@/lib/platform";
 import { useAuth } from "@/hooks/useAuth";
 import { canAct } from "@/lib/whoActs";
@@ -56,7 +56,7 @@ export function ClientOverview({ clientId }: { clientId: string }) {
         supabase.from("competitive_insight_feedback").select("insight_key, verdict, gap_text, edited").eq("client_id", clientId),
         // The calendar shows each week's plan in force, never the raw posts table.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase.from("calendar_posts" as never) as any).select("id, post_key, post_date, platform, source, copy, format").eq("client_id", clientId).gte("post_date", week.start).order("post_date").limit(200),
+        (supabase.from("calendar_posts" as never) as any).select("id, post_key, post_date, platform, source, copy, format, also_on").eq("client_id", clientId).gte("post_date", week.start).order("post_date").limit(200),
         // Every design of the client, page by page: one request answers at most 1,000 rows.
         readAll((from, to) => supabase.from("post_iterations").select("calendar_post_key, is_selected, is_approved, media_urls").eq("client_id", clientId).is("rejected_at", null).is("archived_at", null).not("calendar_post_key", "is", null).order("created_at", { ascending: false }).order("id").range(from, to)),
         // The posts sent to Sprout, read as the calendar reads them: a post there is past approval (F2-09).
@@ -80,7 +80,8 @@ export function ClientOverview({ clientId }: { clientId: string }) {
       const fb = (feedback.data || []) as any[];
       const sentRows = (sent.data || []) as ScheduledRow[];
       // A Story never goes to Sprout (it is posted by hand), as on the calendar's board.
-      const inSprout = (p: WeekPost) => !isStoryPost(p) && !!scheduledFor(sentRows, { _calendarPostKey: p.post_key, platform: p.platform, copy: p.copy });
+      // A post for both Facebook and Instagram is there once both pages have it.
+      const inSprout = (p: WeekPost) => !isStoryPost(p) && pageSends(sentRows, { _calendarPostKey: p.post_key, platform: p.platform, copy: p.copy, _alsoOn: p.also_on ?? undefined, format: p.format ?? undefined }).every((s) => s.state !== "none");
       const content = contentWeek((posts.data || []) as WeekPost[], (media || []) as PostMedia[], week, inSprout);
       return {
         week,

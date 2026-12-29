@@ -26,7 +26,9 @@ import { ClipNotAccepted, createDesigns, currentDesign, designVersions, endedWit
 import { useAuth } from "@/hooks/useAuth";
 import { PlatformBadge, PlatformIcon } from "@/lib/platform-config";
 import { CopyEditor } from "./CopyEditor";
-import { SchedulePostModal, scheduledFor, sendStateLine, useScheduledPosts, useSendClock } from "@/components/reports/SchedulePostModal";
+import { pageSends, SchedulePostModal, sendStateLine, useScheduledPosts, useSendClock } from "@/components/reports/SchedulePostModal";
+import { SharePost } from "./SharePost";
+import { pagesOf } from "../../../../supabase/functions/_shared/calendar/bothPages";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
 import type { ClientContext } from "@/lib/clientContext";
 import { formatLabel, isStoryPost, isTextOnlyFormat, isVideoFormat } from "@/lib/platform";
@@ -166,8 +168,10 @@ export function PostPanel({
   const sendsToSprout = !strategyOnly.isLoading && !strategyOnly.has(clientId);
   // The post's state in Sprout: sent for a time, or not sent yet.
   const { data: scheduledRows } = useScheduledPosts(clientId, open && sendsToSprout);
-  const scheduled = scheduledFor(scheduledRows, sourcePost);
-  const sendClock = useSendClock(scheduled);
+  // A post for both Facebook and Instagram has a send for each, and reads each on a line of its own.
+  const sends = pageSends(scheduledRows, sourcePost);
+  const scheduled = sends.find((s) => s.row)?.row ?? null;
+  const sendClock = useSendClock(sends.flatMap((s) => (s.row ? [s.row] : [])));
   // A filmed post's video can instead be made in the look of the client's
   // posts; once chosen, making it again follows the same route.
   // The shot brief for a filmed post: only Moburst staff and admins can read it.
@@ -411,7 +415,7 @@ export function PostPanel({
         >
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2 flex-wrap t-h3">
-              {post.platform && <PlatformBadge platform={post.platform} size="sm" />}
+              {pagesOf(post).map((p) => <PlatformBadge key={p} platform={p} size="sm" />)}
               {formatText && (
                 <Badge
                   variant="outline"
@@ -427,6 +431,7 @@ export function PostPanel({
               )}
               {/* Add a Story, open the post's Story, or open a Story's post: on every tab, for staff and the client's users. */}
               <StoryLinks post={post} clientId={clientId} />
+              <SharePost post={post} clientId={clientId} sentThere={sends.length > 1 && !!sends[1].row} />
               {isMoburstStaff && post._calendarPostId && (
                 <span className="ml-auto mr-6">
                   <CalendarPostActions postId={post._calendarPostId} clientId={clientId} date={String(post.date_label || "")} onDone={() => onOpenChange(false)} />
@@ -658,8 +663,8 @@ export function PostPanel({
                   </div>
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <p className="t-h4 flex items-start gap-2">
-                      {post.platform && <PlatformIcon platform={post.platform} className="h-4 w-4 shrink-0 mt-0.5" />}
-                      <span className="min-w-0 break-words">{[post.platform, formatText].filter(Boolean).join(" ")}</span>
+                      {pagesOf(post).map((p) => <PlatformIcon key={p} platform={p} className="h-4 w-4 shrink-0 mt-0.5" />)}
+                      <span className="min-w-0 break-words">{[pagesOf(post).join(" and "), formatText].filter(Boolean).join(" ")}</span>
                     </p>
                     <p className="t-label flex flex-wrap items-center gap-x-3 gap-y-1">
                       {dayLabel && <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" aria-hidden />{dayLabel}</span>}
@@ -667,7 +672,9 @@ export function PostPanel({
                     </p>
                   </div>
                 </div>
-                <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>
+                {sends.length > 1
+                  ? <div role="status" className="space-y-1">{sends.map((s) => <p key={s.page} className="t-secondary">{`${s.page}: ${sendStateLine(s.row, clientTimezone, sendClock)}`}</p>)}</div>
+                  : <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>}
                 {scheduled?.document_title && <SentDocumentTitle title={scheduled.document_title} />}
                 {clientId ? (
                   <>

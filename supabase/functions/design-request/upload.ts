@@ -62,8 +62,8 @@ export async function uploadDesign(d: UploadDeps, body: Record<string, unknown>)
   if (client.archived_at) return { status: 409, body: { error: "This client is archived." } };
 
   // The calendar's own platform and format decide; a post it doesn't hold (a report's plan) says its own.
-  const { data: held } = await d.db.from("calendar_posts").select("platform, format").eq("client_id", clientId).eq("post_key", postKey).maybeSingle();
-  const post = { platform: held?.platform ?? text(body.platform), format: held?.format ?? text(body.format) };
+  const { data: held } = await d.db.from("calendar_posts").select("platform, format, also_on").eq("client_id", clientId).eq("post_key", postKey).maybeSingle();
+  const post = { platform: held?.platform ?? text(body.platform), format: held?.format ?? text(body.format), also_on: (held?.also_on ?? null) as string | null };
 
   const { data: stored, error: listError } = await d.db.storage.from(BUCKET).list(folder, { limit: 100 });
   if (listError) throw new Error("Could not read the uploaded files.");

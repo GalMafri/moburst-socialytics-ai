@@ -1,4 +1,4 @@
-import type { SendState } from "@/components/reports/SchedulePostModal";
+import type { PostSendState } from "@/components/reports/SchedulePostModal";
 
 /** "scheduled" is a post sent to Sprout, where it waits as a draft to be approved; nothing reads Sprout back, so no status says Published. */
 export type PostStatus = "draft" | "designed" | "approved" | "scheduled";
@@ -18,12 +18,14 @@ export const STATUS_LABEL: Record<PostStatus, string> = { ...CLIENT_STATUS_LABEL
  * Staff read where a sent post's send stands, in the words of the panel and the dialog (sendStateOf): being sent,
  * or never confirmed by Sprout. A client reads "Sent for scheduling" for every sent state.
  */
-const STAFF_SEND_LABEL: Partial<Record<SendState, string>> = {
+const STAFF_SEND_LABEL: Partial<Record<PostSendState, string>> = {
   being_sent: "Sending to Sprout",
   unconfirmed: "Not confirmed by Sprout",
 };
 
-export function statusLabel(status: PostStatus, isStaff: boolean, sendState?: SendState): string {
+export function statusLabel(status: PostStatus, isStaff: boolean, sendState?: PostSendState): string {
+  // A post for both Facebook and Instagram that only one of them has yet.
+  if (status === "scheduled" && sendState === "partial") return `${(isStaff ? STATUS_LABEL : CLIENT_STATUS_LABEL)[status]}, 1 of 2`;
   if (isStaff && status === "scheduled" && sendState && STAFF_SEND_LABEL[sendState]) return STAFF_SEND_LABEL[sendState]!;
   return (isStaff ? STATUS_LABEL : CLIENT_STATUS_LABEL)[status];
 }

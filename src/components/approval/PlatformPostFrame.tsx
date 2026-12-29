@@ -24,6 +24,8 @@ export type MediaShape = "portrait" | "tall" | "wide" | "natural";
 export interface FramePost {
   platform: string;
   platformKey?: string;
+  /** The other platform of a post for both Facebook and Instagram. The frame stays the main platform's. */
+  alsoOn?: string;
   format: string;
   isStory?: boolean;
   textOnly?: boolean;
@@ -204,7 +206,7 @@ const FEED_ACTIONS: Partial<Record<FramePlatform, Array<{ icon: ReactNode; label
 export function PlatformPostFrame({ post, account, className }: { post: FramePost; account: FrameAccount; className?: string }) {
   const { platform, layout, shape } = frameFor(post);
   const media = post.textOnly ? [] : post.media ?? [];
-  const sub = [platformLabel(post.platform), post.time].filter(Boolean).join(" · ");
+  const sub = [[post.platform, post.alsoOn].filter(Boolean).map((p) => platformLabel(p)).join(" and "), post.time].filter(Boolean).join(" · ");
   const root = "overflow-hidden rounded-[12px] border border-white/10 bg-card";
 
   if (layout === "overlay") {

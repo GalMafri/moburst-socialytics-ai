@@ -41,6 +41,8 @@ import {
   type CompetitorPost, type EvidenceItem, type FeedRow, type OutsideSource, type OwnPost, type RhythmLine, type RhythmSources,
 } from "./evidence.ts";
 import { parseRevision, parseWeekPlan, reasonForPlanner, revisePrompt, storyPlan, weekPrompt, withStories, type DroppedPost, type Reason, type RevisePost } from "./weekPlan.ts";
+import { markShared, shareRhythm } from "./sharePlan.ts";
+import { pagesWords } from "./bothPages.ts";
 import { COPY_RULE, foreignHandles, foreignLinks, outsideFromReasons, type CopyCheck, type OwnFacts, type RefusedPost } from "./copyChecks.ts";
 import { replanWhy } from "./replan.ts";
 import { momentEvidence, type JudgedMoment } from "./moments.ts";
@@ -88,7 +90,7 @@ export interface WeekJobOutcome {
 const RETRY_MINUTES = 10;
 const DAY = 86400_000;
 
-export const CLIENT_COLUMNS = "id, name, brand_identity, content_pillars, geo, language, timezone, primary_platforms, posting_rhythm, posts_lookback_months, sprout_customer_id, website_url, satellite_site_id";
+export const CLIENT_COLUMNS = "id, name, brand_identity, content_pillars, geo, language, timezone, primary_platforms, posting_rhythm, posts_lookback_months, sprout_customer_id, website_url, satellite_site_id, share_meta_posts";
 
 function todayIn(timeZone: string, now: Date): string {
   try {
@@ -786,6 +788,8 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
       }
     } else {
       gathered = await gatherEvidence(admin, client, now, { week });
+      // A client that shares its Facebook and Instagram posts follows one line for both (sharePlan.ts).
+      if (client.share_meta_posts === true) gathered = { ...gathered, rhythm: shareRhythm(gathered.rhythm) };
     }
     const rhythm = { applied: gathered.rhythm, learned: gathered.learnedRhythm, sources: gathered.rhythmSources, stories: gathered.stories };
     // The dated moments the client's data checked: the only moments a seasonal post can rest on. A Satellite week has its articles only.
@@ -801,7 +805,7 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     const voice = await loadClientVoice(admin, client.id);
     // A platform that had too few posts for a voice of its own has 5 now: the profile is built again early, for the plans after this one.
     if (voiceReady(voice.social, gathered.own, { now, days: lookbackDays(client.posts_lookback_months) }).length) await queueVoiceRebuild(admin, client.id, now);
-    const { data: weekPosts, error: nearError } = await admin.from("calendar_posts").select("post_date, platform, format, copy, plan_id")
+    const { data: weekPosts, error: nearError } = await admin.from("calendar_posts").select("post_date, platform, format, copy, plan_id, also_on")
       .eq("client_id", client.id).gte("post_date", addDays(week, -21)).lte("post_date", addDays(week, 27)).order("post_date");
     if (nearError) throw new Error(`Could not read the posts around the week: ${nearError.message}`);
     const inWeek = (d: string) => d >= week && d <= addDays(week, 6);
@@ -809,8 +813,8 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     // (QA 2 Dec 2026, C2-01) a post moved here from another week, which keeps the plan_id of the week it was
     // planned in. This plan has no posts yet (writtenSoFar above), so any plan_id here is another week's.
     // Stories never count toward the feed rhythm.
-    const existing = (weekPosts ?? []).filter((p: any) => inWeek(p.post_date) && p.plan_id !== plan.id && !isStoryPost(p)).map((p: any) => ({ date: p.post_date, platform: p.platform, copy: p.copy || "" }));
-    const recent = (weekPosts ?? []).filter((p: any) => !inWeek(p.post_date) && p.copy).map((p: any) => ({ date: p.post_date, platform: p.platform, copy: p.copy }));
+    const existing = (weekPosts ?? []).filter((p: any) => inWeek(p.post_date) && p.plan_id !== plan.id && !isStoryPost(p)).map((p: any) => ({ date: p.post_date, platform: p.platform, ...(p.also_on ? { also: p.also_on } : {}), copy: p.copy || "" }));
+    const recent = (weekPosts ?? []).filter((p: any) => !inWeek(p.post_date) && p.copy).map((p: any) => ({ date: p.post_date, platform: pagesWords(p), copy: p.copy }));
     const ctx = {
       brand: String(client.name),
       voiceBlock: voicePromptBlock(voice, { platforms: gathered.rhythm.map((r) => r.platform), examples: gathered.examples }),
@@ -905,6 +909,8 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
     // The week's Stories are added in code, with no model call: the client's own rate, or one with each Instagram post (storyPlan).
     // A plan stopped after the check above takes none of them (calendar_posts_plan_open).
     // A Satellite site posts its articles only: no Stories.
+    // On a shared line each post also goes to Facebook; its Story stays an Instagram Story.
+    posts = markShared(posts, gathered.rhythm);
     const stories = storyPlan(gathered.stories, String(client.name ?? ""), posts);
     const rows = (satellite ? posts : withStories(posts, stories.count, stories.reason)).map((p) => ({ ...p, client_id: client.id, plan_id: plan.id, created_by: plan.requested_by ?? null }));
     // What the posts were written under is kept before they are: a run that stops between the two finishes with it.
@@ -1000,7 +1006,7 @@ export async function runWeekRevise(admin: Db, job: WeekJob, now = new Date()): 
     if (!(await claimPlan(admin, plan.id, now))) return (await planStopped(admin, plan.id)) ? STOPPED : busyElsewhere(now);
     claimed = true;
 
-    const { data: rows, error: rowsError } = await admin.from("calendar_posts").select("id, post_key, post_date, platform, format, pillar, copy, hashtags, cta, visual_direction, reasons, touched_at, plan_id, story_of")
+    const { data: rows, error: rowsError } = await admin.from("calendar_posts").select("id, post_key, post_date, platform, format, pillar, copy, hashtags, cta, visual_direction, reasons, touched_at, plan_id, story_of, also_on")
       .eq("client_id", client.id).gte("post_date", week).lte("post_date", addDays(week, 6)).order("post_date");
     if (rowsError) throw new Error(`Could not read the week's posts: ${rowsError.message}`);
     const all = (rows ?? []) as any[];
@@ -1027,7 +1033,7 @@ export async function runWeekRevise(admin: Db, job: WeekJob, now = new Date()): 
     // Why a post is planned, by its subject only: a rewrite's prompt never names who posted an outside post.
     const reasonWords = (r: unknown) => (Array.isArray(r) && r[0] ? reasonForPlanner(r[0] as Reason) : "");
     const asRevisePost = (p: any): RevisePost => ({
-      id: p.id, date: p.post_date, platform: p.platform, format: p.format, pillar: p.pillar,
+      id: p.id, date: p.post_date, platform: pagesWords(p), format: p.format, pillar: p.pillar,
       // A post written again shows neither its earlier copy nor its earlier reason: both may come from an outside post.
       copy: pending.scope === "replan" ? "" : p.copy || "", reason: fresh ? "" : reasonWords(p.reasons),
       // A rewrite from a note sees the hashtags, CTA and Visual line it keeps unless the note changes them (QA 2 Dec 2026, C2-03).
@@ -1066,7 +1072,7 @@ export async function runWeekRevise(admin: Db, job: WeekJob, now = new Date()): 
     // it carries that post's earlier copy, and takes the new one below.
     const targetKeys = new Set(targets.map((t) => t.post_key));
     const others = all.filter((p) => !targets.some((t) => t.id === p.id) && p.copy && !(isStoryPost(p) && p.story_of && targetKeys.has(p.story_of)))
-      .map((p) => ({ date: p.post_date, platform: p.platform, copy: p.copy }));
+      .map((p) => ({ date: p.post_date, platform: pagesWords(p), copy: p.copy }));
     // No model call starts, and nothing is rewritten, once a person removed the plan.
     if (await planStopped(admin, plan.id)) return STOPPED;
     const first = await ask(targets, reviseEvidence, others);

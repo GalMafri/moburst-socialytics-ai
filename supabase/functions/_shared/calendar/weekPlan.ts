@@ -38,8 +38,8 @@ export interface WeekContext {
   avoid: string[];
   /** The competitive picture with the team's calls on its ideas (competitive/brief.ts); "" when there is none. */
   competitiveBrief: string;
-  /** Posts already on the calendar this week (people added them). */
-  existing: Array<{ date: string; platform: string; copy: string }>;
+  /** Posts already on the calendar this week (people added them). `also`: the other platform of a post on both Facebook and Instagram; it counts toward both. */
+  existing: Array<{ date: string; platform: string; also?: string; copy: string }>;
   /** Posts around this week, so topics and openings are not repeated. */
   recent: Array<{ date: string; platform: string; copy: string }>;
   /** Where the evidence is thin, in plain words. */
@@ -69,6 +69,8 @@ export interface PlannedPost {
   post_key?: string;
   /** A Story: its post's key. */
   story_of?: string;
+  /** The other platform a shared post goes to (sharePlan.ts markShared). */
+  also_on?: string;
   /** A Satellite site's post: the article it is about (calendar_posts.raw). */
   raw?: { article: { article_id: number; title: string; url: string } };
 }
@@ -177,7 +179,7 @@ export function weekPrompt(c: WeekContext): string {
   };
   // A platform that takes only some kinds says so on its line (reasonText.ts platformKinds: YouTube posts are clips).
   const kindsWords = (r: RhythmLine) => ((k) => (k ? `, ${k.join(" or ")} only` : ""))(platformKinds(r.platform));
-  const rhythm = c.rhythm.map((r) => `- ${r.platform}: ${r.perWeek} post${r.perWeek === 1 ? "" : "s"}${kindsWords(r)}${daysWords(r)}${r.time ? ` around ${r.time}` : ""}`);
+  const rhythm = c.rhythm.map((r) => `- ${r.platform}: ${r.perWeek} post${r.perWeek === 1 ? "" : "s"}${kindsWords(r)}${daysWords(r)}${r.time ? ` around ${r.time}` : ""}${r.also ? `. Each is also published on ${r.also} as it is, so its copy suits both` : ""}`);
   // One line for each platform this week posts on that the profile has hashtags for.
   const tagLines = c.rhythm.map((r) => ({ platform: r.platform, tags: c.hashtags[r.platform.toLowerCase()] ?? [] })).filter((t) => t.tags.length)
     .map((t) => `- ${t.platform}: ${t.tags.join(", ")}`);
@@ -201,7 +203,7 @@ export function weekPrompt(c: WeekContext): string {
     c.avoid.length ? [`${c.brand}'s posts that did worst (don't repeat what they did):`, ...c.avoid.map((a) => `- ${a}`)].join("\n") : "",
     c.competitiveBrief,
     c.thin.length ? ["Where the evidence is thin:", ...c.thin.map((t) => `- ${t}`)].join("\n") : "",
-    c.existing.length ? ["Already on the calendar this week (keep them; don't repeat their topics, and count them toward the platform's posts):", ...c.existing.map((p) => `- ${p.date} ${p.platform}: ${firstLine(p.copy)}`)].join("\n") : "",
+    c.existing.length ? ["Already on the calendar this week (keep them; don't repeat their topics, and count them toward the platform's posts):", ...c.existing.map((p) => `- ${p.date} ${p.also ? `${p.platform} and ${p.also}` : p.platform}: ${firstLine(p.copy)}`)].join("\n") : "",
     c.recent.length ? ["Posts around this week (don't repeat their topics or openings):", ...c.recent.slice(0, 30).map((p) => `- ${p.date} ${p.platform}: ${firstLine(p.copy)}`)].join("\n") : "",
     "Rules:",
     [
@@ -300,6 +302,9 @@ function cited(p: Record<string, unknown>, byId: Map<string, EvidenceItem>): { e
   return { evidence: ordered.slice(0, 3).map(toRef), moment, fit: moment ? moment.fit ?? "" : str(p.fit, 300) };
 }
 
+/** The platforms a post already on the calendar counts toward, in lowercase: both of a shared post's. */
+const platformsOf = (e: { platform: string; also?: string }): string[] => [e.platform, ...(e.also ? [e.also] : [])].map((p) => p.toLowerCase());
+
 /** A seasonal post the planner wrote without a checked moment, noted on the plan for staff. */
 export interface DroppedPost {
   date: string;
@@ -332,8 +337,7 @@ export function parseWeekPlan(text: string, c: Pick<WeekContext, "monday" | "fir
   const byId = new Map(c.evidence.map((e) => [e.id, e]));
   const cap = new Map(c.rhythm.map((r) => [r.platform.toLowerCase(), r.perWeek]));
   for (const e of c.existing) {
-    const k = e.platform.toLowerCase();
-    if (cap.has(k)) cap.set(k, Math.max(0, (cap.get(k) ?? 0) - 1));
+    for (const k of platformsOf(e)) if (cap.has(k)) cap.set(k, Math.max(0, (cap.get(k) ?? 0) - 1));
   }
   const used = new Map<string, number>();
   let testTaken = opts.noTest === true;
@@ -421,12 +425,13 @@ export function spreadDays(posts: PlannedPost[], c: Pick<WeekContext, "monday" |
   const load = new Map<string, number>();
   const platformLoad = new Map<string, number>();
   const totals = new Map<string, number>();
-  const take = (platform: string, date: string) => {
+  // A post on both Facebook and Instagram is one post of its day, and one on each platform.
+  const take = (platforms: string[], date: string) => {
     load.set(date, (load.get(date) ?? 0) + 1);
-    platformLoad.set(`${key(platform)}|${date}`, (platformLoad.get(`${key(platform)}|${date}`) ?? 0) + 1);
+    for (const k of platforms) platformLoad.set(`${k}|${date}`, (platformLoad.get(`${k}|${date}`) ?? 0) + 1);
   };
-  for (const e of fixed) take(e.platform, e.date);
-  for (const p of [...fixed.map((e) => e.platform), ...posts.map((p) => p.platform)]) totals.set(key(p), (totals.get(key(p)) ?? 0) + 1);
+  for (const e of fixed) take(platformsOf(e), e.date);
+  for (const p of [...fixed.flatMap(platformsOf), ...posts.map((p) => p.platform)]) totals.set(key(p), (totals.get(key(p)) ?? 0) + 1);
   const dayCap = Math.ceil((fixed.length + posts.length) / dates.length);
   const platformCap = (platform: string) => Math.ceil((totals.get(key(platform)) ?? 1) / dates.length);
   const fits = (platform: string, date: string) =>
@@ -443,7 +448,7 @@ export function spreadDays(posts: PlannedPost[], c: Pick<WeekContext, "monday" |
   for (const p of posts) {
     if (!fits(p.platform, p.post_date)) continue;
     day.set(p, p.post_date);
-    take(p.platform, p.post_date);
+    take([key(p.platform)], p.post_date);
   }
   // Then each other post on the best free day; with none free (a full week of people's posts), the least crowded.
   for (const p of posts) {
@@ -456,7 +461,7 @@ export function spreadDays(posts: PlannedPost[], c: Pick<WeekContext, "monday" |
       || distance(a, p.post_date) - distance(b, p.post_date)
       || a.localeCompare(b));
     day.set(p, ranked[0]);
-    take(p.platform, ranked[0]);
+    take([key(p.platform)], ranked[0]);
   }
   return posts.map((p) => (day.get(p) === p.post_date ? p : { ...p, post_date: day.get(p)! }));
 }

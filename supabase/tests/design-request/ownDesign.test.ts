@@ -50,3 +50,20 @@ describe("what a post takes", () => {
     expect(ownDesignProblems(linkedin, [pdf], 31)).toEqual(["The PDF has 31 pages. This post takes up to 30."]);
   });
 });
+
+describe("what a post on both Facebook and Instagram takes", () => {
+  const shared = { platform: "Facebook", format: "Reel", also_on: "Instagram" };
+  it("is only what both take, whichever is its main platform", () => {
+    const long = [mp4({ size: 301 * MB, seconds: 20 })];
+    expect(ownDesignProblems({ platform: "Facebook", format: "Reel" }, long)).toEqual([]);
+    expect(ownDesignProblems(shared, long)).toEqual(["film.mp4 is over 300 MB, the largest video this post takes."]);
+    expect(ownDesignProblems({ platform: "Facebook", format: "Reel", _alsoOn: "Instagram" }, long)).toHaveLength(1);
+  });
+  it("says a problem both have once", () => {
+    const many = Array.from({ length: 11 }, (_, i) => png(i));
+    const one = ownDesignProblems({ platform: "Instagram", format: "Carousel" }, many);
+    const both = ownDesignProblems({ platform: "Instagram", format: "Carousel", also_on: "Facebook" }, many);
+    expect(both).toContain(one[0]);
+    expect(new Set(both).size).toBe(both.length);
+  });
+});

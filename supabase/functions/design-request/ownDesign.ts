@@ -14,6 +14,7 @@
 import { SLIDES_MAX } from "../_shared/picture/contract.ts";
 import { networkKey, publishProblems } from "../_shared/sprout/publishRules.ts";
 import { isStoryPost } from "../_shared/design/story.ts";
+import { pagesOf, type PagedPost } from "../_shared/calendar/bothPages.ts";
 
 export type OwnFileKind = "image" | "video" | "pdf";
 
@@ -71,7 +72,7 @@ export function acceptedLine(platform: string | null | undefined): string {
  * about the files. Empty when the post takes them. `pages` is a PDF's page
  * count, when it is known.
  */
-export function ownDesignProblems(post: { platform?: string | null; format?: string | null }, files: OwnFile[], pages?: number | null): string[] {
+export function ownDesignProblems(post: PagedPost, files: OwnFile[], pages?: number | null): string[] {
   if (!files.length) return ["Choose a file."];
   const kinds = files.map(fileKind);
   const unknown = files.filter((_, i) => !kinds[i]);
@@ -82,7 +83,9 @@ export function ownDesignProblems(post: { platform?: string | null; format?: str
   if (has("video") && files.length > 1) return ["Upload one video on its own."];
 
   const out: string[] = [];
-  const video = VIDEO_LIMITS[networkKey(post.platform)];
+  // A post on both Facebook and Instagram takes only what both take; Facebook has no video limit of its own here.
+  const networks = pagesOf(post).length ? pagesOf(post) : [post.platform];
+  const video = networks.map((n) => VIDEO_LIMITS[networkKey(n)]).find(Boolean);
   files.forEach((f, i) => {
     const kind = kinds[i]!.kind;
     const max = kind === "image" ? OWN_IMAGE_MAX : kind === "pdf" ? OWN_PDF_MAX : video?.maxBytes ?? OWN_VIDEO_MAX;
@@ -96,7 +99,8 @@ export function ownDesignProblems(post: { platform?: string | null; format?: str
     return out;
   }
   // How many files and of which kind: what sending the post would say. The copy has its own checks at sending.
-  out.push(...publishProblems({ network: post.platform, format: post.format, text: "-", mediaUrls: kinds.map((k, i) => `https://upload.invalid/${i}.${k!.ext}`) }));
+  const mediaUrls = kinds.map((k, i) => `https://upload.invalid/${i}.${k!.ext}`);
+  out.push(...new Set(networks.flatMap((network) => publishProblems({ network, format: post.format, text: "-", mediaUrls }))));
   if (has("pdf") && pages != null && pages > SLIDES_MAX) out.push(`The PDF has ${pages} pages. This post takes up to ${SLIDES_MAX}.`);
   return out;
 }

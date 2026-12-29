@@ -4,7 +4,7 @@
  * dialog (NewPostDialog.tsx).
  */
 
-import { FORMAT_LABELS, canBeStory } from "@/lib/platform";
+import { FORMAT_LABELS, canBeStory, normalizePlatform } from "@/lib/platform";
 
 export const FORMATS = [
   { value: "auto", label: "Best fit for the idea" },
@@ -24,9 +24,23 @@ export function platformChoices(platforms: string[], format: string): string[] {
   return format === "Story" ? platforms.filter(canBeStory) : platforms;
 }
 
+/** One post for both, offered beside the single platforms when the client has both (never for a Story). */
+export const BOTH_PAGES = "Facebook and Instagram";
+
+/** The one-post form's platforms: the ones its format can go to, and both Facebook and Instagram as one choice. */
+export function onePostPlatforms(platforms: string[], format: string): string[] {
+  const has = (key: string) => platforms.some((p) => normalizePlatform(p) === key);
+  return [...platformChoices(platforms, format), ...(format !== "Story" && has("facebook") && has("instagram") ? [BOTH_PAGES] : [])];
+}
+
+/** What a choice is saved as: its platform, and the other one for a post on both. Instagram leads: its rules are the tighter ones. */
+export function savedPlatforms(choice: string): { platform: string; also_on: string | null } {
+  return choice === BOTH_PAGES ? { platform: "Instagram", also_on: "Facebook" } : { platform: choice, also_on: null };
+}
+
 /** The chosen platform once the format changes: kept when it still fits, else the only one that fits, else none. */
 export function platformOnFormat(platform: string, format: string, platforms: string[]): string {
   const fits = platformChoices(platforms, format);
-  if (platform && fits.includes(platform)) return platform;
+  if (platform && onePostPlatforms(platforms, format).includes(platform)) return platform;
   return fits.length === 1 ? fits[0] : "";
 }

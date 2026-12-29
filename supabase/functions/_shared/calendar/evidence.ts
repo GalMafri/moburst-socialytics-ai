@@ -133,6 +133,8 @@ export interface RhythmLine {
   /** Posts per week, before rounding. */
   average: number;
   source: RhythmSource;
+  /** The other platform each of this line's posts also goes to (sharePlan.ts); absent on every other line. */
+  also?: string;
 }
 
 export const SETTLE_HOURS = 48;
