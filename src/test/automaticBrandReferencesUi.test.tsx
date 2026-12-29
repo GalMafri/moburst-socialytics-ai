@@ -138,7 +138,7 @@ describe('a person keeping or leaving out a post', () => {
   });
 
   it('says why 3 picks are not used alone once they are old, and not while a check runs', () => {
-    expect(usedLine('app', 3, false)).toBe("Your team's picks are old, so designs use the recent posts below. Keep a post again and they use only your picks.");
+    expect(usedLine('app', 3, false)).toBe("Your team's picks are old, so designs use the recent posts below. Keep one of them and designs use only your picks.");
     expect(usedLine('app', 3, true)).toBe('Designs use the posts below. Keep 3 or more and they use only those.');
     expect(usedLine('app', 2, false)).toBe('Designs use the posts below. Keep 3 or more and they use only those.');
   });

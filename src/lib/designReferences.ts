@@ -167,7 +167,7 @@ export function ownerLine(step: RefsStep | null): string {
  */
 export function usedLine(owner: unknown, chosen: number, checkingNow: boolean): string {
   if (owner === "person") return "Designs use only the posts marked Kept. With fewer than 3, posts are picked for you again.";
-  if (owner === "app" && chosen >= 3 && !checkingNow) return "Your team's picks are old, so designs use the recent posts below. Keep a post again and they use only your picks.";
+  if (owner === "app" && chosen >= 3 && !checkingNow) return "Your team's picks are old, so designs use the recent posts below. Keep one of them and designs use only your picks.";
   return "Designs use the posts below. Keep 3 or more and they use only those.";
 }
 
