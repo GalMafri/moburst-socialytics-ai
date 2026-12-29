@@ -42,7 +42,7 @@ beforeEach(() => { f.staff = true; f.rows = []; f.notes = []; f.filters = []; f.
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('the Claude project panel', () => {
-  it('shows staff the context message and this client's instruction, each with Copy', async () => {
+  it("shows staff the context message and this client's instruction, each with Copy", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     wrap(<ClaudeProject clientId={BADER} clientName="Bader Law" />);
