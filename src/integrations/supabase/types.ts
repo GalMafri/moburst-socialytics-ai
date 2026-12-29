@@ -541,6 +541,7 @@ export type Database = {
       }
       calendar_posts: {
         Row: {
+          also_on: string | null
           client_id: string
           copy: string
           created_at: string
@@ -568,6 +569,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          also_on?: string | null
           client_id: string
           copy?: string
           created_at?: string
@@ -594,6 +596,7 @@ export type Database = {
           visual_direction?: string | null
         }
         Update: {
+          also_on?: string | null
           client_id?: string
           copy?: string
           created_at?: string
@@ -645,6 +648,7 @@ export type Database = {
       }
       calendar_posts_archive: {
         Row: {
+          also_on: string | null
           archive_reason: string | null
           archived_at: string
           client_id: string
@@ -674,6 +678,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          also_on?: string | null
           archive_reason?: string | null
           archived_at?: string
           client_id: string
@@ -702,6 +707,7 @@ export type Database = {
           visual_direction?: string | null
         }
         Update: {
+          also_on?: string | null
           archive_reason?: string | null
           archived_at?: string
           client_id?: string
@@ -1222,6 +1228,7 @@ export type Database = {
           posts_lookback_months: number
           primary_platforms: string[] | null
           satellite_site_id: number | null
+          share_meta_posts: boolean
           social_keywords: string[] | null
           social_voice: Json | null
           sprout_customer_id: string | null
@@ -1273,6 +1280,7 @@ export type Database = {
           posts_lookback_months?: number
           primary_platforms?: string[] | null
           satellite_site_id?: number | null
+          share_meta_posts?: boolean
           social_keywords?: string[] | null
           social_voice?: Json | null
           sprout_customer_id?: string | null
@@ -1323,6 +1331,7 @@ export type Database = {
           posts_lookback_months?: number
           primary_platforms?: string[] | null
           satellite_site_id?: number | null
+          share_meta_posts?: boolean
           social_keywords?: string[] | null
           social_voice?: Json | null
           sprout_customer_id?: string | null
@@ -6601,6 +6610,10 @@ export type Database = {
       calendar_move_post: {
         Args: { p_date: string; p_post: string }
         Returns: undefined
+      }
+      calendar_post_share: {
+        Args: { p_on: boolean; p_post: string }
+        Returns: string
       }
       calendar_post_worked: {
         Args: {
