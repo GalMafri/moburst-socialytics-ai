@@ -1219,6 +1219,7 @@ export type Database = {
           pillars_derived_at: string | null
           pillars_source: string | null
           posting_rhythm: Json | null
+          posts_lookback_months: number
           primary_platforms: string[] | null
           satellite_site_id: number | null
           social_keywords: string[] | null
@@ -1269,6 +1270,7 @@ export type Database = {
           pillars_derived_at?: string | null
           pillars_source?: string | null
           posting_rhythm?: Json | null
+          posts_lookback_months?: number
           primary_platforms?: string[] | null
           satellite_site_id?: number | null
           social_keywords?: string[] | null
@@ -1318,6 +1320,7 @@ export type Database = {
           pillars_derived_at?: string | null
           pillars_source?: string | null
           posting_rhythm?: Json | null
+          posts_lookback_months?: number
           primary_platforms?: string[] | null
           satellite_site_id?: number | null
           social_keywords?: string[] | null
@@ -6808,6 +6811,10 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      client_lookback_set: {
+        Args: { p_client: string; p_months: number }
+        Returns: number
       }
       design_reference_choose: {
         Args: { p_choice: string; p_client: string; p_path: string }

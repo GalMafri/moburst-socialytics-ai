@@ -49,6 +49,7 @@ import { StrategyDocUpload } from "@/components/onboarding/StrategyDocUpload";
 import { BrandBookUpload } from "@/components/onboarding/BrandBookUpload";
 import { DesignReferencesUpload } from "@/components/onboarding/DesignReferencesUpload";
 import { AutomaticBrandReferences } from "@/components/onboarding/AutomaticBrandReferences";
+import { PostsLookback } from "@/components/onboarding/PostsLookback";
 import { LogoFileField } from "@/components/onboarding/LogoFileField";
 import { DesignSynthesisCard } from "@/components/onboarding/DesignSynthesisCard";
 import { DesignSettingsCard } from "@/components/onboarding/DesignSettingsCard";
@@ -525,6 +526,7 @@ export default function ClientSetup() {
           // A style learned again: the design language card reads it from the client row.
           onReady={() => void refetchClient()}
         />
+        {clientId && client && <PostsLookback clientId={clientId} months={client.posts_lookback_months} onSaved={() => void refetchClient()} />}
         <Tabs defaultValue={setupTab}>
           {/* On mobile (<sm), tabs scroll horizontally to keep labels readable. */}
           <TabsList className={`w-full overflow-x-auto sm:grid ${isNew ? "sm:grid-cols-6" : "sm:grid-cols-7"} flex sm:flex-none gap-1 sm:gap-0 justify-start`}>

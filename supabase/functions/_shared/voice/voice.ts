@@ -27,6 +27,7 @@ import { notesSectionLines, platformKey, shortDate, type NotesVoice } from "../n
 import { platformName } from "../calendar/evidence.ts";
 import { CATEGORY_WORDS, type MomentCategory } from "../calendar/moments.ts";
 import { plainNames, type ListedName } from "../text/displayName.ts";
+import { type Lookback, spreadOver } from "../lookback.ts";
 
 /**
  * The version of what a voice profile is built from (copy sources, 17 Nov
@@ -121,16 +122,31 @@ export interface SocialVoice {
 
 /** Posts on one platform before it gets a voice of its own (the calendar's thin line, evidence.ts MIN_SAMPLE). */
 export const COPY_MIN_POSTS = 5;
-/** The newest posts per platform a voice is learned from. */
+/** The most posts per platform a voice is learned from. */
 export const VOICE_SAMPLE = 25;
+
+/** The posts published inside a look-back. */
+export function insideLookback<T extends { publishedAt: string }>(posts: T[], back: Lookback): T[] {
+  const from = back.now.getTime() - back.days * 86_400_000;
+  return posts.filter((p) => Date.parse(p.publishedAt) >= from);
+}
 
 export interface VoicePost { text: string; date: string; format: string; link: string | null }
 
-/** The posts a voice is learned from: organic (no boosted post), with 20 characters of text or more, the newest 25 per platform. */
-export function voiceSample(posts: Array<{ platform: string; text: string; publishedAt: string; format: string; link?: string | null; boosted?: boolean }>): Record<string, VoicePost[]> {
+/**
+ * The posts a voice is learned from: organic (no boosted post), with 20 characters of text or more, at most 25 per platform, newest first.
+ * With a look-back (a client's, lookback.ts) they are the period's posts, spread over it; without one (a person's
+ * thought leadership) the newest 25.
+ */
+export function voiceSample(posts: Array<{ platform: string; text: string; publishedAt: string; format: string; link?: string | null; boosted?: boolean }>, back?: Lookback): Record<string, VoicePost[]> {
   const out: Record<string, VoicePost[]> = {};
-  const usable = posts.filter((p) => !p.boosted && String(p.text || "").trim().length >= 20 && p.platform);
-  for (const p of [...usable].sort((a, b) => String(b.publishedAt).localeCompare(String(a.publishedAt)))) {
+  const newestFirst = (a: { publishedAt: string }, b: { publishedAt: string }) => String(b.publishedAt).localeCompare(String(a.publishedAt));
+  let usable = (back ? insideLookback(posts, back) : posts).filter((p) => !p.boosted && String(p.text || "").trim().length >= 20 && p.platform).sort(newestFirst);
+  if (back) {
+    const platforms = [...new Set(usable.map((p) => p.platform))];
+    usable = platforms.flatMap((platform) => spreadOver(usable.filter((p) => p.platform === platform), (p) => p.publishedAt, { ...back, take: VOICE_SAMPLE }).sort(newestFirst));
+  }
+  for (const p of usable) {
     const list = (out[p.platform] ??= []);
     if (list.length < VOICE_SAMPLE) list.push({ text: p.text, date: String(p.publishedAt).slice(0, 10), format: p.format, link: p.link ?? null });
   }
@@ -149,9 +165,9 @@ export function voicePlatforms(sample: Record<string, VoicePost[]>): { own: stri
 }
 
 /** The thin platforms of a stored voice that now have COPY_MIN_POSTS: the profile is built again early for them. */
-export function voiceReady(social: Pick<SocialVoice, "thin"> | null | undefined, posts: Parameters<typeof voiceSample>[0]): string[] {
+export function voiceReady(social: Pick<SocialVoice, "thin"> | null | undefined, posts: Parameters<typeof voiceSample>[0], back?: Lookback): string[] {
   if (!social?.thin) return [];
-  const sample = voiceSample(posts);
+  const sample = voiceSample(posts, back);
   return Object.keys(social.thin).filter((p) => (sample[p]?.length ?? 0) >= COPY_MIN_POSTS);
 }
 

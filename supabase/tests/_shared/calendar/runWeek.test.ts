@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   anthropic: vi.fn(),
   owned: vi.fn(),
+  older: vi.fn(),
   activePreferences: vi.fn(),
   consolidateMemory: vi.fn(),
   buildVoiceProfile: vi.fn(),
@@ -14,7 +15,7 @@ const m = vi.hoisted(() => ({
   social: null as any,
 }));
 vi.mock("../../../functions/_shared/anthropic.ts", () => ({ anthropicMessages: m.anthropic }));
-vi.mock("../../../functions/_shared/competitive/ownedSource.ts", () => ({ collectOwnedCompetitive: m.owned }));
+vi.mock("../../../functions/_shared/competitive/ownedSource.ts", () => ({ collectOwnedCompetitive: m.owned, olderOwnedPosts: m.older }));
 vi.mock("../../../functions/_shared/voice/load.ts", async (original) => ({
   ...(await original<typeof import("../../../functions/_shared/voice/load.ts")>()),
   loadClientVoice: async () => ({ brand: "Pay The Pyper", preferences: [], social: m.social, briefTone: null }),
@@ -730,6 +731,30 @@ describe("runVoiceProfile", () => {
     expect(m.consolidateMemory).toHaveBeenCalledTimes(1);
   });
 
+  // How far back past posts count is set per client; the reports' and the calendar's own read stays at 90 days.
+  it("reads the older posts a longer look-back asks for, and learns from that period", async () => {
+    const sprout = (id: string, publishedAt: string) => ({ postId: id, channel: "instagram", type: "image", publishedAt, message: `Post ${id}`, engagementTotal: 3 });
+    m.owned.mockResolvedValue({ coverage: "complete", profiles: [{ id: "7", name: "PTP", network: "instagram" }], posts: [sprout("new", "2026-10-10T12:00:00Z")] });
+    m.older.mockReset().mockResolvedValue([sprout("old", "2026-01-10T12:00:00Z"), sprout("new", "2026-10-10T12:00:00Z")]);
+    m.buildVoiceProfile.mockReset().mockResolvedValue({ post_count: 2, platforms: {} });
+    m.activePreferences.mockResolvedValue([]);
+    const learn = async (months: number) => { await runVoiceProfile(fakeDb({ clients: [{ ...CLIENT, posts_lookback_months: months }] }), job({ kind: "voice_profile" }), NOW); return m.buildVoiceProfile.mock.calls.at(-1)!; };
+    const [, , posts, , opts] = await learn(12);
+    expect(m.older).toHaveBeenCalledWith(expect.objectContaining({ id: "ptp" }), [{ id: "7", name: "PTP", network: "instagram" }], { start: "2025-10-19", end: "2026-07-20" });
+    expect(posts.map((p: { id: string }) => p.id)).toEqual(["new", "old"]);
+    expect(opts).toMatchObject({ days: 365 });
+    const [, , month, , monthOpts] = await learn(1);
+    expect(m.older).toHaveBeenCalledTimes(1);
+    expect(month.map((p: { id: string }) => p.id)).toEqual(["new"]);
+    expect(monthOpts).toMatchObject({ days: 30 });
+    // An older read that fails leaves the 90 days to learn from.
+    m.older.mockRejectedValue(new Error("Sprout did not answer"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await learn(6))[2].map((p: { id: string }) => p.id)).toEqual(["new"]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
   it("never fails the voice job when the merge fails", async () => {
     m.owned.mockResolvedValue({ coverage: "complete", profiles: [], posts: [] });
     m.buildVoiceProfile.mockResolvedValue({ post_count: 4, platforms: {} });
@@ -845,7 +870,7 @@ describe("display names the client's Sprout account lists with decorations", () 
     const [, clientId, posts, , opts] = m.buildVoiceProfile.mock.calls[0];
     expect(clientId).toBe("nw");
     expect(posts.map((p: { text: string }) => p.text)).toEqual(["Welcome Dana Reed to the firm."]);
-    expect(opts).toEqual({ names: NAMES, by: { actor: "schedule", executionId: expect.any(String) } });
+    expect(opts).toEqual({ names: NAMES, days: 90, by: { actor: "schedule", executionId: expect.any(String) } });
   });
 
   it("saves a planned post and a rewritten post with the names written plainly", async () => {

@@ -1,5 +1,6 @@
 import { defaultSproutCustomerId } from '../sprout/customer.ts';
 import { readLeavingOutRefused, refusedProfiles } from '../sprout/refused.ts';
+import { listOwnedPostRows, MAX_POST_PAGES } from '../sprout/posts.ts';
 
 type Period = {start:string;end:string};
 export type OwnedProfile = {sprout_profile_id:number;network_type:string;native_name?:string;profile_name?:string;native_link?:string};
@@ -227,6 +228,18 @@ export async function collectOwnedFollowers(db:any,client:any,now:Date=new Date(
   const end=day(now.toISOString());
   const rows=await sprout.audience({start:new Date(Date.parse(end)-FOLLOWERS_LOOKBACK_DAYS*DAY).toISOString().slice(0,10),end});
   return newestFollowers(sprout.live(),rows);
+}
+
+/**
+ * The client's own posts from before the period collectOwnedCompetitive read, for a look-back longer than 90 days:
+ * the posts only, of the profiles that read answered with, at most MAX_POST_PAGES pages, newest first.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function olderOwnedPosts(client:any,profiles:Array<{id:string;name?:string;network:string}>,period:Period,read=listOwnedPostRows) {
+  if(!profiles.length) return [];
+  const rows=await read(profiles.map(p=>p.id),{since:new Date(period.start+'T00:00:00Z'),until:new Date(period.end+'T00:00:00Z'),customerId:String(client.sprout_customer_id||defaultSproutCustomerId()),pages:MAX_POST_PAGES});
+  const owned=profiles.map(p=>({sprout_profile_id:Number(p.id),network_type:p.network,profile_name:p.name}));
+  return normalizeOwnedCompetitive(owned,period,rows,[],new Date().toISOString()).posts;
 }
 
 /**

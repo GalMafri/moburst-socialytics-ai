@@ -196,7 +196,7 @@ export const ratio = (value: number, usual: number) => (value + 1) / (usual + 1)
  * inflate reach far more than engagement, so an ad cannot top the list on
  * reach alone. The multiple shown is the lower of the two, with its metric.
  */
-export function scoreOwnPosts(posts: OwnPost[], now: Date, opts: { top?: number; low?: number } = {}): {
+export function scoreOwnPosts(posts: OwnPost[], now: Date, opts: { top?: number; low?: number; days?: number } = {}): {
   top: Scored<OwnPost>[];
   low: Scored<OwnPost>[];
   platforms: Record<string, { posts: number; thin: boolean }>;
@@ -204,7 +204,7 @@ export function scoreOwnPosts(posts: OwnPost[], now: Date, opts: { top?: number;
   const t = now.getTime();
   const settled = posts.filter((p) => {
     const at = Date.parse(p.publishedAt);
-    return !p.boosted && p.engagementKnown !== false && Number.isFinite(at) && at <= t - SETTLE_HOURS * 3600_000 && at >= t - OWN_DAYS * 86400_000;
+    return !p.boosted && p.engagementKnown !== false && Number.isFinite(at) && at <= t - SETTLE_HOURS * 3600_000 && at >= t - (opts.days ?? OWN_DAYS) * 86400_000;
   });
   const perPlatform = new Map<string, number>();
   for (const p of settled) perPlatform.set(p.platform, (perPlatform.get(p.platform) ?? 0) + 1);

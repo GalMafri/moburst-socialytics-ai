@@ -122,6 +122,29 @@ describe("the library", () => {
   });
 });
 
+// The look-back is set per client (Social AI sync, 23 Dec 2026). Past 90 days the slots are shared over the period;
+// at 90 days and under the newest posts lead, as before.
+describe("a longer look-back", () => {
+  const busy = days(10).map((d, n) => ({ guid: `ig:n${n}`, day: d }));
+  const older = ["2026-08-15", "2026-06-15", "2026-04-15", "2026-02-15"].map((d, n) => ({ guid: `ig:o${n}`, day: d }));
+  const all = [...busy, ...older];
+  const rows = all.map((p) => row(p.guid, p.day));
+  const reviews = all.map((p) => designed(p.guid, p.day));
+  it("fills a platform's slots from the whole period", () => {
+    const year = selectLibrary(input(rows, reviews, { lookbackDays: 365 })).library.map((e) => e.path);
+    expect(year).toHaveLength(PER_PLATFORM);
+    for (const p of older) expect(year, p.day).toContain(pathOf(p.guid));
+    const usual = selectLibrary(input(rows, reviews)).library.map((e) => e.path);
+    expect(usual).toEqual(busy.slice(0, PER_PLATFORM).map((p) => pathOf(p.guid)));
+    expect(selectLibrary(input(rows, reviews, { lookbackDays: 90 })).library.map((e) => e.path)).toEqual(usual);
+  });
+  it("reviews the posts those slots would take, and no more of them", () => {
+    const queue = reviewQueue(input(rows, [], { lookbackDays: 365 })).map((c) => c.source_post_id);
+    expect(queue).toHaveLength(PER_PLATFORM);
+    for (const p of older) expect(queue).toContain(p.guid);
+  });
+});
+
 describe("minimum samples", () => {
   it("gives a platform rules of its own at 4 posts; with 3 it borrows", () => {
     const rows = [...days(5).map((d, i) => row(`ig:${i}`, d)), ...days(3).map((d, i) => row(`li:${i}`, d))];

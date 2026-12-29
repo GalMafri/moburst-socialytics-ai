@@ -289,6 +289,25 @@ describe("the posts a voice is learned from", () => {
     expect(voiceReady({ ...social, thin: undefined }, own("TikTok", 9))).toEqual([]);
     expect(voiceReady(null, own("TikTok", 9))).toEqual([]);
   });
+
+  // The look-back is set per client (Social AI sync, 23 Dec 2026): the 25 come from the whole period, newest first.
+  const dated = (platform: string, days: number[]) => days.map((d) => ({ ...own(platform, 1)[0], id: `${platform}-${d}`, text: `${platform} ${d} days ago: call Bader Law today.`, publishedAt: new Date(NOW.getTime() - d * 86_400_000).toISOString() }));
+  it("come from the whole look-back period, and none from before it", () => {
+    const daily = Array.from({ length: 40 }, (_, i) => i + 1);
+    const older = [100, 150, 200, 250, 300, 350];
+    const year = voiceSample(dated("Facebook", [...daily, ...older, 400]), { now: NOW, days: 365 });
+    expect(year.Facebook).toHaveLength(25);
+    for (const d of older) expect(year.Facebook.some((p) => p.text.startsWith(`Facebook ${d} days`)), String(d)).toBe(true);
+    expect(year.Facebook.some((p) => p.text.includes("400 days"))).toBe(false);
+    expect(year.Facebook.map((p) => p.date)).toEqual([...year.Facebook.map((p) => p.date)].sort().reverse());
+    expect(voiceSample(dated("Facebook", [...daily, ...older]), { now: NOW, days: 30 }).Facebook.every((p) => Number(p.text.split(" ")[1]) <= 30)).toBe(true);
+  });
+  it("count a thin platform's posts inside the same period, so a short look-back never asks for the same profile every week", () => {
+    const social = { built_at: "2026-10-05T00:00:00Z", post_count: 14, platforms: {}, examples: {}, thin: { TikTok: 3 } };
+    const posts = dated("TikTok", [5, 10, 20, 50, 60, 70]);
+    expect(voiceReady(social, posts, { now: NOW, days: 30 })).toEqual([]);
+    expect(voiceReady(social, posts, { now: NOW, days: 90 })).toEqual(["TikTok"]);
+  });
 });
 
 describe("buildVoiceProfile", () => {
@@ -298,6 +317,23 @@ describe("buildVoiceProfile", () => {
   const voiceJson = (platforms: string[]) => JSON.stringify({
     platforms: Object.fromEntries(platforms.map((p) => [p, { summary: `${p}: plain and urgent.`, phrases: ["Call us"] }])),
     overall: { summary: "Plain, urgent and local.", opening: "A question", phrases: ["Call Bader Law"] },
+  });
+
+  it("learns the voice and picks its examples from the look-back period, and the posting rhythm from its own weeks", async () => {
+    anthropic.mockResolvedValue({ text: voiceJson(["Facebook"]), raw: {} });
+    const db = fakeDb({ clients: [{ id: "c1", name: "Bader Law", timezone: "UTC" }] });
+    const at = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
+    const posts = [3, 8, 13, 18, 23, 40, 45, 50, 200].map((d) => ({ ...own("Facebook", 1)[0], id: `f${d}`, text: `Facebook ${d} days ago: call Bader Law today.`, publishedAt: at(d), engagement: d }));
+    const month = await buildVoiceProfile(db, "c1", posts, NOW, { days: 30 });
+    const asked = anthropic.mock.calls[0][0].body.messages[0].content as string;
+    expect(asked).toContain("Facebook (5 posts):");
+    expect(asked).not.toContain("40 days ago");
+    expect(month.post_count).toBe(5);
+    expect(month.examples.Facebook.every((e) => !/ (40|45|50|200) days/.test(e.text))).toBe(true);
+    const year = await buildVoiceProfile(db, "c1", posts, NOW, { days: 365 });
+    expect(year.post_count).toBe(9);
+    expect(year.examples.Facebook[0].text).toContain("200 days ago");
+    expect(year.rhythm).toEqual(month.rhythm);
   });
 
   it("leaves boosted posts out, writes a voice only for platforms with 5 posts, adds the overall voice in the same call, and records the thin ones", async () => {

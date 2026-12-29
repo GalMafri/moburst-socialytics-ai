@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {isPublishedPost,normalizeOwnedCompetitive,ownedStories} from '../../../supabase/functions/_shared/competitive/ownedSource';
+import {isPublishedPost,normalizeOwnedCompetitive,olderOwnedPosts,ownedStories} from '../../../supabase/functions/_shared/competitive/ownedSource';
 import {mergeOwnedCompetitivePosts} from '../../../supabase/functions/_shared/competitive/ownedMerge';
 import {competitiveCompanyMetrics,normalizedCompetitiveMetrics} from '../../../supabase/functions/_shared/competitive/reportMetrics';
 import {competitiveReportQuality} from '../../../supabase/functions/_shared/competitive/reportEvidence';
@@ -11,6 +11,19 @@ const post=(id:number,date:string,guid=String(id))=>({customer_profile_id:id,net
 const normalize=(rows:any[],observations=audience)=>normalizeOwnedCompetitive(profiles,period,rows,observations,'2026-09-30T07:00:00Z');
 
 describe('owned competitive sources',()=>{
+ // A client's look-back can be longer than the 90 days the shared read covers (29 Dec 2026).
+ it('reads the older posts of the same profiles, counted the same way, without ads or a second audience read',async()=>{
+  const asked:any[]=[];
+  const read=async(ids:string[],o:any)=>{asked.push([ids,o]);return [post(1,'2026-08-02'),{...post(1,'2026-08-03','ad'),post_type:'FB_INSTAGRAM_AD_POST'},post(3,'2026-08-04')];};
+  const of=[{id:'1',name:'Brand',network:'instagram'},{id:'3',name:'Brand LinkedIn',network:'linkedin'}];
+  const older=await olderOwnedPosts({sprout_customer_id:'55'},of,period,read as any);
+  expect(older.map((p:any)=>[p.postId,p.channel,p.engagementTotal])).toEqual([['sprout:1','instagram',12],['sprout:3','linkedin',17]]);
+  expect(asked).toHaveLength(1);
+  expect(asked[0][0]).toEqual(['1','3']);
+  expect(asked[0][1]).toMatchObject({customerId:'55',pages:40,since:new Date('2026-08-01T00:00:00Z'),until:new Date('2026-08-31T00:00:00Z')});
+  expect(await olderOwnedPosts({},[],period,read as any)).toEqual([]);
+  expect(asked).toHaveLength(1);
+ });
  it('collects multiple assigned profiles per network, separates periods, and excludes private actions',()=>{
   const result=normalize([post(1,'2026-08-02'),post(2,'2026-08-03'),post(3,'2026-08-04'),post(2,'2026-07-02','previous')]);
   expect(result.posts).toHaveLength(3);

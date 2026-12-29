@@ -31,9 +31,10 @@
 
 import { anthropicMessages } from "../anthropic.ts";
 import { anthropicCost } from "../anthropicCost.ts";
-import { collectOwnedCompetitive } from "../competitive/ownedSource.ts";
+import { collectOwnedCompetitive, olderOwnedPosts } from "../competitive/ownedSource.ts";
 import { ownStoredPosts } from "../competitive/publicFeed.ts";
 import { competitiveBrief } from "../competitive/brief.ts";
+import { lookbackDays } from "../lookback.ts";
 import {
   bestExamples, clientCompanyId, compactFeedRow, competitorPosts, feedHistories, isBoosted, isClientPost, latestTrendEvidence, medianRates, numberEvidence, platformName,
   outsideSources, resolveRhythm, scoreCompetitorPosts, scoreOwnPosts, scoreTrendItems, storyRhythm, MIN_COMPETITOR_WEEKS, OWN_DAYS,
@@ -87,7 +88,7 @@ export interface WeekJobOutcome {
 const RETRY_MINUTES = 10;
 const DAY = 86400_000;
 
-export const CLIENT_COLUMNS = "id, name, brand_identity, content_pillars, geo, language, timezone, primary_platforms, posting_rhythm, sprout_customer_id, website_url, satellite_site_id";
+export const CLIENT_COLUMNS = "id, name, brand_identity, content_pillars, geo, language, timezone, primary_platforms, posting_rhythm, posts_lookback_months, sprout_customer_id, website_url, satellite_site_id";
 
 function todayIn(timeZone: string, now: Date): string {
   try {
@@ -184,7 +185,8 @@ export function ownPostOf(p: any, names: ListedName[]): OwnPost {
 }
 
 /**
- * The client's own posts for the last 90 days, for every client, with or
+ * The client's own posts for the last 90 days (or `opts.days`, when a longer
+ * look-back asks for more: the writing style, lookback.ts), for every client, with or
  * without Sprout (Lital, 1 Dec 2026: plans follow each client's real posting):
  *   * Sprout's, on the platforms its assigned profiles cover;
  *   * on every other platform, the posts of the client's own confirmed public
@@ -200,10 +202,11 @@ export function ownPostOf(p: any, names: ListedName[]): OwnPost {
  * names), so nothing that learns from the posts learns a star rating or a
  * tagline as the client's own wording.
  */
-export async function ownPosts(admin: Db, client: Record<string, unknown>, snapshots: Array<{ payload: any }>, now: Date): Promise<{ posts: OwnPost[]; sprout: string; stories: string[]; names: ListedName[] }> {
+export async function ownPosts(admin: Db, client: Record<string, unknown>, snapshots: Array<{ payload: any }>, now: Date, opts: { days?: number } = {}): Promise<{ posts: OwnPost[]; sprout: string; stories: string[]; names: ListedName[] }> {
   const { names } = await accountsFacts(admin, String(client.id ?? ""));
   const end = new Date(now.getTime() - DAY).toISOString().slice(0, 10);
   const start = new Date(now.getTime() - OWN_DAYS * DAY).toISOString().slice(0, 10);
+  const oldest = new Date(now.getTime() - Math.max(OWN_DAYS, opts.days ?? OWN_DAYS) * DAY).toISOString().slice(0, 10);
   let posts: OwnPost[] = [];
   let stories: string[] = [];
   let sprout = "not_connected";
@@ -213,11 +216,22 @@ export async function ownPosts(admin: Db, client: Record<string, unknown>, snaps
     sprout = owned.coverage;
     stories = ((owned as { stories?: Array<{ publishedAt: string }> }).stories ?? []).map((s) => String(s.publishedAt));
     for (const p of owned.profiles ?? []) covered.add(platformName(p.network));
-    posts = (owned.posts ?? []).map((p: any) => ({
+    const sproutPost = (p: any): OwnPost => ({
       id: String(p.postId), platform: platformName(p.channel), format: String(p.type || "unknown"), publishedAt: String(p.publishedAt),
       text: plainNames(String(p.message || ""), names), link: p.postLink ?? null, impressions: p.ownedImpressions ?? null, engagement: Number(p.engagementTotal) || 0,
       boosted: p.boosted === true,
-    }));
+    });
+    posts = (owned.posts ?? []).map(sproutPost);
+    if (oldest < start) {
+      // The part of the look-back before the 90 days. A read that fails leaves the 90 days.
+      try {
+        const have = new Set(posts.map((p) => p.id));
+        const older = await olderOwnedPosts(client, owned.profiles ?? [], { start: oldest, end: addDays(start, -1) });
+        posts = [...posts, ...older.map(sproutPost).filter((p: OwnPost) => !have.has(p.id))];
+      } catch (e) {
+        console.warn("[calendar] older Sprout posts could not be read:", e instanceof Error ? e.message : String(e));
+      }
+    }
   } catch (e) {
     sprout = "failed";
     console.warn("[calendar] Sprout posts could not be read:", e instanceof Error ? e.message : String(e));
@@ -225,7 +239,7 @@ export async function ownPosts(admin: Db, client: Record<string, unknown>, snaps
   const seen = new Set(posts.map((p) => p.id));
   // Platforms Sprout doesn't cover, from the client's own public profiles. A read that fails leaves them to the feed.
   try {
-    for (const p of await ownStoredPosts(admin, { id: String(client.id ?? ""), name: String(client.name ?? "") }, { start, end })) {
+    for (const p of await ownStoredPosts(admin, { id: String(client.id ?? ""), name: String(client.name ?? "") }, { start: oldest, end })) {
       const post = ownPostOf(p, names);
       if (!post.platform || covered.has(post.platform) || seen.has(post.id)) continue;
       seen.add(post.id);
@@ -783,7 +797,7 @@ export async function runWeekPlan(admin: Db, job: WeekJob, now = new Date()): Pr
 
     const voice = await loadClientVoice(admin, client.id);
     // A platform that had too few posts for a voice of its own has 5 now: the profile is built again early, for the plans after this one.
-    if (voiceReady(voice.social, gathered.own).length) await queueVoiceRebuild(admin, client.id, now);
+    if (voiceReady(voice.social, gathered.own, { now, days: lookbackDays(client.posts_lookback_months) }).length) await queueVoiceRebuild(admin, client.id, now);
     const { data: weekPosts, error: nearError } = await admin.from("calendar_posts").select("post_date, platform, format, copy, plan_id")
       .eq("client_id", client.id).gte("post_date", addDays(week, -21)).lte("post_date", addDays(week, 27)).order("post_date");
     if (nearError) throw new Error(`Could not read the posts around the week: ${nearError.message}`);
@@ -1155,8 +1169,10 @@ export async function runVoiceProfile(admin: Db, job: WeekJob, now = new Date())
   try {
     const { data: client, error } = await admin.from("clients").select(CLIENT_COLUMNS).eq("id", job.client_id).maybeSingle();
     if (error || !client) throw new Error("Could not read the client.");
-    const { posts, sprout, names } = await ownPosts(admin, client, await feedSnapshots(admin, client.id), now);
-    const voice = await buildVoiceProfile(admin, client.id, posts, now, { names, by: { actor: "schedule", executionId: job.id } });
+    // How far back the client's posts count (Client setup, lookback.ts).
+    const days = lookbackDays(client.posts_lookback_months);
+    const { posts, sprout, names } = await ownPosts(admin, client, await feedSnapshots(admin, client.id), now, { days });
+    const voice = await buildVoiceProfile(admin, client.id, posts, now, { names, days, by: { actor: "schedule", executionId: job.id } });
     const memory = await keepMemoryShort(admin, client.id, job.id);
     // A new voice: the client's lifecycle looks at the upcoming calendar (lifecycle step calendar_recheck). The look is a
     // minute away, so this job is recorded as finished when it runs. Asked of the database directly: lifecycle/run.ts imports this file.

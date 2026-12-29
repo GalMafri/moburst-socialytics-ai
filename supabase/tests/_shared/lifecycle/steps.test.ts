@@ -2932,6 +2932,48 @@ describe("design_refs (references that refresh themselves)", () => {
       expect(libraryWrites.at(-1)!.p_reference_paths).toEqual(["ig:0", "ig:1", "ig:2", "ig:3", "ig:4"].map(pathOf));
     });
 
+    // How far back past posts count, set per client on Client setup (29 Dec 2026).
+    describe("a client's own look-back", () => {
+      const autumn = ["2026-10-30", "2026-10-28", "2026-10-26", "2026-10-24", "2026-10-22", "2026-10-20", "2026-09-10"].map((d, n) => post(`ig:n${n}`, d));
+      const older = ["2026-07-01", "2026-03-01"].map((d, n) => post(`ig:o${n}`, d));
+      it("reads past 90 days even when they hold enough, and lets the older posts in", async () => {
+        const c = refsClient({ posts_lookback_months: 6 });
+        const { db, libraryWrites } = world(c, ["ig"]);
+        const calls = fakeIO(() => [...autumn, ...older]);
+        const out = await STEPS.design_refs.run(db, c, ctx());
+        expect(out).toMatchObject({ status: "done", result: { window_days: 180, references: 6 } });
+        expect(calls.windows).toEqual([90, 45, 45]);
+        expect(libraryWrites.at(-1)!.p_reference_paths).toContain(pathOf("ig:o0"));
+        expect(libraryWrites.at(-1)!.p_reference_paths).not.toContain(pathOf("ig:o1"));
+      });
+      it("reads one month when that is the choice, and looks further only when the month is too thin to learn from", async () => {
+        const c = refsClient({ posts_lookback_months: 1 });
+        const { db, libraryWrites } = world(c, ["ig"]);
+        const calls = fakeIO(() => autumn);
+        expect(await STEPS.design_refs.run(db, c, ctx())).toMatchObject({ status: "done", result: { window_days: 30, references: 6 } });
+        expect(calls.windows).toEqual([30]);
+        expect(libraryWrites.at(-1)!.p_reference_paths).not.toContain(pathOf("ig:n6"));
+        const thin = refsClient({ posts_lookback_months: 1 });
+        const few = world(thin, ["ig"]);
+        const read = fakeIO(() => [autumn[0], ...older]);
+        expect(await STEPS.design_refs.run(few.db, thin, ctx())).toMatchObject({ status: "done", result: { window_days: 365, references: 3 } });
+        expect(read.windows[0]).toBe(30);
+      });
+      it("checks again when the choice changes, and never goes on from a check made for another one", async () => {
+        const c = refsClient();
+        const { db } = world(c, ["ig"]);
+        const key = (over: Record<string, unknown>) => STEPS.design_refs.inputs(db, { ...c, ...over }, new Map());
+        // 3 months is what every client had, so its key is the one already stored and nothing is checked again for it.
+        expect(await key({ posts_lookback_months: 3 })).toBe(await key({}));
+        expect(await key({ posts_lookback_months: 12 })).not.toBe(await key({}));
+        c.posts_lookback_months = 12;
+        const calls = fakeIO(() => autumn);
+        const halfway = row("design_refs", { status: "waiting", result: { waiting_for: "in_progress", progress: { at: "2026-11-02T09:30:00.000Z", covered_from: "2026-06-20" } } });
+        await STEPS.design_refs.run(db, c, ctx({ previous: halfway }));
+        expect(calls.windows[0]).toBe(90);
+      });
+    });
+
     describe("a check that takes more than one run", () => {
       const base = { client_id: "c1", step: "design_refs", inputs_key: "k" };
       /** Runs the step as the lifecycle does: again a minute later while it is still at work, each time with the row the last run left. */

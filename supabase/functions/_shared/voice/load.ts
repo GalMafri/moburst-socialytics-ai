@@ -10,7 +10,7 @@ import type { Actor } from "../cost/context.ts";
 import { anthropicMessages } from "../anthropic.ts";
 import { anthropicCost } from "../anthropicCost.ts";
 import { answerText, roomFor } from "../anthropicReply.ts";
-import { consolidatePrompt, mergePrompt, parseConsolidation, parseMergeOps, parseOverallVoice, parseVoiceProfile, voicePlatforms, voiceProfilePrompt, voiceSample, VOICE_RULE, type ClientVoice, type LearnedChange, type MemorySignal, type Preference, type SocialVoice } from "./voice.ts";
+import { consolidatePrompt, insideLookback, mergePrompt, parseConsolidation, parseMergeOps, parseOverallVoice, parseVoiceProfile, voicePlatforms, voiceProfilePrompt, voiceSample, VOICE_RULE, type ClientVoice, type LearnedChange, type MemorySignal, type Preference, type SocialVoice } from "./voice.ts";
 import { bestExamples, rhythmFromPosts, scoreOwnPosts, type OwnPost } from "../calendar/evidence.ts";
 import { pointsInUse, readNoteRows, standingNotes, todayIn } from "../notes/notes.ts";
 import type { ListedName } from "../text/displayName.ts";
@@ -205,8 +205,9 @@ export async function consolidateMemory(admin: Db, clientId: string, by: VoiceBy
 }
 
 /**
- * Learn how the client writes from the organic posts it published in the
- * last 90 days: a voice for each platform with 5 posts, and in the same call
+ * Learn how the client writes from the organic posts it published in its
+ * look-back (`opts.days`, lookback.ts; every post given when left out): a
+ * voice for each platform with 5 posts, and in the same call
  * the brand's overall voice from all its platforms, for the platforms with
  * fewer (recorded as thin, with their own posts as examples). Its best posts
  * are kept as examples. `opts.names` are the decorated display names the
@@ -214,10 +215,13 @@ export async function consolidateMemory(admin: Db, clientId: string, by: VoiceBy
  * plainly (the posts arrive that way already, runWeek.ts ownPosts), and the
  * profile carries the rule it was built under.
  */
-export async function buildVoiceProfile(admin: Db, clientId: string, posts: OwnPost[], now = new Date(), opts: { names?: ListedName[]; by?: VoiceBy } = {}): Promise<SocialVoice> {
+export async function buildVoiceProfile(admin: Db, clientId: string, posts: OwnPost[], now = new Date(), opts: { names?: ListedName[]; by?: VoiceBy; days?: number } = {}): Promise<SocialVoice> {
   const names = opts.names ?? [];
   const { data: client } = await admin.from("clients").select("name, timezone, social_voice").eq("id", clientId).maybeSingle();
-  const sample = voiceSample(posts);
+  const back = opts.days ? { now, days: opts.days } : undefined;
+  // The rhythm below keeps its own weeks, whatever the look-back is.
+  const learned = back ? insideLookback(posts, back) : posts;
+  const sample = voiceSample(posts, back);
   // Nothing read is nothing learned: a voice the client already has is kept,
   // never overwritten with an empty one (QA 22 Nov 2026, P54-04: a Sprout read
   // that failed during the monthly run erased the brand's voice for every
@@ -235,14 +239,14 @@ export async function buildVoiceProfile(admin: Db, clientId: string, posts: OwnP
     overall = parseOverallVoice(reply, names);
     if (!overall || (own.length && !Object.keys(profile).length)) throw new Error("The voice profile reply could not be read.");
   }
-  const examples = bestExamples(scoreOwnPosts(posts, now, { top: 30 }).top);
+  const examples = bestExamples(scoreOwnPosts(learned, now, { top: 30, days: opts.days }).top);
   // A platform with too few posts for a voice of its own keeps its own newest posts as examples.
   for (const p of Object.keys(thin)) {
     if (!examples[p]?.length) examples[p] = sample[p].slice(0, 3).map((x) => ({ text: excerpt(x.text, 600), date: x.date, link: x.link, format: x.format }));
   }
   const voice: SocialVoice = {
     built_at: now.toISOString(),
-    post_count: posts.filter((p) => !p.boosted && String(p.text || "").trim().length >= 20).length,
+    post_count: learned.filter((p) => !p.boosted && String(p.text || "").trim().length >= 20).length,
     platforms: profile,
     examples,
     rhythm: rhythmFromPosts(posts, now, String(client?.timezone || "UTC")).map(({ platform, perWeek, average }) => ({ platform, perWeek, average })),

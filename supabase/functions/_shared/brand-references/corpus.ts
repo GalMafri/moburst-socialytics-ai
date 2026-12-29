@@ -22,7 +22,8 @@
 //      later. A cross-post takes its sibling's answer and counts once toward
 //      the minimum of 3.
 //   4. A person's choice outranks rule 2: a kept occasion post is in.
-//   5. Short libraries: under 3 everyday posts in 90 days, the same check
+//   5. The posts read are the client's look-back (Client setup, lookback.ts),
+//      90 days unless set. Under 3 everyday posts in it, the same check
 //      reads 365 days, one part of the year per read (learnStyle.ts). With 1
 //      or 2 found, the library is those; with none and no person picks, the
 //      client keeps its library.
@@ -47,6 +48,7 @@
 import { platformName } from "../calendar/evidence.ts";
 import { textHash } from "../lifecycle/names.ts";
 import type { Candidate, Kind, Occasion } from "./candidates.ts";
+import { spreadOver } from "../lookback.ts";
 
 /** Most of one platform's posts in the library. */
 export const PER_PLATFORM = 6;
@@ -165,6 +167,8 @@ export interface CorpusInput {
   multiples?: Record<string, number>;
   /** Platforms the content strategy marks "not now": they lend posts but get no rules of their own. */
   notNow?: string[];
+  /** The client's look-back in days (lookback.ts). Past 90, a platform's slots are spread over it; else the newest lead. */
+  lookbackDays?: number;
   now: Date;
 }
 
@@ -193,6 +197,15 @@ const byPerformance = (multiples: Record<string, number> | undefined) => (a: { p
   const up = (x: { source_post_id?: string | null }) => ((multiples?.[String(x.source_post_id ?? "")] ?? 0) >= 1 ? 0 : 1);
   return up(a) - up(b) || newestFirst(a, b);
 };
+/** One platform's posts in the order they take its slots: by performance, or, with a look-back past 90 days, each part of the period in turn. */
+function slotOrder<T extends { posted_at?: string | null; source_post_id?: string | null }>(items: T[], i: CorpusInput): T[] {
+  const sorted = [...items].sort(byPerformance(i.multiples));
+  const days = i.lookbackDays ?? 0;
+  if (days <= 90) return sorted;
+  const first = spreadOver(sorted, (x) => x.posted_at, { now: i.now, days, take: PER_PLATFORM });
+  const taken = new Set(first);
+  return [...first, ...sorted.filter((x) => !taken.has(x))];
+}
 const before = (iso: string | null | undefined, since: string | null | undefined) => !!since && !!iso && at(iso).slice(0, 10) < since.slice(0, 10);
 
 function fromReview(r: Review, c?: Candidate): StoredEntry {
@@ -460,7 +473,7 @@ export function reviewQueue(i: CorpusInput, batch = REVIEW_BATCH): Candidate[] {
   const queues = platformOrder(usable).map((platform) => {
     let slots = PER_PLATFORM - (keptOn.get(platform) ?? 0);
     const out: Candidate[] = [];
-    for (const c of usable.filter((x) => x.platform === platform).sort(byPerformance(i.multiples))) {
+    for (const c of slotOrder(usable.filter((x) => x.platform === platform), i)) {
       if (slots <= 0) break;
       const r = byId.get(c.source_post_id);
       // A post known only from its stored review (read on an earlier run of this check) is never asked again here.
@@ -536,7 +549,7 @@ export function selectLibrary(i: CorpusInput): Selection {
     const lists = new Map<string, StoredEntry[]>();
     for (const platform of platformOrder(entries)) {
       const mine = entries.filter((e) => e.platform === platform);
-      lists.set(platform, [...mine.filter((e) => e.kept).sort(newestFirst), ...mine.filter((e) => !e.kept).sort(byPerformance(i.multiples))].slice(0, PER_PLATFORM));
+      lists.set(platform, [...mine.filter((e) => e.kept).sort(newestFirst), ...slotOrder(mine.filter((e) => !e.kept), i)].slice(0, PER_PLATFORM));
     }
     return lists;
   };

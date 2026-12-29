@@ -33,6 +33,7 @@
 
 import { referenceAccounts } from "../brand-references/accounts.ts";
 import { choicesKey, LIBRARY_RULE } from "../brand-references/corpus.ts";
+import { DEFAULT_LOOKBACK_DAYS, lookbackDays } from "../lookback.ts";
 import { brandPosts } from "../brand-references/posts.ts";
 import { StyleError } from "../brand-references/errors.ts";
 import { learnBrandStyle, liveRefsIO, readChoices, refreshReferences } from "../brand-references/learnStyle.ts";
@@ -97,7 +98,7 @@ export const CLIENT_COLUMNS = [
   "id", "name", "archived_at", "demo_job_id", "exclude_from_reporting", "sprout_customer_id", "website_url", "field_sources", "location",
   "brand_identity", "logo_url", "timezone", "geo", "language", "brief_text", "brief_file_id", "strategy_doc_file_path", "brand_notes",
   "competitor_seed_notes", "content_pillars", "social_keywords", "primary_platforms", "company_slug", "hub_company_name",
-  "design_references", "harvested_design_references", "voice_built_at:social_voice->>built_at", "posting_rhythm",
+  "design_references", "harvested_design_references", "voice_built_at:social_voice->>built_at", "posting_rhythm", "posts_lookback_months",
   // The day a new look began in the client's posts (design_refs): brand_read reads the site again for it.
   "look_since:design_style_synthesis->look_change->>since",
   // Whether the look was learned from the posts (their rulebook's version) or from the brand book (design_refs, lookFromBook).
@@ -1809,7 +1810,9 @@ export const STEPS: Record<string, StepDef> = {
       const uploads = Array.isArray(client.design_references) ? client.design_references.filter((p: unknown): p is string => typeof p === "string" && !!p) : [];
       const choices = await readChoices(db, client.id);
       const notNow = await notNowPlatforms(db, client.id);
-      return `${accounts.fingerprint}|chosen:${choicesKey(choices, uploads)}${notNow.length ? `|not_now:${notNow.join(",")}` : ""}|rule:${LIBRARY_RULE}`;
+      // How far back the client's posts count: a client on the usual 90 days keeps the key it has.
+      const back = lookbackDays(client.posts_lookback_months);
+      return `${accounts.fingerprint}|chosen:${choicesKey(choices, uploads)}${notNow.length ? `|not_now:${notNow.join(",")}` : ""}${back === DEFAULT_LOOKBACK_DAYS ? "" : `|back:${back}`}|rule:${LIBRARY_RULE}`;
     },
     async run(db, client, { rows, previous, by }) {
       try {
