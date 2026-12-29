@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { tooltipOf } from './tooltipText';
 import { AutomaticBrandReferences } from '../components/onboarding/AutomaticBrandReferences';
-import { checkedLine, chosenLine, copyLines, lookLine, OCCASION_WORDS, ownerLine, platformLines, type RefsStep } from '../lib/designReferences';
+import { checkedLine, chosenLine, copyLines, lookLine, OCCASION_WORDS, ownerLine, platformLines, usedLine, type RefsStep } from '../lib/designReferences';
 
 // The references refresh themselves (design: docs/superpowers/specs/
 // 2026-11-02-design-refs-refresh-design.md): the card shows plain status and
@@ -109,16 +109,63 @@ describe('a person keeping or leaving out a post', () => {
     expect(f.toast).not.toHaveBeenCalled();
   });
 
-  it('moves a post left out into a closed list, where Use again takes the choice back', async () => {
+  it('says on each post where it stands, and above them what designs use', async () => {
+    f.choices = [{ path: 'c/li-1.jpg', choice: 'kept' }];
+    mount();
+    const ig = await screen.findByRole('group', { name: 'Instagram post, Oct 27' });
+    expect(within(ig).getByText('Picked for you')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'LinkedIn post, Oct 21' })).getByText('Kept')).toBeInTheDocument();
+    // An upload is the team's own pick: it counts toward the 3.
+    expect(within(screen.getByRole('group', { name: 'Uploaded by the team' })).getByText('Kept')).toBeInTheDocument();
+    expect(screen.getByText('Designs use the posts below. Keep 3 or more and they use only those.')).toBeInTheDocument();
+  });
+
+  it('keeps a post just left out in its place, where Undo takes the choice back', async () => {
     f.rpc.mockResolvedValue({ data: {}, error: null });
     mount();
-    const li = await screen.findByRole('group', { name: 'LinkedIn post, Oct 21' });
-    fireEvent.click(within(li).getByRole('button', { name: 'Leave out' }));
-    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/li-1.jpg', p_choice: 'left_out' }));
-    const list = screen.getByText('Left out (1)').closest('details')!;
-    expect(list).not.toHaveAttribute('open');
-    fireEvent.click(within(list).getByRole('button', { name: 'Use again' }));
-    await waitFor(() => expect(f.rpc).toHaveBeenLastCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/li-1.jpg', p_choice: 'none' }));
+    const ig = await screen.findByRole('group', { name: 'Instagram post, Oct 27' });
+    fireEvent.click(within(ig).getByRole('button', { name: 'Leave out' }));
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/ig-1.jpg', p_choice: 'left_out' }));
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Uploaded by the team', 'Instagram post, Oct 27', 'LinkedIn post, Oct 21']);
+    const out = screen.getByRole('group', { name: 'Instagram post, Oct 27' });
+    expect(within(out).getByText('Left out')).toBeInTheDocument();
+    expect(within(out).queryByRole('button', { name: 'Keep' })).toBeNull();
+    expect(within(out).queryByRole('button', { name: 'Leave out' })).toBeNull();
+    expect(screen.queryByText(/Left out \(/)).toBeNull();
+    fireEvent.click(within(out).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(f.rpc).toHaveBeenLastCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/ig-1.jpg', p_choice: 'none' }));
+    expect(within(screen.getByRole('group', { name: 'Instagram post, Oct 27' })).getByText('Picked for you')).toBeInTheDocument();
+  });
+
+  it('says why 3 picks are not used alone once they are old, and not while a check runs', () => {
+    expect(usedLine('app', 3, false)).toBe("Your team's picks are old, so designs use the recent posts below. Keep a post again and they use only your picks.");
+    expect(usedLine('app', 3, true)).toBe('Designs use the posts below. Keep 3 or more and they use only those.');
+    expect(usedLine('app', 2, false)).toBe('Designs use the posts below. Keep 3 or more and they use only those.');
+  });
+
+  it('puts a kept post back as kept when leaving it out is undone', async () => {
+    f.rpc.mockResolvedValue({ data: {}, error: null });
+    f.choices = [{ path: 'c/ig-1.jpg', choice: 'kept' }];
+    mount();
+    const ig = await screen.findByRole('group', { name: 'Instagram post, Oct 27' });
+    await within(ig).findByText('Kept');
+    fireEvent.click(within(ig).getByRole('button', { name: 'Leave out' }));
+    fireEvent.click(await within(ig).findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(f.rpc).toHaveBeenLastCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/ig-1.jpg', p_choice: 'kept' }));
+    expect(within(ig).getByText('Kept')).toBeInTheDocument();
+  });
+
+  it('keeps it in its place after the check drops it from the library', async () => {
+    f.rpc.mockResolvedValue({ data: {}, error: null });
+    const view = mount();
+    const ig = await screen.findByRole('group', { name: 'Instagram post, Oct 27' });
+    fireEvent.click(within(ig).getByRole('button', { name: 'Leave out' }));
+    await within(ig).findByText('Left out');
+    f.choices = [{ path: 'c/ig-1.jpg', choice: 'left_out' }];
+    f.client = { ...f.client, harvested_design_references: library.filter((e) => e.path !== 'c/ig-1.jpg') };
+    view.rerender(<AutomaticBrandReferences clientId="client-1" savedVersion={1} onReady={vi.fn()} />);
+    await waitFor(() => expect(f.signed.mock.calls.length).toBeGreaterThan(1));
+    expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label'))).toEqual(['Uploaded by the team', 'Instagram post, Oct 27', 'LinkedIn post, Oct 21']);
     expect(screen.queryByText(/Left out \(/)).toBeNull();
   });
 
@@ -127,7 +174,11 @@ describe('a person keeping or leaving out a post', () => {
     f.reviews = [{ path: 'c/old.jpg', network: 'INSTAGRAM', posted_at: '2026-09-01T15:00:00Z', source_url: 'https://x/9' }];
     mount();
     expect(await screen.findByText('Left out (1)')).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Instagram post, Sep 1' })).toBeInTheDocument();
+    const old = screen.getByRole('group', { name: 'Instagram post, Sep 1' });
+    f.rpc.mockResolvedValue({ data: {}, error: null });
+    fireEvent.click(within(old).getByRole('button', { name: 'Use again' }));
+    await waitFor(() => expect(f.rpc).toHaveBeenCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/old.jpg', p_choice: 'none' }));
+    expect(screen.queryByText(/Left out \(/)).toBeNull();
   });
 
   it('shows the true state when a choice is not saved, with no error message', async () => {
@@ -234,6 +285,7 @@ describe('whose library it is', () => {
     const view = mount(vi.fn(), theirs);
     expect(await screen.findByText('Team picks only')).toBeInTheDocument();
     expect(await tooltipOf(screen.getByTestId('refs-owner'))).toBe('Designs use the 3 references your team chose. New posts are not added on their own.');
+    expect(screen.getByText('Designs use only the posts marked Kept. With fewer than 3, posts are picked for you again.')).toBeInTheDocument();
     expect(screen.queryByText('Designs')).toBeNull();
     expect(document.querySelector('[data-tile-row="Designs"]')).toBeNull();
     // The copy tiles stay.
@@ -298,10 +350,14 @@ describe('whose library it is', () => {
     // Two chosen now: the upload and this post.
     expect(screen.getByText('2 of 3 picked')).toBeInTheDocument();
 
-    // Leaving it out afterwards puts it in the list of posts left out, where it can be used again.
+    // Leaving it out afterwards leaves it where it is, and Undo keeps it again.
     fireEvent.click(within(used).getByRole('button', { name: 'Leave out' }));
     await waitFor(() => expect(f.rpc).toHaveBeenLastCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/ig-halloween.jpg', p_choice: 'left_out' }));
-    expect(within(screen.getByText('Left out (1)').closest('details')!).getByRole('group', { name: 'Instagram post, Oct 31' })).toBeInTheDocument();
+    const out = screen.getByRole('group', { name: 'Instagram post, Oct 31' });
+    expect(within(out).getByText('Left out')).toBeInTheDocument();
+    expect(screen.getByText('Left out: made for an occasion (4)')).toBeInTheDocument();
+    fireEvent.click(within(out).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(f.rpc).toHaveBeenLastCalledWith('design_reference_choose', { p_client: 'client-1', p_path: 'c/ig-halloween.jpg', p_choice: 'kept' }));
   });
 
   it('puts a post back in its list when the choice is not saved, with no message from the server', async () => {

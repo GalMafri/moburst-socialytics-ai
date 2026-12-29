@@ -161,6 +161,16 @@ export function ownerLine(step: RefsStep | null): string {
   return "";
 }
 
+/**
+ * What designs use, said above the references. The team's library is used alone from 3 picks on, while the newest
+ * pick is recent (corpus.ts PICKS_FRESH_DAYS): 3 or more picks that a finished check still did not use alone are old.
+ */
+export function usedLine(owner: unknown, chosen: number, checkingNow: boolean): string {
+  if (owner === "person") return "Designs use only the posts marked Kept. With fewer than 3, posts are picked for you again.";
+  if (owner === "app" && chosen >= 3 && !checkingNow) return "Your team's picks are old, so designs use the recent posts below. Keep a post again and they use only your picks.";
+  return "Designs use the posts below. Keep 3 or more and they use only those.";
+}
+
 /** How close the team is to owning the library; empty unless it has chosen 1 or 2. */
 export function chosenLine(owner: unknown, chosen: number): string {
   if (owner !== "app") return "";

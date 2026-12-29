@@ -9,7 +9,7 @@ import { platformLabel } from '@/lib/platform';
 import { formatDate, platformName } from '@/lib/display';
 import { sendQuietly, writeResendable } from '@/lib/quietSend';
 import { NOT_YET, NotYet, useNotYet } from '@/components/ui/not-yet';
-import { checkBadges, checkedLine, checking, chosenLine, copyTiles, lookLine, OCCASION_WORDS, ownerLine, platformTiles, type PlatformLine, type PlatformTile, type RefsStep } from '@/lib/designReferences';
+import { checkBadges, checkedLine, checking, chosenLine, copyTiles, lookLine, OCCASION_WORDS, ownerLine, platformTiles, usedLine, type PlatformLine, type PlatformTile, type RefsStep } from '@/lib/designReferences';
 
 /**
  * The references a client's designs build on, and the look learned from
@@ -63,6 +63,8 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
   const [uploaded, setUploaded] = useState<string[]>([]);
   const [suggestions, setSuggestions] = useState<Shown[]>([]);
   const [occasions, setOccasions] = useState<Shown[]>([]);
+  /** Posts left out on this visit: where each stood and what it was, so it stays in its place and Undo puts it back. */
+  const [leftHere, setLeftHere] = useState<Record<string, { entry: Shown; at: number; had: Choice | 'none' }>>({});
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [synthesis, setSynthesis] = useState<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -211,19 +213,29 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
     void readStep();
   };
 
-  // The library, and at once any offered or occasion post someone just chose to use.
+  // The library, and at once any offered or occasion post someone just chose to use. A post just left out
+  // stays in its place, also once the check has dropped it from the library.
   const shown = useMemo(() => {
     const seen = new Set(library.map((e) => e.path));
     const added = [...suggestions, ...occasions].filter((e) => choices[e.path] === 'kept' && !seen.has(e.path) && seen.add(e.path));
-    return [...library, ...added].filter((e) => choices[e.path] !== 'left_out');
-  }, [library, suggestions, occasions, choices]);
+    const list = [...library, ...added];
+    for (const { entry, at } of Object.values(leftHere).sort((a, b) => a.at - b.at)) {
+      if (choices[entry.path] === 'left_out' && !seen.has(entry.path)) { seen.add(entry.path); list.splice(Math.min(at, list.length), 0, entry); }
+    }
+    return list;
+  }, [library, suggestions, occasions, choices, leftHere]);
+  const leaveOut = (e: Shown) => {
+    setLeftHere((cur) => ({ ...cur, [e.path]: { entry: e, at: shown.findIndex((x) => x.path === e.path), had: choices[e.path] === 'kept' ? 'kept' : 'none' } }));
+    void choose(e.path, 'left_out');
+  };
   const inLibrary = useMemo(() => new Set(library.map((e) => e.path)), [library]);
   const offered = suggestions.filter((e) => !choices[e.path] && !inLibrary.has(e.path));
   const leftOut = useMemo(() => {
     const all = [...library, ...leftOutKnown, ...suggestions, ...occasions];
-    const seen = new Set<string>();
+    // The ones in the grid say it there.
+    const seen = new Set(shown.map((e) => e.path));
     return all.filter((e) => choices[e.path] === 'left_out' && !seen.has(e.path) && seen.add(e.path));
-  }, [library, leftOutKnown, suggestions, occasions, choices]);
+  }, [library, leftOutKnown, suggestions, occasions, choices, shown]);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const platforms = (step?.result as any)?.platforms as Record<string, PlatformLine> | undefined;
@@ -286,19 +298,29 @@ export function AutomaticBrandReferences({ clientId, savedVersion, onReady }: {
       </div>}
       {notStarted.line && <NotYet>{notStarted.line}</NotYet>}
       {notSaved && <p role="status" className="t-secondary">That choice is not saved yet.</p>}
-      {shown.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">{shown.map((e) => {
-        const kept = choices[e.path] === 'kept';
-        return <div key={e.path} role="group" aria-label={labelOf(e)} className="space-y-1">
-          {e.source_url ? <a href={e.source_url} target="_blank" rel="noreferrer">{thumb(e)}</a> : thumb(e)}
-          <p className="t-label">{dateLine(e)}</p>
-          <div className="flex flex-wrap gap-1">
-            {!e.upload && <Button type="button" size="sm" variant={kept ? 'default' : 'outline'} aria-pressed={kept} onClick={() => void choose(e.path, kept ? 'none' : 'kept')}>
-              {kept && <Check />}Keep
-            </Button>}
-            <Button type="button" size="sm" variant="ghost" onClick={() => void choose(e.path, 'left_out')}>Leave out</Button>
-          </div>
-        </div>;
-      })}</div>}
+      {shown.length > 0 && <div className="space-y-3">
+        <p className="t-secondary">{usedLine(owner, chosen, polling)}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">{shown.map((e) => {
+          const out = choices[e.path] === 'left_out';
+          const kept = choices[e.path] === 'kept';
+          const picture = <div className={out ? 'opacity-40' : undefined}>{thumb(e)}</div>;
+          return <div key={e.path} role="group" aria-label={labelOf(e)} className="space-y-1.5">
+            {e.source_url ? <a href={e.source_url} target="_blank" rel="noreferrer" className="block">{picture}</a> : picture}
+            <p className="t-label">{dateLine(e)}</p>
+            <StatusPill tone={!out && (kept || e.upload) ? 'success' : 'neutral'}>{out ? 'Left out' : kept || e.upload ? 'Kept' : 'Picked for you'}</StatusPill>
+            <div className="flex flex-wrap gap-1">
+              {out
+                ? <Button type="button" size="sm" variant="outline" onClick={() => void choose(e.path, leftHere[e.path]?.had ?? 'none')}>Undo</Button>
+                : <>
+                  {!e.upload && <Button type="button" size="sm" variant={kept ? 'default' : 'outline'} aria-pressed={kept} onClick={() => void choose(e.path, kept ? 'none' : 'kept')}>
+                    {kept && <Check />}Keep
+                  </Button>}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => leaveOut(e)}>Leave out</Button>
+                </>}
+            </div>
+          </div>;
+        })}</div>
+      </div>}
       {offered.length > 0 && <div className="space-y-3">
         <p className="t-label">Recent everyday posts (not used in designs)</p>
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">{offered.map((e) => <div key={e.path} role="group" aria-label={labelOf(e)} className="space-y-1">
