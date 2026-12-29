@@ -10,8 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { PlatformBadge } from "@/lib/platform-config";
 import { formatDate } from "@/lib/display";
-import { basisChip, plannedPerWeek, stateWords, usualPace, textLines, type PagePlatform } from "@/lib/strategyView";
-import type { NotNowValue, PlatformValue } from "../../../supabase/functions/_shared/strategy/sections";
+import { basisChip, plannedPerWeek, postsWord, stateWords, usualPace, textLines, type PagePlatform } from "@/lib/strategyView";
+import { weekStep, type NotNowValue, type PlatformValue } from "../../../supabase/functions/_shared/strategy/sections";
 import { TextLines } from "./TextLines";
 import { PostCaption } from "@/components/reports/PostCaption";
 import { EditButton, EditedChip, useSectionEdit, type SectionProps } from "./StrategySection";
@@ -44,8 +44,8 @@ export function PlatformCard({ p, ...props }: SectionProps & { p: PagePlatform }
           {/* Today's followers and engagement are in Where we start; this card carries only the plan. */}
           {(planned || usual) && (
             <StatGrid min={120}>
-              {planned && <StatCard size="compact" label="Planned a week" value={planned} sub="posts" />}
-              {usual && <StatCard size="compact" label="Usual pace in this category" value={usual} sub="posts a week" />}
+              {planned && <StatCard size="compact" label="Planned a week" value={planned} sub={postsWord(planned)} />}
+              {usual && <StatCard size="compact" label="Usual pace in this category" value={usual} sub={`${postsWord(usual)} a week`} />}
             </StatGrid>
           )}
           {!!v.post?.length && (
@@ -71,7 +71,7 @@ export function PlatformCard({ p, ...props }: SectionProps & { p: PagePlatform }
           {!!v.first_30?.length && (
             <details className="glass-inner p-inner">
               <summary className="t-body cursor-pointer select-none">First 30 days</summary>
-              <ol className="mt-3 space-y-2">{v.first_30.map((w, i) => <li key={i} className="t-read"><span className="t-label mr-2">Week {i + 1}</span>{w}</li>)}</ol>
+              <ol className="mt-3 space-y-2">{v.first_30.map((w, i) => <li key={i} className="t-read"><span className="t-label mr-2">Week {i + 1}</span>{weekStep(w)}</li>)}</ol>
             </details>
           )}
           {(v.checks?.day_30 || v.checks?.day_90) && (

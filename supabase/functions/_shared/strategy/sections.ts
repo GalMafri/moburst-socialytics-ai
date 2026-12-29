@@ -145,6 +145,12 @@ export function goalTargetPosts(pace: number): number {
   return Math.max(1, Math.round(pace));
 }
 
+/** A week's step without its own "Week 1:", which the label beside it says. */
+export function weekStep(step: string): string {
+  const t = step.replace(/^week\s*\d+\s*[:.,-]\s*/i, "").trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : step;
+}
+
 /** "Median engagement per post: 42 today, above it by Feb 1, 2027"; with a planned pace, "LinkedIn posts a week: 0 today, 3 a week by Feb 23, 2027". */
 export function targetLine(g: Pick<Goal, "metric" | "direction" | "baseline" | "by" | "platform">, pace = 0): string {
   const what = metricWords(g.metric);
@@ -187,7 +193,7 @@ export function sectionLines(key: string, value: unknown, opts: { platforms?: un
   } else if (key.startsWith("platform:")) {
     push(str(v.role));
     if (strs(v.post).length) push(`What we post:\n${bullets(strs(v.post))}`);
-    if (strs(v.first_30).length) push(`First 30 days:\n${strs(v.first_30).map((w, i) => `- Week ${i + 1}: ${w}`).join("\n")}`);
+    if (strs(v.first_30).length) push(`First 30 days:\n${strs(v.first_30).map((w, i) => `- Week ${i + 1}: ${weekStep(w)}`).join("\n")}`);
     const checks = v.checks ?? {};
     if (str(checks.day_30)) push(`Check at 30 days: ${str(checks.day_30)}`);
     if (str(checks.day_90)) push(`Check at 90 days: ${str(checks.day_90)}`);

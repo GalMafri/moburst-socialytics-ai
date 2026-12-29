@@ -7,8 +7,8 @@
 // (owner, 6 Dec 2026). The planner's pace and "Planned a week" keep their decimals. On a platform the strategy does not launch, the usual pace
 // of other brands stays a guess about the category: no target and not counted as planned.
 import { describe, expect, it } from 'vitest';
-import { goalFigure, plannedPerWeek, plannedRate, plannedTotal, usualPace, type PagePlatform } from '@/lib/strategyView';
-import { goalPace, goalTargetPosts, sectionLines, targetLine, type Goal } from '../../supabase/functions/_shared/strategy/sections';
+import { goalFigure, plannedPerWeek, postsWord, plannedRate, plannedTotal, usualPace, type PagePlatform } from '@/lib/strategyView';
+import { goalPace, goalTargetPosts, sectionLines, targetLine, weekStep, type Goal } from '../../supabase/functions/_shared/strategy/sections';
 
 const goal: Goal = { title: 'Launch a steady YouTube rhythm', why: 'Our webinars fit there.', platform: 'YouTube', metric: 'posts_per_week', direction: 'above', baseline: 0, by: '2027-02-23' };
 const youTube: PagePlatform = { platform: 'YouTube', key: 'youtube', state: 'new', handle: null, reason: null, cadence: { per_week: 1.19, source: 'all_tracked' } };
@@ -63,5 +63,27 @@ describe('"Planned a week" on the strategy page', () => {
     expect(plannedRate(youTube.cadence, 'posting')).toBe(0);
     expect(plannedRate(youTube.cadence)).toBe(0);
     expect(usualPace(youTube.cadence, 'posting')).toBe('1.2');
+  });
+});
+
+// Seen on Uproar's live strategy, 29 Dec 2026: "1 posts a week today", and "Week 1" twice in the first 30 days.
+describe('one of a thing on the strategy page', () => {
+  it('is said as one, by the figure as it is shown', () => {
+    const today = (metric: Goal['metric'], baseline: number) => goalFigure({ ...goal, metric, baseline });
+    expect(today('posts_per_week', 1)).toMatchObject({ figure: '1', measure: 'post a week today' });
+    expect(today('posts_per_week', 0.96)).toMatchObject({ figure: '1', measure: 'post a week today' });
+    expect(today('posts_per_week', 1.2)).toMatchObject({ figure: '1.2', measure: 'posts a week today' });
+    expect(today('posts_per_week', 0)).toMatchObject({ figure: '0', measure: 'posts a week today' });
+    expect(today('followers', 1)).toMatchObject({ figure: '1', measure: 'follower today' });
+    expect(today('median_engagement', 1)).toMatchObject({ figure: '1', measure: 'median engagement per post today' });
+  });
+
+  it('is said as one under a tile', () => {
+    expect([postsWord('1'), postsWord(1), postsWord('1.2'), postsWord(0)]).toEqual(['post', 'post', 'posts', 'posts']);
+  });
+
+  it("drops a week's own number where its label says it", () => {
+    expect([weekStep('Week 1: refresh the bio.'), weekStep('Set up the account'), weekStep('Post in week 3: a reel.'), weekStep('Week 4:')]).toEqual(['Refresh the bio.', 'Set up the account', 'Post in week 3: a reel.', 'Week 4:']);
+    expect(sectionLines('platform:x:new', { role: 'r', post: [], worked: [], first_30: ['Week 1: set up.', 'Post.'], checks: { day_30: '', day_90: '' } })).toContain('- Week 1: Set up.\n- Week 2: Post.');
   });
 });

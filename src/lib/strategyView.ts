@@ -157,6 +157,9 @@ export function plannedTotal(platforms: PagePlatform[]): number {
   return Math.round(sum * 10) / 10;
 }
 
+/** "post" under a figure shown as 1, else "posts". */
+export const postsWord = (shown: string | number) => (String(shown) === "1" ? "post" : "posts");
+
 /** What the rate is per: impressions with Sprout, views in public. */
 export const rateLabel = (kind: string | null | undefined) => (kind === "view" ? "per view" : "per impression");
 
@@ -174,7 +177,9 @@ export function goalFigure(g: Goal, pace = 0): { figure: string; measure: string
   const planned = pace > 0 ? `Reach ${goalTargetPosts(pace)} a week by ${by}` : "";
   if (g.baseline === null || g.baseline === undefined) return { figure: "", measure: `${capital(unit)} today: ${NOT_AVAILABLE}`, target: planned || `${verb} today's level by ${by}` };
   const n = g.metric === "engagement_rate" ? percentOf(g.baseline) : figure(g.baseline);
-  return { figure: n, measure: `${unit} today`, target: planned || `${verb} ${n} by ${by}` };
+  // One is said as one: "1 post a week today", by the figure as it is shown.
+  const measure = n !== "1" ? unit : g.metric === "posts_per_week" ? "post a week" : g.metric === "followers" ? "follower" : unit;
+  return { figure: n, measure: `${measure} today`, target: planned || `${verb} ${n} by ${by}` };
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

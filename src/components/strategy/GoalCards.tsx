@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { platformName } from "@/lib/display";
-import { goalFigure, plannedTotal, textLines, type PagePlatform } from "@/lib/strategyView";
+import { goalFigure, plannedTotal, postsWord, textLines, type PagePlatform } from "@/lib/strategyView";
 import { goalPace, type Goal } from "../../../supabase/functions/_shared/strategy/sections";
 import { withoutNotNow } from "../../../supabase/functions/_shared/strategy/platforms";
 import { TextLines } from "./TextLines";
@@ -20,7 +20,7 @@ export function PlanTiles({ platforms, pillars }: { platforms: PagePlatform[]; p
   return (
     <StatGrid min={180}>
       <StatCard label="Platforms" value={live.length} sub={`${live.filter((p) => p.state === "posting").length} posting now`} />
-      <StatCard label="Planned a week" value={perWeek} sub="posts across the platforms" />
+      <StatCard label="Planned a week" value={perWeek} sub={`${postsWord(perWeek)} across the platforms`} />
       <StatCard label="Pillars" value={pillars} />
     </StatGrid>
   );

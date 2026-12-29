@@ -8,7 +8,7 @@ import { deckBuilder, lines, paras, type Card, type Measure } from "../deck/buil
 import type { DeckPlan } from "../deck/fill.ts";
 import type { DeckSource } from "../deck/job.ts";
 import { publicWindowLine, type PlatformFigures } from "../../_shared/strategy/basis.ts";
-import { avoidSourceWords, dayWords, editShown, goalPace, targetLine, type Goal } from "../../_shared/strategy/sections.ts";
+import { avoidSourceWords, dayWords, editShown, goalPace, targetLine, weekStep, type Goal } from "../../_shared/strategy/sections.ts";
 import { notNowKeys, pillarSectionKey, platformSectionKey, teamNotNow, withoutNotNow, withTeamNotNow, type Cadence } from "../../_shared/strategy/platforms.ts";
 import type { CompanyFigures } from "../../_shared/strategy/publicRead.ts";
 import { counted } from "./words.ts";
@@ -52,12 +52,6 @@ const cadenceWords = (c: Cadence | null | undefined) => {
   if (n >= 1) return `${counted(n, "post")} a week`;
   const every = Math.round(1 / c.per_week);
   return every <= 1 ? "1 post a week" : `1 post every ${every} weeks`;
-};
-
-/** A week's step without its own "Week 1:", which the card's title says. */
-const withoutWeek = (step: string) => {
-  const t = step.replace(/^week\s*\d+\s*[:.,-]\s*/i, "").trim();
-  return t ? t[0].toUpperCase() + t.slice(1) : step;
 };
 
 /** The brand against its competitors on the platform with the most to compare. */
@@ -159,7 +153,7 @@ export function planDeck(stored: DeckInput, measure: Measure): DeckPlan {
     ].filter((c) => c.body));
     deck.cards(`Platforms | ${p.platform}`, state === "posting" ? `What we post on ${p.platform} and how we check it` : `How we start on ${p.platform}`, cards, { max: 3 });
     const weeks = state === "new" && v && typeof v === "object" ? strs((v as Any).first_30) : [];
-    if (weeks.length === 4) deck.cards("Platforms | First 30 Days", `How we launch ${p.platform}, week by week`, weeks.map((body, i) => ({ label: `Week ${i + 1}`, body: withoutWeek(body) })), { max: 4 });
+    if (weeks.length === 4) deck.cards("Platforms | First 30 Days", `How we launch ${p.platform}, week by week`, weeks.map((body, i) => ({ label: `Week ${i + 1}`, body: weekStep(body) })), { max: 4 });
   }
 
   const avoid = shown("avoid");
