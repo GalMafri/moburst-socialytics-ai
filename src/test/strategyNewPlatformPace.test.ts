@@ -83,7 +83,7 @@ describe('one of a thing on the strategy page', () => {
   });
 
   it("drops a week's own number where its label says it", () => {
-    expect([weekStep('Week 1: refresh the bio.'), weekStep('Set up the account'), weekStep('Post in week 3: a reel.'), weekStep('Week 4:')]).toEqual(['Refresh the bio.', 'Set up the account', 'Post in week 3: a reel.', 'Week 4:']);
+    expect([weekStep('Week 1: refresh the bio.'), weekStep('Set up the account'), weekStep('Post in week 3: a reel.'), weekStep('Week 4:'), weekStep('iOS launch post')]).toEqual(['Refresh the bio.', 'Set up the account', 'Post in week 3: a reel.', 'Week 4:', 'iOS launch post']);
     expect(sectionLines('platform:x:new', { role: 'r', post: [], worked: [], first_30: ['Week 1: set up.', 'Post.'], checks: { day_30: '', day_90: '' } })).toContain('- Week 1: Set up.\n- Week 2: Post.');
   });
 });

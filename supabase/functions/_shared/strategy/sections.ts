@@ -145,10 +145,12 @@ export function goalTargetPosts(pace: number): number {
   return Math.max(1, Math.round(pace));
 }
 
-/** A week's step without its own "Week 1:", which the label beside it says. */
+/** A week's step without its own "Week 1:", which the label beside it says. A step with no such start stays as it was written. */
 export function weekStep(step: string): string {
-  const t = step.replace(/^week\s*\d+\s*[:.,-]\s*/i, "").trim();
-  return t ? t[0].toUpperCase() + t.slice(1) : step;
+  const own = /^week\s*\d+\s*[:.,-]\s*(?=\S)/i.exec(step);
+  if (!own) return step;
+  const t = step.slice(own[0].length).trim();
+  return t[0].toUpperCase() + t.slice(1);
 }
 
 /** "Median engagement per post: 42 today, above it by Feb 1, 2027"; with a planned pace, "LinkedIn posts a week: 0 today, 3 a week by Feb 23, 2027". */
