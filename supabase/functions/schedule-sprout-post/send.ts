@@ -104,6 +104,8 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   sleep?: (ms: number) => Promise<void>;
   /** Large files Sprout was still reading at an earlier press (largeFiles.ts). */
   kept?: KeptSubmissions;
+  /** Whether the post still goes to this page, asked once the row holds it: from then on it cannot be taken off. */
+  stillGoes?: () => Promise<boolean>;
 } = {}): Promise<Reply> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const status = req.sendNow ? SENT_STATUSES.now : SENT_STATUSES.scheduled;
@@ -229,6 +231,13 @@ export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
       await store.drop(claimed.id);
       return { status: 200, body: { success: true, already: true, recorded: true, status, scheduled_time: already } };
     }
+  }
+
+  // A shared post taken off this page while its files were going up: nothing is sent and the row goes. A check that
+  // cannot be made sends nothing either.
+  if (opts.stillGoes && !(await opts.stillGoes().catch(() => false))) {
+    await store.drop(claimed.id);
+    return { status: 409, body: { error: "This post no longer goes to this page.", code: "page_taken_off" } };
   }
 
   // The row says Sprout is being asked before it is, so whatever happens next cannot make it look as if nothing

@@ -80,8 +80,8 @@ export function ClientOverview({ clientId }: { clientId: string }) {
       const fb = (feedback.data || []) as any[];
       const sentRows = (sent.data || []) as ScheduledRow[];
       // A Story never goes to Sprout (it is posted by hand), as on the calendar's board.
-      // A post for both Facebook and Instagram is there once both pages have it.
-      const inSprout = (p: WeekPost) => !isStoryPost(p) && pageSends(sentRows, { _calendarPostKey: p.post_key, platform: p.platform, copy: p.copy, _alsoOn: p.also_on ?? undefined, format: p.format ?? undefined }).every((s) => s.state !== "none");
+      // A post for both Facebook and Instagram is past approval once either page has it, as its card is.
+      const inSprout = (p: WeekPost) => !isStoryPost(p) && pageSends(sentRows, { _calendarPostKey: p.post_key, platform: p.platform, copy: p.copy, _alsoOn: p.also_on ?? undefined, format: p.format ?? undefined }).some((s) => s.state !== "none");
       const content = contentWeek((posts.data || []) as WeekPost[], (media || []) as PostMedia[], week, inSprout);
       return {
         week,

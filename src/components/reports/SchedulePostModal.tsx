@@ -21,7 +21,7 @@ import { CopyDocumentTitle } from "@/components/reports/calendar/DocumentTitle";
 import { DOCUMENT_TITLE_MAX, documentTitle, networkKey, publishProblems, sentAsPdf } from "../../../supabase/functions/_shared/sprout/publishRules";
 import { SEND_RUN_LIMIT_MS, sendCanStillBeRunning } from "../../../supabase/functions/schedule-sprout-post/sendWindow";
 import { hashtagList } from "../../../supabase/functions/_shared/text/hashtags";
-import { pagesOf } from "../../../supabase/functions/_shared/calendar/bothPages";
+import { otherPage, pagesOf } from "../../../supabase/functions/_shared/calendar/bothPages";
 
 interface SchedulePostModalProps {
   open: boolean;
@@ -123,7 +123,9 @@ export function scheduledFor(rows: ScheduledRow[] | null | undefined, post: { _c
   if (!post) return null;
   const live = (rows ?? []).filter((r) => SENT.includes(r.status ?? "scheduled"));
   if (page) return standingRow(live.filter((r) => !!post._calendarPostKey && r.calendar_post_key === post._calendarPostKey && platformKey(r.platform || post.platform) === platformKey(page)));
-  const byKey = post._calendarPostKey ? standingRow(live.filter((r) => r.calendar_post_key === post._calendarPostKey)) : null;
+  // A Facebook or Instagram post that is not shared never reads a send made for the other one.
+  const other = otherPage(post.platform);
+  const byKey = post._calendarPostKey ? standingRow(live.filter((r) => r.calendar_post_key === post._calendarPostKey && !(other && r.platform && platformKey(r.platform) === platformKey(other)))) : null;
   if (byKey) return byKey;
   const platform = (post.platform || "").toLowerCase();
   const copy = postCopyOf(post).trim().slice(0, 200);
@@ -149,9 +151,9 @@ export type PostSendState = SendState | "partial";
 /** One state for the whole post, for its card and chip. */
 export function postSendState(sends: PageSend[]): PostSendState {
   if (sends.some((s) => s.state === "being_sent")) return "being_sent";
+  if (sends.some((s) => s.state === "unconfirmed")) return "unconfirmed";
   const missing = sends.filter((s) => s.state === "none").length;
-  if (missing) return missing === sends.length ? "none" : "partial";
-  return sends.some((s) => s.state === "unconfirmed") ? "unconfirmed" : "sent";
+  return missing === 0 ? "sent" : missing === sends.length ? "none" : "partial";
 }
 
 /** How long a send waits for the client's rows to be read again before it settles on the function's answer. */
@@ -280,8 +282,12 @@ export function SchedulePostModal({
     };
   });
   /** The pages the next press sends to: those not in Sprout yet; when every page is, all of them again. */
-  const pending = views.filter((v) => v.state !== "sent");
-  const toSend = pending.length ? pending : views;
+  // A page the client has no account for waits; the other one still goes.
+  const reachable = views.some((v) => v.profiles.length) ? views.filter((v) => v.profiles.length) : views;
+  const pending = reachable.filter((v) => v.state !== "sent");
+  /** Pages this window's last press did not get through to: sent again on their own, also when an earlier draft is there. */
+  const missedPages = reachable.filter((v) => v.notScheduled || v.stillReading || v.held);
+  const toSend = pending.length ? pending : missedPages.length ? missedPages : reachable;
   // What a post on one platform says about its one page.
   const { sentState, state: sendState, held: heldOnPress, profiles: displayProfiles, profile: selectedProfile, notScheduled, stillReading } = views[0];
   const autoSelected = displayProfiles.length === 1;
@@ -369,6 +375,8 @@ export function SchedulePostModal({
         calendar_post_key: post?._calendarPostKey ?? null,
         sprout_profile_id: Number(profileId),
         platform: shared ? page : post.platform,
+        // The server checks the post still goes to this page: it may have been taken off while the other one was sent.
+        ...(shared ? { shared_page: true } : {}),
         format: post.format ?? null,
         ...(mode === "now" ? { send_now: true } : { scheduled_time: sendAt }),
         // Sending again a post Sprout never confirmed: that one earlier send is closed and this one goes.
@@ -434,7 +442,11 @@ export function SchedulePostModal({
     const sent: ScheduledRow[] = [];
     let missed = false;
     // One page after another. A page someone else sent meanwhile is left as it is.
-    for (const v of toSend) {
+    for (const [i, v] of toSend.entries()) {
+      // The page before this one can take minutes (a large video), so where this one stands is read again.
+      if (i > 0) {
+        rows = await queryClient.fetchQuery({ queryKey: ["scheduled-posts-full", clientId], queryFn: () => readScheduledPosts(clientId), staleTime: 0, retry: false }).catch(() => rows);
+      }
       if (shared && !again && sendStateOf(rowOn(rows, v.page), Date.now()) === "sent") continue;
       const row = await sendPage(v.page, String(v.profile.id), rows);
       if (row) sent.push(row);
@@ -617,7 +629,7 @@ export function SchedulePostModal({
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={() => void handleSend()} disabled={scheduling || !ready} why={!ready ? "Choose the profile, date and time first, and fix any line above." : null}>
             {scheduling ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-            {shared ? (!pending.length ? "Send again" : pending.length < pages.length ? `Send to ${pending[0].page}` : "Send") : sentState ? "Send again" : "Send"}
+            {shared ? (toSend.length < pages.length ? `Send to ${toSend[0].page}` : pending.length ? "Send" : "Send again") : sentState ? "Send again" : "Send"}
           </Button>
         </DialogFooter>
       </DialogContent>

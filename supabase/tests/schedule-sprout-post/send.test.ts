@@ -474,3 +474,23 @@ describe("sending a post to Sprout now", () => {
   });
 });
 
+
+describe("a shared post taken off a page while its files were going up", () => {
+  it("sends nothing to that page and leaves no row behind", async () => {
+    const { sent, fetchImpl } = sprout();
+    const { rows, s } = store();
+    const reply = await sendToSprout(request, s, { fetchImpl, waits: [], stillGoes: async () => false });
+    expect(reply).toMatchObject({ status: 409, body: { code: "page_taken_off" } });
+    expect(sent.some((x) => x.url.endsWith("/publishing/posts"))).toBe(false);
+    expect(rows).toEqual([]);
+  });
+
+  it("asks only once the row holds the post, and sends when the post still goes there", async () => {
+    const { fetchImpl } = sprout();
+    const { rows, s } = store();
+    let heldThen = 0;
+    const reply = await sendToSprout(request, s, { fetchImpl, waits: [], stillGoes: async () => { heldThen = rows.length; return true; } });
+    expect(reply.body.success).toBe(true);
+    expect(heldThen).toBe(1);
+  });
+});

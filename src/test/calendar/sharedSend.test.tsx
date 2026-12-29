@@ -8,7 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { pageSends, postSendState, SchedulePostModal } from "@/components/reports/SchedulePostModal";
 
-const f = vi.hoisted(() => ({ sends: [] as any[], rows: [] as any[], profiles: [] as any[], refuse: null as null | string, refuseCode: "post_not_made", success: vi.fn() }));
+const f = vi.hoisted(() => ({ sends: [] as any[], rows: [] as any[], profiles: [] as any[], refuse: null as null | string, refuseCode: "post_not_made", meanwhile: null as null | (() => void), success: vi.fn() }));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.mock("sonner", () => ({ toast: { success: f.success, error: vi.fn() } }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
@@ -16,6 +16,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
     if (name !== "schedule-sprout-post") return { data: { profiles: [] }, error: null };
     const b = args.body;
     f.sends.push(b);
+    f.meanwhile?.();
     if (f.refuse === b.platform) return { data: { error: "Sprout did not make the post.", code: f.refuseCode }, error: null };
     f.rows = [...f.rows, { id: `row-${f.rows.length + 1}`, status: "scheduled", platform: b.platform, calendar_post_key: b.calendar_post_key, scheduled_time: b.scheduled_time, sprout_post_id: `s${f.rows.length + 1}`, created_at: new Date().toISOString() }];
     return { data: { success: true, recorded: true, status: "scheduled", scheduled_time: b.scheduled_time }, error: null };
@@ -32,7 +33,7 @@ const LI = { id: "p-li", client_id: "c1", sprout_profile_id: 33, network_type: "
 const post = { _calendarPostKey: "post:abc", platform: "Instagram", _alsoOn: "Facebook", format: "Single image", copy: "One post for both pages.", hashtags: [], date_label: "2030-09-20", posting_time: "11:00" };
 const IMAGE = ["https://fixture.test/design.png"];
 
-beforeEach(() => { f.sends = []; f.rows = []; f.profiles = [IG, FB, LI]; f.refuse = null; f.refuseCode = "post_not_made"; f.success.mockClear(); });
+beforeEach(() => { f.sends = []; f.rows = []; f.profiles = [IG, FB, LI]; f.refuse = null; f.refuseCode = "post_not_made"; f.meanwhile = null; f.success.mockClear(); });
 afterEach(cleanup);
 
 const closed = vi.fn();
@@ -53,7 +54,7 @@ describe("sending a shared post", () => {
     fireEvent.click(await button("Send"));
     await waitFor(() => expect(f.sends).toHaveLength(2));
     expect(f.sends.map((s) => [s.platform, s.sprout_profile_id])).toEqual([["Instagram", 11], ["Facebook", 22]]);
-    for (const s of f.sends) expect(s).toMatchObject({ calendar_post_key: "post:abc", post_content: post.copy, media_urls: IMAGE });
+    for (const s of f.sends) expect(s).toMatchObject({ calendar_post_key: "post:abc", post_content: post.copy, media_urls: IMAGE, shared_page: true });
     expect(f.sends[0].scheduled_time).toBe(f.sends[1].scheduled_time);
     await waitFor(() => expect(f.success).toHaveBeenCalledWith("Two drafts sent to Sprout, one for Instagram and one for Facebook."));
     expect(closed).toHaveBeenCalledWith(false);
@@ -94,14 +95,38 @@ describe("sending a shared post", () => {
     expect(f.sends[0]).toMatchObject({ platform: "Facebook", supersede: "fb" });
   });
 
-  it("waits for an image, which Instagram needs, and says which page has no account", async () => {
-    mount({}, []);
-    expect(await screen.findByText("Instagram posts need an image or a video.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
-    cleanup();
+  it("leaves out a page someone else sent while the first one was going", async () => {
+    f.meanwhile = () => { f.rows = [...f.rows, { id: "theirs", status: "scheduled", platform: "Facebook", calendar_post_key: "post:abc", scheduled_time: "2030-09-21T09:00:00Z", sprout_post_id: "s9", created_at: new Date().toISOString() }]; };
+    mount();
+    fireEvent.click(await button("Send"));
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(false));
+    expect(f.sends.map((s) => s.platform)).toEqual(["Instagram"]);
+  });
+
+  it("sends again only the page that failed when both already had a draft", async () => {
+    f.rows = ["Instagram", "Facebook"].map((platform, i) => ({ id: platform, status: "scheduled", platform, calendar_post_key: "post:abc", scheduled_time: "2030-09-20T15:00:00Z", sprout_post_id: `s${i}`, created_at: "2030-09-01T00:00:00Z" }));
+    f.refuse = "Facebook";
+    mount();
+    fireEvent.click(await button("Send again"));
+    await waitFor(() => expect(f.sends).toHaveLength(2));
+    f.refuse = null;
+    fireEvent.click(await button("Send to Facebook"));
+    await waitFor(() => expect(f.sends).toHaveLength(3));
+    expect(f.sends[2].platform).toBe("Facebook");
+  });
+
+  it("goes to the page the client has when it has no account on the other, and says so", async () => {
     f.profiles = [IG];
     mount();
     expect(await screen.findByText("This client has no Facebook account in Sprout.")).toBeInTheDocument();
+    fireEvent.click(await button("Send to Instagram"));
+    await waitFor(() => expect(closed).toHaveBeenCalledWith(false));
+    expect(f.sends.map((s) => s.platform)).toEqual(["Instagram"]);
+  });
+
+  it("waits for an image, which Instagram needs", async () => {
+    mount({}, []);
+    expect(await screen.findByText("Instagram posts need an image or a video.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
 
@@ -110,6 +135,7 @@ describe("sending a shared post", () => {
     fireEvent.click(await button("Send"));
     await waitFor(() => expect(f.sends).toHaveLength(1));
     expect(f.sends[0].platform).toBe("Instagram");
+    expect(f.sends[0]).not.toHaveProperty("shared_page");
     expect(screen.queryByRole("group", { name: "Facebook" })).toBeNull();
   });
 });
@@ -127,6 +153,14 @@ describe("where a shared post stands", () => {
   });
 
   it("reads a post for one platform by its one row, as before", () => {
-    expect(postSendState(pageSends([row("Facebook", "scheduled")] as any, { ...post, _alsoOn: undefined }))).toBe("sent");
+    expect(postSendState(pageSends([row("Instagram", "scheduled")] as any, { ...post, _alsoOn: undefined }))).toBe("sent");
+  });
+
+  it("never reads a Facebook draft as an Instagram post's own", () => {
+    expect(postSendState(pageSends([row("Facebook", "scheduled")] as any, { ...post, _alsoOn: undefined }))).toBe("none");
+  });
+
+  it("says not confirmed before it says one of two", () => {
+    expect(state(row("Instagram", "unconfirmed"))).toBe("unconfirmed");
   });
 });

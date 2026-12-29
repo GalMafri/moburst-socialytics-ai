@@ -47,7 +47,16 @@ describe("the page a shared post is sent to", () => {
 
   it("refuses a page the post is not for", () => {
     expect(pageProblem(shared, "linkedin_company")).toBe("This post is for Instagram and Facebook.");
+    expect(pageProblem(shared, "facebook", true)).toBeNull();
     expect(pageProblem(shared, "facebook")).toBeNull();
     expect(pageProblem({ platform: "LinkedIn", format: "Carousel" }, "linkedin_company")).toBeNull();
+  });
+
+  it("refuses the page a post was taken off, when it is sent as one of its two pages", () => {
+    const takenOff = { platform: "Instagram", format: "Carousel", also_on: null };
+    expect(pageProblem(takenOff, "facebook", true)).toBe("This post is for Instagram.");
+    expect(pageProblem(takenOff, "fb_instagram_account", true)).toBeNull();
+    // Every other send of a post on one platform is as it was.
+    expect(pageProblem(takenOff, "facebook")).toBeNull();
   });
 });

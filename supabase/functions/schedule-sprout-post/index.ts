@@ -33,7 +33,7 @@ serve(async (req) => {
   // This makes drafts for a client's real social accounts in Sprout, so only Moburst staff and that client's own
   // users may call it (Lital, 23 Dec 2026: "Clients send too"): memberOf, before anything is read.
   try {
-    const { client_id, report_id, sprout_profile_id, platform, scheduled_time, send_now, supersede, post_content, media_url, media_urls, calendar_post_key, format, document_title } = await req.json();
+    const { client_id, report_id, sprout_profile_id, platform, scheduled_time, send_now, supersede, post_content, media_url, media_urls, calendar_post_key, format, document_title, shared_page } = await req.json();
     const allMediaUrls: string[] = media_urls?.length > 0 ? media_urls : media_url ? [media_url] : [];
     const sendNow = send_now === true;
     if (typeof client_id !== "string" || !client_id) return json({ error: "client_id is required" }, 400);
@@ -59,7 +59,7 @@ serve(async (req) => {
 
     // A Story is posted by hand: refused by the format the calendar holds for the post (story.ts), before Sprout is asked anything.
     const held = await storedPost(supabase, client_id, calendar_post_key);
-    const story = storyProblem(held) ?? pageProblem(held, assigned.network_type);
+    const story = storyProblem(held) ?? pageProblem(held, assigned.network_type, shared_page === true);
     if (story) return json({ error: story, code: "not_publishable", problems: [story] }, 422);
 
     // A client's user sends only what is on that client's posts; staff send as before.
@@ -87,7 +87,10 @@ serve(async (req) => {
       customerId,
       createdBy: caller.userId ?? null,
       supersede: typeof supersede === "string" ? supersede : null,
-    }, store, { kept: keptSubmissions(supabase, customerId), makePdf: (slides, title) => carouselPdf(supabase, { clientId: client_id, slides, title }) });
+    }, store, {
+      // Uploading a large file takes minutes, and the post can be taken off this page meanwhile.
+      ...(shared_page === true ? { stillGoes: async () => !pageProblem(await storedPost(supabase, client_id, calendar_post_key), assigned.network_type, true) } : {}),
+      kept: keptSubmissions(supabase, customerId), makePdf: (slides, title) => carouselPdf(supabase, { clientId: client_id, slides, title }) });
     return json(reply.body, reply.status);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

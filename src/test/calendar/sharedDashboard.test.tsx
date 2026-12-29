@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial query doubles, after src/test/clientOverview.sentToSprout.test.tsx. */
-// A post for both Facebook and Instagram is past approval on the Dashboard once both pages have it, not before.
+// A post for both Facebook and Instagram is past approval on the Dashboard once either page has it, as its card is.
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -41,12 +41,12 @@ const draw = async (sent: any[]) => {
 };
 
 describe("a shared post on the Dashboard", () => {
-  it("still waits for approval while only one page has it", async () => {
-    await draw([row("Instagram")]);
+  it("waits for approval while neither page has it", async () => {
+    await draw([]);
     expect(await screen.findByText(/not approved yet/)).toBeInTheDocument();
   });
-  it("is done once both pages have it", async () => {
-    await draw([row("Instagram"), row("Facebook")]);
+  it.each([[["Facebook"]], [["Instagram", "Facebook"]]])("is past approval once it is sent to %s", async (pages) => {
+    await draw(pages.map(row));
     expect(screen.queryByText(/not approved yet/)).not.toBeInTheDocument();
   });
 });

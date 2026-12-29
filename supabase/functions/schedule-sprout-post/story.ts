@@ -40,8 +40,12 @@ export function sentPlatform(post: StoredPost | null, network: string | null | u
   return pages.length > 1 ? pages.find((p) => networkKey(p) === networkKey(network)) ?? asked : asked;
 }
 
-/** Why this page cannot take a shared post, or null: it goes to Facebook and Instagram only. */
-export function pageProblem(post: StoredPost | null, network: string | null | undefined): string | null {
+/**
+ * Why this page cannot take the post, or null. A shared post goes to Facebook and Instagram only. A send asked for as
+ * one page of a shared post (`sharedPage`) is refused once the post no longer goes to that page.
+ */
+export function pageProblem(post: StoredPost | null, network: string | null | undefined, sharedPage = false): string | null {
   const pages = pagesOf(post);
-  return pages.length < 2 || !network || pages.some((p) => networkKey(p) === networkKey(network)) ? null : `This post is for ${pages.join(" and ")}.`;
+  if ((pages.length < 2 && !sharedPage) || !pages.length || !network) return null;
+  return pages.some((p) => networkKey(p) === networkKey(network)) ? null : `This post is for ${pages.join(" and ")}.`;
 }

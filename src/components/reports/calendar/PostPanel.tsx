@@ -35,7 +35,7 @@ import { formatLabel, isStoryPost, isTextOnlyFormat, isVideoFormat } from "@/lib
 import { videoFormat } from "../../../../supabase/functions/_shared/video/formats";
 import { storyFileName } from "@/lib/story";
 import { StoryLinks } from "./StoryLinks";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CalendarPost } from "@/lib/calendarRevision";
 import { tileAspectFor } from "@/lib/tileAspect";
@@ -110,7 +110,10 @@ export function PostPanel({
   // the browser paints: in a passive effect the panel first showed, for a frame,
   // the tab it was last left on (a post opened on its Design tab showed Copy).
   useLayoutEffect(() => { setEditedPost(null); setScheduleOpen(false); setTab(initialTab || "copy"); clearNotYet(); }, [sourcePost?._calendarPostKey, open, initialTab, clearNotYet]);
-  const post = editedPost && editedPost._calendarPostKey === sourcePost?._calendarPostKey ? editedPost : sourcePost;
+  // An edit made here stays on screen; the platforms the post goes to are always the calendar's own.
+  const alsoOn = (sourcePost as { _alsoOn?: string } | null)?._alsoOn;
+  const edited = useMemo(() => (editedPost ? { ...editedPost, _alsoOn: alsoOn } : null), [editedPost, alsoOn]);
+  const post = edited && edited._calendarPostKey === sourcePost?._calendarPostKey ? edited : sourcePost;
   const designRequest = useDesignRequestForPost(post);
   // Why this post's video is filmed; it stays known after a video from the posts was chosen instead.
   const filmedReason = useFilmedReasonForPost(post);

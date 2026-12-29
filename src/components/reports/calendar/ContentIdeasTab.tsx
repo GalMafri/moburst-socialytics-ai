@@ -188,7 +188,12 @@ export function ContentIdeasTab({
     () => (boardLoaded ? visibleBoard(revisedCalendar, postIterations, scheduledPosts, filters) : null),
     [boardLoaded, revisedCalendar, postIterations, scheduledPosts, filters],
   );
-  const currentPost = activePost ? applyCopyRevisions(activePost, postIterations) : null;
+  // The open post is the one that was clicked; the platforms it goes to follow its row on the board, so sharing it
+  // from its own panel, or taking that back, shows there at once and its next send goes to the right pages.
+  const activeKey = activePost?._calendarPostKey;
+  const boardRow = activeKey ? (contentCalendar ?? []).flatMap((d) => d?.posts ?? []).find((p: any) => p?._calendarPostKey === activeKey) : null;
+  const openPost = activePost && boardRow && activePost._alsoOn !== boardRow._alsoOn ? { ...activePost, _alsoOn: boardRow._alsoOn } : activePost;
+  const currentPost = openPost ? applyCopyRevisions(openPost, postIterations) : null;
   const activeIteration = currentPost
     ? findLatestSelectedIteration(postIterations as any, currentPost)
     : null;
