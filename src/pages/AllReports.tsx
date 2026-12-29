@@ -201,8 +201,6 @@ export default function AllReports() {
                           <TableCell>
                             {r.gamma_url ? (
                               <OpenPresentationButton url={r.gamma_url} iconOnly />
-                            ) : r.display.state === "running" ? (
-                              <span className="t-secondary">Being made</span>
                             ) : null}
                           </TableCell>
                           <TableCell className="text-right">

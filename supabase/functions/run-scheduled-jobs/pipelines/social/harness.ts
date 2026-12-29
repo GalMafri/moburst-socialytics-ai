@@ -125,7 +125,7 @@ export async function compareSocialRun(db: Db, runId: string): Promise<{ run_id:
 
 /**
  * Starts a live shadow social run for a past report: the run n8n made, made
- * again now with every provider called (Sprout, Claude, Gamma), from the
+ * again now with every provider called (Sprout, Claude), from the
  * request the dispatch builds, tied to the competitive report that run was
  * sent with. Like every shadow it writes only shadow tables, and it keeps
  * the answers it read, so it can be replayed. It is paid, so it starts only

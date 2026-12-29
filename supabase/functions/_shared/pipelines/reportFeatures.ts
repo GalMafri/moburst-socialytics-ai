@@ -14,7 +14,6 @@ export const SOCIAL_REPORT_FEATURES = {
   synthesis: "report.social.synthesis",
   repair: "report.social.repair",
   insights: "report.social.insights",
-  deck: "report.social.deck",
 } as const;
 
 export const COMPETITIVE_REPORT_FEATURES = {

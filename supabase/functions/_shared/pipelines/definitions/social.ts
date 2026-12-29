@@ -34,12 +34,7 @@
 //                write (social/runInsights.ts), checked before any call
 //                (go-live, the report's attempt); stored for the real report
 //                in app mode only. A failed first try is tried again with
-//                the answer it kept; after that, the deck uses the analysis
-//                and the report goes on.
-//   deck         Build Presentation Content from the analysis as the report
-//                shows it (its insights in place of the model-written
-//                fields), Create Gamma Presentation, then Fetch Gamma Result
-//                and Check Gamma State every 30 s.
+//                the answer it kept; after that, the report goes on without.
 //   summary      Generate Run Summary.
 //   write        App: the real report, through the writer update-report uses
 //                (writers.ts), fenced to the report's attempt and only while it
@@ -50,15 +45,15 @@
 
 import { claudeBatchStep } from "../claude.ts";
 import { replyStopped } from "../../anthropicReply.ts";
-import { ANTHROPIC_API_KEY, GAMMA_API_KEY, SPROUT_CLIENT_ID, SPROUT_CLIENT_SECRET } from "../secrets.ts";
+import { ANTHROPIC_API_KEY, SPROUT_CLIENT_ID, SPROUT_CLIENT_SECRET } from "../secrets.ts";
 import { SelectionFact, type PipelineDefinition, type StepContext, type StepResult } from "../types.ts";
 import { NO_ACTIVITY, noActivityMessage, postsInPeriod } from "../social/noActivity.ts";
 import { analysisExemptions, briefAnswer, briefRequest, parseAnswer, repairRequest, synthesisProblems, synthesisRequest } from "../social/analysis.ts";
 import {
-  aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, checkGammaState, combineBrief,
+  aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, combineBrief,
   generateRunSummary, hasSproutProfiles, prepareBriefText, readsTrends, skipSproutAnalytics, sproutSetup, workflowConfiguration,
 } from "../social/nodes.ts";
-import { gammaClient, GAMMA_POLL_SECONDS, readSprout, sproutReader, sproutRequests, SPROUT_READS, type GammaClient, type SproutReader } from "../social/providers.ts";
+import { readSprout, sproutReader, sproutRequests, SPROUT_READS, type SproutReader } from "../social/providers.ts";
 import { KEEP, KEPT, keptAnswer, replayOf } from "../social/replay.ts";
 import { PayloadUnread } from "../store.ts";
 import { runInsights } from "../social/runInsights.ts";
@@ -68,7 +63,6 @@ import { anthropicMessages } from "../../anthropic.ts";
 import { runCost } from "../cost.ts";
 import type { InsightsDeps, InsightsHistory, InsightsRow } from "../../reports/insights.ts";
 import type { ShownInsightsRow } from "../../reports/shownFields.ts";
-import { deckPresentation, deckSource } from "../../reports/deck.ts";
 import { SOCIAL_REPORT_FEATURES } from "../reportFeatures.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -90,7 +84,7 @@ function freshSynthesis(ctx: StepContext, problems: string[]): StepResult {
 }
 /** Time the insights step keeps for itself after its model call must have ended, inside the step's own limit. */
 export const INSIGHTS_MARGIN_MS = 15_000;
-/** Tries of the insights step before the deck goes on with the analysis. */
+/** Tries of the insights step before the report goes on with the analysis. */
 export const INSIGHTS_TRIES = 2;
 /** The client's earlier reports' changes, read once per run (runInsights.ts). */
 const INSIGHTS_HISTORY = "insights.history";
@@ -99,7 +93,6 @@ const INSIGHTS_ANSWER = "insights.answer";
 
 export interface SocialDeps {
   sprout?: (ctx: StepContext) => SproutReader;
-  gamma?: (ctx: StepContext) => GammaClient;
   /** The insights' one Messages API call (left out: anthropic.ts, ended before the step's time is up). */
   insights?: (ctx: StepContext) => InsightsDeps["complete"];
 }
@@ -123,8 +116,7 @@ const reusing = (ctx: StepContext) => !!replayOf(ctx)?.reuse_analysis;
 
 export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
   const sprout = (ctx: StepContext) => (deps.sprout ?? ((c) => sproutReader({ customerId: customerOf(c), signal: c.signal })))(ctx);
-  const gamma = (ctx: StepContext) => (deps.gamma ?? ((c) => gammaClient({ cost: runCost(c, SOCIAL_REPORT_FEATURES.deck), signal: c.signal })))(ctx);
-  /** The insights call, as the job makes it (anthropic.ts), ended in time for the step to go on to the deck without them. */
+  /** The insights call, as the job makes it (anthropic.ts), ended in time for the step to go on without them. */
   const insightsCall = (ctx: StepContext): InsightsDeps["complete"] => deps.insights?.(ctx) ?? (async (body) => {
     const stop = new AbortController();
     const end = () => stop.abort(new Error("The insights call ran out of time."));
@@ -139,11 +131,10 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
   });
 
   /**
-   * Generate Run Summary: the report data the run writes. Without a deck, the
-   * report data the insights are worked out from (the facts read no field of
-   * the deck).
+   * Generate Run Summary: the report data the run writes, and the data the
+   * insights are worked out from.
    */
-  const runSummary = async (ctx: StepContext, deck: { gamma: Any; presentation: Any } | null) => {
+  const runSummary = async (ctx: StepContext) => {
     // The Sprout item, with each post's thumbnail stamped on (Attach Post Thumbnails), is what the report keeps; the aggregate only says whether the brand had profiles.
     const [config, combined, prepared, normalized, aggregate, stamped, analysis, kept, insights] = await Promise.all([
       need(ctx, "config"), need(ctx, "combined"), need(ctx, "prepared"), need(ctx, "normalized"), need(ctx, "sprout.aggregate"), need(ctx, "sprout.item"), need(ctx, KEPT.analysis),
@@ -152,7 +143,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
       ctx.payloads.get<{ row: InsightsRow | null }>("insights"),
     ]);
     const summary = generateRunSummary({
-      gamma: deck?.gamma ?? {}, presentation: deck?.presentation ?? {}, clientData: normalized, combined, config,
+      clientData: normalized, combined, config,
       sprout: aggregate.skipped ? null : stamped, ai: analysis, prepared, industryTrends: kept?.trends ?? null,
       insights: (insights?.row ?? null) as unknown as ShownInsightsRow | null,
       startedAt: new Date(ctx.run.started_at), now: ctx.now(),
@@ -175,7 +166,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
     next: "combine",
   });
 
-  /** The accepted analysis, kept, then the insights and the deck. */
+  /** The accepted analysis, kept, then the insights. */
   const accept = async (ctx: StepContext, analysis: Any, detail: Record<string, unknown>): Promise<StepResult> => {
     await ctx.payloads.put(KEPT.analysis, analysis, KEEP);
     return { type: "next", step: "insights", detail };
@@ -186,7 +177,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
     kind: "social",
     modes: ["shadow", "app"],
     appCapable: true,
-    secrets: [ANTHROPIC_API_KEY, SPROUT_CLIENT_ID, SPROUT_CLIENT_SECRET, GAMMA_API_KEY],
+    secrets: [ANTHROPIC_API_KEY, SPROUT_CLIENT_ID, SPROUT_CLIENT_SECRET],
     first: "start",
     steps: {
       async start(ctx) {
@@ -276,7 +267,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
         }
         await ctx.payloads.put(KEPT.trends, kept, KEEP);
         // A scheduled month with no post on the client's accounts and no stored trend has nothing to report: the run
-        // stops here, before the analysis and the deck, and the dispatch closes the occurrence (social/noActivity.ts).
+        // stops here, before the analysis, and the dispatch closes the occurrence (social/noActivity.ts).
         // A run a person asked for, and a replay, are made as before.
         const scheduled = requestOf(ctx).scheduled === true;
         if (scheduled && !replayOf(ctx) && !(kept.trends?.themes.length || kept.trends?.posts.length) && postsInPeriod(await need(ctx, "sprout.aggregate")) === 0) {
@@ -341,7 +332,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
       async insights(ctx) {
         const go = async (row: InsightsRow | null, detail: Record<string, unknown>): Promise<StepResult> => {
           await ctx.payloads.put("insights", { row });
-          return { type: "next", step: "deck", detail };
+          return { type: "next", step: "summary", detail };
         };
         if (replayOf(ctx)) {
           // A replay asks no model: the earlier run's insights stand in.
@@ -352,7 +343,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
         const app = ctx.run.mode === "app";
         try {
           const got = await runInsights({
-            db: ctx.db, reportId: ctx.run.real_id, reportData: await runSummary(ctx, null),
+            db: ctx.db, reportId: ctx.run.real_id, reportData: await runSummary(ctx),
             ...(app ? { attemptStartedAt: ((ctx.run.input ?? {}) as { attempt_started_at?: string | null }).attempt_started_at ?? null } : {}),
             history: await ctx.payloads.get<InsightsHistory>(INSIGHTS_HISTORY),
             onHistory: async (history) => { await ctx.payloads.put(INSIGHTS_HISTORY, history); },
@@ -365,65 +356,22 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
           // The real report's row, in app mode only; a shadow stores nothing. A row met again is stored already.
           if (app && got.from !== "stored") await ctx.output.write("insights", got.row as unknown as Record<string, unknown>);
           // Kept with the run's provider answers once it is the report's (stored, or a shadow's own), so a replay never puts
-          // insights on a deck the run never had.
+          // insights on a report the run never had.
           await ctx.payloads.put(KEPT.insights, got.row, KEEP);
           return go(got.row, { insights: got.from, source: got.row.source, facts: got.row.facts.length });
         } catch (e) {
           // The first try's error is the step's: tried again, with the answer already kept. So is a payload that could
           // not be read, on any try: the report never goes on without insights because of it.
           if (e instanceof PayloadUnread || ctx.attempt < INSIGHTS_TRIES) throw e;
-          // As a report whose insights are not worded yet: the deck says what the analysis says, and the report goes on.
+          // As a report whose insights are not worded yet: the report goes on with what the analysis says.
           return go(null, { insights: "not had", error: (e instanceof Error ? e.message : String(e)).slice(0, 300) });
         }
       },
 
-      async deck(ctx) {
-        let presentation = await ctx.payloads.get<Any>("presentation");
-        if (!presentation) {
-          // The deck of the report this run writes, as the screens show it (reports/deck.ts): the same builder the
-          // report_deck job uses after a correction, so the stored fingerprint matches until the report changes.
-          const [report, insights] = await Promise.all([runSummary(ctx, null), ctx.payloads.get<{ row: InsightsRow | null }>("insights")]);
-          const row = (insights?.row ?? null) as unknown as ShownInsightsRow | null;
-          presentation = { ...deckPresentation(report, row, ctx.now()), deck_source: await deckSource(report, row) };
-          await ctx.payloads.put("presentation", presentation);
-        }
-        const finish = async (result: Any, detail: Record<string, unknown>): Promise<StepResult> => {
-          await ctx.payloads.put(KEPT.gamma, result, KEEP);
-          return { type: "next", step: "summary", detail };
-        };
-        if (replayOf(ctx)) {
-          // A replay makes no deck: the earlier run's stands in.
-          const kept = await keptAnswer(ctx, KEPT.gamma);
-          return finish(kept ?? { error: { message: "The replayed run kept no deck." } }, { deck: "replayed" });
-        }
-        const created = await ctx.payloads.get<Any>("gamma.created");
-        if (!created) {
-          // A request whose answer was lost may already be making a deck: never a second one.
-          if (await ctx.payloads.get("gamma.posting")) return finish({ error: { message: "The deck request was not answered." } }, { deck: "request unanswered" });
-          await ctx.payloads.put("gamma.posting", { at: ctx.now().toISOString() });
-          let answer: Any;
-          try {
-            answer = await gamma(ctx).create(presentation.presentation_content);
-          } catch (e) {
-            return finish({ error: { message: e instanceof Error ? e.message : String(e) } }, { deck: "refused" });
-          }
-          await ctx.payloads.put("gamma.created", answer ?? {});
-          const id = answer?.id || answer?.generationId;
-          if (!id) return finish({ ...(answer ?? {}), error: { message: "Gamma answered without a generation id." } }, { deck: "no generation id" });
-          return { type: "poll", waitSeconds: GAMMA_POLL_SECONDS, handle: { gamma_generation: id }, state: { ...ctx.state, gamma_checks: 0 }, detail: { gamma_generation: id, prompt_chars: presentation.presentation_content.length } };
-        }
-        const id = created.id || created.generationId;
-        const checks = Number(ctx.state.gamma_checks ?? 0) + 1;
-        const state = checkGammaState(await gamma(ctx).read(String(id)), checks);
-        if (state._gamma_poll_again) return { type: "poll", waitSeconds: GAMMA_POLL_SECONDS, handle: { gamma_generation: id }, state: { ...ctx.state, gamma_checks: checks }, detail: { status: state.status ?? null, checks } };
-        return finish(state, { status: state.status ?? null, checks, timed_out: state._gamma_timeout, credits: state.credits ?? null });
-      },
-
       async summary(ctx) {
-        const [presentation, gammaResult] = await Promise.all([need(ctx, "presentation"), need(ctx, KEPT.gamma)]);
-        const report = await runSummary(ctx, { gamma: gammaResult, presentation });
+        const report = await runSummary(ctx);
         await ctx.payloads.put("report", report);
-        return { type: "next", step: "write", detail: { status: report.status, gamma_status: report.gamma_status, warnings: report.warnings.length } };
+        return { type: "next", step: "write", detail: { status: report.status, warnings: report.warnings.length } };
       },
 
       async write(ctx) {
@@ -431,7 +379,7 @@ export function socialPipeline(deps: SocialDeps = {}): PipelineDefinition {
         if (ctx.run.mode === "app") {
           // A report is never written as failed: the run is tried again quietly instead.
           if (report.status !== "success") throw new Error("The analysis has none of the sections a report needs.");
-          await ctx.output.write("report", { status: "completed", report_data: report, gamma_url: report.gamma_url || "", duration_minutes: report.duration_minutes || 0 });
+          await ctx.output.write("report", { status: "completed", report_data: report, duration_minutes: report.duration_minutes || 0 });
           return { type: "done", detail: { wrote: "reports" } };
         }
         await ctx.output.write("report", report);

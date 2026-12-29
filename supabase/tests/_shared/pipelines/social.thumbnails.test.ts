@@ -9,7 +9,7 @@ import { MOBURST, moburstPages, moburstRequest } from "../../../fixtures/pipelin
 import { makeRegistry } from "../../../functions/_shared/pipelines/registry";
 import { startReportPipeline } from "../../../functions/run-scheduled-jobs/pipelines/shadow";
 import { drivePipeline, pipelineDb, testClock } from "../../support/pipelineTestDriver";
-import type { GammaClient, SproutReader } from "../../../functions/_shared/pipelines/social/providers";
+import type { SproutReader } from "../../../functions/_shared/pipelines/social/providers";
 import { socialPipeline, type SocialDeps } from "../../../functions/_shared/pipelines/definitions/social";
 import { viaTestMeter } from "../../paid/testMeter";
 
@@ -20,13 +20,11 @@ type Any = any;
 const REPORT = MOBURST.stored_report;
 const CLIENT = REPORT.client_id;
 const PERIOD = { start: "2026-09-01", end: "2026-09-30" };
-const ENV = (n: string) => ({ ANTHROPIC_API_KEY: "ak", SPROUT_CLIENT_ID: "si", SPROUT_CLIENT_SECRET: "ss", GAMMA_API_KEY: "gk" } as Record<string, string>)[n];
+const ENV = (n: string) => ({ ANTHROPIC_API_KEY: "ak", SPROUT_CLIENT_ID: "si", SPROUT_CLIENT_SECRET: "ss" } as Record<string, string>)[n];
 
 function deps(): SocialDeps {
   const pages = moburstPages();
   const requests: Any[] = [];
-  const looks = MOBURST.gamma_checks.map((c: Any) => { const r = { ...c }; for (const k of ["_gamma_attempt", "_gamma_poll_again", "_gamma_timeout"]) delete r[k]; return r; });
-  let i = 0;
   return {
     sprout: () => ({
       async pages(path, body) {
@@ -35,7 +33,6 @@ function deps(): SocialDeps {
         return pages[read as keyof typeof pages];
       },
     } satisfies SproutReader),
-    gamma: () => ({ async create() { return MOBURST.gamma_create; }, async read() { return looks[Math.min(i++, looks.length - 1)]; } } satisfies GammaClient),
     ...viaTestMeter(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
         const req = JSON.parse(String(init.body)).requests[0];

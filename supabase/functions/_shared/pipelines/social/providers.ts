@@ -1,6 +1,5 @@
-// The social report's providers besides Claude and Apify: Sprout Social (the
-// four analytics reads) and Gamma (the deck from the existing template), each
-// as its n8n node calls it (SZbRTV7yOdXTNHHf 5f8d3abc).
+// The social report's provider besides Claude: Sprout Social (the four
+// analytics reads), as its n8n nodes call it (SZbRTV7yOdXTNHHf 5f8d3abc).
 //
 // Sprout: the same requests, under the account every client's profiles live
 // under (_shared/sprout/customer.ts, 1676448 as n8n fixes it), paged as n8n's
@@ -8,30 +7,15 @@
 // says it is the last page, 200 ms apart). A refused or dropped request is
 // tried three times, 5 s apart, as the nodes' retry does; then it throws, and
 // the step runner tries the step again later.
-//
-// Gamma: one POST per deck, never repeated blindly (n8n's node does not retry
-// it: a POST whose answer was lost may already be making a deck); then the
-// generation is read every 30 s, up to 20 times (Check Gamma State). A read
-// that fails three times answers { error }, as n8n's node continues with its
-// error and the report says the deck did not complete.
 
 import { readLeavingOutRefused, RefusedProfiles, refusedProfiles } from "../../sprout/refused.ts";
 import { sproutAccessToken } from "../../sprout/profiles.ts";
-import type { CostContext } from "../../cost/context.ts";
-import { paid } from "../../paid/index.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export const SPROUT_API = "https://api.sproutsocial.com/v1";
-/** Gamma's API version, under the provider's base (cost/registry.ts). */
-export const GAMMA_API_PATH = "/v1.0";
-/** The deck template, as "Create Gamma Presentation" names it. */
-export const GAMMA_TEMPLATE_ID = "g_ix9srva6gx7iiso";
-/** The wait between two looks at a generation (n8n's Wait node). */
-export const GAMMA_POLL_SECONDS = 30;
-
 /** Each profile's follower count (QA 10 Dec 2026: the monthly report showed none), as competitive/ownedSource.ts reads it. */
 export const FOLLOWERS_METRIC = "lifetime_snapshot.followers_count";
 const PROFILE_METRICS = ["impressions", "reactions", "post_link_clicks", "video_views", "comments_count", "shares_count", "likes", "post_content_clicks", "post_content_clicks_other", "saves", "story_replies", "posts_sent_count", FOLLOWERS_METRIC];
@@ -148,50 +132,3 @@ export function sproutReader(o: { customerId: string; signal?: AbortSignal; fetc
   };
 }
 
-// ── Gamma ──────────────────────────────────────────────────────────────────
-
-export interface GammaClient {
-  /** Starts the deck from the template; answers Gamma's body ({ generationId }). Throws when Gamma refused it. */
-  create(prompt: string): Promise<Any>;
-  /** The generation as Gamma reports it, or { unreadable } after three failed reads. */
-  read(generationId: string): Promise<Any>;
-}
-
-/**
- * Gamma through the paying desk, which adds the key and records a generation's
- * credits once, the first time a read sees it completed.
- */
-export function gammaClient(o: { cost: CostContext; signal?: AbortSignal; sleep?: (ms: number) => Promise<void> }): GammaClient {
-  const f = (path: string, init: RequestInit) => paid.fetch(o.cost, "gamma", `${GAMMA_API_PATH}${path}`, init);
-  const sleep = o.sleep ?? sleepMs;
-  const headers = { "Content-Type": "application/json" };
-  // The client never holds the key, so one an answer echoes is recognized by its shape (sk-gamma-...).
-  const redact = (t: string) => t.replace(/sk-gamma-[A-Za-z0-9_-]+/g, "[redacted]");
-  return {
-    async create(prompt) {
-      const r = await f(`/generations/from-template`, {
-        method: "POST", headers,
-        body: JSON.stringify({ gammaId: GAMMA_TEMPLATE_ID, prompt, sharingOptions: { workspaceAccess: "view" } }),
-        ...(o.signal ? { signal: o.signal } : {}),
-      });
-      if (!r.ok) throw new Error(`Gamma answered ${r.status}: ${redact(await r.text().catch(() => "")).slice(0, 300)}`);
-      return await r.json();
-    },
-    async read(generationId) {
-      let last = "";
-      for (let attempt = 1; attempt <= 3; attempt++) {
-        try {
-          const r = await f(`/generations/${encodeURIComponent(generationId)}`, { headers, ...(o.signal ? { signal: o.signal } : {}) });
-          if (r.ok) return await r.json();
-          last = `Gamma answered ${r.status}: ${redact(await r.text().catch(() => "")).slice(0, 300)}`;
-        } catch (e) {
-          if (o.signal?.aborted) throw e;
-          last = e instanceof Error ? e.message : String(e);
-        }
-        if (attempt < 3) await sleep(5000);
-      }
-      // Marked as our own failed read: Gamma's answer for a failed generation has an `error` of its own.
-      return { unreadable: last };
-    },
-  };
-}

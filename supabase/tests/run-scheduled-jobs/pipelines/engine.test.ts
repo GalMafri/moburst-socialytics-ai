@@ -23,7 +23,7 @@ const DEFAULTS: EngineRow[] = [
 const noEnv = () => undefined;
 
 /** Every secret the in-app social pipeline reads, set. */
-const socialEnv = (n: string) => ({ ANTHROPIC_API_KEY: "k", SPROUT_CLIENT_ID: "i", SPROUT_CLIENT_SECRET: "s", GAMMA_API_KEY: "g", APIFY_API_TOKEN: "a" } as Record<string, string>)[n];
+const socialEnv = (n: string) => ({ ANTHROPIC_API_KEY: "k", SPROUT_CLIENT_ID: "i", SPROUT_CLIENT_SECRET: "s", APIFY_API_TOKEN: "a" } as Record<string, string>)[n];
 
 describe("requestedEngine", () => {
   it("is n8n for every kind and client as shipped", () => {
@@ -104,7 +104,7 @@ describe("resolveEngine", () => {
     expect(resolveEngine("shadow", "competitive", REGISTRY, keys(["ANTHROPIC_API_KEY"]))).toMatchObject({ engine: "shadow", pipeline: { name: "competitive_v1" } });
     expect(resolveEngine("app", "competitive", REGISTRY, keys(["ANTHROPIC_API_KEY"]))).toMatchObject({ engine: "app", pipeline: { name: "competitive_v1" } });
     expect(resolveEngine("app", "competitive", REGISTRY, keys([]))).toEqual({ engine: "app", refused: expect.stringContaining("app-capable") });
-    // Social needs Sprout and Gamma too: without them only its placeholder shadows, and app waits with no pipeline.
+    // Social needs Sprout too: without them only its placeholder shadows, and app waits with no pipeline.
     expect(resolveEngine("app", "social", REGISTRY, keys(["ANTHROPIC_API_KEY", "APIFY_API_TOKEN"]))).toEqual({ engine: "app", refused: expect.stringContaining("app-capable") });
   });
 
@@ -154,7 +154,7 @@ describe("registry", () => {
     expect(REGISTRY.get("linkedin_source_v1")).toMatchObject({ kind: "linkedin_source", modes: ["shadow", "app"], appCapable: true, secrets: [], awaitedSecrets: ["APIFY_API_TOKEN"] });
     expect(REGISTRY.get("competitive_v1")).toMatchObject({ kind: "competitive", modes: ["shadow", "app"], appCapable: true, secrets: ["ANTHROPIC_API_KEY"] });
     expect(REGISTRY.get("competitive_v1")?.awaitedSecrets).toBeUndefined();
-    expect(REGISTRY.get("social_v1")).toMatchObject({ kind: "social", modes: ["shadow", "app"], appCapable: true, secrets: ["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET", "GAMMA_API_KEY"] });
+    expect(REGISTRY.get("social_v1")).toMatchObject({ kind: "social", modes: ["shadow", "app"], appCapable: true, secrets: ["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET"] });
     expect(REGISTRY.get("social_v1")!.awaitedSecrets ?? []).toEqual([]);
   });
 
@@ -180,11 +180,11 @@ describe("pipeline definitions", () => {
 });
 
 describe("secrets", () => {
-  it("names what each kind's real pipeline will read, with Claude and Gamma and no OpenAI", () => {
+  it("names what each kind's real pipeline will read, with Claude and no OpenAI and no Gamma", () => {
     const all = Object.values(PIPELINE_SECRETS).flat().map((s) => s.name);
-    expect(new Set(all)).toEqual(new Set(["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET", "APIFY_API_TOKEN", "GAMMA_API_KEY"]));
+    expect(new Set(all)).toEqual(new Set(["ANTHROPIC_API_KEY", "SPROUT_CLIENT_ID", "SPROUT_CLIENT_SECRET", "APIFY_API_TOKEN"]));
     expect(all.some((n) => /OPENAI/i.test(n))).toBe(false);
-    // Every one is set on the project (APIFY_API_TOKEN and GAMMA_API_KEY since 20 Oct 2026).
+    // Every one is set on the project (APIFY_API_TOKEN since 20 Oct 2026).
     expect(Object.values(PIPELINE_SECRETS).flat().filter((s) => !s.set)).toEqual([]);
     expect(PIPELINE_SECRETS.linkedin_source.map((s) => s.name)).toEqual(["APIFY_API_TOKEN"]);
   });

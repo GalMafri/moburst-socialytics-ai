@@ -4,7 +4,7 @@
 // nothing about trends at all.
 import { describe, expect, it } from "vitest";
 import { MOBURST, moburstPages, moburstRequest } from "../../../../fixtures/pipelines/social";
-import { aggregateSprout, buildPresentationContent, combineBrief, generateRunSummary, prepareBriefText, workflowConfiguration } from "../../../../functions/_shared/pipelines/social/nodes";
+import { aggregateSprout, combineBrief, generateRunSummary, prepareBriefText, workflowConfiguration } from "../../../../functions/_shared/pipelines/social/nodes";
 import { reportCounts, reportTrends as pageReportTrends } from "../../../../../src/lib/reportFigures";
 import { shownWarnings } from "../../../../functions/_shared/reports/shownWarnings";
 import { reportTopPosts } from "../../../../functions/_shared/reports/topPosts";
@@ -30,7 +30,7 @@ describe("Generate Run Summary on stored trends", () => {
     posts: [post("u1", "tiktok"), post("u2", "instagram")],
   };
   const summary = (o: { industryTrends?: Any; clientData?: Any; ai?: Any }): Any => generateRunSummary({
-    gamma: {}, presentation: {}, clientData: o.clientData ?? {}, combined: {}, config: {}, sprout: null, ai: o.ai ?? { sprout_performance_analysis: {} }, prepared: {},
+    clientData: o.clientData ?? {}, combined: {}, config: {}, sprout: null, ai: o.ai ?? { sprout_performance_analysis: {} }, prepared: {},
     industryTrends: o.industryTrends ?? null, startedAt: new Date("2026-11-01T00:00:00.000Z"), now: new Date("2026-11-01T00:05:00.000Z"),
   });
 
@@ -60,7 +60,7 @@ describe("Generate Run Summary: the recommendations count", () => {
     posts: [],
   });
   const summary = (ai: Any, industryTrends: Any = null, insights: Any = null): Any => generateRunSummary({
-    gamma: {}, presentation: { total_recommendations: 0 }, clientData: { client_name: "Acme" }, combined: {}, config: {}, sprout: null, ai, prepared: {},
+    clientData: { client_name: "Acme" }, combined: {}, config: {}, sprout: null, ai, prepared: {},
     industryTrends, insights, startedAt: new Date("2026-11-01T00:00:00.000Z"), now: new Date("2026-11-01T00:05:00.000Z"),
   });
   // The report's insights row (report_insights): its recommendations stand in for the analysis' own pillar recommendations.
@@ -121,60 +121,6 @@ describe("Generate Run Summary: the recommendations count", () => {
   });
 });
 
-describe("Build Presentation Content on stored trends", () => {
-  const titles = ["Budget cuts", "AI planning", "Day in the life"];
-  const trends = {
-    themes: titles.map((title, i) => ({ week_start: "2026-10-05", title, happening: `What happens ${i}.`, why_it_matters: "w", angle: "a", platforms: ["tiktok", "linkedin"], post_urls: [0, 1, 2, 3].map((j) => `https://x.example/${i}-${j}`) })),
-    posts: titles.flatMap((_, i) => [0, 1, 2, 3].map((j) => post(`https://x.example/${i}-${j}`, j % 2 ? "linkedin" : "tiktok"))),
-  };
-  const client = { client_name: "Acme", report_window: { current_month: { start: "2026-10-01", end: "2026-10-31" } }, context: {}, sprout: {} };
-
-  it("makes one Industry trends slide group from the themes, with seven example posts from other accounts at most, each theme in turn", () => {
-    const deck: string = buildPresentationContent(client, { sprout_performance_analysis: {} }, new Date("2026-11-01T00:00:00Z"), trends).presentation_content;
-    expect(deck).toContain("SLIDE 7: INDUSTRY TRENDS THIS PERIOD");
-    expect(deck).toContain("The themes that ran through your industry's social posts in October.");
-    expect(deck.split("SLIDE 7: INDUSTRY TRENDS THIS PERIOD")[1].split("SLIDE 9:")[0]).not.toMatch(/\d{4}-\d{2}-\d{2}/);
-    expect(deck).toContain("• Budget cuts (TikTok, LinkedIn): What happens 0.");
-    expect(deck).toContain("SLIDE 8: TRENDING CONTENT IN YOUR INDUSTRY (EXTERNAL ACCOUNTS, NOT Acme'S POSTS)");
-    const examples = [...deck.matchAll(/EXAMPLE #(\d+) \(EXTERNAL ACCOUNT\)/g)];
-    expect(examples).toHaveLength(7);
-    expect([...deck.matchAll(/^🔗 (.+)$/gm)].map((m) => m[1])).toEqual(["0-0", "1-0", "2-0", "0-1", "1-1", "2-1", "0-2"].map((k) => `https://x.example/${k}`));
-    expect(deck).toContain("SLIDE 9: ACTION ITEMS & NEXT STEPS");
-    expect(deck).toContain("• Test hooks inspired by this period's industry trends");
-    expect(deck).toContain("• Industry trends: 3 themes and 12 example posts from the weekly trend research in the report dates");
-    // The deck's own words have no dash as punctuation, and the team's own scores never leave.
-    expect(deck).not.toMatch(/[\u2013\u2014]|\w - \w/);
-    expect(deck).not.toMatch(/ENGAGEMENT SCORE|engagement_score|fit/i);
-  });
-
-  it("shows the strongest five themes at most, a theme that recurs across weeks once, and names no unknown author", () => {
-    const weekly = ["AI planning", "Budget cuts", "AI Planning", "Late launches", "Day in the life", "AI planning", "Client wins", "Budget cuts", "Hiring"];
-    const many = {
-      themes: weekly.map((title, i) => ({ week_start: `2026-10-${String(26 - 7 * Math.floor(i / 3)).padStart(2, "0")}`, title, happening: `What happens in ${title}.`, why_it_matters: "w", angle: "a", platforms: [i % 2 ? "instagram" : "tiktok"], post_urls: [`https://x.example/m-${i}`] })),
-      posts: weekly.map((_, i) => ({ ...post(`https://x.example/m-${i}`, i % 2 ? "instagram" : "tiktok"), author: "" })),
-    };
-    const deck: string = buildPresentationContent(client, { sprout_performance_analysis: {} }, new Date("2026-11-01T00:00:00Z"), many).presentation_content;
-    const bullets = deck.split("🔥 THEMES:\n")[1].split("\n---")[0].trim().split("\n");
-    expect(bullets).toHaveLength(5);
-    expect(bullets[0]).toBe("• AI planning (TikTok, Instagram): What happens in AI planning.");
-    expect(bullets[1]).toMatch(/^• Budget cuts \(/);
-    expect(bullets.filter((b) => /ai planning/i.test(b))).toHaveLength(1);
-    expect(deck).not.toContain("unknown");
-    expect(deck).toMatch(/EXAMPLE #1 \(EXTERNAL ACCOUNT\)\n/);
-    // The analysis's themes are capped and merged the same way.
-    const noted = { sprout_performance_analysis: {}, industry_trends_analysis: { overview: "o", themes: [...weekly, "AI planning"].map((title) => ({ title, platforms: ["TikTok"], note: `Note on ${title}.` })) } };
-    const fromAnalysis = buildPresentationContent(client, noted, new Date("2026-11-01T00:00:00Z"), many).presentation_content.split("🔥 THEMES:\n")[1].split("\n---")[0].trim().split("\n");
-    expect(fromAnalysis).toHaveLength(5);
-    expect(fromAnalysis.filter((b: string) => /ai planning/i.test(b))).toHaveLength(1);
-  });
-
-  it("with no stored trends, makes no trend slide and names no trend", () => {
-    const deck: string = buildPresentationContent(client, { sprout_performance_analysis: {} }, new Date("2026-11-01T00:00:00Z"), null).presentation_content;
-    expect(deck).not.toMatch(/^SLIDE \d+: .*TREND|Trend analysis was not included|Trend Scraper|industry trends|TikTok/m);
-    expect(deck).toContain("SLIDE 7: ACTION ITEMS & NEXT STEPS");
-  });
-});
-
 function post(url: string, platform: string): Any {
   return { platform, url, author: `creator ${url.slice(-3)}`, text: "A caption about planning.", posted_at: null, format: "short_video", views: 100, likes: 10, comments: 2, shares: 1, saves: 0 };
 }
@@ -182,8 +128,8 @@ function post(url: string, platform: string): Any {
 describe("the warnings the run summary writes", () => {
   it("are all ones a report shows: a warning the engine can write never drops out of the API unseen", () => {
     const written = new Set<string>();
-    const summarize = (gamma: Any, prepared: Any, combined: Any) => generateRunSummary({
-      gamma, presentation: {}, clientData: {}, combined, config: {}, sprout: null, ai: { sprout_performance_analysis: {} }, prepared,
+    const summarize = (prepared: Any, combined: Any) => generateRunSummary({
+      clientData: {}, combined, config: {}, sprout: null, ai: { sprout_performance_analysis: {} }, prepared,
       industryTrends: null, startedAt: new Date("2026-11-01T00:00:00.000Z"), now: new Date("2026-11-01T00:05:00.000Z"),
     }).warnings as string[];
     const briefs = [
@@ -192,12 +138,17 @@ describe("the warnings the run summary writes", () => {
       prepareBriefText({ brief_text: "Saved brief." }, { text: "" }),
     ];
     const notSummarized = combineBrief({ error: "The brief analysis did not answer." }, { client_name: "X" }, { brief_text: "Some brief.", brief_source: "client_setup", brief_warning: "" });
-    for (const gamma of [{}, { _gamma_timeout: true }, { status: "completed", url: "https://gamma.app/docs/x" }]) {
-      for (const prepared of briefs) for (const w of summarize(gamma, prepared, {})) written.add(w);
-      for (const w of summarize(gamma, {}, notSummarized)) written.add(w);
-    }
-    expect(written.size).toBeGreaterThanOrEqual(5);
+    for (const prepared of briefs) for (const w of summarize(prepared, {})) written.add(w);
+    for (const w of summarize({}, notSummarized)) written.add(w);
+    expect(written.size).toBeGreaterThanOrEqual(3);
     expect(shownWarnings([...written])).toEqual([...written]);
+  });
+
+  it("no longer say a word about a deck, and one stored when Gamma made the decks (until 29 Dec 2026) is not shown", () => {
+    expect(shownWarnings([
+      "The analysis is available, but the presentation did not complete. No presentation link is available.",
+      "The brief could not be summarized; its original text was included in the analysis.",
+    ])).toEqual(["The brief could not be summarized; its original text was included in the analysis."]);
   });
 });
 

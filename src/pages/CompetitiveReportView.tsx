@@ -41,6 +41,7 @@ import { toast as sonnerToast } from "sonner";
 import { formatRange } from "@/lib/dateRange";
 import { ReportActions } from "@/components/reports/ReportActions";
 import { ExportPdfButton } from "@/components/reports/ExportPdfButton";
+import { ReportSlidesButton } from "@/components/reports/ReportSlidesButton";
 import { ReportDecks } from "@/components/reports/ReportDecks";
 import { Prose, SummaryPoints } from "@/components/ui/prose";
 import { PostCaption } from "@/components/reports/PostCaption";
@@ -727,6 +728,7 @@ export default function CompetitiveReportView() {
             {isMoburstStaff && (
               <Button variant="ghost" size="sm" onClick={() => navigate(`/clients/${clientId}/competitive/feed`)}><Rss /> Latest posts</Button>
             )}
+            {isMoburstStaff && <ReportSlidesButton reportId={report.id} kind="competitive" />}
             <ExportPdfButton contentRef={printRef} filename={`${clientName.replace(/[^a-z0-9]+/gi, "_")}_competitive_${period ? period.replace(/[^a-z0-9]+/gi, "_") : report.id.slice(0, 8)}`} title={`${clientName} vs. the field${period ? ` (${period})` : ""}`} />
             <ReportActions
               report={report as any}

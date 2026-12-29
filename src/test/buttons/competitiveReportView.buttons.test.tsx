@@ -27,6 +27,8 @@ import CompetitiveReportView from "@/pages/CompetitiveReportView";
 
 beforeEach(() => {
   who.b = backend(); who.toasts = []; who.auth = staffAuth;
+  who.b.functions["google-auth"] = (body: any) => (body?.action === "status" ? { ready: true, connected: true } : undefined);
+  who.b.tables.report_slides = [];
   who.b.tables.clients = [{ id: "c1", name: "Bader Law" }];
   who.b.tables.competitive_reports = [
     { id: "cr1", client_id: "c1", status: "complete", created_at: "2026-10-07T09:00:00Z", date_range_start: "2026-09-01", date_range_end: "2026-09-30", duration_minutes: 12, gamma_url: null, report_data: BADER_REPORT },
@@ -45,9 +47,9 @@ describe("CompetitiveReportView: every button shows it worked", () => {
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
     expect(report.length).toBeGreaterThanOrEqual(30);
-    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Implement", "Delete"]));
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Implement", "Delete", "Google Slides deck"]));
     // The "Compared with" company names jump to that company's card: the page scrolls, which the harness cannot see.
-    expect(silent(report, /^(TopDog Law|Morgan & Morgan P\.A\.|Reyes Law)$/).map((p) => p.path.join(" > "))).toEqual([]);
-    expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
+    expect(silent(report, /^(TopDog Law|Morgan & Morgan P\.A\.|Reyes Law|Google Slides deck)$/).map((p) => p.path.join(" > "))).toEqual([]);
+    expect((mode === "hang" ? unannounced(report) : unsaid(report, /^Google Slides deck$/)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);
 });

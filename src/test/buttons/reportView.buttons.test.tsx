@@ -36,9 +36,13 @@ const post = (n: string, impressions: number) => ({
   impressions, reactions: 50, comments: 5, shares: 2, engagements: 57, posted_at: "2026-10-12T10:00:00Z",
 });
 
+/** The owner's decision of 26 Nov 2026: a deck request that does not go through leaves the button ready for another press, with no note on the page. */
+const QUIET = /^Google Slides deck$/;
 
 beforeEach(() => {
   who.b = backend(); who.toasts = []; who.auth = staffAuth;
+  who.b.functions["google-auth"] = (body: any) => (body?.action === "status" ? { ready: true, connected: true } : undefined);
+  who.b.tables.report_slides = [];
   who.b.tables.clients = [{ id: "c1", name: "Bench Co", timezone: "UTC" }];
   who.b.tables.reports = [{
     id: "r1", client_id: "c1", status: "completed", report_type: "monthly", created_at: "2026-11-01T08:00:00Z", date_range_start: "2026-10-01", date_range_end: "2026-10-31", gamma_url: "https://gamma.example/deck",
@@ -70,9 +74,9 @@ describe("ReportView: every button shows it worked", () => {
     const report = await pressEvery(mount, probeOf(who as Who), { depth: 2, mode });
     if (process.env.HARNESS_DEBUG) console.log(describePress(report));
     // What this page's seed reaches (15 Dec 2026): a seed that stops showing its buttons fails here, not silently.
-    expect(report.length).toBeGreaterThanOrEqual(5);
-    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Open presentation", "Report actions"]));
-    expect(silent(report).map((p) => p.path.join(" > "))).toEqual([]);
-    expect((mode === "hang" ? unannounced(report) : unsaid(report)).map((p) => p.path.join(" > "))).toEqual([]);
+    expect(report.length).toBeGreaterThanOrEqual(6);
+    expect(report.map((p) => p.label)).toEqual(expect.arrayContaining(["Open presentation", "Google Slides deck", "Report actions"]));
+    expect(silent(report, QUIET).map((p) => p.path.join(" > "))).toEqual([]);
+    expect((mode === "hang" ? unannounced(report) : unsaid(report, QUIET)).map((p) => p.path.join(" > "))).toEqual([]);
   }, 900_000);
 });

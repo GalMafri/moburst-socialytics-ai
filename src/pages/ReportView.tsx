@@ -55,6 +55,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useTrackView } from "@/hooks/useTrackView";
 import { ReportActions } from "@/components/reports/ReportActions";
 import { ExportPdfButton } from "@/components/reports/ExportPdfButton";
+import { ReportSlidesButton } from "@/components/reports/ReportSlidesButton";
 import { ReportCalendarLink } from "@/components/calendar/ReportCalendarLink";
 import { NewPostDialog } from "@/components/calendar/NewPostDialog";
 import { ContentIdeasTab } from "@/components/reports/calendar/ContentIdeasTab";
@@ -550,6 +551,7 @@ export default function ReportView() {
                 <ExternalLink /> Open presentation
               </Button>
             )}
+            {isMoburstStaff && <ReportSlidesButton reportId={report.id} kind="social" />}
             <ExportPdfButton contentRef={reportContentRef} filename={`${clientName}-report-${new Date(report.created_at).toISOString().slice(0, 10)}`} />
             <ReportActions report={report} onDeleted={() => navigate(`/clients/${id}/reports`)} />
           </div>

@@ -11,16 +11,17 @@
 // skip and failed items) are not ported any more: the report reads the
 // weeks the trend collection stored (Trends plan, Task 16). The nodes that
 // carried their posts are compared with n8n's on a report without trends,
-// with each trend difference named (TREND_EDITS, DECK_TREND_EDITS, and the
-// trend keys of the client object and the run summary).
+// with each trend difference named (TREND_EDITS, and the trend keys of the
+// client object and the run summary). Gamma's deck and its keys are not
+// ported any more either (retired 29 Dec 2026).
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
-import { MOBURST, mirror, moburstPages, moburstRequest, nodeCode, nodeOf, TRENDS } from "../../../../fixtures/pipelines/social";
+import { MOBURST, mirror, moburstPages, moburstRequest, nodeCode, nodeOf } from "../../../../fixtures/pipelines/social";
 import { BRIEF_SYSTEM, PROMPT_EDITS, synthesisSystem, synthesisText, TREND_EDITS } from "../../../../functions/_shared/pipelines/social/prompt";
 import { BOOSTED_FIELD, FOLLOWERS_METRIC, sproutRequests } from "../../../../functions/_shared/pipelines/social/providers";
 import {
-  aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, buildPresentationContent, checkGammaState, combineBrief, DECK_EDITS,
-  DECK_TREND_EDITS, generateRunSummary, prepareBriefText, skipSproutAnalytics, sproutSetup, workflowConfiguration,
+  aggregateSprout, attachCompetitiveContext, attachPostThumbnails, buildNormalizedClient, combineBrief,
+  generateRunSummary, prepareBriefText, skipSproutAnalytics, sproutSetup, workflowConfiguration,
 } from "../../../../functions/_shared/pipelines/social/nodes";
 
 // deno-lint-ignore no-explicit-any
@@ -293,16 +294,16 @@ function withoutTrends(o: Any): Any {
   return { ...rest, _meta: meta };
 }
 
-/** The run summary without its trends (generateRunSummary says what the port keeps in their place). */
+/** The run summary without its trends (generateRunSummary says what the port keeps in their place) and without what n8n said about Gamma's deck. */
 function summaryWithoutTrends(r: Any): Any {
-  const { tiktok_trends: _a, instagram_trends: _b, industry_trends: _c, trend_status: _d, data_counts, ai_analysis, ...rest } = r;
+  const { tiktok_trends: _a, instagram_trends: _b, industry_trends: _c, trend_status: _d, gamma_url: _m, gamma_status: _n, report_sections: _o, deck_source: _p, warnings, data_counts, ai_analysis, ...rest } = r;
   // n8n counted the posts of the calendar it wrote; the port counts what the report recommends (nodes.test.ts pins that figure).
   const { tiktok_trends: _e, instagram_trends: _f, industry_trend_themes: _g, industry_trend_posts: _h, total_recommendations: _l, ...counts } = data_counts ?? {};
   const { tiktok_trends_analysis: _i, instagram_trends_analysis: _j, industry_trends_analysis: _k, ...ai } = ai_analysis ?? {};
-  return { ...rest, data_counts: counts, ai_analysis: ai };
+  return { ...rest, warnings: (warnings ?? []).filter((w: string) => !/presentation/i.test(w)), data_counts: counts, ai_analysis: ai };
 }
 
-describe("the client object, the prompts and the deck", () => {
+describe("the client object and the prompts", () => {
   // n8n's items: the Sprout item, then its Skip TikTok Trends and Skip Instagram Trends items (the request skipped trends).
   const n8nItems = [MOBURST.thumbnails, { source: "tiktok", _empty: true, _skipped: true, reason: "skipped" }, { source: "instagram", _empty: true, _skipped: true, reason: "skipped" }];
   const at = Date.parse(MOBURST.normalized._meta.generated_at);
@@ -347,61 +348,6 @@ describe("the client object, the prompts and the deck", () => {
     for (const v of variants) expect(synthesisSystem(v) + synthesisText(v)).not.toMatch(/tiktok_trends_analysis|instagram_trends_analysis|trends\.tiktok/);
   });
 
-  /** n8n's deck text with DECK_EDITS, the three lines the port states only when true, and DECK_TREND_EDITS (n8n had no trends, none are stored). */
-  const asPort = (n8nText: string, normalized: Any, ai: Any) => {
-    let t = [...DECK_EDITS, ...DECK_TREND_EDITS].reduce((s, [re, to]) => s.replace(re, to), n8nText);
-    const ch = normalized.sprout?.month_comparison?.changes ?? {};
-    if (!(ch.impressions?.percent < 0)) t = t.replace("• Address performance decline with increased posting frequency\n", "");
-    const under = (ai.output ?? ai).sprout_performance_analysis?.pillar_alignment?.underrepresented?.[0];
-    if (!under) t = t.replace("• Focus on underrepresented pillar: Client Wins\n", "");
-    // QA 10 Dec 2026: LinkedIn's clicks are named only for a report with LinkedIn, and no fixed +50% posting target.
-    const hasLinkedIn = (normalized.sprout?.platform_breakdown ?? []).some((p: Any) => /linkedin/i.test(p.network))
-      || (normalized.sprout?.profiles ?? []).some((p: Any) => /linkedin/i.test(String(p.network ?? p.network_type ?? p.network_display)));
-    t = t.replace(" The clicks total includes LinkedIn all-post clicks, not only outbound link clicks.", hasLinkedIn ? " LinkedIn clicks include all post clicks, not only outbound link clicks." : "");
-    if (!hasLinkedIn) t = t.replace("views and LinkedIn clicks as all post clicks.", "views.");
-    const sum = (k: string) => (normalized.sprout?.platform_breakdown ?? []).reduce((s: number, p: Any) => s + (Number(p[k]) || 0), 0);
-    const before = sum("previous_post_count");
-    t = t.replace("• Increase posting frequency by 50%+\n", before > sum("post_count") ? `• Post at least as often as the previous period (${before} posts)\n` : "");
-    return t;
-  };
-
-  it("Build Presentation Content: n8n's deck prompt with its edits, for Moburst", async () => {
-    const ai = { output: { ...MOBURST.ai.output } };
-    delete ai.output.content_calendar;
-    const noUnder = { output: { ...ai.output, sprout_performance_analysis: { ...ai.output.sprout_performance_analysis, pillar_alignment: { well_represented: [], underrepresented: [], recommendations: [] } } } };
-    const rising = { ...MOBURST.normalized, sprout: { ...MOBURST.normalized.sprout, month_comparison: { ...MOBURST.normalized.sprout.month_comparison, changes: { ...MOBURST.normalized.sprout.month_comparison.changes, impressions: { current: 2, previous: 1, absolute: 1, percent: 100 } } } } };
-    for (const [client, analysis] of [[MOBURST.normalized, ai], [MOBURST.normalized, noUnder], [rising, ai]] as Array<[Any, Any]>) {
-      const n8n = (await runNode(nodeCode("Build Presentation Content"), { "Format Report Content": {}, "Build Normalized Client Object": client, "AI Synthesis Agent": analysis }, [], { now: NOW.getTime() }))[0];
-      const port = plain(buildPresentationContent(client, analysis, NOW));
-      expect(port.presentation_content).toBe(asPort(n8n.presentation_content, client, analysis));
-      // The deck's own words have no dash as punctuation (captions and the analysis may).
-      const clean = (v: Any): Any => JSON.parse(JSON.stringify(v).replace(/[\u2013\u2014]| - /g, ", "));
-      expect(buildPresentationContent(clean(client), clean(analysis), NOW).presentation_content).not.toMatch(/[\u2013\u2014]|\w - \w/);
-      expect({ ...port, presentation_content: null }).toEqual({ ...n8n, presentation_content: null });
-    }
-  });
-
-  it("a fall in reach is said with the real post counts behind it", () => {
-    const falling = { ...MOBURST.normalized, sprout: { ...MOBURST.normalized.sprout, month_comparison: { ...MOBURST.normalized.sprout.month_comparison, changes: { impressions: { current: 1, previous: 4, absolute: -3, percent: -75 } } } } };
-    const text = buildPresentationContent(falling, MOBURST.ai, NOW).presentation_content;
-    const now = MOBURST.normalized.sprout.platform_breakdown.reduce((s: number, p: Any) => s + p.post_count, 0);
-    const before = MOBURST.normalized.sprout.platform_breakdown.reduce((s: number, p: Any) => s + p.previous_post_count, 0);
-    expect(before).toBeGreaterThan(now);
-    expect(text).toContain(`Content volume dropped from ${before} to ${now} posts, directly impacting reach.`);
-    expect(text).not.toContain("from higher to fewer");
-  });
-
-  it("Check Gamma State, for every look n8n took", async () => {
-    for (const [i, check] of [...MOBURST.gamma_checks.entries(), ...TRENDS.gamma_checks.entries()]) {
-      const raw = { ...check };
-      for (const k of ["_gamma_attempt", "_gamma_poll_again", "_gamma_timeout"]) delete raw[k];
-      expect(plain(checkGammaState(raw, i + 1))).toEqual(check);
-    }
-    for (const run of [0, 18, 19, 25]) {
-      const pending = { generationId: "g", status: "pending" };
-      expect(plain(checkGammaState(pending, run + 1))).toEqual((await runNode(nodeCode("Check Gamma State"), {}, [pending], { runIndex: run }))[0]);
-    }
-  });
 });
 
 describe("Generate Run Summary", () => {
@@ -416,7 +362,7 @@ describe("Generate Run Summary", () => {
     const n8n = (await runNode(nodeCode("Generate Run Summary"), nodes, [gamma], { now: at }))[0];
     const started = new Date(at - 6 * 60_000);
     const port = plain(generateRunSummary({
-      gamma, presentation: MOBURST.presentation, clientData: MOBURST.normalized, combined, config, sprout: MOBURST.aggregate, ai: MOBURST.ai,
+      clientData: MOBURST.normalized, combined, config, sprout: MOBURST.aggregate, ai: MOBURST.ai,
       prepared: MOBURST.prepared_brief, industryTrends: null, startedAt: started, now: new Date(at),
     }));
     // n8n's summary node takes its own finish time as the start; the port takes the run's.
@@ -432,20 +378,19 @@ describe("Generate Run Summary", () => {
     expect(port).not.toHaveProperty("tiktok_trends");
   });
 
-  it("says when the deck did not complete or timed out, and when Sprout did not run", async () => {
-    for (const gamma of [{ error: { message: "Gamma answered 500" } }, { generationId: "g", status: "pending", _gamma_timeout: true }]) {
-      const nodes = {
-        "Build Presentation Content": MOBURST.presentation, "Build Normalized Client Object": MOBURST.normalized, "Combine Brief Context with Client Data": combined,
-        "Workflow Configuration": config, Webhook: { body: request }, "AI Synthesis Agent": MOBURST.ai, "Prepare Brief Text": MOBURST.prepared_brief, "Prepare Trend Inputs": MOBURST.trend_inputs,
-      };
-      const at = Date.parse(MOBURST.summary.completed_at);
-      const n8n = (await runNode(nodeCode("Generate Run Summary"), nodes, [gamma], { now: at }))[0];
-      const port = plain(generateRunSummary({
-        gamma, presentation: MOBURST.presentation, clientData: MOBURST.normalized, combined, config, sprout: null, ai: MOBURST.ai,
-        prepared: MOBURST.prepared_brief, industryTrends: null, startedAt: new Date(at), now: new Date(at),
-      }));
-      expect(summaryWithoutTrends(port)).toEqual(summaryWithoutTrends(n8n));
-      expect(port.gamma_url).toBeNull();
-    }
+  it("is n8n's report when Sprout did not run, and says nothing about a deck", async () => {
+    const gamma = MOBURST.gamma_checks[MOBURST.gamma_checks.length - 1];
+    const nodes = {
+      "Build Presentation Content": MOBURST.presentation, "Build Normalized Client Object": MOBURST.normalized, "Combine Brief Context with Client Data": combined,
+      "Workflow Configuration": config, Webhook: { body: request }, "AI Synthesis Agent": MOBURST.ai, "Prepare Brief Text": MOBURST.prepared_brief, "Prepare Trend Inputs": MOBURST.trend_inputs,
+    };
+    const at = Date.parse(MOBURST.summary.completed_at);
+    const n8n = (await runNode(nodeCode("Generate Run Summary"), nodes, [gamma], { now: at }))[0];
+    const port = plain(generateRunSummary({
+      clientData: MOBURST.normalized, combined, config, sprout: null, ai: MOBURST.ai,
+      prepared: MOBURST.prepared_brief, industryTrends: null, startedAt: new Date(at), now: new Date(at),
+    }));
+    expect(summaryWithoutTrends(port)).toEqual(summaryWithoutTrends(n8n));
+    for (const k of ["gamma_url", "gamma_status", "report_sections"]) expect(port).not.toHaveProperty(k);
   });
 });

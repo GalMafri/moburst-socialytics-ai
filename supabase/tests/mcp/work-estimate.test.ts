@@ -66,13 +66,14 @@ describe("work tool estimates", () => {
       { feature: "report.social.brief", cost_usd: 0.1, events: 1 },
       { feature: "report.social.synthesis", cost_usd: 0.5, events: 1 },
       { feature: "report.social.insights", cost_usd: 0.2, events: 1 },
+      // Gamma's deck, on the bill until 29 Dec 2026: a run started now makes none.
       { feature: "report.social.deck", cost_usd: 2.0, events: 1 },
     ]);
     const r = await runWork("socialytics_report_start", { client_id: CLIENT_ID, kind: "social" }, keyWho(), await taskDeps(costs), "req");
     expect(r.ok).toBe(true);
     const est = (r as { body: { estimate: { usd: number } } }).body.estimate;
-    // The deck (Gamma) and the insights are part of every run, beside the brief and the synthesis.
-    expect(est.usd).toBeCloseTo(2.8, 4);
+    // The insights are part of every run, beside the brief and the synthesis.
+    expect(est.usd).toBeCloseTo(0.8, 4);
   });
 
   it("names only features some function actually records", () => {

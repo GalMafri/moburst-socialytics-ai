@@ -57,7 +57,7 @@ describe("GoogleSlidesConnection", () => {
   it("says decks are not available yet, with no setup instructions, when Google is not set up", async () => {
     status({ ready: false });
     wrap(<GoogleSlidesConnection />);
-    expect(await screen.findByText("Slides decks are not available yet. Strategy PDFs work without them.")).toBeTruthy();
+    expect(await screen.findByText("Slides decks are not available yet. PDFs work without them.")).toBeTruthy();
     expect(screen.queryByText(/Google Cloud|one-time|setup/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /Connect Google Slides/ })).toBeNull();
   });

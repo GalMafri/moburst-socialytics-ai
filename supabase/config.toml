@@ -35,6 +35,10 @@ verify_jwt = false
 [functions.thought-leadership-jobs]
 verify_jwt = false
 
+# Google Slides decks: the worker hands each deck job over with the operational secret.
+[functions.deck-jobs]
+verify_jwt = false
+
 # Satellite jobs (from the worker, with the operational secret) and the admin spend card.
 [functions.satellite]
 verify_jwt = false

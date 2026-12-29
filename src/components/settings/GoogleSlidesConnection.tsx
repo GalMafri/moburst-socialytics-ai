@@ -85,8 +85,8 @@ export function GoogleSlidesConnection({ signInResult = null }: { signInResult?:
   return (
     <Section
       layout="split"
-      eyebrow="Strategy decks"
-      title={<>Google Slides <InfoTip label="About Google Slides" text={`Strategies become Moburst-branded decks in ${DECK_ACCOUNT}'s Drive, shared with whoever asks.`} /></>}
+      eyebrow="Decks"
+      title={<>Google Slides <InfoTip label="About Google Slides" text={`Strategies and reports become Moburst-branded decks in ${DECK_ACCOUNT}'s Drive, shared with whoever asks.`} /></>}
       action={isAdmin && data?.ready ? (
         <Button onClick={connect} disabled={busy} variant={connected ? "outline" : "default"} size="sm">
           {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <LinkIcon aria-hidden="true" />}
@@ -111,10 +111,10 @@ export function GoogleSlidesConnection({ signInResult = null }: { signInResult?:
           <p className="t-h4">Not connected yet</p>
           <p className="t-secondary">
             {!isAdmin
-              ? "Slides is unavailable right now. Strategy PDFs work without it."
+              ? "Slides is unavailable right now. PDFs work without it."
               : data?.ready
-                ? `Sign in as ${DECK_ACCOUNT} to make Slides decks. Strategy PDFs work without them.`
-                : "Slides decks are not available yet. Strategy PDFs work without them."}
+                ? `Sign in as ${DECK_ACCOUNT} to make Slides decks. PDFs work without them.`
+                : "Slides decks are not available yet. PDFs work without them."}
           </p>
         </div>
       )}

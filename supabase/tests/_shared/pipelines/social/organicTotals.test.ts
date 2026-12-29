@@ -80,7 +80,7 @@ describe("the stored report", () => {
   it("keeps the organic scope, the page totals and each platform's followers the aggregate gives", () => {
     const sprout = run();
     const stored = generateRunSummary({
-      gamma: {}, presentation: {}, clientData: {}, combined: {}, config: {}, sprout, ai: { sprout_performance_analysis: {} }, prepared: {},
+      clientData: {}, combined: {}, config: {}, sprout, ai: { sprout_performance_analysis: {} }, prepared: {},
       industryTrends: null, startedAt: new Date("2026-12-07T00:00:00.000Z"), now: new Date("2026-12-07T00:05:00.000Z"),
     } as never) as any;
     expect(stored.sprout_performance.metric_scope).toBe("posts_published_organic");

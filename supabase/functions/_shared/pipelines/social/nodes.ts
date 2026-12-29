@@ -13,13 +13,7 @@
 //   * The brief comes as text. The app has not sent a Drive file since 19 Oct
 //     2026, so no node here reads Drive.
 //   * Format Report Content is not ported: nothing n8n stores or sends reads
-//     its output (Build Presentation Content and Generate Run Summary leave it
-//     unread), and parity tests show the deck and the report without it.
-//   * The deck prompt (buildPresentationContent) has no em or en dashes, no
-//     weekly calendar slides (the analysis has written no calendar since 19 Oct
-//     2026), and states no false lines: the post counts behind a fall in
-//     reach, a fall only when impressions fell, an underrepresented pillar
-//     only when there is one. DECK_EDITS lists every change in the text.
+//     its output, and parity tests show the report without it.
 //   * Aggregate Sprout Social Data also stores top_posts_by_platform_impressions
 //     (the top 5 per network by impressions, beside n8n's top 5 by
 //     engagement), so the report page can rank a network's posts by reach.
@@ -29,15 +23,18 @@
 //   * Trends (Trends plan, Task 16): the report reads the weeks the weekly
 //     trend collection stored (storedTrends.ts), so Prepare Trend Inputs,
 //     the two scrapers and their normalizers are not ported. The client
-//     object, the prompts, the deck and the run summary carry the industry
-//     trends where n8n's carried TikTok's and Instagram's posts
-//     (prompt.ts TREND_EDITS, DECK_TREND_EDITS, generateRunSummary).
+//     object, the prompts and the run summary carry the industry trends
+//     where n8n's carried TikTok's and Instagram's posts (prompt.ts
+//     TREND_EDITS, generateRunSummary).
+//   * No deck is made with the report (Lital, 29 Dec 2026): Gamma is retired
+//     and the team exports a report to Google Slides when it wants one
+//     (deck-jobs).
 
-import { REPORT_TREND_THEMES, strongestThemes, themeKey, trendsForModel, type IndustryTrends, type ReportTrendPost, type ReportTrendTheme } from "./storedTrends.ts";
-import { isWholeMonth, periodWords } from "../../reports/facts.ts";
+import { trendsForModel, type IndustryTrends } from "./storedTrends.ts";
+import { isWholeMonth } from "../../reports/facts.ts";
 import { recommendationCount, reportTrends } from "../../reports/reportTrends.ts";
 import { clientSafeAnalysis, reportCompanyNames, type ShownInsightsRow } from "../../reports/shownFields.ts";
-import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING, DECK_INCOMPLETE_WARNING, DECK_TIMED_OUT_WARNING } from "../../reports/shownWarnings.ts";
+import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING } from "../../reports/shownWarnings.ts";
 import { POST_COUNT_RULE, publishedPosts } from "../../sprout/postTypes.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -800,7 +797,7 @@ export function buildNormalizedClient(allItems: Any[], config: Any, clientData: 
       month_comparison: sproutData.month_comparison || {},
       platform_breakdown: sproutData.platform_breakdown || [],
       top_posts_by_platform: sproutData.top_posts_by_platform || {},
-      // What the totals are (posts' organic figures or profile activity): the deck's scope note says it.
+      // What the totals are (posts' organic figures or profile activity): the report page and its deck say which.
       metric_scope: sproutData.metric_scope || "reporting_period",
     },
     industry_trends: trendsForModel(industryTrends),
@@ -818,448 +815,9 @@ export function attachCompetitiveContext(normalized: Any, config: Any): Any {
   return { ...normalized, competitive_context: config.body?.competitive_context ?? config.competitive_context ?? null };
 }
 
-// ── Build Presentation Content ─────────────────────────────────────────────
-
-/**
- * Every change from n8n's deck text, as [n8n's text, the port's text]; the
- * parity test applies them to n8n's output and must get the port's.
- */
-export const DECK_EDITS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/CRITICAL CONTENT RULES \(follow exactly - do not deviate\):/g, "CRITICAL CONTENT RULES (follow exactly, do not deviate):"],
-  [/^▸ (.+) \u2014 (\d+) posts$/gm, "▸ $1: $2 posts"],
-  [/grouped bar chart \u2014 one row\/group per platform\./g, "grouped bar chart, one row or group per platform."],
-  [/^● (.+) \u2014 TOP POSTS$/gm, "● $1: TOP POSTS"],
-  [/\(EXTERNAL ACCOUNTS - NOT /g, "(EXTERNAL ACCOUNTS, NOT "],
-  [/^• Sprout Social API - /gm, "• Sprout Social API: "],
-  [/^• Sprout Social - not connected/gm, "• Sprout Social: not connected"],
-  [/^• TikTok Trend Scraper - /gm, "• TikTok Trend Scraper: "],
-  [/^• Instagram Trend Scraper - /gm, "• Instagram Trend Scraper: "],
-  [/% - prioritize improvement$/gm, "%, prioritize improvement"],
-];
-
-/**
- * n8n's deck when it had no trends, against the port's when no trends are
- * stored for the period (Trends plan, Task 16): the deck reads the stored
- * themes, so n8n's slide about missing trends and its scraper lines go, and
- * the lines that name trends are said only when there are some. Applied
- * after DECK_EDITS; the parity test compares the two with these.
- */
-export const DECK_TREND_EDITS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\n---\n\nSLIDE 7: TREND ANALYSIS\n\nTrend analysis was not included in this report\.[^]*?client onboarding screen\.\n/g, ""],
-  [/^SLIDE 8: ACTION ITEMS & NEXT STEPS$/gm, "SLIDE 7: ACTION ITEMS & NEXT STEPS"],
-  [/^SLIDE 10: DATA SOURCES & METHODOLOGY$/gm, "SLIDE 9: DATA SOURCES & METHODOLOGY"],
-  [/^• Test hooks inspired by top-performing TikTok content\n/gm, ""],
-  [/^• Test at least 3 new content formats from trend analysis\n/gm, ""],
-  [/^• (?:TikTok|Instagram) Trend Scraper: .*\n/gm, ""],
-  [/^• Engagement Scoring: .*\n/gm, ""],
-  [/^• Language Filter: .*\n/gm, ""],
-  [/^• Hashtags Searched: .*\n/gm, ""],
-];
-
-// Half of an emoji (a lone UTF-16 surrogate) makes Gamma fail the whole deck (USIMS, 10 Dec 2026).
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-const wellFormed = (t: string) => t.replace(LONE_SURROGATE, "");
-
-/** A caption cut at maxLen, as n8n cut it, but never inside an emoji: a half left at the cut is dropped. */
-function truncate(text: unknown, maxLen = 200): string {
-  if (!text) return "";
-  const clean = wellFormed(String(text)).replace(/\n/g, " ").replace(/\s+/g, " ").trim();
-  if (clean.length <= maxLen) return clean;
-  return wellFormed(clean.substring(0, maxLen)) + "...";
-}
-const n = (v: unknown) => Number(v || 0).toLocaleString("en-US");
-
-/** The trend platforms and formats as a deck names them (trends/types.ts). */
-const TREND_PLATFORM_NAMES: Record<string, string> = { tiktok: "TikTok", instagram: "Instagram", linkedin: "LinkedIn", youtube: "YouTube", pinterest: "Pinterest", facebook: "Facebook" };
-const TREND_FORMAT_NAMES: Record<string, string> = { short_video: "Short video", long_video: "Long video", carousel: "Carousel", image: "Image", text: "Text post", pin: "Pin" };
-const trendPlatformName = (p: unknown) => TREND_PLATFORM_NAMES[String(p).toLowerCase()] ?? String(p);
-/** Example posts on the deck. */
-export const DECK_TREND_EXAMPLES = 7;
-
-/** The deck's example posts, from the themes it shows: each theme's first, then each one's second, and so on, every post once. */
-function trendExamples(themes: ReportTrendTheme[], posts: ReportTrendPost[]): Array<{ post: ReportTrendPost; theme: string }> {
-  const byUrl = new Map(posts.map((p) => [p.url, p]));
-  const out: Array<{ post: ReportTrendPost; theme: string }> = [];
-  const seen = new Set<string>();
-  const depth = Math.max(0, ...themes.map((t) => t.post_urls.length));
-  for (let i = 0; i < depth && out.length < DECK_TREND_EXAMPLES; i++) {
-    for (const t of themes) {
-      const post = byUrl.get(t.post_urls[i]);
-      if (!post || seen.has(post.url)) continue;
-      seen.add(post.url);
-      out.push({ post, theme: t.title });
-      if (out.length === DECK_TREND_EXAMPLES) break;
-    }
-  }
-  return out;
-}
-
-const longDate = (now: Date) => now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
-
-/**
- * The Gamma prompt for the deck, and the counts n8n's summary reads from it.
- * ai: the analysis as the report shows it (shownFields.ts shownSocial: its
- * insights in place of the model-written fields when it has them). trends:
- * the period's stored industry trends, or null for none.
- */
-export function buildPresentationContent(clientData: Any, ai: Any, now: Date, trends: IndustryTrends | null = null): Any {
-  const aiOutput = ai?.output || ai || {};
-  const clientName = clientData.client_name || "Client";
-  const date = longDate(now);
-  const momComparison = clientData.sprout?.month_comparison || {};
-  const changes = momComparison.changes || {};
-  const momSummary: string[] = momComparison.summary || [];
-  const sproutTopPosts: Any[] = clientData.sprout?.top_posts || [];
-  const overallTotals = clientData.sprout?.overall_totals || {};
-  const platformBreakdown: Any[] = clientData.sprout?.platform_breakdown || [];
-  const topPostsByPlatform = clientData.sprout?.top_posts_by_platform || {};
-  // QA 10 Dec 2026: the scope note follows what the totals are, and names LinkedIn only for a report that has it.
-  const organicPosts = clientData.sprout?.metric_scope === "posts_published_organic";
-  const isLinkedIn = (v: unknown) => /linkedin/i.test(String(v ?? ""));
-  const hasLinkedIn = platformBreakdown.some((p) => isLinkedIn(p?.network))
-    || (Array.isArray(clientData.sprout?.profiles) && clientData.sprout.profiles.some((p: Any) => isLinkedIn(p?.network ?? p?.network_type ?? p?.network_display)));
-  const linkedInClicks = hasLinkedIn ? " LinkedIn clicks include all post clicks, not only outbound link clicks." : "";
-  const scopeNote = organicPosts
-    ? "Totals are the organic figures of the posts published in the report dates, as of collection. Facebook/Instagram impressions use the provider's views metric." + linkedInClicks + " Top-post figures are lifetime metrics of those same posts."
-    : "Profile totals cover only the report dates. Facebook/Instagram impressions use the provider's views metric." + linkedInClicks + " Top-post figures are lifetime metrics and are separate from these period totals.";
-  const hasSprout = (Array.isArray(clientData.sprout?.profiles) && clientData.sprout.profiles.length > 0) || sproutTopPosts.length > 0 || Object.keys(overallTotals).length > 0;
-
-  let platformBreakdownBlock = "";
-  if (Array.isArray(platformBreakdown) && platformBreakdown.length > 0) {
-    const pctStr = (ch: Any, k: string) => {
-      const v = ch && ch[k] && typeof ch[k].percent === "number" ? ch[k].percent : null;
-      if (v === null) return "";
-      return " (" + (v > 0 ? "+" : "") + v + "% MoM)";
-    };
-    let body = organicPosts
-      ? "Organic figures of the posts published in the report dates, compared with the posts of the preceding equal-length period:\n\n"
-      : "Profile activity within the exact report dates, compared with the preceding equal-length period:\n\n";
-    for (const p of platformBreakdown) {
-      const c = p.current || {};
-      const ch = p.changes || {};
-      body += "▸ " + (p.network || "Platform").toUpperCase() + ": " + (p.post_count || 0) + " posts\n";
-      body += "   Impressions: " + n(c.impressions) + pctStr(ch, "impressions") + "\n";
-      body += "   Reactions: " + n(c.reactions) + pctStr(ch, "reactions") + "   |   Comments: " + n(c.comments) + pctStr(ch, "comments") + "   |   Shares: " + n(c.shares) + pctStr(ch, "shares") + "\n";
-      body += "   Link Clicks: " + n(c.link_clicks) + pctStr(ch, "link_clicks") + "   |   Video Views: " + n(c.video_views) + pctStr(ch, "video_views") + "\n\n";
-    }
-    platformBreakdownBlock = "\n\n---\n\nSLIDE 3B: PLATFORM-BY-PLATFORM PERFORMANCE\n\n" + body + "Visualize as a comparison table or grouped bar chart, one row or group per platform.";
-  }
-
-  const industry = trends?.themes?.length ? trends : null;
-  const onPlatform = (platform: string) => (industry ? industry.posts.filter((p) => p.platform === platform).length : 0);
-  const contentPillars: string[] = clientData.context?.content_pillars || [];
-  const sproutAnalysis = aiOutput.sprout_performance_analysis || {};
-  const industryAnalysis = aiOutput.industry_trends_analysis || {};
-
-  // The fall in reach is said with the post counts that sit behind it (the platform totals carry them).
-  const postsNow = platformBreakdown.reduce((s, p) => s + (Number(p.post_count) || 0), 0);
-  const postsBefore = platformBreakdown.reduce((s, p) => s + (Number(p.previous_post_count) || 0), 0);
-  let keyInsight = "";
-  if (changes.impressions?.percent < -50) {
-    // QA 22 Nov 2026: "across all metrics" only when every measured metric fell; else the fall in impressions is named alone.
-    const measured = SUMMARY_CHANGE_METRICS.filter((m) => typeof changes[m]?.percent === "number");
-    const decline = measured.every((m) => changes[m].percent < 0)
-      ? "Significant performance decline across all metrics requires immediate attention."
-      : `Impressions fell ${Math.abs(changes.impressions.percent)}%, which requires immediate attention.`;
-    keyInsight = postsBefore > postsNow
-      ? `${decline} Content volume dropped from ${postsBefore} to ${postsNow} posts, directly impacting reach.`
-      : decline;
-  } else if (changes.impressions?.percent > 20) {
-    keyInsight = `Strong growth momentum with ${changes.impressions?.percent}% increase in impressions. Top performing content themes should be expanded.`;
-  } else {
-    keyInsight = sproutAnalysis.month_over_month_summary || "See detailed analysis below.";
-  }
-
-  let prompt = `Create a professional Social Media Performance & Trend Analysis Report for ${clientName}.
-
-DESIGN INSTRUCTIONS:
-- Visually engaging executive presentation with modern, clean design
-- Use charts/graphs for all metrics sections
-- Each major section should be its own slide or slide group
-- Highlight key numbers, percentages, and quotes prominently
-- Include clickable links where URLs are provided
-- Use brand colors if known, otherwise professional blue/gray palette
-
-CRITICAL CONTENT RULES (follow exactly, do not deviate):
-- This report contains TWO distinct kinds of posts. NEVER mix them:
-  1. CLIENT OWN POSTS = posts published by ${clientName}'s OWN social accounts (their own results).
-  2. TRENDING INDUSTRY POSTS = external, third-party posts from OTHER accounts, shown only as market/trend reference.
-- The slide titled ${clientName}'S OWN TOP PERFORMING POSTS must use ONLY the posts listed in that section. Never replace, supplement, merge, or re-rank them with trending or industry posts.
-- Replace any existing sample or placeholder posts in the template with the exact posts provided here; never keep template example posts.
-- Reproduce every performance number and date EXACTLY from the supplied tables. Do not recalculate, estimate, or combine lifetime post metrics with period profile totals. Label Facebook/Instagram impressions as views${hasLinkedIn ? " and LinkedIn clicks as all post clicks" : ""}. Reproduce every post account/handle, metrics, caption text and URL EXACTLY as written. Do not invent, swap, summarize away, or reorder posts. Keep the given order.
-
----
-
-SLIDE 1: TITLE
-
-${clientName}
-Social Performance Report
-Reporting period: ${clientData.report_window?.current_month?.start} to ${clientData.report_window?.current_month?.end}
-Generated: ${date}
-
----
-
-SLIDE 2: EXECUTIVE SUMMARY
-
-REPORT PERIOD: ${clientData.report_window?.current_month?.start || "Current Month"} to ${clientData.report_window?.current_month?.end || "Present"}
-
-METRIC SCOPE NOTE (display visibly): ${scopeNote}
-
-KEY METRICS AT A GLANCE:
-`;
-  for (const metric of momSummary) prompt += `• ${metric}\n`;
-  prompt += `
-⚡ KEY INSIGHT: ${keyInsight}
-
-PLATFORMS ANALYZED: ${clientData.context?.primary_platforms?.join(", ") || "LinkedIn, Instagram, Facebook"}
-CONTENT PILLARS: ${contentPillars.slice(0, 4).join(", ") || "See pillar analysis"}
-`;
-  if (hasSprout) {
-    prompt += `
----
-
-SLIDE 3: PERFORMANCE DASHBOARD
-
-MONTH-OVER-MONTH COMPARISON (Visualize as bar chart or gauge):
-
-`;
-    for (const [metric, data] of Object.entries(changes) as Array<[string, Any]>) {
-      if (data && typeof data.percent === "number") {
-        const arrow = data.percent > 0 ? "↑" : data.percent < 0 ? "↓" : "→";
-        const emoji = data.percent > 20 ? "🟢" : data.percent > 0 ? "🟡" : data.percent < -20 ? "🔴" : "⚪";
-        const change = data.absolute >= 0 ? `+${n(data.absolute)}` : Number(data.absolute).toLocaleString("en-US");
-        prompt += `${emoji} ${metric.replace(/_/g, " ").toUpperCase()}: ${arrow} ${Math.abs(data.percent)}% (${change})\n`;
-      }
-    }
-    prompt += `
-CURRENT PERIOD TOTALS:
-• Total Impressions: ${n(overallTotals.impressions)}
-• Total Reactions: ${n(overallTotals.reactions)}
-• Period Engagements: ${n(overallTotals.engagements)}
-• Period Comments: ${n(overallTotals.comments)}
-• Period Shares: ${n(overallTotals.shares)}
-• Total Link Clicks: ${n(overallTotals.link_clicks)}
-• Total Video Views: ${n(overallTotals.video_views)}${platformBreakdownBlock}
-
----
-
-SLIDE 4: PERFORMANCE INSIGHTS
-
-KEY FINDINGS:
-`;
-    (sproutAnalysis.key_insights || ["Analysis pending"]).forEach((insight: string, i: number) => { prompt += `${i + 1}. ${insight}\n\n`; });
-  } else {
-    prompt += `
----
-
-SLIDE 3: PERFORMANCE DATA
-
-${clientName} has no social accounts connected for performance tracking yet, so this report carries no performance figures. Make this one short slide that says performance tracking starts once the brand's accounts are connected, and that this report is built from trend research, the competitive picture and the content plan. Do not show zeros, KPI tiles or charts here.
-
-`;
-  }
-
-  if (hasSprout) {
-    prompt += `
----
-
-SLIDE 5: ${clientName}'S OWN TOP PERFORMING POSTS (CLIENT ACCOUNTS)
-
-These are ${clientName}'s OWN best-performing posts from their OWN social accounts this period. Reproduce these EXACT posts, in this EXACT order. Do NOT replace or supplement them with the trending or industry posts shown on later slides:
-
-`;
-    const tppKeys = Object.keys(topPostsByPlatform || {});
-    if (tppKeys.length > 0) {
-      for (const network of tppKeys) {
-        const posts: Any[] = topPostsByPlatform[network] || [];
-        if (!posts.length) continue;
-        prompt += `\n● ${network.toUpperCase()}: TOP POSTS\n`;
-        posts.slice(0, 3).forEach((post, i) => {
-          const metrics = `Lifetime metrics (not period totals). Impressions: ${n(post.impressions)} | Reactions: ${n(post.reactions)} | Comments: ${n(post.comments)} | Shares: ${n(post.shares)} | Clicks: ${n(post.link_clicks)}`;
-          const postText = truncate(post.text || post.message || post.content || "No text available", 250);
-          prompt += `\n📌 ${network.toUpperCase()} CLIENT POST ${i + 1}\n${metrics}\n"${postText}"\n${post.permalink || post.url || ""}\n`;
-        });
-      }
-    } else if (sproutTopPosts.length > 0) {
-      sproutTopPosts.slice(0, 5).forEach((post, i) => {
-        const platform = post.network_type || post.platform || "Social";
-        const metrics = `Lifetime metrics (not period totals). Impressions: ${n(post.impressions)} | Reactions: ${n(post.reactions)} | Clicks: ${n(post.link_clicks)}`;
-        const postText = truncate(post.text || post.message || post.content || "No text available", 250);
-        prompt += `\n📌 CLIENT OWN POST ${i + 1} [${platform.toUpperCase()}]\n${metrics}\n"${postText}"\n${post.permalink || post.url || ""}\n\n`;
-      });
-    } else {
-      prompt += `No top posts data available for this period. This may indicate limited posting activity.\n`;
-    }
-  }
-
-  prompt += `
----
-
-SLIDE 6: CONTENT PILLAR ANALYSIS
-
-DEFINED PILLARS: ${contentPillars.join(" | ") || "Not specified"}
-
-✅ WELL-REPRESENTED IN CURRENT CONTENT:
-`;
-  for (const p of sproutAnalysis.pillar_alignment?.well_represented || ["See detailed analysis"]) prompt += `• ${p}\n`;
-  prompt += `
-⚠️ UNDERREPRESENTED (OPPORTUNITY AREAS):
-`;
-  for (const p of sproutAnalysis.pillar_alignment?.underrepresented || ["See detailed analysis"]) prompt += `• ${p}\n`;
-  prompt += `
-💡 PILLAR RECOMMENDATIONS:
-`;
-  (sproutAnalysis.pillar_alignment?.recommendations || []).slice(0, 3).forEach((rec: string, i: number) => { prompt += `${i + 1}. ${rec}\n`; });
-
-  // The period's industry trends: one slide of themes, one of example posts
-  // from other accounts, from the stored themes and what the analysis says
-  // about them (the analysis's themes and notes, else the stored themes and
-  // what is happening in each). At most REPORT_TREND_THEMES themes, the
-  // strongest, a theme that recurs across weeks once, so a month of weekly
-  // themes stays one short card. No trends stored: no trend slides.
-  let slideNum = 7;
-  if (industry) {
-    const strongest = strongestThemes(industry);
-    const named: Array<{ title: string; platforms: string[]; note: string }> = [];
-    for (const t of Array.isArray(industryAnalysis.themes) ? industryAnalysis.themes : []) {
-      const title = String(t?.title ?? "").trim();
-      if (!title) continue;
-      const platforms = (Array.isArray(t?.platforms) ? t.platforms : []).map(trendPlatformName);
-      const same = named.find((n) => themeKey(n.title) === themeKey(title));
-      if (same) { for (const p of platforms) if (!same.platforms.includes(p)) same.platforms.push(p); continue; }
-      named.push({ title, platforms, note: String(t?.note ?? "") });
-    }
-    const listed = (named.length ? named : strongest.map((t) => ({ title: t.title, platforms: t.platforms.map(trendPlatformName), note: t.happening }))).slice(0, REPORT_TREND_THEMES);
-    prompt += `
----
-
-SLIDE ${slideNum}: INDUSTRY TRENDS THIS PERIOD
-
-${industryAnalysis.overview || `The themes that ran through your industry's social posts in ${periodWords(clientData.report_window?.current_month).now}.`}
-
-🔥 THEMES:
-`;
-    for (const t of listed) prompt += `• ${t.title}${t.platforms.length ? ` (${t.platforms.join(", ")})` : ""}${t.note ? `: ${t.note}` : ""}\n`;
-    prompt += `
----
-
-SLIDE ${slideNum + 1}: TRENDING CONTENT IN YOUR INDUSTRY (EXTERNAL ACCOUNTS, NOT ${clientName}'S POSTS)
-
-These are external, third-party posts from OTHER accounts in your industry, shown for trend reference only. They are NOT ${clientName}'s posts and must never appear on the client's own top-posts slide. Study their hooks and copy:
-
-`;
-    trendExamples(strongest, industry.posts).forEach(({ post, theme }, i) => {
-      const platform = trendPlatformName(post.platform).toUpperCase();
-      const metrics = [post.views ? `Views: ${n(post.views)}` : "", post.likes ? `Likes: ${n(post.likes)}` : "", post.comments ? `Comments: ${n(post.comments)}` : "", post.shares ? `Shares: ${n(post.shares)}` : ""].filter(Boolean).join(" | ");
-      prompt += `
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📱 ${platform} EXAMPLE #${i + 1} (EXTERNAL ACCOUNT)${post.author ? `: ${post.author}` : ""}
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-THEME: ${theme}
-${post.format ? `FORMAT: ${TREND_FORMAT_NAMES[post.format] ?? post.format}\n` : ""}${metrics ? `${metrics}\n` : ""}
-CAPTION/COPY:
-"${truncate(post.text, 300)}"
-
-🔗 ${post.url}
-
-`;
-    });
-    const opportunities: string[] = Array.isArray(industryAnalysis.opportunities_for_client) ? industryAnalysis.opportunities_for_client : [];
-    const takeaways: string[] = Array.isArray(industryAnalysis.key_takeaways) ? industryAnalysis.key_takeaways : [];
-    if (opportunities.length) {
-      prompt += `
-💡 OPPORTUNITIES FOR ${clientName.toUpperCase()}:
-`;
-      opportunities.forEach((o, i) => { prompt += `${i + 1}. ${o}\n`; });
-    }
-    if (takeaways.length) {
-      prompt += `
-💡 KEY INDUSTRY TAKEAWAYS:
-`;
-      takeaways.forEach((t, i) => { prompt += `${i + 1}. ${t}\n`; });
-    }
-    slideNum += 2;
-  }
-
-  // Action items: a fall named only when impressions fell, a pillar only when the analysis found one underrepresented.
-  const underrepresented = sproutAnalysis.pillar_alignment?.underrepresented?.[0];
-  prompt += `
----
-
-SLIDE ${slideNum}: ACTION ITEMS & NEXT STEPS
-
-🚨 IMMEDIATE PRIORITIES (This Week):
-• Implement top 3 content recommendations
-${changes.impressions?.percent < 0 ? "• Address performance decline with increased posting frequency\n" : ""}${underrepresented ? `• Focus on underrepresented pillar: ${underrepresented}\n` : ""}${industry ? "• Test hooks inspired by this period's industry trends\n" : ""}
-📅 WEEKLY POSTS:
-• Each week's posts are planned in the Socialytics calendar the Monday before, from the latest results.
-
-📈 METRICS TO PRIORITIZE:
-`;
-  for (const [metric, data] of Object.entries(changes) as Array<[string, Any]>) {
-    if (data && data.percent < -20) prompt += `• ${metric.replace(/_/g, " ")}: Currently ${data.percent}%, prioritize improvement\n`;
-  }
-  prompt += `
-🎯 SUCCESS CRITERIA FOR NEXT REPORT:
-${postsBefore > postsNow ? `• Post at least as often as the previous period (${postsBefore} posts)\n` : ""}• Achieve engagement rate improvement on key pillars
-${industry ? "• Test at least 3 new content formats from the industry trends\n" : ""}
----
-
-SLIDE ${slideNum + 2}: DATA SOURCES & METHODOLOGY
-
-📊 DATA SOURCES:
-${hasSprout ? "• Sprout Social API: " + sproutTopPosts.length + " top posts analyzed, full performance metrics" : "• Sprout Social: not connected for this brand yet; no performance data in this report"}
-${industry ? `• Industry trends: ${industry.themes.length} themes and ${industry.posts.length} example posts from the weekly trend research in the report dates\n` : ""}
-🔍 METHODOLOGY:
-• Performance dates: ${clientData.report_window?.current_month?.start} to ${clientData.report_window?.current_month?.end}. Top-post metrics are lifetime values for posts published in those dates; they are not period totals.
-
-📅 REPORT GENERATED: ${date}
-
----
-
-END OF PRESENTATION
-`;
-
-  return {
-    presentation_content: wellFormed(prompt),
-    client_name: clientName,
-    report_date: now.toISOString().split("T")[0],
-    total_recommendations: 0,
-    metrics_summary: {
-      impressions_change: changeOf(changes.impressions),
-      reactions_change: changeOf(changes.reactions),
-      link_clicks_change: changeOf(changes.link_clicks),
-      video_views_change: changeOf(changes.video_views),
-    },
-    data_included: {
-      sprout_top_posts: sproutTopPosts.length,
-      tiktok_posts_with_captions: onPlatform("tiktok"),
-      instagram_posts_with_captions: onPlatform("instagram"),
-      content_pillars: contentPillars.length,
-    },
-    trends_count: { tiktok: onPlatform("tiktok"), instagram: onPlatform("instagram") },
-  };
-}
-
-// ── Check Gamma State ──────────────────────────────────────────────────────
-
-/** Gamma looks before the deck counts as timed out (20 looks, 30 s apart). */
-export const GAMMA_CHECKS = 20;
-const GAMMA_PENDING = ["pending", "queued", "processing", "running", "in_progress"];
-
-/** One look at the generation: whether to look again, or it timed out. attempt counts from 1. */
-export function checkGammaState(result: Any, attempt: number): Any {
-  const state = String(result?.status || result?.data?.status || "").toLowerCase();
-  const pending = GAMMA_PENDING.includes(state);
-  return { ...result, _gamma_attempt: attempt, _gamma_poll_again: pending && attempt < GAMMA_CHECKS, _gamma_timeout: pending && attempt >= GAMMA_CHECKS };
-}
-
 // ── Generate Run Summary ───────────────────────────────────────────────────
 
 export interface SummaryInput {
-  /** Check Gamma State's last output, or the failed request's output. */
-  gamma: Any;
-  presentation: Any;
   clientData: Any;
   combined: Any;
   config: Any;
@@ -1293,23 +851,7 @@ function pillarAlignmentOf(p: Any): { well_represented: string[]; underrepresent
   return { ...obj, well_represented: list(obj.well_represented), underrepresented: list(obj.underrepresented), recommendations: list(obj.recommendations) };
 }
 
-/** A finished Gamma generation's deck link, or null while it is not finished or has no https link. */
-export function gammaDeckUrl(result: Any): string | null {
-  const gammaResult = result || {};
-  const candidateUrl = gammaResult.gammaUrl || gammaResult.url || gammaResult.shareUrl || gammaResult.shareLink || gammaResult.share_url || gammaResult.share_link
-    || gammaResult.exportUrl || gammaResult.export_url || gammaResult.viewUrl || gammaResult.view_url
-    || gammaResult.data?.gammaUrl || gammaResult.data?.url || gammaResult.data?.shareUrl || gammaResult.data?.shareLink
-    || gammaResult.result?.url || gammaResult.result?.shareUrl || gammaResult.link || gammaResult.generatedContentUrl
-    || gammaResult.data?.link || gammaResult.data?.generatedContentUrl || gammaResult.generation?.url || gammaResult.generation?.shareUrl
-    || gammaResult.generation?.link || gammaResult.output?.url || gammaResult.output?.shareUrl || null;
-  const gammaState = String(gammaResult.status || gammaResult.data?.status || "").toLowerCase();
-  const validUrl = typeof candidateUrl === "string" && /^https:\/\/[^\s]+$/i.test(candidateUrl);
-  return gammaState === "completed" && validUrl ? candidateUrl : null;
-}
-
 export function generateRunSummary(a: SummaryInput): Any {
-  const gammaResult = a.gamma || {};
-  const presentationData = a.presentation || {};
   const clientData = a.clientData || {};
   const cbc = a.combined || {};
   const config: Any = {
@@ -1327,14 +869,9 @@ export function generateRunSummary(a: SummaryInput): Any {
   const startTime = a.startedAt.toISOString();
   const durationMins = Math.round((a.now.getTime() - a.startedAt.getTime()) / 60000);
 
-  const presentationUrl = gammaDeckUrl(gammaResult);
-  const gammaSuccess = presentationUrl !== null;
   const isSuccess = !!aiAnalysis && typeof aiAnalysis === "object" && !aiAnalysis.error && ["content_calendar", "sprout_performance_analysis", "executive_summary"].some((key) => aiAnalysis[key] != null);
 
   const warnings: string[] = [];
-  if (!gammaSuccess) {
-    warnings.push(gammaResult._gamma_timeout ? DECK_TIMED_OUT_WARNING : DECK_INCOMPLETE_WARNING);
-  }
   if (a.prepared?.brief_warning) warnings.push(a.prepared.brief_warning);
   if (cbc.brief_warning && !warnings.includes(cbc.brief_warning)) warnings.push(cbc.brief_warning);
 
@@ -1363,12 +900,12 @@ export function generateRunSummary(a: SummaryInput): Any {
   // What the report recommends, counted as its page counts it (reports/reportTrends.ts): the page reads the analysis
   // through clientSafeAnalysis and the report's insights where it has them. The report writes no calendar since
   // 19 Oct 2026, so calendar posts are no longer the figure.
-  const companyNames = reportCompanyNames(presentationData.client_name || clientData.client_name || config.client_name);
+  const companyNames = reportCompanyNames(clientData.client_name || config.client_name);
   const recommendations = recommendationCount(analysis, a.insights ?? null, reportTrends(clientSafeAnalysis(analysis, companyNames), industry?.themes), companyNames);
   return {
     report_id: reportId,
     status: isSuccess ? "success" : "failed",
-    client_name: presentationData.client_name || clientData.client_name || config.client_name || "Unknown",
+    client_name: clientData.client_name || config.client_name || "Unknown",
     report_date: a.now.toISOString().split("T")[0],
     started_at: startTime,
     completed_at: endTime,
@@ -1411,11 +948,6 @@ export function generateRunSummary(a: SummaryInput): Any {
       content_pillars: clientData.context?.content_pillars || config.content_pillars || [],
       brief_context: clientData.context?.brief_context || clientData.brief_context || {},
     },
-    report_sections: presentationData.sections || presentationData.report_sections || [],
-    gamma_url: presentationUrl,
-    gamma_status: gammaSuccess ? "success" : gammaResult._gamma_timeout ? "timed_out" : "failed",
-    // The fingerprint of what the deck says (reports/deck.ts deckSource): the report_deck job makes the deck again only when it changed.
-    ...(gammaSuccess && typeof presentationData.deck_source === "string" ? { deck_source: presentationData.deck_source } : {}),
     warnings,
     data_counts: {
       total_recommendations: recommendations,

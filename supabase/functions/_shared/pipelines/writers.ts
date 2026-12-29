@@ -8,8 +8,8 @@
 //   social       the report, as update-report writes it
 //                (_shared/reports/socialWriter.ts); the attempt is the
 //                report's created_at when the run started (input.attempt_started_at).
-//                And the report's insights, worded in the run before its
-//                deck, stored as the report_insights job stores them
+//                And the report's insights, worded in the run,
+//                stored as the report_insights job stores them
 //                (_shared/reports/insights.ts storeInsights).
 // A write the fence turns away (the dispatch took the report away) is
 // skipped quietly; a refused write throws, and the step is tried again.
@@ -59,7 +59,7 @@ export const SOCIAL_WRITERS: Record<string, RealWriter> = {
    * The report's insights (pipelines/social/runInsights.ts): stored for the
    * report's attempt while it runs, and only for a report from insights'
    * go-live on (report_insights_live_from, as the job reads it). A write
-   * turned away throws, so the run's deck uses the analysis instead.
+   * turned away throws, so the report shows its analysis instead.
    */
   async insights(db, run, data) {
     if (run.kind !== "social" || run.real_table !== "reports" || !run.real_id) throw new Error("Only an in-app social run that makes a social report writes its insights.");

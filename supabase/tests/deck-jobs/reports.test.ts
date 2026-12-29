@@ -1,0 +1,154 @@
+// @vitest-environment node
+// The report decks: Moburst's September 2026 report as the app stored it, and a competitive report, each as its page
+// shows it (confirmed insights in place of the analysis' own, the team's choices on suggestions), a section with
+// nothing to say left out, and every slide filled.
+import { describe, expect, it } from "vitest";
+import { MOBURST } from "../../fixtures/pipelines/social";
+import { reportSource } from "../../functions/deck-jobs/decks/report";
+import { moved, planSocialDeck, type SocialDeckInput } from "../../functions/deck-jobs/decks/social";
+import { planCompetitiveDeck, shownGaps, type CompetitiveDeckInput } from "../../functions/deck-jobs/decks/competitive";
+import { monthOf, periodWords, points, quoted } from "../../functions/deck-jobs/decks/words";
+import { fakeDb } from "../support/lifecycleFakeDb";
+import { finished, measure, slidesOf, textsOf, titles, wordsOf } from "./deckHarness";
+
+// deno-lint-ignore no-explicit-any
+type Any = any;
+const STORED = MOBURST.stored_report;
+const JUNK = /\{\{|undefined|\bnull\b|\bNaN\b|\[object|[Ss]prout [Ss]ocial/;
+
+const social = (over: Partial<SocialDeckInput> = {}): SocialDeckInput => ({ client: "Moburst", start: STORED.date_range_start, end: STORED.date_range_end, report: STORED.report_data, insights: null, ...over });
+const cited = (text: string) => ({ text, facts: [] });
+
+describe("a monthly report's deck", () => {
+  it("says what the report's page says, in its order, and fills every slide", () => {
+    const plan = planSocialDeck(social(), measure);
+    expect(plan.slides[0].text).toEqual({ title: "Moburst | Monthly Report", line: "Sep 1 to 30, 2026" });
+    expect(plan.slides[1].archetype).toBe("section-organic");
+    expect([...new Set(titles(plan))]).toEqual(["At a Glance", "What Happened", "This Period and the Last", "Platforms", "Platform by Platform", "Top Posts", "Content Pillars", "Against Competitors", "Next Steps"]);
+    const glance = slidesOf(plan, "At a Glance")[0].text;
+    expect(glance).toMatchObject({ c1_label: "Impressions", c1_value: "7,350", c1_note: "Down 22% from 9,424" });
+    // An insight written with its own title has it on the card.
+    expect(slidesOf(plan, "What Happened").flatMap((s) => Object.values(s.text))).toContain("Cadence trails the category");
+    expect(wordsOf(plan, "Next Steps")).toContain("LinkedIn carousel twice weekly");
+    const top = slidesOf(plan, "Top Posts")[0];
+    expect(top.links?.c1_label).toMatch(/^https:\/\/linkedin\.com|^https:\/\//);
+    expect(top.text.c1_body).toContain("463 impressions\n210 engagements");
+    expect(plan.over).toEqual([]);
+    expect(finished(plan).flatMap(textsOf).join("\n")).not.toMatch(JUNK);
+  });
+
+  it("has the report's confirmed insights in place of the analysis' own", () => {
+    const insights = { report_id: "r", facts: [], confirmed_at: "2026-10-17T00:00:00Z", fields: { kind: "social", summary: cited("Reach fell with fewer posts."), insights: [cited("LinkedIn brought most of the clicks.")], recommendations: [cited("Post on Facebook every week.")] } } as Any;
+    const plan = planSocialDeck(social({ insights }), measure);
+    expect(slidesOf(plan, "What Happened")[0].text).toMatchObject({ c1_label: "Summary", c1_body: "Reach fell with fewer posts.", c2_label: "1", c2_body: "LinkedIn brought most of the clicks." });
+    expect(slidesOf(plan, "Next Steps").flatMap((s) => Object.values(s.text)).filter((t) => t === "Post on Facebook every week.")).toHaveLength(1);
+    expect(wordsOf(plan, "Next Steps")).not.toContain("carousel twice weekly");
+  });
+
+  it("shows the period's industry trends once, with their opportunities, and none when there were none", () => {
+    const report = { ...STORED.report_data, industry_trends: { themes: [{ title: "AI planning in public", happening: "Teams share how they plan.", angle: "Show our own planning.", platforms: ["tiktok"] }], posts: [] } };
+    const plan = planSocialDeck(social({ report }), measure);
+    expect(slidesOf(plan, "Industry Trends")[0].text).toMatchObject({ c1_label: "AI planning in public" });
+    expect(wordsOf(plan, "Trend Opportunities")).toContain("Show our own planning.");
+    expect(titles(planSocialDeck(social(), measure))).not.toContain("Industry Trends");
+    expect(finished(plan)).toHaveLength(plan.slides.length);
+  });
+
+  it("is still a deck for a report with no figures", () => {
+    const plan = planSocialDeck(social({ start: null, end: null, report: { ai_analysis: { sprout_performance_analysis: { key_insights: ["The accounts were connected this month."] } } } }), measure);
+    expect(titles(plan)).toEqual(["What Happened"]);
+    expect(plan.slides[0].text.line).toBe("Monthly social report");
+    expect(finished(plan)).toHaveLength(4);
+    expect(planSocialDeck(social({ report: null }), measure).slides).toHaveLength(3);
+  });
+
+  it("says a change from almost nothing as the two figures, never as a percent", () => {
+    expect([moved(12, 4), moved(0, 2), moved(120, 100), moved(5, 5), moved(5, null)]).toEqual(["Up from 4", "Down from 2", "Up 20% from 100", "Same as the previous period", ""]);
+  });
+});
+
+const company = (name: string, is_client: boolean, posts: number, rate: number): Any => ({ name, is_client, post_count: posts, cadence_per_week: posts / 4, engagement_rate_avg: rate, by_channel: {}, top_posts: [], comparison_metrics: { basis: "followers", audience: { current: posts * 100, previous: posts * 90 }, by_network: {} } });
+const COMPETITIVE: Any = {
+  period: { start: "2026-11-01", end: "2026-11-30", days: 30 },
+  aggregates: { metric_basis: "followers", companies: [company("Acme", true, 12, 0.004), company("BenchApp", false, 30, 0.002), company("TeamSnap", false, 20, 0.006)] },
+  ai_analysis: {
+    executive_summary: "Publishing: Acme posted 12 times against 30 for BenchApp.\n\nEngagement: TeamSnap leads the field.",
+    gaps_for_client: [
+      { gap: "No short video", platform: "tiktok", why_it_matters: "The field leads with it.", suggested_play: "Test one clip a week." },
+      { gap: "Few carousels", platform: "instagram", why_it_matters: "They are saved most.", suggested_play: "Turn a guide into one." },
+    ],
+    winner_teardown: [{ pattern: "Checklists people save", evidence: "Three of its top posts.", competitor: "TeamSnap", example_post_urls: ["https://x.example/p/9"] }],
+    competitor_breakdowns: [{ name: "TeamSnap", is_client: false, copy_style: "Short and direct.", content_type_mix: "Mostly carousels.", posting_frequency: "Five a week." }],
+    recommended_schedule: { by_weekday: { Tue: 2, Thu: 1, Sun: 0 }, by_hour: { "9": 1, "13": 2 }, rationale: "The field is quiet at midday." },
+    posting_time_insights: { summary: "Most brands post before noon." },
+  },
+};
+const competitive = (over: Partial<CompetitiveDeckInput> = {}): CompetitiveDeckInput => ({ client: "Acme", start: "2026-11-01", end: "2026-11-30", report: COMPETITIVE, insights: null, feedback: [], ...over });
+
+describe("a competitive report's deck", () => {
+  it("compares the client with the field and fills every slide", () => {
+    const plan = planCompetitiveDeck(competitive(), measure);
+    expect(plan.slides[0].text).toEqual({ title: "Acme", line: "Competitive Analysis · Nov 1 to 30, 2026" });
+    expect(plan.slides[1].text.line).toBe("Acme and the 2 brands we follow");
+    expect(titles(plan)).toEqual(expect.arrayContaining(["How We Compare", "Audience and Output", "Gaps to Fill", "What Works for Others", "Brand by Brand", "When to Post"]));
+    expect(slidesOf(plan, "Gaps to Fill")[0].text).toMatchObject({ c1_label: "TikTok", c1_body: "No short video\n\nThe field leads with it.\n\nTry: Test one clip a week." });
+    expect(slidesOf(plan, "What Works for Others")[0].links).toEqual({ c1_label: "https://x.example/p/9" });
+    expect(slidesOf(plan, "When to Post")[0].text).toMatchObject({ c1_body: "Tuesday: 2 posts\nThursday: 1 post", c2_body: "9 AM: 1 post\n1 PM: 2 posts" });
+    expect(plan.over).toEqual([]);
+    expect(finished(plan).flatMap(textsOf).join("\n")).not.toMatch(JUNK);
+  });
+
+  it("follows the team: a suggestion they turned down is out, one they marked comes first, their wording stands", () => {
+    const feedback = [{ insight_key: "no-short-video", verdict: "down" }, { insight_key: "few-carousels", verdict: "up", edited: { suggested_play: "Turn our captain's guide into one." } }] as Any;
+    const words = wordsOf(planCompetitiveDeck(competitive({ feedback }), measure), "Gaps to Fill");
+    expect(words).toContain("Try: Turn our captain's guide into one.");
+    expect(words).not.toContain("No short video");
+    const up = [{ insight_key: "few-carousels", verdict: "up" }] as Any;
+    expect(shownGaps(COMPETITIVE.ai_analysis.gaps_for_client, up).map((g) => g.gap)).toEqual(["Few carousels", "No short video"]);
+  });
+
+  it("is still a deck for a report with nothing but its period", () => {
+    const plan = planCompetitiveDeck(competitive({ report: { period: COMPETITIVE.period } }), measure);
+    expect(plan.slides[1].text.line).toBe("Acme and the field");
+    expect(finished(plan)).toHaveLength(plan.slides.length);
+  });
+});
+
+describe("the report a deck is about", () => {
+  const db = () => fakeDb({
+    clients: [{ id: "c1", name: "Acme" }],
+    reports: [{ id: "r1", client_id: "c1", status: "completed", report_data: STORED.report_data, date_range_start: "2026-09-01", date_range_end: "2026-09-30" }, { id: "r2", client_id: "c1", status: "running", report_data: {} }],
+    competitive_reports: [{ id: "k1", client_id: "c1", status: "complete", report_data: COMPETITIVE, date_range_start: "2026-11-01", date_range_end: "2026-11-30" }],
+    competitive_insight_feedback: [{ client_id: "c1", insight_key: "no-short-video", verdict: "down", edited: null }],
+    report_insights: [],
+  });
+  it("is read by its kind, named for the client, the kind and the month", async () => {
+    expect((await reportSource.plan(db(), { client_id: "c1", report_id: "r1", competitive_report_id: null }, measure))!.name).toBe("Acme | Monthly Report | Sep 2026");
+    const made = (await reportSource.plan(db(), { client_id: "c1", report_id: null, competitive_report_id: "k1" }, measure))!;
+    expect(made.name).toBe("Acme | Competitive Analysis | Nov 2026");
+    expect(wordsOf(made.plan, "Gaps to Fill")).not.toContain("No short video");
+  });
+  it("makes no deck of an unfinished report, a missing one or another client's", async () => {
+    expect(await reportSource.plan(db(), { client_id: "c1", report_id: "r2" }, measure)).toBeNull();
+    expect(await reportSource.plan(db(), { client_id: "c1", report_id: "r9" }, measure)).toBeNull();
+    expect(await reportSource.plan(db(), { client_id: "c2", report_id: "r1" }, measure)).toBeNull();
+  });
+});
+
+describe("the words", () => {
+  it("say a period once, whatever months it spans", () => {
+    expect(periodWords("2026-11-01", "2026-11-30")).toBe("Nov 1 to 30, 2026");
+    expect(periodWords("2026-11-16", "2026-12-15T00:00:00Z")).toBe("Nov 16 to Dec 15, 2026");
+    expect(periodWords("2026-12-16", "2027-01-15")).toBe("Dec 16, 2026 to Jan 15, 2027");
+    expect([periodWords(null, "2026-11-30"), periodWords(null, null), monthOf("2026-11-30"), monthOf(null)]).toEqual(["Nov 30, 2026", "", "Nov 2026", ""]);
+  });
+  it("title a point by its own opening, else number it", () => {
+    expect(points(["Cadence trails: we post less.", "Reach fell. LinkedIn: down.", " "])).toEqual([{ label: "Cadence trails", body: "We post less." }, { label: "2", body: "Reach fell. LinkedIn: down." }]);
+  });
+  it("quote the opening of a post, cut between words", () => {
+    expect(quoted("A  short\npost")).toBe('"A short post"');
+    const long = quoted("word ".repeat(80));
+    expect(long).toMatch(/^"(word )+word\.\.\."$/);
+    expect(quoted(null)).toBe("");
+  });
+});

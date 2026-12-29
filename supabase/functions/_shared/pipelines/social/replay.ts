@@ -4,13 +4,12 @@
 // Every social run keeps each provider answer it reads (KEPT below) for as
 // long as the run itself is kept (SOURCE_KEEP_DAYS): the four Sprout reads,
 // the stored industry trends it read, Claude's brief analysis, the analysis
-// it accepted, the report's insights, and Gamma's last answer. A replay is a
+// it accepted, and the report's insights. A replay is a
 // shadow run whose input names that earlier run (input.replay.from_run) and
 // takes the same request; each step that would call a provider or read the
 // trends reads the earlier run's answer instead, so every figure is computed
-// again by the code that runs live. Gamma is never called in a replay (the
-// earlier deck stands in), nor is the insights model (the earlier run's
-// insights stand in). Claude's analyses are asked again only in a replay
+// again by the code that runs live. The insights model is never called in a
+// replay (the earlier run's insights stand in). Claude's analyses are asked again only in a replay
 // without reuse_analysis, which is a paid run and starts only for a client
 // whose social switch is on shadow.
 //
@@ -35,7 +34,6 @@ export interface SocialReplay {
 export const KEPT = {
   brief: "source.brief",
   analysis: "source.analysis",
-  gamma: "source.gamma",
   sprout: (read: string) => `source.sprout.${read}`,
   /** The stored industry trends the run read, as { trends } (null for none). */
   trends: "source.trends",

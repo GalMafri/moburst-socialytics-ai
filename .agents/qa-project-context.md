@@ -92,7 +92,7 @@ posts are client-facing agency work.
 ## Features and surfaces
 
 - Client setup (`/clients/:id/setup`): brand research, brand book, pillars, keywords, Sprout profiles, design references and design system.
-- Social report (`/clients/:id/analyze`, `run-report kind=social`): n8n monthly workflow (`app_settings.n8n_webhook_url`), 20 to 60 minutes; result in `/clients/:id/reports/:reportId` with a Gamma deck and a content calendar.
+- Social report (`/clients/:id/analyze`, `run-report kind=social`): n8n monthly workflow (`app_settings.n8n_webhook_url`), 20 to 60 minutes; result in `/clients/:id/reports/:reportId` with a content calendar. Staff export any strategy, monthly or competitive report to Google Slides on request (`deck-jobs`, tables `content_strategy_exports` and `report_slides`); Gamma decks made before 29 Dec 2026 still open from `gamma_url`.
 - Competitive (`/clients/:id/competitive`): competitor review, handle detection, RivalIQ tracking setup, competitive run (`run-report kind=competitive`), feed and alerts, reports.
 - Posts: calendar and ad-hoc posts, creative plans, image and video generation (Gemini or Higgsfield), scheduling to Sprout.
 - Analytics (`/clients/:id/analytics`): Sprout performance through `sprout-analytics`.

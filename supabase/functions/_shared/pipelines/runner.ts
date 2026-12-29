@@ -5,7 +5,7 @@
 // in the first 20 s of a tick, so a step gets STEP_BUDGET_MS and an abort
 // signal at that time. Long work is cut into steps; a step either finishes
 // the run, names the next step, or starts an external job (an Apify run, a
-// Claude message batch, a Gamma generation) and asks to be called back after
+// Claude message batch) and asks to be called back after
 // a wait to look at it. A long Claude analysis is its own step: inline when
 // its answer fits the step's time (claude.ts), else as a message batch that
 // the step polls.

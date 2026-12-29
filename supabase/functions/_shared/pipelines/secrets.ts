@@ -7,8 +7,8 @@
 // and says so in the step log. App mode needs every one of them set.
 //
 // Owner's decisions, 20 Oct 2026: the in-app pipelines call Claude through
-// _shared/anthropic.ts (no OpenAI); the social report keeps its Gamma deck,
-// made from the existing template.
+// _shared/anthropic.ts (no OpenAI). Gamma, which made the social report's deck,
+// is retired (Lital, 29 Dec 2026): a report's deck is made on request (deck-jobs).
 
 import type { PipelineKind } from "./types.ts";
 
@@ -22,8 +22,6 @@ export interface SecretNeed {
 export const ANTHROPIC_API_KEY = "ANTHROPIC_API_KEY";
 /** Apify API token: the TikTok and Instagram trend scrapers and the LinkedIn company-posts actor (harvestapi/linkedin-company-posts). */
 export const APIFY_API_TOKEN = "APIFY_API_TOKEN";
-/** Gamma API key, sent as X-API-KEY to public-api.gamma.app/v1.0 (generation from the existing template, then its status). */
-export const GAMMA_API_KEY = "GAMMA_API_KEY";
 export const SPROUT_CLIENT_ID = "SPROUT_CLIENT_ID";
 export const SPROUT_CLIENT_SECRET = "SPROUT_CLIENT_SECRET";
 
@@ -34,7 +32,6 @@ export const PIPELINE_SECRETS: Record<PipelineKind, SecretNeed[]> = {
     { name: SPROUT_CLIENT_ID, set: true, why: "Sprout analytics for the month and the month before" },
     { name: SPROUT_CLIENT_SECRET, set: true, why: "Sprout analytics for the month and the month before" },
     { name: APIFY_API_TOKEN, set: true, why: "the TikTok and Instagram trend scrapers" },
-    { name: GAMMA_API_KEY, set: true, why: "the report deck, generated from the existing Gamma template and polled until ready" },
   ],
   competitive: [
     { name: ANTHROPIC_API_KEY, set: true, why: "the competitive analysis; its posts and followers come from the profile reads already stored" },

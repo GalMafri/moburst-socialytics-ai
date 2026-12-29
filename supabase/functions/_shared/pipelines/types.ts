@@ -56,7 +56,7 @@ export interface PipelineRun {
   job_id: string | null;
 }
 
-/** An external job a step is waiting on (an Apify run, a Claude message batch, a Gamma generation). */
+/** An external job a step is waiting on (an Apify run, a Claude message batch). */
 export interface PollState {
   /** Whatever the step needs to look the job up again, such as { apify_run_id }. Kept small. */
   handle: Record<string, unknown>;

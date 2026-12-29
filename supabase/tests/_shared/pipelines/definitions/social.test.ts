@@ -2,14 +2,12 @@
 // The in-app social pipeline end to end, through the real step runner and
 // stores. The providers are stand-ins that answer with what they answered
 // n8n for Moburst's September 2026 report fd501cba (execution 574962, 16 Oct
-// 2026): the four Sprout reads, the brief analysis, the synthesis and Gamma's
-// deck. So the report must come out as the app stored fd501cba, as a screen
+// 2026): the four Sprout reads, the brief analysis and the synthesis. So the report must come out as the app stored fd501cba, as a screen
 // shows it, and every write must land where its mode allows.
 //
 // Trends come from the weeks the weekly trend collection stored (Trends plan,
 // Task 16): no scraper runs. The report's insights are worded in the run with
-// the report_insights job's own code, so the deck says what the screens say,
-// and the job queued afterwards meets the same input with no second call.
+// the report_insights job's own code, and the job queued afterwards meets the same input with no second call.
 //
 // The September replay is proved here: a live shadow run keeps every answer
 // it read; a replay of fd501cba from those answers (no provider called) gives
@@ -21,7 +19,7 @@ import { startReportPipeline } from "../../../../functions/run-scheduled-jobs/pi
 import { makePayloadStore } from "../../../../functions/_shared/pipelines/store";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
 import { compareSocial, compareSocialRun, startSocialReplay, startSocialShadow } from "../../../../functions/run-scheduled-jobs/pipelines/social/harness";
-import { sproutRequests, type GammaClient, type SproutReader } from "../../../../functions/_shared/pipelines/social/providers";
+import { sproutRequests, type SproutReader } from "../../../../functions/_shared/pipelines/social/providers";
 import { KEPT } from "../../../../functions/_shared/pipelines/social/replay";
 import { readStoredTrends } from "../../../../functions/_shared/pipelines/social/storedTrends";
 import { socialFigures } from "../../../../functions/_shared/reports/reportText";
@@ -68,7 +66,7 @@ function onlyPeriodFiguresDiffer(c: Any, real: Any, made: Any) {
 }
 const CLIENT = REPORT.client_id;
 const PERIOD = { start: "2026-09-01", end: "2026-09-30" };
-const ENV = (n: string) => ({ ANTHROPIC_API_KEY: "ak", SPROUT_CLIENT_ID: "si", SPROUT_CLIENT_SECRET: "ss", GAMMA_API_KEY: "gk" } as Record<string, string>)[n];
+const ENV = (n: string) => ({ ANTHROPIC_API_KEY: "ak", SPROUT_CLIENT_ID: "si", SPROUT_CLIENT_SECRET: "ss" } as Record<string, string>)[n];
 /** When report insights went live (report_insights_live_from): before fd501cba was made. */
 const LIVE_FROM = "2026-10-01T00:00:00.000Z";
 
@@ -132,27 +130,12 @@ function insightsModel(calls: Any[], o: { fail?: boolean } = {}): SocialDeps["in
   };
 }
 
-/** Gamma as it answered n8n: the generation, then each look until it completed. */
-function gamma(calls: string[], o: { refuse?: boolean } = {}): SocialDeps["gamma"] {
-  const looks = MOBURST.gamma_checks.map((c: Any) => { const r = { ...c }; for (const k of ["_gamma_attempt", "_gamma_poll_again", "_gamma_timeout"]) delete r[k]; return r; });
-  let i = 0;
-  return () => ({
-    async create(prompt) {
-      calls.push(`create ${prompt.length}`);
-      if (o.refuse) throw new Error("Gamma answered 402: out of credits");
-      return MOBURST.gamma_create;
-    },
-    async read(id) { calls.push(`read ${id}`); return looks[Math.min(i++, looks.length - 1)]; },
-  } satisfies GammaClient);
-}
+interface Calls { sprout: string[] }
 
-interface Calls { sprout: string[]; gamma: string[] }
-
-function deps(o: { calls?: Calls; requests?: Any[]; insights?: Any[]; synthesis?: unknown; failBrief?: boolean; refuseDeck?: boolean; failInsights?: boolean; quiet?: boolean } = {}): SocialDeps {
-  const calls = o.calls ?? { sprout: [], gamma: [] };
+function deps(o: { calls?: Calls; requests?: Any[]; insights?: Any[]; synthesis?: unknown; failBrief?: boolean; failInsights?: boolean; quiet?: boolean } = {}): SocialDeps {
+  const calls = o.calls ?? { sprout: [] };
   return {
     sprout: sprout(calls.sprout, o.quiet),
-    gamma: gamma(calls.gamma, { refuse: o.refuseDeck }),
     ...viaTestMeter(claude({ brief: MOBURST.brief_analysis.output, synthesis: o.synthesis ?? MOBURST.ai.output }, o.requests ?? [], { failBrief: o.failBrief })),
     insights: insightsModel(o.insights ?? [], { fail: o.failInsights }),
   };
@@ -249,15 +232,14 @@ async function run(o: { mode: "shadow" | "app"; request?: Any; deps?: SocialDeps
   const { run_id } = await startReportPipeline(db, { mode: o.mode, kind: "social", pipeline, clientId: CLIENT, reportId: REPORT.id, range: PERIOD, request });
   const driven = await drivePipeline(db, registry, run_id, { clock, env: ENV });
   const store = makePayloadStore(db, run_id);
-  const deck = async () => String((await store.get<Any>("presentation"))?.presentation_content ?? "");
-  return { db, clock, run_id, driven, pipeline, registry, store, deck, steps: driven.calls.map((c) => c.step) };
+  return { db, clock, run_id, driven, pipeline, registry, store, steps: driven.calls.map((c) => c.step) };
 }
 
-const STEPS = ["start", "brief", "combine", "sprout", "stored_trends", "normalize", "synthesis", "parse", "insights", "deck", "summary", "write"];
+const STEPS = ["start", "brief", "combine", "sprout", "stored_trends", "normalize", "synthesis", "parse", "insights", "summary", "write"];
 
 describe("social_v1, live, on what the providers answered n8n for fd501cba", () => {
   it("shadow: makes the report the app stored, as a screen shows it, and writes only shadow storage", async () => {
-    const calls: Calls = { sprout: [], gamma: [] };
+    const calls: Calls = { sprout: [] };
     const requests: Any[] = [];
     const insights: Any[] = [];
     const { db, run_id, driven, steps } = await run({ mode: "shadow", deps: deps({ calls, requests, insights }) });
@@ -276,12 +258,13 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     // and the competitive analysis the report was built on (QA 2 Dec 2026, R1-03) are the only differences.
     // A change from a period with none of a count is no percent (null), where n8n's page totals had one.
     expect(c.comparison.typeMismatches.filter((d: Any) => !PERIOD_NUMBER.test(d.path))).toEqual([]);
-    expect(c.comparison).toMatchObject({ otherDifferences: [], onlyReal: [] });
+    // Gamma's deck is retired (29 Dec 2026): what n8n stored about it is the one thing the report no longer carries.
+    expect(c.comparison.otherDifferences).toEqual([]);
+    expect(c.comparison.onlyReal.filter((k: string) => !/^(gamma_url|gamma_status|deck_source|report_sections)\b/.test(k))).toEqual([]);
     expect(c.comparison.onlyShadow.length).toBeGreaterThan(0);
-    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$|^deck_source$/.test(k) || ORGANIC_ADDED.test(k))).toBe(true);
+    expect(c.comparison.onlyShadow.every((k: string) => /\.(thumbnail_url|media_type)$|^sprout_performance\.top_posts_by_platform_impressions\b|^sprout_performance\.boosted_posts$|^competitive_report_id$/.test(k) || ORGANIC_ADDED.test(k))).toBe(true);
     // The providers were asked what n8n asked them.
     expect(calls.sprout).toEqual(["current", "posts", "previous", "previous_posts"]);
-    expect(calls.gamma.filter((c) => c.startsWith("create"))).toHaveLength(1);
     expect(requests.map((r) => r.params.model)).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
     expect(requests.map((r) => r.params.output_config)).toEqual([{ effort: "low" }, { effort: "high" }]);
     const normalized = await makePayloadStore(db, run_id).get<Any>("normalized");
@@ -291,7 +274,7 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     expect(db.tables.report_insights ?? []).toEqual([]);
     // Every provider answer is kept for 90 days.
     const kept = (db.tables.pipeline_payloads ?? []).filter((p: Any) => p.key.startsWith("source."));
-    expect(kept.map((p: Any) => p.key).sort()).toEqual([KEPT.analysis, KEPT.brief, KEPT.gamma, KEPT.trends, KEPT.insights, ...["current", "posts", "previous", "previous_posts"].map(KEPT.sprout)].sort());
+    expect(kept.map((p: Any) => p.key).sort()).toEqual([KEPT.analysis, KEPT.brief, KEPT.trends, KEPT.insights, ...["current", "posts", "previous", "previous_posts"].map(KEPT.sprout)].sort());
     for (const p of kept) expect(Date.parse(p.expires_at) - Date.parse(p.created_at)).toBe(90 * 86_400_000);
   });
 
@@ -299,7 +282,9 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     const { db, driven } = await run({ mode: "app", reportStatus: "running" });
     expect(driven.outcome.status).toBe("done");
     const row = db.tables.reports[0];
-    expect(row).toMatchObject({ status: "completed", gamma_url: REPORT.gamma_url });
+    expect(row.status).toBe("completed");
+    // No deck is made with a report any more.
+    expect(row.report_data).not.toHaveProperty("gamma_url");
     expect(row.duration_minutes).toBeGreaterThanOrEqual(0);
     onlyPeriodFiguresDiffer(compareSocial(REPORT.report_data, row.report_data), REPORT.report_data, row.report_data);
     expect(db.tables.shadow_social_reports ?? []).toEqual([]);
@@ -318,47 +303,23 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     expect(db.tables.report_insights ?? []).toEqual([]);
   });
 
-  it("goes on when the brief cannot be analyzed or Gamma refuses the deck", async () => {
-    const { db, driven } = await run({ mode: "shadow", deps: deps({ failBrief: true, refuseDeck: true }) });
+  it("goes on when the brief cannot be analyzed", async () => {
+    const { db, driven } = await run({ mode: "shadow", deps: deps({ failBrief: true }) });
     expect(driven.outcome.status).toBe("done");
     const report = db.tables.shadow_social_reports[0].report_data;
     expect(report.context.brief_context.raw_brief).toBe(MOBURST.combine.brief_text);
-    expect(report.gamma_url).toBeNull();
-    expect(report.gamma_status).toBe("failed");
     expect(report.warnings).toEqual([
-      "The analysis is available, but the presentation did not complete. No presentation link is available.",
       "The brief could not be summarized; its original text was included in the analysis.",
     ]);
-  });
-
-  it("never asks Gamma for a second deck when a try was cut off after the request went out", async () => {
-    const calls: Calls = { sprout: [], gamma: [] };
-    const pipeline = socialPipeline(deps({ calls }));
-    const saved = new Map<string, unknown>([
-      ["normalized", MOBURST.normalized], [KEPT.analysis, MOBURST.ai.output],
-      // The try before put these (the deck's prompt is kept before the request), then was cut off before Gamma's answer came back.
-      ["presentation", { presentation_content: "The deck.", deck_source: "f" }],
-      ["gamma.posting", { at: "2026-10-16T21:01:00.000Z" }],
-    ]);
-    const ctx: Any = {
-      run: { id: "run-1", kind: "social", mode: "shadow", input: {}, started_at: "2026-10-16T20:59:24.047Z" }, step: "deck", attempt: 2, state: {}, poll: null,
-      now: () => new Date("2026-10-16T21:05:00.000Z"), signal: new AbortController().signal, deadline: new Date("2026-10-16T21:06:50.000Z"),
-      payloads: { async put(k: string, v: unknown) { saved.set(k, v); return { key: k, bytes: 1 }; }, async get(k: string) { return saved.get(k) ?? null; } },
-      output: { async write() {} }, db: {}, env: ENV,
-    };
-    const result = await pipeline.steps.deck(ctx);
-    expect(result).toMatchObject({ type: "next", step: "summary", detail: { deck: "request unanswered" } });
-    expect(calls.gamma).toEqual([]);
-    expect(saved.get(KEPT.gamma)).toEqual({ error: { message: "The deck request was not answered." } });
   });
 });
 
 describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
-  it("two stored weeks in the period: their themes in industry_trends, Claude's analysis of them, an Industry trends slide, and no scraper or other network call", async () => {
+  it("two stored weeks in the period: their themes in industry_trends, Claude's analysis of them, and no scraper or other network call", async () => {
     const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No network in this test."));
-    const calls: Calls = { sprout: [], gamma: [] };
+    const calls: Calls = { sprout: [] };
     const requests: Any[] = [];
-    const { db, driven, steps, deck } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ calls, requests, synthesis: WITH_TRENDS }) });
+    const { db, driven, steps } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ calls, requests, synthesis: WITH_TRENDS }) });
     expect(driven.outcome.status).toBe("done");
     expect([...new Set(steps)]).toEqual(STEPS);
     expect(network).not.toHaveBeenCalled();
@@ -381,31 +342,17 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
     expect(asked.system).toContain("industry_trends_analysis");
     expect(asked.system).not.toContain("No industry trends are available");
     expect(asked.system).not.toMatch(/tiktok_trends_analysis|instagram_trends_analysis/);
-
-    // The deck: one Industry trends slide group, from the stored themes and Claude's notes.
-    const text = await deck();
-    expect(text).toContain("SLIDE 7: INDUSTRY TRENDS");
-    expect(text).toContain(INDUSTRY_ANALYSIS.overview);
-    expect(text).toContain("Budget cuts and channel mix (Instagram, LinkedIn): Moburst can show how it moves spend between channels.");
-    expect(text).toContain(urlOf("tp-4"));
-    expect(text).toContain(INDUSTRY_ANALYSIS.opportunities_for_client[0]);
-    expect(text).toContain("• Industry trends: 4 themes and 5 example posts from the weekly trend research");
-    expect(text).not.toMatch(/TIKTOK TRENDS|INSTAGRAM TRENDS|Trend Scraper|ENGAGEMENT SCORE|crypto/);
   });
 
-  it("app: words the insights once, stores them for the report, puts them on the deck, and the job report_text queues afterwards meets the same input with no second call", async () => {
+  it("app: words the insights once, stores them for the report, and the job report_text queues afterwards meets the same input with no second call", async () => {
     const insights: Any[] = [];
-    const { db, store, deck } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ insights, synthesis: WITH_TRENDS }) });
+    const { db, store } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ insights, synthesis: WITH_TRENDS }) });
     expect(insights).toHaveLength(1);
     const [row] = db.tables.report_insights;
     expect(db.tables.report_insights).toHaveLength(1);
     expect(row).toMatchObject({ report_table: "reports", report_id: REPORT.id, client_id: CLIENT, kind: "social", source: "model", model: "claude-sonnet-5-5", prompt_version: 1, input_tokens: 1200, output_tokens: 300, problems: [] });
     expect(row.input_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(row.facts.length).toBeGreaterThan(0);
-    // The deck says what the screens say: the insights in place of the model-written findings.
-    const text = await deck();
-    for (const [i, c] of row.fields.insights.entries()) expect(text).toContain(`${i + 1}. ${c.text}`);
-    expect(text).not.toContain(MOBURST.ai.output.sprout_performance_analysis.key_insights[0]);
     // The answer is kept with the run's provider answers.
     expect(await store.get(KEPT.insights)).toMatchObject({ input_hash: row.input_hash, fields: row.fields, facts: row.facts });
     // The stored report keeps its own words; the screens overlay the insights.
@@ -420,13 +367,13 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
     expect(db.tables.report_insights[0].confirmed_at).toBe("2026-10-17T08:00:00.000Z");
   });
 
-  it("shadow: the deck carries the insights, and nothing is stored for the report", async () => {
+  it("shadow: the insights are worded and kept with the run, and nothing is stored for the report", async () => {
     const insights: Any[] = [];
-    const { db, store, deck } = await run({ mode: "shadow", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ insights, synthesis: WITH_TRENDS }) });
+    const { db, store } = await run({ mode: "shadow", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ insights, synthesis: WITH_TRENDS }) });
     expect(insights).toHaveLength(1);
     expect(db.tables.report_insights ?? []).toEqual([]);
     const kept = await store.get<Any>(KEPT.insights);
-    expect(await deck()).toContain(`1. ${kept.fields.insights[0].text}`);
+    expect(kept.fields.insights.length).toBeGreaterThan(0);
     expect(db.tables.shadow_social_reports[0].report_data.industry_trends.themes).toHaveLength(4);
   });
 
@@ -435,7 +382,7 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
     tables.trend_weeks = tables.trend_weeks.filter((w) => w.id === "wk-3");
     const requests: Any[] = [];
     // Even an analysis Claude writes without trends is not kept.
-    const { db, driven, deck } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables, deps: deps({ requests, synthesis: WITH_TRENDS }) });
+    const { db, driven } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables, deps: deps({ requests, synthesis: WITH_TRENDS }) });
     expect(driven.outcome.status).toBe("done");
     const rd = db.tables.reports[0].report_data;
     expect(db.tables.reports[0].status).toBe("completed");
@@ -445,10 +392,6 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
     expect(rd.data_counts).toMatchObject({ tiktok_trends: 0, instagram_trends: 0, industry_trend_themes: 0, industry_trend_posts: 0 });
     expect(rd.warnings).toEqual([]);
     expect(requests[1].params.system).toContain("IMPORTANT: No industry trends are available for this period. Set industry_trends_analysis to null in your output.");
-    const text = await deck();
-    expect(text).not.toContain("INDUSTRY TRENDS");
-    expect(text).not.toContain("Trend analysis was not included");
-    expect(text).toContain("SLIDE 7: ACTION ITEMS & NEXT STEPS");
   });
 
   it("an analysis the client would read in British spelling goes back for a rewrite, and the rewrite is what the report stores", async () => {
@@ -472,19 +415,18 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
     expect(await store.get(KEPT.trends)).toEqual({ trends: null });
   });
 
-  it("when the insights can't be had on a second try, the deck uses the analysis as before and the report still finishes", async () => {
+  it("when the insights can't be had on a second try, the report still finishes with its analysis", async () => {
     const insights: Any[] = [];
-    const { db, driven, deck, store } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ insights, failInsights: true, synthesis: WITH_TRENDS }) });
+    const { db, driven, store } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), deps: deps({ insights, failInsights: true, synthesis: WITH_TRENDS }) });
     expect(driven.outcome.status).toBe("done");
     // The first try's error is not swallowed: the step is tried again, then goes on without them.
     expect(insights).toHaveLength(2);
     expect(db.tables.reports[0].status).toBe("completed");
     expect(db.tables.report_insights ?? []).toEqual([]);
     expect(await store.get(KEPT.insights)).toBeNull();
-    expect(await deck()).toContain(`1. ${MOBURST.ai.output.sprout_performance_analysis.key_insights[0]}`);
     const steps = (db.tables.report_pipeline_steps ?? []).filter((s: Any) => s.step === "insights");
     expect(steps.map((s: Any) => s.outcome)).toEqual(["retry", "next"]);
-    expect(steps[1].detail).toMatchObject({ insights: "not had", next: "deck" });
+    expect(steps[1].detail).toMatchObject({ insights: "not had", next: "summary" });
   });
 
   it("a payload that cannot be read is never taken for insights that can't be had: the step is tried again until it reads, and the report has its insights", async () => {
@@ -520,21 +462,19 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
 
   it("a write refused once is tried again with the answer it kept: no second call, and the answer is kept with the run's only once stored", async () => {
     const insights: Any[] = [];
-    const { db, driven, store, deck } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), refuseInsights: 1, deps: deps({ insights, synthesis: WITH_TRENDS }) });
+    const { db, driven, store } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), refuseInsights: 1, deps: deps({ insights, synthesis: WITH_TRENDS }) });
     expect(driven.outcome.status).toBe("done");
     expect(insights).toHaveLength(1);
     expect(db.tables.report_insights).toHaveLength(1);
     expect(await store.get(KEPT.insights)).toMatchObject({ input_hash: db.tables.report_insights[0].input_hash });
-    expect(await deck()).toContain(`1. ${db.tables.report_insights[0].fields.insights[0].text}`);
   });
 
-  it("a write refused every time: the deck uses the analysis, the run keeps no insights, and its replay puts none on a deck", async () => {
+  it("a write refused every time: the run keeps no insights, and its replay has none", async () => {
     const insights: Any[] = [];
     const live = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), tables: TREND_TABLES(), refuseInsights: Infinity, deps: deps({ insights, synthesis: WITH_TRENDS }) });
     expect(live.driven.outcome.status).toBe("done");
     expect(insights).toHaveLength(1);
     expect(await live.store.get(KEPT.insights)).toBeNull();
-    expect(await live.deck()).toContain(`1. ${MOBURST.ai.output.sprout_performance_analysis.key_insights[0]}`);
     const pipeline = socialPipeline(deps({ insights }));
     const started = await startSocialReplay(live.db, pipeline, { reportId: REPORT.id, reuseAnalysis: true, now: () => live.clock.now() });
     await drivePipeline(live.db, makeRegistry([pipeline], () => true), started.run_id, { clock: live.clock, env: ENV });
@@ -542,12 +482,11 @@ describe("social_v1 on stored trends (Trends plan, Task 16)", () => {
     expect(insights).toHaveLength(1);
   });
 
-  it("a report from before insights went live gets none and costs no call: the deck uses the analysis", async () => {
+  it("a report from before insights went live gets none and costs no call", async () => {
     const insights: Any[] = [];
-    const { db, deck } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), liveFrom: "2026-10-20T00:00:00.000Z", deps: deps({ insights, synthesis: WITH_TRENDS }) });
+    const { db } = await run({ mode: "app", reportStatus: "running", request: todaysRequest(), liveFrom: "2026-10-20T00:00:00.000Z", deps: deps({ insights, synthesis: WITH_TRENDS }) });
     expect(insights).toEqual([]);
     expect(db.tables.report_insights ?? []).toEqual([]);
-    expect(await deck()).toContain(`1. ${MOBURST.ai.output.sprout_performance_analysis.key_insights[0]}`);
   });
 });
 
@@ -555,7 +494,7 @@ describe("the September replay: fd501cba from the answers a run kept", () => {
   it("makes the report again from what the live run read, with no provider called, and it matches the stored report figure for figure", async () => {
     const live = await run({ mode: "shadow" });
     const { db, clock } = live;
-    const none: Calls = { sprout: [], gamma: [] };
+    const none: Calls = { sprout: [] };
     const requests: Any[] = [];
     const insights: Any[] = [];
     const pipeline = socialPipeline(deps({ calls: none, requests, insights }));
@@ -564,7 +503,7 @@ describe("the September replay: fd501cba from the answers a run kept", () => {
     expect(started).toMatchObject({ started: true, from_run: live.run_id, report_id: REPORT.id });
     const driven = await drivePipeline(db, registry, started.run_id, { clock, env: ENV });
     expect(driven.outcome.status).toBe("done");
-    expect(none).toEqual({ sprout: [], gamma: [] });
+    expect(none).toEqual({ sprout: [] });
     expect(requests).toEqual([]);
     // The insights are the live run's: no model call.
     expect(insights).toEqual([]);
@@ -651,11 +590,10 @@ describe("the competitive analysis a report was built on (QA 2 Dec 2026, R1-03)"
 describe("a scheduled month with nothing in it (15 Dec 2026, Answerburst)", () => {
   const scheduled = () => ({ ...todaysRequest(), scheduled: true });
 
-  it("stops after the trends step, before any analysis or deck", async () => {
-    const calls: Calls = { sprout: [], gamma: [] };
+  it("stops after the trends step, before any analysis", async () => {
+    const calls: Calls = { sprout: [] };
     const { db, run_id, steps } = await run({ mode: "app", reportStatus: "running", request: scheduled(), deps: deps({ calls, quiet: true }) });
     expect([...new Set(steps)]).toEqual(["start", "brief", "combine", "sprout", "stored_trends"]);
-    expect(calls.gamma).toEqual([]);
     const row = db.tables.report_pipeline_runs.find((r: Any) => r.id === run_id) as Any;
     expect(row.status).toBe("stopped");
     expect(isNoActivity(row.outcome)).toBe(true);
