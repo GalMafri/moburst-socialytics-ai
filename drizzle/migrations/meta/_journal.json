@@ -442,6 +442,13 @@
       "when": 1798548160372,
       "tag": "0062_client_lookback",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798561620069,
+      "tag": "0063_sprout_daily",
+      "breakpoints": true
     }
   ]
 }
