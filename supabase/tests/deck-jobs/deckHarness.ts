@@ -24,7 +24,8 @@ export function finished(plan: DeckPlan): FakeSlide[] {
 }
 
 export const textsOf = (s: FakeSlide): string[] => s.elements.filter((e) => e.kind === "text").map((e) => e.text);
-export const titles = (plan: DeckPlan): string[] => plan.slides.map((s) => s.text.title).filter(Boolean);
+/** The titles after the cover, whose title is the client and the kind of deck. */
+export const titles = (plan: DeckPlan): string[] => plan.slides.slice(1).map((s) => s.text.title).filter(Boolean);
 export const slidesOf = (plan: DeckPlan, title: string) => plan.slides.filter((s) => s.text.title === title);
 /** Every text of the slides with a title, in order. */
 export const wordsOf = (plan: DeckPlan, title: string): string => slidesOf(plan, title).flatMap((s) => Object.values(s.text)).join("\n");

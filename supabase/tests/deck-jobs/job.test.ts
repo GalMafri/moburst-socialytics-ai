@@ -87,7 +87,7 @@ const run = (db: Any, g: ReturnType<typeof google>, o: { job?: Partial<Scheduled
 
 describe("a deck job", () => {
   it("draws the template once, fills a new copy in one batchUpdate, shares it with no email and saves the link", async () => {
-    const db = fakeDb(tables());
+    const db = fakeDb(tables(), { trend_themes_in_range: () => ({ collected: false, themes: [] }) });
     const g = google();
     const { d, stored, removed } = deps(g);
     const out = await runDeck(db, job(), d, strategySource);

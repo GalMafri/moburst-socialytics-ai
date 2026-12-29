@@ -29,7 +29,8 @@ function input(platforms: number, pillars: number, over: Partial<DeckInput> = {}
 describe("the slides", () => {
   it("follow the plan: cover, the plan, where we start and against whom, audience, pillars and their mix, each platform, each launch, what we avoid, the close", () => {
     const plan = planDeck(input(3, 3), measure);
-    expect(titles(plan)).toEqual([
+    // A section longer than one slide goes on to a second with the same title.
+    expect([...new Set(titles(plan))]).toEqual([
       "Strategy | The Plan", "Strategy | Where We Start", "Strategy | Against Competitors", "Strategy | Audience and Positioning", "Strategy | Content Pillars", "Strategy | Content Mix",
       "Platforms | Instagram", "Platforms | TikTok", "Platforms | First 30 Days", "Platforms | LinkedIn", "Strategy | What We Avoid",
     ]);

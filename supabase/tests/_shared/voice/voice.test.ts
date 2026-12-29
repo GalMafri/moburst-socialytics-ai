@@ -323,7 +323,7 @@ describe("buildVoiceProfile", () => {
     anthropic.mockResolvedValue({ text: voiceJson(["Facebook"]), raw: {} });
     const db = fakeDb({ clients: [{ id: "c1", name: "Bader Law", timezone: "UTC" }] });
     const at = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
-    const posts = [3, 8, 13, 18, 23, 40, 45, 50, 200].map((d) => ({ ...own("Facebook", 1)[0], id: `f${d}`, text: `Facebook ${d} days ago: call Bader Law today.`, publishedAt: at(d), engagement: d }));
+    const posts = [3, 8, 13, 18, 23, 40, 45, 50, 200].map((d) => ({ ...own("Facebook", 1)[0], id: `f${d}`, text: `Facebook ${d} days ago: call Bader Law today.`, publishedAt: at(d), engagement: d, impressions: null }));
     const month = await buildVoiceProfile(db, "c1", posts, NOW, { days: 30 });
     const asked = anthropic.mock.calls[0][0].body.messages[0].content as string;
     expect(asked).toContain("Facebook (5 posts):");

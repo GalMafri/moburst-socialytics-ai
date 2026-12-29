@@ -69,11 +69,11 @@ describe("reportOut warnings", () => {
   const row = (warnings: unknown) => ({ ...REPORT, report_data: { ...REPORT_DATA, warnings } });
   it("returns the sentences the app engine writes", () => {
     const kept = [
-      "The analysis is available, but the presentation did not complete. No presentation link is available.",
       "The linked brief could not be read. This analysis has no text from that brief.",
       "The brief could not be summarized; its original text was included in the analysis.",
     ];
-    expect(reportOut(row(kept) as never).warnings).toEqual(kept);
+    // The line about a Gamma deck is not one of them: Gamma makes no deck since 29 Dec 2026.
+    expect(reportOut(row(["The analysis is available, but the presentation did not complete. No presentation link is available.", ...kept]) as never).warnings).toEqual(kept);
   });
   it("never returns a sentence from the retired engine", () => {
     const stored = [
