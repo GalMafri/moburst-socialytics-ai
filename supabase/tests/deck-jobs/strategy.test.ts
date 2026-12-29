@@ -31,7 +31,7 @@ describe("the slides", () => {
     const plan = planDeck(input(3, 3), measure);
     // A section longer than one slide goes on to a second with the same title.
     expect([...new Set(titles(plan))]).toEqual([
-      "Strategy | The Plan", "Strategy | Where We Start", "Strategy | Against Competitors", "Strategy | Audience and Positioning", "Strategy | Content Pillars", "Strategy | Content Mix",
+      "Strategy | The Plan", "Strategy | Where We Start", "Strategy | Against Competitors", "Strategy | Audience", "Strategy | Positioning", "Strategy | Content Pillars", "Strategy | Content Mix",
       "Platforms | Instagram", "Platforms | TikTok", "Platforms | First 30 Days", "Platforms | LinkedIn", "Strategy | What We Avoid",
     ]);
     expect(plan.slides[0]).toMatchObject({ archetype: "cover-1", text: { title: "Acme | Social Strategy", line: "Our plan for Nov 3, 2026 to Feb 1, 2027" } });
@@ -40,6 +40,8 @@ describe("the slides", () => {
     expect(slidesOf(plan, "Strategy | The Plan")[0].text.c1_body).toBe("Instagram median engagement per post: 42 today, above it by Feb 1, 2027\n\nWhy: Carousels beat the usual 2.7x.");
     const start = slidesOf(plan, "Strategy | Where We Start")[0];
     expect(start.text).toMatchObject({ intro: "Based on public posts from Aug 5 to Nov 3, 2026", c1_label: "Instagram", c1_body: expect.stringContaining("1.6 posts a week\n40 engagements per post") });
+    expect(slidesOf(plan, "Strategy | Audience")[0].text).toMatchObject({ c1_body: "Rec league captains.", c2_label: "What They Want", c2_body: "Less chasing\nFair splits\nTime back", c3_label: "Where We Reach Them", c3_body: "Instagram" });
+    expect(slidesOf(plan, "Strategy | Positioning")[0].text).toMatchObject({ c1_body: "Built for the captain.", c2_label: "Against BenchApp", c2_body: "Useful over funny." });
     expect(Object.keys(plan.charts).sort()).toEqual(["mix", "start"]);
     expect(slidesOf(plan, "Platforms | First 30 Days")[0]).toMatchObject({ archetype: "strategy-cards-4", text: { c1_label: "Week 1", c4_body: "w4" } });
     expect(plan.over).toEqual([]);
@@ -62,7 +64,8 @@ describe("the slides", () => {
       { section_key: "audience", text: "Captains and their co-captains." },
       { section_key: "avoid", text: "x", value: { items: [{ pattern: "Memes about other apps", source: "team" }] } },
     ] }), measure);
-    expect(slidesOf(plan, "Strategy | Audience and Positioning")[0].text).toMatchObject({ c1_label: "Who We Write For", c1_body: "Captains and their co-captains.", c2_label: "Our Position" });
+    expect(slidesOf(plan, "Strategy | Audience")[0].text).toMatchObject({ c1_label: "Who We Write For", c1_body: "Captains and their co-captains." });
+    expect(slidesOf(plan, "Strategy | Positioning")[0].text).toMatchObject({ c1_label: "Our Position" });
     expect(slidesOf(plan, "Strategy | What We Avoid")[0].text).toMatchObject({ c1_label: "Team", c1_body: "Memes about other apps" });
   });
 
@@ -94,7 +97,7 @@ describe("the slides", () => {
     expect(titles(plan)).not.toContain("Platforms | TikTok");
     expect(titles(plan)).not.toContain("Platforms | First 30 Days");
     expect(JSON.stringify(plan.slides)).not.toContain("TikTok");
-    expect(wordsOf(plan, "Strategy | Audience and Positioning")).toContain("Where: Instagram");
+    expect(wordsOf(plan, "Strategy | Audience")).toContain("Where We Reach Them\nInstagram");
     // Without the team's list, TikTok keeps its slides.
     expect(titles(planDeck({ ...base, sections }, measure))).toContain("Platforms | TikTok");
   });
@@ -102,7 +105,7 @@ describe("the slides", () => {
   it("have no competitor slide when no competitor has figures, and no slide for a section with nothing in it", () => {
     const base = input(1, 0);
     const plan = planDeck({ ...base, platforms: base.platforms.map((p) => ({ ...p, competitors: [] })), sections: { audience: { who: "Captains." } } }, measure);
-    expect(titles(plan)).toEqual(["Strategy | Where We Start", "Strategy | Audience and Positioning", "Platforms | Instagram"]);
+    expect(titles(plan)).toEqual(["Strategy | Where We Start", "Strategy | Audience", "Platforms | Instagram"]);
     expect(finished(plan)).toHaveLength(6);
   });
 });
@@ -117,7 +120,7 @@ describe("where the deck comes from", () => {
     });
     const made = (await strategySource.plan(db, { client_id: "c1" }, measure))!;
     expect(made.name).toBe("Acme | Social Strategy | Nov 2026");
-    expect(wordsOf(made.plan, "Strategy | Audience and Positioning")).toContain("Captains and their co-captains.");
+    expect(wordsOf(made.plan, "Strategy | Audience")).toContain("Captains and their co-captains.");
     expect(await strategySource.plan(db, { client_id: "c2" }, measure)).toBeNull();
     expect(deckName("Acme", "2026-12-31T23:00:00.000Z")).toBe("Acme | Social Strategy | Dec 2026");
   });

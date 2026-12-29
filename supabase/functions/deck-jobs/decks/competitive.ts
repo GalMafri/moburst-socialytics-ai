@@ -33,6 +33,16 @@ const insightKey = (text: unknown) => String(text || "").toLowerCase().replace(/
 const DAYS: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 const hour = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 
+/** What the field's timing showed, without the words that point at a schedule the report holds back ("..., so the schedule below is a test."). */
+export function timingWords(text: string): string {
+  const kept = text.split(/(?<=[.!?])\s+/).map((s) => {
+    if (!/\bschedule\b/i.test(s)) return s;
+    const cut = s.replace(/(?:,\s*(?:so|and|but)\b|;)[^,;]*\bschedule\b.*$/i, "").trim();
+    return /\bschedule\b/i.test(cut) ? "" : `${cut.replace(/[.,;:]+$/, "")}.`;
+  });
+  return kept.filter(Boolean).join(" ");
+}
+
 /** The suggestions the page shows: the team's wording, none they turned down, the ones they marked first. */
 export function shownGaps(gaps: Any[], feedback: TeamVerdict[]): Any[] {
   const by = new Map(feedback.map((f) => [f.insight_key, f]));
@@ -65,8 +75,10 @@ export function planCompetitiveDeck(input: CompetitiveDeckInput, measure: Measur
       ? { title: "Engagements per 1,000 followers", rows: field((c) => { const r = rate(c); return r === null ? null : r * 1000; }) }
       : { title: "Engagement rate", rows: field(rate), show: (v: number) => formatRate(v, basis) },
   ], measure));
+  // The total leaves LinkedIn out for every brand (public totals do not carry it), as the page says beside it.
+  const linkedin = companies.some((c) => (num((c.comparison_metrics ?? c.rivaliq_metrics)?.by_network?.linkedin?.followers?.current) ?? 0) > 0);
   deck.chart("Audience and Output", "Followers and posts in the period", "audience", rankedChart("organic", [
-    { title: "Followers", rows: field((c) => num((c.comparison_metrics ?? c.rivaliq_metrics)?.audience?.current)) },
+    { title: linkedin ? "Followers, LinkedIn not counted" : "Followers", rows: field((c) => num((c.comparison_metrics ?? c.rivaliq_metrics)?.audience?.current)) },
     { title: "Posts in the period", rows: field((c) => num(c.post_count)) },
   ], measure));
 
@@ -84,13 +96,14 @@ export function planCompetitiveDeck(input: CompetitiveDeckInput, measure: Measur
   })).filter((c: Card) => c.body), { max: 3 });
 
   const schedule = ai.recommended_schedule ?? {};
+  const seen = str(ai.posting_time_insights?.summary);
   const picks = (o: unknown) => Object.entries((o && typeof o === "object" ? o : {}) as Record<string, unknown>).filter(([, v]) => Number(v) > 0);
   const each = (n: unknown) => `${n} post${Number(n) === 1 ? "" : "s"}`;
-  deck.cards("When to Post", "The rhythm we suggest", [
+  deck.cards("When to Post", ai.recommended_schedule ? "The rhythm we suggest" : "When the field posts", [
     { label: "Days", body: lines(Object.keys(DAYS).flatMap((d) => picks(schedule.by_weekday).filter(([k]) => k === d).map(([, n]) => `${DAYS[d]}: ${each(n)}`))) },
     { label: `Hours, ${zoneWords(rd.aggregates?.time_zone)}`, body: lines(picks(schedule.by_hour).sort((a, b) => Number(a[0]) - Number(b[0])).map(([h, n]) => `${hour(Number(h))}: ${each(n)}`)) },
     { label: "Why", body: str(schedule.rationale) },
-    { label: "What We Saw", body: str(ai.posting_time_insights?.summary) },
+    { label: "What We Saw", body: ai.recommended_schedule ? seen : timingWords(seen) },
   ].filter((c) => c.body));
   deck.close();
   return deck.plan();

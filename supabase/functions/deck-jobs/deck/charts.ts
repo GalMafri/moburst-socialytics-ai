@@ -58,7 +58,10 @@ export function rankedChart(frame: Frame, panels: Ranked[], measure: Measure): C
   const shown = panels.filter((p) => p.rows.some((r) => r.value > 0)).slice(0, 2);
   if (!shown.length) return null;
   const gap = 24, w = (W - gap * (shown.length - 1)) / shown.length;
-  const nameW = shown.length > 1 ? 84 : 130, valueW = 40;
+  const valueW = 40;
+  // Room for the longest name shown, so a brand's name is cut only when it would leave no room for the bars.
+  const longest = Math.max(...shown.flatMap((p) => rankedRows(p.rows).map((r) => measure(r.name, 9, "Medium"))));
+  const nameW = Math.min(Math.max(longest + 8, 60), shown.length > 1 ? 124 : 220);
   const parts: string[] = [];
   shown.forEach((p, k) => {
     const x = k * (w + gap), list = rankedRows(p.rows), max = Math.max(...list.map((r) => r.value));

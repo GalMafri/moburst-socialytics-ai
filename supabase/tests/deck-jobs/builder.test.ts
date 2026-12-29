@@ -47,6 +47,13 @@ describe("the cards", () => {
     expect(c.body.replace(/\s+/g, " ")).toContain(title);
   });
 
+  // Measured on a finished deck: eight lines of 10pt fit a card. Seven were counted, and one line over made a second card.
+  it("hold eight lines, and nine make a second card", () => {
+    const of = (n: number) => rows(measure, [card("LinkedIn", Array.from({ length: n }, (_, i) => `Line ${i}`).join("\n"))]).flat().map((c) => c.label);
+    expect(of(8)).toEqual(["LinkedIn"]);
+    expect(of(9)).toEqual(["LinkedIn (1 of 2)", "LinkedIn (2 of 2)"]);
+  });
+
   it("count a word wider than its box as the lines it breaks into", () => {
     expect(linesOf(measure, "a".repeat(100), 10, "Light", 100)).toBe(5);
     expect(linesOf(measure, "one\ntwo", 10, "Light", 100)).toBe(2);

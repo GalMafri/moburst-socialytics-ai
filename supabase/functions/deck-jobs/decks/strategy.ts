@@ -114,16 +114,15 @@ export function planDeck(stored: DeckInput, measure: Measure): DeckPlan {
 
   const audience = shown("audience");
   const positioning = shown("positioning");
-  deck.cards("Strategy | Audience and Positioning", "Who we write for and the angle we own", [
-    ...asCards(audience, "Who We Write For", () => [{
-      label: "Who We Write For",
-      body: paras([str((audience as Any)?.who), strs((audience as Any)?.wants).length ? `They want:\n${lines(strs((audience as Any)?.wants))}` : "", strs((audience as Any)?.where).length ? `Where: ${strs((audience as Any)?.where).join(", ")}` : ""]),
-    }]),
-    ...asCards(positioning, "Our Position", () => [{
-      label: "Our Position",
-      body: paras([str((positioning as Any)?.statement), lines(items((positioning as Any)?.points).map((p) => `vs ${str(p.vs)}: ${str(p.point)}`))]),
-    }]),
-  ].filter((c) => c.body), { max: 2 });
+  deck.cards("Strategy | Audience", "Who we write for", asCards(audience, "Who We Write For", () => [
+    { label: "Who We Write For", body: str((audience as Any)?.who) },
+    { label: "What They Want", body: lines(strs((audience as Any)?.wants)) },
+    { label: "Where We Reach Them", body: lines(strs((audience as Any)?.where)) },
+  ].filter((c) => c.body)), { max: 3 });
+  deck.cards("Strategy | Positioning", "The angle we own", asCards(positioning, "Our Position", () => [
+    { label: "Our Position", body: str((positioning as Any)?.statement) },
+    ...items((positioning as Any)?.points).map((p) => ({ label: str(p.vs) ? `Against ${str(p.vs)}` : "Against the Field", body: str(p.point) })),
+  ].filter((c) => c.body)), { max: 4 });
 
   const pillarCards: Card[] = [];
   const mix: Array<{ name: string; current: number | null; planned: number }> = [];

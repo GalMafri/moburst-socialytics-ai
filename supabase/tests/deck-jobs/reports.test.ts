@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { MOBURST } from "../../fixtures/pipelines/social";
 import { reportSource } from "../../functions/deck-jobs/decks/report";
 import { moved, planSocialDeck, type SocialDeckInput } from "../../functions/deck-jobs/decks/social";
-import { planCompetitiveDeck, shownGaps, type CompetitiveDeckInput } from "../../functions/deck-jobs/decks/competitive";
+import { planCompetitiveDeck, shownGaps, timingWords, type CompetitiveDeckInput } from "../../functions/deck-jobs/decks/competitive";
 import { monthOf, periodWords, points, quoted } from "../../functions/deck-jobs/decks/words";
 import { fakeDb } from "../support/lifecycleFakeDb";
 import { finished, measure, slidesOf, textsOf, titles, wordsOf } from "./deckHarness";
@@ -114,6 +114,22 @@ describe("a competitive report's deck", () => {
     expect(chart.split("Quiet Club").length - 1).toBe(1);
   });
 
+  it("says when the followers leave LinkedIn out, as the page does", () => {
+    expect(JSON.stringify(planCompetitiveDeck(competitive(), measure).charts.audience)).not.toContain("LinkedIn");
+    const [first, ...others] = COMPETITIVE.aggregates.companies;
+    const own = { ...first, comparison_metrics: { ...first.comparison_metrics, audience: { current: null }, by_network: { linkedin: { followers: { current: 1522 } } } } };
+    const plan = planCompetitiveDeck(competitive({ report: { ...COMPETITIVE, aggregates: { ...COMPETITIVE.aggregates, companies: [own, ...others] } } }), measure);
+    expect(JSON.stringify(plan.charts.audience)).toContain("Followers, LinkedIn not counted");
+  });
+
+  it("points at no schedule when the report holds it back", () => {
+    const summary = "Rival posts cluster on weekday mornings; with one client post, timing is untested, so the schedule below is a frequency test.";
+    const plan = planCompetitiveDeck(competitive({ report: { ...COMPETITIVE, ai_analysis: { ...COMPETITIVE.ai_analysis, recommended_schedule: null, posting_time_insights: { summary } } } }), measure);
+    expect(slidesOf(plan, "When to Post")[0].text).toMatchObject({ intro: "When the field posts", c1_label: "What We Saw", c1_body: "Rival posts cluster on weekday mornings; with one client post, timing is untested." });
+    expect(timingWords("Most post at noon. The schedule below tests mornings.")).toBe("Most post at noon.");
+    expect(timingWords("Most post before noon.")).toBe("Most post before noon.");
+  });
+
   it("follows the team: a suggestion they turned down is out, one they marked comes first, their wording stands", () => {
     const feedback = [{ insight_key: "no-short-video", verdict: "down" }, { insight_key: "few-carousels", verdict: "up", edited: { suggested_play: "Turn our captain's guide into one." } }] as Any;
     const words = wordsOf(planCompetitiveDeck(competitive({ feedback }), measure), "Gaps to Fill");
@@ -131,21 +147,30 @@ describe("a competitive report's deck", () => {
 });
 
 describe("the report a deck is about", () => {
-  const themes = [
-    { week_start: "2026-08-31", title: "The month before", happening: "Old.", angle: "No.", platforms: [] },
-    { week_start: "2026-09-07", title: "AI planning in public", happening: "Teams share how they plan.", angle: "Show our own planning.", platforms: ["tiktok"] },
-  ];
-  const db = (inRange: unknown[] = []) => fakeDb({
+  const theme = (id: string, week_id: string, title: string, over: Any = {}) => ({ id, week_id, client_id: "c1", position: 0, title, happening: "Teams share how they plan.", why_it_matters: "", angle: "Show our own planning.", platforms: ["tiktok"], post_ids: [], dismissed_at: null, ...over });
+  // No database function has a handler here: a deck is made with no signed-in person, whom trend_themes_in_range refuses (found live, 29 Dec 2026).
+  const db = () => fakeDb({
+    trend_weeks: [
+      { id: "before", client_id: "c1", week_start: "2026-08-31", status: "done" },
+      { id: "inside", client_id: "c1", week_start: "2026-09-07", status: "done" },
+      { id: "theirs", client_id: "c2", week_start: "2026-09-07", status: "done" },
+    ],
+    trend_themes: [
+      theme("t1", "before", "The month before"), theme("t2", "inside", "AI planning in public"),
+      theme("t3", "inside", "One the team dismissed", { dismissed_at: "2026-09-10T00:00:00Z" }), theme("t4", "theirs", "Another client's", { client_id: "c2" }),
+    ],
+    trend_posts: [],
     clients: [{ id: "c1", name: "Acme" }],
     reports: [{ id: "r1", client_id: "c1", status: "completed", report_data: STORED.report_data, date_range_start: "2026-09-01", date_range_end: "2026-09-30" }, { id: "r2", client_id: "c1", status: "running", report_data: {} }],
     competitive_reports: [{ id: "k1", client_id: "c1", status: "complete", report_data: COMPETITIVE, date_range_start: "2026-11-01", date_range_end: "2026-11-30" }],
     competitive_insight_feedback: [{ client_id: "c1", insight_key: "no-short-video", verdict: "down", edited: null }],
     report_insights: [],
-  }, { trend_themes_in_range: () => ({ collected: true, themes: inRange }) });
+  });
   it("shows the stored themes of the weeks that begin in its period, as its page does", async () => {
-    const { plan } = (await reportSource.plan(db(themes), { client_id: "c1", report_id: "r1", competitive_report_id: null }, measure))!;
+    const { plan } = (await reportSource.plan(db(), { client_id: "c1", report_id: "r1", competitive_report_id: null }, measure))!;
     expect(slidesOf(plan, "Industry Trends").flatMap((s) => Object.values(s.text))).toContain("AI planning in public");
-    expect(wordsOf(plan, "Industry Trends")).not.toContain("The month before");
+    expect(wordsOf(plan, "Trend Opportunities")).toContain("Show our own planning.");
+    for (const other of ["The month before", "One the team dismissed", "Another client's"]) expect(wordsOf(plan, "Industry Trends")).not.toContain(other);
   });
   it("is read by its kind, named for the client, the kind and the month", async () => {
     expect((await reportSource.plan(db(), { client_id: "c1", report_id: "r1", competitive_report_id: null }, measure))!.name).toBe("Acme | Monthly Report | Sep 2026");

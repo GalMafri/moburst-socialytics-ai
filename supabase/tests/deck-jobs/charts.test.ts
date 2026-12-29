@@ -24,6 +24,15 @@ describe("the ranked chart", () => {
     expect(rankedRows(many).at(-1)!.name).toBe("Acme");
     inside(rankedChart("organic", [{ title: "Followers", rows: many }], measure)!.svg);
   });
+  // The first live decks (29 Dec 2026) cut the client's own name to "Kitcaster by Mob…" beside half-empty bars.
+  it("gives the names the room they need before the bars, and cuts only one no chart could hold", () => {
+    const pair = (name: string) => rankedChart("organic", [{ title: "a", rows: [row(name, 5, true), row("Interview Connections", 9)] }, { title: "b", rows: [row(name, 1, true)] }], measure)!.svg;
+    expect(texts(pair("Kitcaster by Moburst"))).toEqual(expect.arrayContaining(["Kitcaster by Moburst", "Interview Connections"]));
+    inside(pair("Kitcaster by Moburst"));
+    const long = pair("The Very Long Brand Name Company of North America");
+    expect(texts(long).some((t) => t.endsWith("…"))).toBe(true);
+    inside(long);
+  });
   it("is not drawn with nothing to rank", () => {
     expect(rankedChart("organic", [{ title: "x", rows: [] }, { title: "y", rows: [row("Acme", 0, true)] }], measure)).toBeNull();
   });

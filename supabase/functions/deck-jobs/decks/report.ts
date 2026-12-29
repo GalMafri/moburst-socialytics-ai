@@ -3,21 +3,20 @@
 // The report a report_slides row is about, read from the database and planned as its kind.
 
 import type { DeckSource } from "../deck/job.ts";
+import { readStoredTrends } from "../../_shared/pipelines/social/storedTrends.ts";
 import { readShownInsights } from "../../_shared/reports/shownFields.ts";
 import { competitiveDeckName, planCompetitiveDeck } from "./competitive.ts";
 import { planSocialDeck, socialDeckName } from "./social.ts";
 
 const DONE = ["complete", "completed"];
 
-/** The period's stored weekly themes, as the report's page has them: the weeks whose Monday falls inside it (src/lib/reportFigures.ts themesInPeriod). */
+/**
+ * The period's stored weekly themes, as the report's page has them: the weeks whose Monday falls inside it.
+ * Read from the tables: trend_themes_in_range answers a signed-in person only, and a deck is made with the service role.
+ */
 // deno-lint-ignore no-explicit-any
-async function periodThemes(db: any, clientId: string, start: unknown, end: unknown): Promise<any[]> {
-  const from = String(start ?? "").slice(0, 10), to = String(end ?? "").slice(0, 10);
-  if (!from || !to) return [];
-  const { data, error } = await db.rpc("trend_themes_in_range", { p_client: clientId, p_from: from, p_to: to });
-  if (error) throw new Error(`Could not read the period's trends: ${error.message}`);
-  // deno-lint-ignore no-explicit-any
-  return (Array.isArray(data?.themes) ? data.themes : []).filter((t: any) => { const week = String(t?.week_start ?? "").slice(0, 10); return !!week && week >= from && week <= to; });
+async function periodThemes(db: any, clientId: string, start: unknown, end: unknown) {
+  return (await readStoredTrends(db, clientId, String(start ?? ""), String(end ?? "")))?.themes ?? [];
 }
 
 export const reportSource: DeckSource = {

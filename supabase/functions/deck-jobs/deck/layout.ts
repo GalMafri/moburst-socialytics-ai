@@ -15,8 +15,8 @@ export type Weight = "Light" | "Regular" | "Medium" | "Bold";
 export const PAGE = { w: 720, h: 405 } as const;
 /** A Google Slides text box keeps this much clear inside each edge. */
 export const INSET = { x: 7.2, y: 3.6 } as const;
-/** Geist's line at the template's 115% spacing (the cover title is at 80%), as a share of the type size. */
-export const LEADING = 1.3 * 1.15;
+/** Geist's line at 100% spacing, as a share of the type size: 13.5 points for 10pt at 115%, measured on a finished deck (29 Dec 2026), with a little kept. */
+export const LINE = 1.18;
 /** The template's type sizes; no other size may be used. */
 export const TYPE_SIZES = [30, 22, 18, 12, 11, 10, 9.5, 8] as const;
 
@@ -72,4 +72,4 @@ export const CHART = {
 
 /** The width and the lines a text has in its box. */
 export const textWidth = (b: Box) => b.w - 2 * INSET.x;
-export const textLines = (b: TextBox) => Math.floor((b.h - 2 * INSET.y + 0.5) / (b.size * 1.3 * ((b.spacing ?? 115) / 100)));
+export const textLines = (b: TextBox) => Math.floor((b.h - 2 * INSET.y + 0.5) / (b.size * LINE * ((b.spacing ?? 115) / 100)));
