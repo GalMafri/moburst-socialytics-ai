@@ -45,7 +45,7 @@ export function SharePost({ post, clientId, sentThere }: Props) {
 
   return (
     <span className="inline-flex items-center gap-2">
-      <Button size="sm" variant="outline" className="h-7 px-2.5" data-track="post.share" onClick={change} disabled={shared && sentThere} why={shared && sentThere ? `It's already in Sprout for ${other}.` : null}>
+      <Button size="sm" variant="outline" className="h-7 px-2.5" data-track="post.share" onClick={change} disabled={shared && sentThere} why={shared && sentThere ? `The ${other} draft was already sent.` : null}>
         {shared ? `Take off ${other}` : `Also post to ${other}`}
       </Button>
       {notYet.line && <NotYet>{notYet.line}</NotYet>}

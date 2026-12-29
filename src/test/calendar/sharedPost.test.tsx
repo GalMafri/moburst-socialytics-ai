@@ -83,7 +83,7 @@ describe("Also post to", () => {
     cleanup();
     draw(shared, true);
     expect(screen.getByRole("button", { name: /Take off Facebook/ })).toBeDisabled();
-    expect(screen.getByText("It's already in Sprout for Facebook.")).toBeInTheDocument();
+    expect(screen.getByText("The Facebook draft was already sent.")).toBeInTheDocument();
   });
 
   it("says so in the app's own words when the server refuses", async () => {
