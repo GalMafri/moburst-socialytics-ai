@@ -115,11 +115,12 @@ describe("a competitive report's deck", () => {
   });
 
   it("says when the followers leave LinkedIn out, as the page does", () => {
-    expect(JSON.stringify(planCompetitiveDeck(competitive(), measure).charts.audience)).not.toContain("LinkedIn");
-    const [first, ...others] = COMPETITIVE.aggregates.companies;
-    const own = { ...first, comparison_metrics: { ...first.comparison_metrics, audience: { current: null }, by_network: { linkedin: { followers: { current: 1522 } } } } };
-    const plan = planCompetitiveDeck(competitive({ report: { ...COMPETITIVE, aggregates: { ...COMPETITIVE.aggregates, companies: [own, ...others] } } }), measure);
-    expect(JSON.stringify(plan.charts.audience)).toContain("Followers, LinkedIn not counted");
+    // A stored report keeps each brand's raw totals, and every reader rebuilds its figures from them (reportMetrics.ts competitiveCompanyMetrics).
+    const stored = COMPETITIVE.aggregates.companies.map((c: Any) => ({ ...c, rivaliq_metrics: c.comparison_metrics }));
+    const chart = (companies: Any[]) => planCompetitiveDeck(competitive({ report: { ...COMPETITIVE, aggregates: { ...COMPETITIVE.aggregates, companies } } }), measure).charts.audience.svg;
+    expect(chart(stored)).toContain(">Followers<");
+    const own = { ...stored[0], rivaliq_metrics: { ...stored[0].rivaliq_metrics, audience: { current: null, previous: null }, by_network: { linkedin: { followers: { current: 1522, previous: null } } } } };
+    expect(chart([own, ...stored.slice(1)])).toContain(">Followers, LinkedIn not counted<");
   });
 
   it("points at no schedule when the report holds it back", () => {
