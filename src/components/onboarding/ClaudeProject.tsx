@@ -1,20 +1,24 @@
 // Client setup, Brief tab, "Claude project" (two-way sync with Claude,
-// docs/superpowers/specs/2026-11-03-claude-sync-design.md): the instruction
-// for this client's Claude project and the one-time prompt that sends the
-// project's knowledge to Socialytics, with the client's name and id filled
-// in, each with a Copy button. Pasting the instruction into the project is
-// the one step left to the team: Claude has no way for Socialytics to write
-// a project. Staff only. A copy that the browser does not allow selects the
-// text instead, so it can be copied by hand.
+// docs/superpowers/specs/2026-11-03-claude-sync-design.md and 2026-12-29-
+// slides-claude-context-lookback-design.md, part 2): the message that sends a
+// Claude project's context to this client's notes and keeps it up to date, when
+// context last arrived and who sent it, and the instruction for the client's
+// project with its name and id filled in, each text with a Copy button. Pasting
+// is the one step left to the team: Claude has no way for Socialytics to read or
+// write a project. Staff only. A copy that the browser does not allow selects
+// the text instead, so it can be copied by hand.
 
 import { useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/integrations/supabase/client";
 import { useCopy } from "@/hooks/useCopy";
 import { NotYet } from "@/components/ui/not-yet";
 import { Check, Copy } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { SetupSection } from "@/components/onboarding/SetupSection";
 import { Button } from "@/components/ui/button";
-import { knowledgePrompt, projectInstruction } from "@/lib/claudeProject";
+import { CONTEXT_MESSAGE, projectInstruction } from "@/lib/claudeProject";
+import { formatDate } from "@/lib/display";
 
 function CopyText({ id, label, hint, text }: { id: string; label: string; hint: string; text: string }) {
   const { copied, line: notCopied, copy: copyText } = useCopy();
@@ -49,16 +53,27 @@ function CopyText({ id, label, hint, text }: { id: string; label: string; hint: 
 
 export function ClaudeProject({ clientId, clientName }: { clientId: string; clientName: string }) {
   const { isMoburstStaff } = useAuth();
+  // Kept under the notes' own key, so a note added or removed on this page refreshes it.
+  const { data: last } = useQuery({
+    queryKey: ["client-notes", clientId, "last-from-claude"],
+    enabled: isMoburstStaff && !!clientId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("client_notes").select("created_at, added_by_name").eq("client_id", clientId).eq("source", "claude").order("created_at", { ascending: false }).limit(1);
+      if (error) throw error;
+      return data?.[0] ?? null;
+    },
+  });
   if (!isMoburstStaff || !clientId) return null;
   const client = { id: clientId, name: clientName.trim() || "this client" };
   return (
     <SetupSection
       eyebrow="Claude"
       title="Claude project"
-      description={`Paste these into ${client.name}'s Claude project so Claude can read and save this client's work.`}
+      description={`Bring what ${client.name}'s Claude project knows into Socialytics. Connect Socialytics in Claude first, under Customize, then Connectors.`}
     >
-      <CopyText id="claude-project-instruction" label="Project instruction" hint="Paste into the project's instructions in Claude." text={projectInstruction(client)} />
-      <CopyText id="claude-knowledge-prompt" label="Send this project's knowledge" hint="Send once in a chat in the project. Sending it again adds nothing already saved." text={knowledgePrompt(client)} />
+      <CopyText id="claude-context-message" label="Context message" hint="The same for every client. Send it in a chat in the client's Claude project: Claude saves what the project knows to the client's notes and sets up a weekly update." text={CONTEXT_MESSAGE} />
+      {last && <p className="t-secondary">Context last arrived from Claude on {formatDate(last.created_at)}{last.added_by_name ? `, sent by ${last.added_by_name}` : ""}.</p>}
+      <CopyText id="claude-project-instruction" label="Project instruction" hint="For a project where you also write: paste it into the project's instructions, so Claude reads Socialytics first and saves what you approve." text={projectInstruction(client)} />
     </SetupSection>
   );
 }

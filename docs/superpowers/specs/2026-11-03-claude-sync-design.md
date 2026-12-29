@@ -118,16 +118,17 @@ Save to Socialytics as the work happens:
 - A finished deck I approve: attach it to its report as the deck skill says.
 ```
 
-One-time prompt, run once in each project:
+Context message, the same for every client (29 Dec 2026, in place of the one-time prompt):
 
 ```
-Send this project's knowledge to Socialytics for [Client name] (client id [client id]).
-1. List every file in this project's knowledge with its name and the date it covers, taken from its name or its text.
-2. Leave out Socialytics' own reports and exports of Sprout or competitor-tracking data, and tell me which files you left out.
-3. Oldest first, save each other file with socialytics_note_save: the file name as title, its date, and its full text exactly as written. Send a file longer than 20,000 characters in parts cut at paragraph breaks, titled "[name] (part 1 of 3)" and so on.
-4. Save this project's instructions, without the Socialytics lines, as one note titled "Project instructions".
-5. If you can see only part of a file, save what you can see and add "(partial)" to its title.
-6. Finish with a list of what was saved, what Socialytics already had, and any partial files.
+Send what this project knows about its client to Socialytics, and keep it up to date.
+1. Work out which client this project is for and find it with socialytics_clients_list. If none matches, or more than one does, ask me before you save anything. Use that client's id and name in every save.
+2. Save this project's instructions as one note with socialytics_note_save, titled "Project instructions", without any lines about Socialytics. Save what this project's memory holds about the client as one note titled "Project memory".
+3. Save every file in this project the same way, oldest first: the file name as title, the date it covers (from its name or its text), and its full text exactly as written. Send text longer than 20,000 characters in parts cut at paragraph breaks, titled "[name] (part 1 of 3)" and so on.
+4. If you can see only part of a file, save what you can see and add "(partial)" to its title.
+5. Leave out Socialytics' own reports, exports of Sprout or competitor-tracking data, passwords and sign-in details, your own ideas and drafts, and anything about another client.
+6. Then schedule a task in this project for every Monday morning that saves, by the same rules, only what is new or changed since the last send: files, instructions, memory, and what the client said or decided in this project's chats, with the date it was said. If this project cannot run scheduled tasks, tell me, and I will send this message again when something changes.
+7. Finish with a list of what was saved, what Socialytics already had, what you left out, and any partial files.
 ```
 
 ## Deck skill changes

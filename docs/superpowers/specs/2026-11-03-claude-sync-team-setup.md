@@ -1,6 +1,6 @@
 # Socialytics and Claude: setup for the social team
 
-For Sinéad and Neria, 3 Nov 2026. Design: `2026-11-03-claude-sync-design.md`.
+For Sinéad and Neria, 3 Nov 2026, updated 29 Dec 2026. Design: `2026-11-03-claude-sync-design.md`.
 
 Claude and Socialytics now share the work in both directions. In a client's Claude project, Claude reads that client's notes, strategy and calendar from Socialytics before it writes, and it saves what you agree on back to Socialytics: client feedback and meeting notes, copy you approve for a calendar post, strategy sections you approve, and finished decks. You no longer copy things from one to the other by hand.
 
@@ -15,6 +15,13 @@ So Claude can send a finished .pptx or .pdf deck to Socialytics from its file sa
 
 Until this is set, decks can still be attached as a Google Slides or Drive link.
 
+So a client's project can send its new context every week by itself:
+
+1. In Claude, open Organization settings, then Projects.
+2. Turn on "Project coordinator".
+
+Without it, the context message still works. Send it again in a project when something changed.
+
 ## What each of you does once
 
 1. **Connect Socialytics in Claude.** If you connected it before, you are done: the new tools appear in your next chat. If not, open Customize > Connectors, click Connect next to Socialytics, and choose Allow on the Socialytics page that opens.
@@ -22,9 +29,13 @@ Until this is set, decks can still be attached as a Google Slides or Drive link.
 
 ## For each client project in Claude (once per project)
 
-1. In Socialytics, open the client's Client setup, then the Brief tab. The "Claude project" panel at the bottom has the client's project instruction and one-time prompt, with the client's name and id already filled in.
-2. In the client's Claude project, open the project instructions and paste the project instruction there, below anything already in them. Click Copy in Socialytics to copy it.
-3. Start a chat in the project and send the one-time prompt from the same panel. Claude saves the project's files to the client's notes in Socialytics and lists what it saved, what Socialytics already had, and any file it could only partly see (those are marked "(partial)"). Running it again later adds nothing that is already there.
+1. In the client's Claude project, start a chat and send the context message below. It is the same message for every client; Client setup has it too, in the Brief tab under "Claude project". Claude finds the client in Socialytics and asks you when it is not sure which one it is.
+2. Claude saves the project's instructions, memory and files to the client's notes in Socialytics and lists what it saved, what Socialytics already had, and any file it could only partly see (those are marked "(partial)"). Sending it again adds nothing that is already there.
+3. Claude then sets up a weekly send of anything new. This needs Claude's newer projects: if Claude says the project cannot run scheduled tasks, choose the upgrade in the project's own menu when Claude offers it. A project you share with others cannot be upgraded, so send the message again there when something changed.
+4. When Claude first asks to save a note, choose Always allow for it. A weekly send cannot wait for an answer.
+5. If you also write copy, strategy or decks in the project, open the client's Client setup, the Brief tab, and copy the project instruction into the project's instructions in Claude. With it, Claude reads Socialytics before it writes and saves what you approve.
+
+"Claude project" in Client setup shows when context last arrived and who sent it.
 
 After that, work in the project as usual. When the client gives feedback or you paste meeting notes, Claude saves them as a note. When you approve copy for a calendar post or a strategy section, Claude asks to save it and you approve.
 
@@ -48,7 +59,7 @@ Add the "Socialytics" section below to the Social Monthly Client Deck skill and 
 
 ## The texts
 
-Socialytics fills in the client's name and id in Client setup. They are shown here with placeholders.
+Socialytics fills in the client's name and id of the project instruction in Client setup. They are shown here with placeholders.
 
 ### Project instruction (one per client project)
 
@@ -64,16 +75,17 @@ Save to Socialytics as the work happens:
 - A finished deck I approve: attach it to its report as the deck skill says.
 ```
 
-### One-time prompt (run once in each project)
+### Context message (the same for every client)
 
 ```
-Send this project's knowledge to Socialytics for [Client name] (client id [client id]).
-1. List every file in this project's knowledge with its name and the date it covers, taken from its name or its text.
-2. Leave out Socialytics' own reports and exports of Sprout or competitor-tracking data, and tell me which files you left out.
-3. Oldest first, save each other file with socialytics_note_save: the file name as title, its date, and its full text exactly as written. Send a file longer than 20,000 characters in parts cut at paragraph breaks, titled "[name] (part 1 of 3)" and so on.
-4. Save this project's instructions, without the Socialytics lines, as one note titled "Project instructions".
-5. If you can see only part of a file, save what you can see and add "(partial)" to its title.
-6. Finish with a list of what was saved, what Socialytics already had, and any partial files.
+Send what this project knows about its client to Socialytics, and keep it up to date.
+1. Work out which client this project is for and find it with socialytics_clients_list. If none matches, or more than one does, ask me before you save anything. Use that client's id and name in every save.
+2. Save this project's instructions as one note with socialytics_note_save, titled "Project instructions", without any lines about Socialytics. Save what this project's memory holds about the client as one note titled "Project memory".
+3. Save every file in this project the same way, oldest first: the file name as title, the date it covers (from its name or its text), and its full text exactly as written. Send text longer than 20,000 characters in parts cut at paragraph breaks, titled "[name] (part 1 of 3)" and so on.
+4. If you can see only part of a file, save what you can see and add "(partial)" to its title.
+5. Leave out Socialytics' own reports, exports of Sprout or competitor-tracking data, passwords and sign-in details, your own ideas and drafts, and anything about another client.
+6. Then schedule a task in this project for every Monday morning that saves, by the same rules, only what is new or changed since the last send: files, instructions, memory, and what the client said or decided in this project's chats, with the date it was said. If this project cannot run scheduled tasks, tell me, and I will send this message again when something changes.
+7. Finish with a list of what was saved, what Socialytics already had, what you left out, and any partial files.
 ```
 
 ### Section for the two deck skills

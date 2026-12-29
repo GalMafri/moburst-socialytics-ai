@@ -1,11 +1,11 @@
 // The text the social team puts into Claude for two-way sync with Socialytics
 // (docs/superpowers/specs/2026-11-03-claude-sync-design.md, "Text for the
-// team's Claude projects"): each client project's instruction, the one-time
-// prompt that sends a project's knowledge to Socialytics, and the Socialytics
-// section of the two deck skills. Client setup shows the first two with the
-// client's name and id filled in; the team setup guide
+// team's Claude projects"): each client project's instruction, the message that
+// sends a project's context to Socialytics and keeps it up to date, and the
+// Socialytics section of the two deck skills. Client setup shows the first two;
+// the team setup guide
 // (docs/superpowers/specs/2026-11-03-claude-sync-team-setup.md) carries all
-// three with placeholders, and a test keeps the two the same.
+// three, and a test keeps the two the same.
 
 export interface ClaudeProjectClient {
   name: string;
@@ -33,18 +33,21 @@ export function projectInstruction(c: ClaudeProjectClient): string {
   ].join("\n");
 }
 
-/** The prompt run once in a client's project to send its knowledge to Socialytics. */
-export function knowledgePrompt(c: ClaudeProjectClient): string {
-  return [
-    `Send this project's knowledge to Socialytics for ${c.name} (client id ${c.id}).`,
-    "1. List every file in this project's knowledge with its name and the date it covers, taken from its name or its text.",
-    "2. Leave out Socialytics' own reports and exports of Sprout or competitor-tracking data, and tell me which files you left out.",
-    "3. Oldest first, save each other file with socialytics_note_save: the file name as title, its date, and its full text exactly as written. Send a file longer than 20,000 characters in parts cut at paragraph breaks, titled \"[name] (part 1 of 3)\" and so on.",
-    "4. Save this project's instructions, without the Socialytics lines, as one note titled \"Project instructions\".",
-    "5. If you can see only part of a file, save what you can see and add \"(partial)\" to its title.",
-    "6. Finish with a list of what was saved, what Socialytics already had, and any partial files.",
-  ].join("\n");
-}
+/**
+ * What a person pastes into a chat in any client's Claude project (Sinéad, 23 Dec 2026: the context is in the projects).
+ * It is the same for every client: Claude finds the client itself, so one message serves every project. Claude lets no
+ * outside app read a person's projects, so the person's own Claude sends them.
+ */
+export const CONTEXT_MESSAGE = [
+  "Send what this project knows about its client to Socialytics, and keep it up to date.",
+  "1. Work out which client this project is for and find it with socialytics_clients_list. If none matches, or more than one does, ask me before you save anything. Use that client's id and name in every save.",
+  "2. Save this project's instructions as one note with socialytics_note_save, titled \"Project instructions\", without any lines about Socialytics. Save what this project's memory holds about the client as one note titled \"Project memory\".",
+  "3. Save every file in this project the same way, oldest first: the file name as title, the date it covers (from its name or its text), and its full text exactly as written. Send text longer than 20,000 characters in parts cut at paragraph breaks, titled \"[name] (part 1 of 3)\" and so on.",
+  "4. If you can see only part of a file, save what you can see and add \"(partial)\" to its title.",
+  "5. Leave out Socialytics' own reports, exports of Sprout or competitor-tracking data, passwords and sign-in details, your own ideas and drafts, and anything about another client.",
+  "6. Then schedule a task in this project for every Monday morning that saves, by the same rules, only what is new or changed since the last send: files, instructions, memory, and what the client said or decided in this project's chats, with the date it was said. If this project cannot run scheduled tasks, tell me, and I will send this message again when something changes.",
+  "7. Finish with a list of what was saved, what Socialytics already had, what you left out, and any partial files.",
+].join("\n");
 
 /** The section added to the Social Monthly Client Deck skill and the Bader Law deck skill. */
 export const DECK_SKILL_SECTION = [

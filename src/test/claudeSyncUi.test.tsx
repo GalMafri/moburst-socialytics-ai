@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const f = vi.hoisted(() => ({ staff: true, rows: [] as any[], filters: [] as Array<[string, unknown]>, signed: vi.fn() }));
+const f = vi.hoisted(() => ({ staff: true, rows: [] as any[], notes: [] as any[], filters: [] as Array<[string, unknown]>, signed: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ isMoburstStaff: f.staff }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   from: (table: string) => {
@@ -18,7 +18,8 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
       select: () => q,
       eq: (k: string, v: unknown) => { f.filters.push([k, v]); return q; },
       order: () => q,
-      then: (ok: any, bad: any) => Promise.resolve({ data: table === 'report_decks' ? f.rows : [], error: null }).then(ok, bad),
+      limit: () => q,
+      then: (ok: any, bad: any) => Promise.resolve({ data: table === 'report_decks' ? f.rows : table === 'client_notes' ? f.notes : [], error: null }).then(ok, bad),
     };
     return q;
   },
@@ -28,7 +29,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
 import { ClaudeProject } from '@/components/onboarding/ClaudeProject';
 import { openDeck, ReportDecks } from '@/components/reports/ReportDecks';
 import { editedChip } from '@/components/strategy/StrategySection';
-import { knowledgePrompt, projectInstruction } from '@/lib/claudeProject';
+import { CONTEXT_MESSAGE, projectInstruction } from '@/lib/claudeProject';
 import { deckAddedLine, noteAddedLine } from '@/lib/display';
 
 const BADER = '00000000-0000-4000-8000-000000000001';
@@ -37,20 +38,28 @@ const wrap = (ui: React.ReactElement) => {
   return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 };
 
-beforeEach(() => { f.staff = true; f.rows = []; f.filters = []; f.signed.mockResolvedValue({ data: { signedUrl: 'https://x.supabase.co/storage/v1/object/sign/report-decks/a.pptx?token=t' }, error: null }); });
+beforeEach(() => { f.staff = true; f.rows = []; f.notes = []; f.filters = []; f.signed.mockResolvedValue({ data: { signedUrl: 'https://x.supabase.co/storage/v1/object/sign/report-decks/a.pptx?token=t' }, error: null }); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('the Claude project panel', () => {
-  it('shows staff the instruction and the one-time prompt for this client, each with Copy', async () => {
+  it('shows staff the context message and this client's instruction, each with Copy', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     wrap(<ClaudeProject clientId={BADER} clientName="Bader Law" />);
     expect(screen.getByRole('heading', { name: 'Claude project' })).toBeInTheDocument();
     expect(screen.getByLabelText('Project instruction').textContent).toBe(projectInstruction({ name: 'Bader Law', id: BADER }));
-    expect(screen.getByLabelText("Send this project's knowledge").textContent).toBe(knowledgePrompt({ name: 'Bader Law', id: BADER }));
+    expect(screen.getByLabelText('Context message').textContent).toBe(CONTEXT_MESSAGE);
+    expect(screen.queryByText(/Context last arrived/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Copy the project instruction' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(projectInstruction({ name: 'Bader Law', id: BADER })));
     expect(await screen.findByText('Copied')).toBeInTheDocument();
+  });
+
+  it('says when context last arrived from Claude and who sent it', async () => {
+    f.notes = [{ created_at: '2026-12-29T12:00:00Z', added_by_name: 'Sinead' }];
+    wrap(<ClaudeProject clientId={BADER} clientName="Bader Law" />);
+    expect(await screen.findByText('Context last arrived from Claude on Dec 29, 2026, sent by Sinead.')).toBeInTheDocument();
+    expect(f.filters).toEqual(expect.arrayContaining([['client_id', BADER], ['source', 'claude']]));
   });
 
   it('shows nothing to anyone but staff', () => {

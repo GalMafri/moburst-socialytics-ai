@@ -941,7 +941,7 @@ export default function ClientSetup() {
               </SetupSection>
             )}
 
-            {/* The client's Claude project instruction and one-time prompt, staff only. */}
+            {/* The client's Claude project: the context message and the project instruction, staff only. */}
             {clientId && <ClaudeProject clientId={clientId} clientName={form.name} />}
 
             {/* The client's Thought leadership tab, admins only (changed through the function, never a table write). */}
