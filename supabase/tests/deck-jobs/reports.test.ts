@@ -7,7 +7,7 @@ import { MOBURST } from "../../fixtures/pipelines/social";
 import { reportSource } from "../../functions/deck-jobs/decks/report";
 import { moved, planSocialDeck, type SocialDeckInput } from "../../functions/deck-jobs/decks/social";
 import { planCompetitiveDeck, shownGaps, timingWords, type CompetitiveDeckInput } from "../../functions/deck-jobs/decks/competitive";
-import { monthOf, periodWords, points, quoted } from "../../functions/deck-jobs/decks/words";
+import { counted, monthOf, periodWords, points, quoted, repeats } from "../../functions/deck-jobs/decks/words";
 import { fakeDb } from "../support/lifecycleFakeDb";
 import { finished, measure, slidesOf, textsOf, titles, wordsOf } from "./deckHarness";
 
@@ -43,6 +43,13 @@ describe("a monthly report's deck", () => {
     expect(slidesOf(plan, "What Happened")[0].text).toMatchObject({ c1_label: "Summary", c1_body: "Reach fell with fewer posts.", c2_label: "1", c2_body: "LinkedIn brought most of the clicks." });
     expect(slidesOf(plan, "Next Steps").flatMap((s) => Object.values(s.text)).filter((t) => t === "Post on Facebook every week.")).toHaveLength(1);
     expect(wordsOf(plan, "Next Steps")).not.toContain("carousel twice weekly");
+  });
+
+  it("has no summary that only says its points again", () => {
+    const fields = (summary: string) => ({ report_id: "r", facts: [], confirmed_at: "2026-10-17T00:00:00Z", fields: { kind: "social", summary: cited(summary), insights: [cited("Impressions fell 66.7% to 37."), cited("LinkedIn posts fell to 1.")], recommendations: [] } }) as Any;
+    const labels = (summary: string) => { const t = slidesOf(planSocialDeck(social({ insights: fields(summary) }), measure), "What Happened")[0].text; return [t.c1_label, t.c2_label]; };
+    expect(labels("Impressions fell 66.7% to 37. LinkedIn posts fell to 1.")).toEqual(["1", "2"]);
+    expect(labels("Impressions fell 66.7% to 37. It was a quiet month.")).toEqual(["Summary", "1"]);
   });
 
   it("shows the period's industry trends once, with their opportunities, and none when there were none", () => {
@@ -195,6 +202,14 @@ describe("the words", () => {
   });
   it("title a point by its own opening, else number it", () => {
     expect(points(["Cadence trails: we post less.", "Reach fell. LinkedIn: down.", " "])).toEqual([{ label: "Cadence trails", body: "We post less." }, { label: "2", body: "Reach fell. LinkedIn: down." }]);
+  });
+  it("count one of a thing as one", () => {
+    expect([counted(1, "impression"), counted(0, "impression"), counted(2, "post"), counted(1.5, "post"), counted(12_400, "impression", "12.4K")]).toEqual(["1 impression", "0 impressions", "2 posts", "1.5 posts", "12.4K impressions"]);
+  });
+  it("know a text that says nothing its points do not", () => {
+    expect(repeats("Reach fell. Clicks rose!", ["Clicks rose", "Reach fell."])).toBe(true);
+    expect(repeats("Reach fell. Why: fewer posts.", ["Reach fell."])).toBe(false);
+    expect([repeats("", ["Reach fell."]), repeats("Reach fell.", [])]).toEqual([false, false]);
   });
   it("quote the opening of a post, cut between words", () => {
     expect(quoted("A  short\npost")).toBe('"A short post"');

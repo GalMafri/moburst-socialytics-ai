@@ -11,6 +11,7 @@ import { publicWindowLine, type PlatformFigures } from "../../_shared/strategy/b
 import { avoidSourceWords, dayWords, editShown, goalPace, targetLine, type Goal } from "../../_shared/strategy/sections.ts";
 import { notNowKeys, pillarSectionKey, platformSectionKey, teamNotNow, withoutNotNow, withTeamNotNow, type Cadence } from "../../_shared/strategy/platforms.ts";
 import type { CompanyFigures } from "../../_shared/strategy/publicRead.ts";
+import { counted } from "./words.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -48,7 +49,15 @@ function shownOf(input: DeckInput) {
 const cadenceWords = (c: Cadence | null | undefined) => {
   if (!c || !(c.per_week > 0)) return "";
   const n = Math.round(c.per_week * 10) / 10;
-  return n >= 1 ? `${n} post${n === 1 ? "" : "s"} a week` : `1 post every ${Math.round(1 / n)} weeks`;
+  if (n >= 1) return `${counted(n, "post")} a week`;
+  const every = Math.round(1 / c.per_week);
+  return every <= 1 ? "1 post a week" : `1 post every ${every} weeks`;
+};
+
+/** A week's step without its own "Week 1:", which the card's title says. */
+const withoutWeek = (step: string) => {
+  const t = step.replace(/^week\s*\d+\s*[:.,-]\s*/i, "").trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : step;
 };
 
 /** The brand against its competitors on the platform with the most to compare. */
@@ -70,10 +79,10 @@ function figureLines(p: DeckInput["platforms"][number]): string {
   const f = p.figures;
   if (!f) return "No figures yet";
   if (f.basis === "none") return "No posts yet";
-  const parts = [`${Math.round(f.posts_per_week * 10) / 10} posts a week`];
-  if (f.median_engagement !== null && f.basis !== "thin") parts.push(`${f.median_engagement} engagements per post`);
+  const parts = [`${counted(Math.round(f.posts_per_week * 10) / 10, "post")} a week`];
+  if (f.median_engagement !== null && f.basis !== "thin") parts.push(`${counted(f.median_engagement, "engagement")} per post`);
   if (f.rate !== null && f.rate_kind) parts.push(`${Math.round(f.rate * 1000) / 10}% per ${f.rate_kind}`);
-  if (f.followers !== null) parts.push(`${f.followers.toLocaleString("en-US")} followers`);
+  if (f.followers !== null) parts.push(counted(f.followers, "follower"));
   return parts.join("\n");
 }
 
@@ -150,7 +159,7 @@ export function planDeck(stored: DeckInput, measure: Measure): DeckPlan {
     ].filter((c) => c.body));
     deck.cards(`Platforms | ${p.platform}`, state === "posting" ? `What we post on ${p.platform} and how we check it` : `How we start on ${p.platform}`, cards, { max: 3 });
     const weeks = state === "new" && v && typeof v === "object" ? strs((v as Any).first_30) : [];
-    if (weeks.length === 4) deck.cards("Platforms | First 30 Days", `How we launch ${p.platform}, week by week`, weeks.map((body, i) => ({ label: `Week ${i + 1}`, body })), { max: 4 });
+    if (weeks.length === 4) deck.cards("Platforms | First 30 Days", `How we launch ${p.platform}, week by week`, weeks.map((body, i) => ({ label: `Week ${i + 1}`, body: withoutWeek(body) })), { max: 4 });
   }
 
   const avoid = shown("avoid");

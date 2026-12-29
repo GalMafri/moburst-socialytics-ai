@@ -11,7 +11,7 @@ import { reportTopPosts } from "../../_shared/reports/topPosts.ts";
 import { periodChart, rankedChart, short, type PeriodRow } from "../deck/charts.ts";
 import { deckBuilder, lines, paras, type Card, type Measure, type Stat } from "../deck/builder.ts";
 import type { DeckPlan } from "../deck/fill.ts";
-import { monthOf, periodWords, points, quoted } from "./words.ts";
+import { counted, monthOf, periodWords, points, quoted, repeats } from "./words.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
@@ -67,9 +67,10 @@ export function planSocialDeck(input: SocialDeckInput, measure: Measure): DeckPl
   const scope = sprout.metric_scope === "posts_published_organic" ? "Organic figures of the posts published in the period" : "This period against the one before it";
   deck.stats("At a Glance", scope, figures.map((f): Stat => ({ label: f.name, value: short(f.current), note: moved(f.current, f.previous) })));
 
+  const insights = shown.insights.map((i) => i.text);
   deck.cards("What Happened", "The period in short", [
-    ...(shown.summary ? [{ label: "Summary", body: shown.summary.text }] : []),
-    ...points(shown.insights.map((i) => i.text)),
+    ...(shown.summary && !repeats(shown.summary.text, insights) ? [{ label: "Summary", body: shown.summary.text }] : []),
+    ...points(insights),
   ]);
 
   deck.chart("This Period and the Last", "Each figure on its own scale", "period", figures.some((f) => f.previous !== null) ? periodChart("organic", figures) : null);
@@ -86,8 +87,8 @@ export function planSocialDeck(input: SocialDeckInput, measure: Measure): DeckPl
   deck.cards("Platform by Platform", "Each account this period", platforms.map((p: Any): Card => ({
     label: platformName(p.network),
     body: lines([
-      num(p.post_count) !== null && `${p.post_count} post${Number(p.post_count) === 1 ? "" : "s"}`,
-      num(p.followers?.current) !== null && `${Number(p.followers.current).toLocaleString("en-US")} followers`,
+      num(p.post_count) !== null && counted(Number(p.post_count), "post"),
+      num(p.followers?.current) !== null && counted(Number(p.followers.current), "follower"),
       ...rowsOf(p.changes ?? {}).slice(0, 3).map((f) => `${f.name}: ${short(f.current)}${f.previous !== null ? ` (${moved(f.current, f.previous).toLowerCase()})` : ""}`),
     ]),
   })), { max: 4 });
@@ -96,8 +97,8 @@ export function planSocialDeck(input: SocialDeckInput, measure: Measure): DeckPl
   deck.cards("Top Posts", "Our own posts with the most engagement. Each title opens the post.", posts.map((p: Any): Card => ({
     label: platformName(p.platform_display || p.network_type || p.platform || ""),
     body: paras([quoted(p.text || p.content || p.message), lines([
-      num(p.impressions) !== null && `${short(Number(p.impressions))} impressions`,
-      num(p.engagements ?? p.engagement) !== null && `${short(Number(p.engagements ?? p.engagement))} engagements`,
+      num(p.impressions) !== null && counted(Number(p.impressions), "impression", short(Number(p.impressions))),
+      num(p.engagements ?? p.engagement) !== null && counted(Number(p.engagements ?? p.engagement), "engagement", short(Number(p.engagements ?? p.engagement))),
     ])]),
     link: p.permalink || p.url || null,
   })), { max: 3 });

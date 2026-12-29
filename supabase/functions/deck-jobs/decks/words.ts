@@ -30,6 +30,17 @@ export const points = (xs: string[]): Card[] => xs.map((x) => x.trim()).filter(B
   return m ? { label: m[1].trim(), body: m[2][0].toUpperCase() + m[2].slice(1) } : { label: `${i + 1}`, body: text };
 });
 
+/** "1 post", "2 posts", "12.4K impressions": a figure (written as `shown` when given) with its word. */
+export const counted = (n: number, word: string, shown: string = n.toLocaleString("en-US")): string => `${shown} ${word}${n === 1 ? "" : "s"}`;
+
+const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Whether every sentence of a text is already one of the points beside it. */
+export function repeats(text: string, among: string[]): boolean {
+  const said = new Set(among.flatMap((p) => p.split(/(?<=[.!?])\s+/)).map(plain));
+  const sentences = text.split(/(?<=[.!?])\s+/).map(plain).filter(Boolean);
+  return sentences.length > 0 && sentences.every((s) => said.has(s));
+}
+
 /** The opening of a post, on one line, in quotes. */
 export function quoted(text: unknown, max = 180): string {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();

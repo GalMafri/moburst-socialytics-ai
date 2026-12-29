@@ -47,6 +47,19 @@ describe("the slides", () => {
     expect(plan.over).toEqual([]);
   });
 
+  // Read on the first live decks, 29 Dec 2026: "1 posts a week", "1 engagements per post", "1 post every 1 weeks", "Week 1: refresh..." under "Week 1".
+  it("say one of a thing as one, a pace just under one a week as one, and a week's number once", () => {
+    const base = input(2, 2);
+    const [first, second] = base.platforms;
+    const one = { ...first, cadence: { per_week: 0.75, source: "competitors" as const }, figures: { ...first.figures!, posts_per_week: 1, median_engagement: 1, followers: 1 } };
+    const sections = { ...base.sections, "platform:tiktok:new": { ...(base.sections["platform:tiktok:new"] as object), first_30: ["Week 1: refresh the bio.", "week 2 - post a carousel.", "Post in week 3: a reel.", "Review the month."] } };
+    const plan = planDeck({ ...base, sections, platforms: [one, { ...second, cadence: { per_week: 0.5, source: "competitors" as const } }] }, measure);
+    expect(slidesOf(plan, "Strategy | Where We Start")[0].text.c1_body).toBe("1 post a week\n1 engagement per post\n1 follower");
+    expect(wordsOf(plan, "Platforms | Instagram")).toContain("Cadence: 1 post a week");
+    expect(wordsOf(plan, "Platforms | TikTok")).toContain("Cadence: 1 post every 2 weeks");
+    expect(slidesOf(plan, "Platforms | First 30 Days")[0].text).toMatchObject({ c1_label: "Week 1", c1_body: "Refresh the bio.", c2_body: "Post a carousel.", c3_body: "Post in week 3: a reel.", c4_body: "Review the month." });
+  });
+
   it("fill the template whole for one, three and six platforms and two to six pillars", () => {
     for (const [platforms, pillars] of [[1, 2], [3, 4], [6, 5], [6, 6]]) {
       const plan = planDeck(input(platforms, pillars), measure);
