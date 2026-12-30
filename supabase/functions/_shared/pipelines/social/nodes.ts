@@ -35,6 +35,7 @@ import { isWholeMonth } from "../../reports/facts.ts";
 import { recommendationCount, reportTrends } from "../../reports/reportTrends.ts";
 import { clientSafeAnalysis, reportCompanyNames, type ShownInsightsRow } from "../../reports/shownFields.ts";
 import { BRIEF_NOT_SUMMARIZED_WARNING, BRIEF_UNREAD_NO_TEXT, BRIEF_UNREAD_USED_SAVED, BRIEF_UNREAD_WARNING } from "../../reports/shownWarnings.ts";
+import { isEmptyWindowRow } from "../../sprout/emptyWindow.ts";
 import { POST_COUNT_RULE, publishedPosts } from "../../sprout/postTypes.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -415,6 +416,8 @@ export function aggregateSprout(a: { pages: SproutPages; combined: Any; config: 
       if (response?.error || !Array.isArray(response?.data)) throw new Error(name + ": no valid analytics response");
       expectedPages = Math.max(expectedPages, Number(response.paging?.total_pages || 1));
       for (const row of response.data) {
+        // A page with nothing in the month: Sprout names it with no day (sprout/emptyWindow.ts).
+        if (!posts && isEmptyWindowRow(row)) continue;
         const dims = row.dimensions || {};
         const field = Object.keys(dims).find((key) => key.startsWith("reporting_period"));
         const date = posts ? String(row.created_time || "").slice(0, 10) : String(dims[field as string] || "").slice(0, 10);

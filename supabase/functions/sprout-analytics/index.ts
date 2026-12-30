@@ -29,6 +29,7 @@
 import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { createClient } from "../_shared/supabase.ts";
 import { defaultSproutCustomerId } from "../_shared/sprout/customer.ts";
+import { isEmptyWindowRow } from "../_shared/sprout/emptyWindow.ts";
 import { readLeavingOutRefused, refusedProfiles } from "../_shared/sprout/refused.ts";
 import { readTopPosts } from "./sprout/topPosts.ts";
 import { organicWindow } from "./sprout/organicPosts.ts";
@@ -100,6 +101,8 @@ async function profileAnalytics(token: string, customerId: string, profileIds: n
   const byProfile = new Map<string, Totals>();
   const seen = new Set<string>();
   for (const row of rows) {
+    // A page with nothing in the window: Sprout names it with no day (sprout/emptyWindow.ts).
+    if (isEmptyWindowRow(row)) continue;
     const dims = row.dimensions || {};
     const dayKey = Object.keys(dims).find((k) => k.startsWith("reporting_period"));
     const date = dayKey ? String(dims[dayKey]).slice(0, 10) : "";

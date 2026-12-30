@@ -1,4 +1,5 @@
 import { defaultSproutCustomerId } from '../sprout/customer.ts';
+import { isEmptyWindowRow } from '../sprout/emptyWindow.ts';
 import { readLeavingOutRefused, refusedProfiles } from '../sprout/refused.ts';
 import { listOwnedPostRows, MAX_POST_PAGES } from '../sprout/posts.ts';
 
@@ -50,6 +51,8 @@ function audienceReadings(ids:Map<string,OwnedProfile>,profileRows:AudienceRow[]
   for(const row of profileRows) {
     const id=String(row.dimensions?.customer_profile_id || '');
     if(!ids.has(id)) throw new Error('Sprout audience belongs to an unassigned profile');
+    // A page with no reading in the window: Sprout names it with no day (sprout/emptyWindow.ts).
+    if(isEmptyWindowRow(row)) continue;
     const key=Object.keys(row.dimensions || {}).find(k=>k.startsWith('reporting_period'));
     const date=day(row.dimensions?.[key!]);
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Sprout audience date is missing');
