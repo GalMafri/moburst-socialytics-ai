@@ -126,7 +126,8 @@ describe("the daily run", () => {
     const pressed = await now();
     await finish(pressed.job_id!, "done", "2026-12-15T10:00:00Z");
     expect(await clockAt("2026-12-16T06:00:00Z")).toMatchObject({ due: true, queued: true, last_run: "2026-12-15" });
-    const [, daysRun] = await jobs();
+    // By its key: two runs created in the same millisecond have no order of their own.
+    const daysRun = (await jobs()).find((j) => j.dedupe_key === "sprout_onboarding:2026-12-16")!;
     expect(daysRun.priority).toBe(50);
     await finish(daysRun.id, "done", "2026-12-16T06:01:00Z");
     const early = await now();
