@@ -52,7 +52,7 @@ export function designStatusRows(requests: DesignRequest[], runs: WeekRun[], now
     const target = own.find((r) => r.status === "preparing") ?? own.find((r) => r.status === "ready") ?? own[0];
     return [{
       id: `week:${run.id}`, clientId: run.client_id, postKey: target?.calendar_post_key ?? null,
-      title: `Week of ${shortDate(run.week_start)}`, stage: `${ready} of ${total} posts designed`,
+      title: `Week of ${shortDate(run.week_start)}`, stage: `${ready} of ${total} ${total === 1 ? "post" : "posts"} designed`,
       running: active, total, ready, percent: Math.round((ready / total) * 100),
     }];
   });

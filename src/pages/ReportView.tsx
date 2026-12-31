@@ -457,9 +457,14 @@ export default function ReportView() {
   // A completed report can hold nothing for the Overview (a month with no posts); the tab says so instead of showing nothing (R1).
   const overviewEmpty = overviewShown.every(([, shownHere]) => !shownHere);
   const sectionNo = (sectionId: keyof typeof OVERVIEW_TITLES) => overviewShown.filter(([, shownHere]) => shownHere).findIndex(([k]) => k === sectionId) + 1;
+  const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const pillarsLine = pillarLists
-    ? `${(pillarLists.well_represented || []).length} pillars well represented, ${(pillarLists.underrepresented || []).length} need attention, ${pillarRecs.length} recommendations.`
-    : pillars ? `${pillarRecs.length} recommendation${pillarRecs.length === 1 ? "" : "s"}.` : undefined;
+    ? [
+        `${counted((pillarLists.well_represented || []).length, "pillar")} well represented`,
+        `${(pillarLists.underrepresented || []).length} ${(pillarLists.underrepresented || []).length === 1 ? "needs" : "need"} attention`,
+        counted(pillarRecs.length, "recommendation"),
+      ].join(", ") + "."
+    : pillars ? `${counted(pillarRecs.length, "recommendation")}.` : undefined;
 
   // One running order per tab. Every section is listed unconditionally: the rail
   // drops the ones this report does not have, and returns nothing at all when a

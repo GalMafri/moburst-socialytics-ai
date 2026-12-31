@@ -47,7 +47,7 @@ export function ProofLibrary({ clientId, proof }: { clientId: string; proof: TlP
     <Section
       layout="card"
       title="Proof library"
-      meta={proof.length ? `${proof.length} pages` : undefined}
+      meta={proof.length ? `${proof.length} ${proof.length === 1 ? "page" : "pages"}` : undefined}
       action={spend && (reading.waiting ? (
         <Button size="sm" variant="outline" disabled>
           <Loader2 className="animate-spin" aria-hidden />Reading the site

@@ -112,6 +112,8 @@ describe("R2: an empty pillar card", () => {
     f.report = reportRow(baseData({ ai_analysis: { sprout_performance_analysis: { pillar_alignment: { well_represented: ["Education"], underrepresented: [] } } } }));
     mount(); await settle();
     expect(screen.getByText("Education")).toBeInTheDocument();
+    // QA 31 Dec 2026 (Kitcaster, November): the line read "1 pillars well represented".
+    expect(document.body.textContent).toContain("1 pillar well represented, 0 need attention, 0 recommendations.");
   });
 });
 
