@@ -395,7 +395,9 @@ export default function ReportView() {
   const glanceLine = (() => {
     if (!shownChanges.length) return "This period against the one before it.";
     const up = shownChanges.filter((m) => m.change.direction === "up").length, down = shownChanges.filter((m) => m.change.direction === "down").length;
-    return `${up} of ${shownChanges.length} metrics rose and ${down} fell against the previous period${hero ? `; ${hero.label.toLowerCase()} moved most at ${hero.percent > 0 ? "+" : ""}${Math.round(hero.percent)}%` : ""}.`;
+    return `${up} of ${shownChanges.length} metrics rose and ${down} fell against the previous period${!hero ? "" : hero.values
+      ? `; ${hero.label.toLowerCase()} moved most, from ${hero.previous.toLocaleString("en-US")} to ${hero.current.toLocaleString("en-US")}`
+      : `; ${hero.label.toLowerCase()} moved most at ${hero.percent > 0 ? "+" : ""}${Math.round(hero.percent)}%`}.`;
   })();
   const platformLine = (() => {
     if (!platformBreakdown.length) return undefined;
@@ -580,9 +582,9 @@ export default function ReportView() {
                           <div className="min-w-[12rem]">
                             <p className="t-subhead">Biggest move</p>
                             <p className={`t-hero ${hero.percent > 0 ? "text-success" : hero.percent < 0 ? "text-destructive" : "text-white"}`}>
-                              {hero.percent > 0 ? "+" : ""}{Math.round(hero.percent)}%
+                              {hero.values ? compactNumber(hero.current) : `${hero.percent > 0 ? "+" : ""}${Math.round(hero.percent)}%`}
                             </p>
-                            <p className="t-body">{hero.label} vs the previous period</p>
+                            <p className="t-body">{hero.values ? `${hero.label}, from ${hero.previous.toLocaleString("en-US")} the period before` : `${hero.label} vs the previous period`}</p>
                           </div>
                         )}
                         {summary && (

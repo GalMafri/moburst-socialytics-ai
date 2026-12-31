@@ -60,12 +60,16 @@ export interface Move {
   percent: number;
   previous: number;
   current: number;
+  /** Too large for a percent to be read: say the two values. */
+  values: boolean;
 }
 
 /**
  * The headline move of a period: the largest percent change among the six
- * shown metrics, on a base of DELTA_MIN_BASE or more and not above the cap
- * (those read as two values, never as a headline). Null when none qualifies.
+ * shown metrics, on a base of DELTA_MIN_BASE or more. One above
+ * DELTA_MAX_PERCENT is still the biggest: it is `values`, worded by its two
+ * values as its tile is (QA 31 Dec 2026, Bader Law: "comments moved most at
+ * +170%" while video views went from 6,722 to 143,313). Null when none qualifies.
  */
 export function biggestMove(changes: Record<string, { previous?: unknown; current?: unknown; percent?: unknown } | null | undefined> | null | undefined): Move | null {
   let best: Move | null = null;
@@ -74,8 +78,8 @@ export function biggestMove(changes: Record<string, { previous?: unknown; curren
     const previous = Number(v?.previous), current = Number(v?.current);
     if (!v || !Number.isFinite(previous) || !Number.isFinite(current) || previous < DELTA_MIN_BASE) continue;
     const percent = finite(v.percent) ? v.percent : ((current - previous) / previous) * 100;
-    if (!Number.isFinite(percent) || Math.abs(percent) > DELTA_MAX_PERCENT) continue;
-    if (!best || Math.abs(percent) > Math.abs(best.percent)) best = { key, label: key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), percent, previous, current };
+    if (!Number.isFinite(percent)) continue;
+    if (!best || Math.abs(percent) > Math.abs(best.percent)) best = { key, label: key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), percent, previous, current, values: Math.abs(percent) > DELTA_MAX_PERCENT };
   }
   return best;
 }

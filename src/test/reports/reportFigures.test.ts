@@ -14,6 +14,11 @@ describe("biggestMove", () => {
     expect(SHOWN_METRIC_KEYS).toEqual(["impressions", "reactions", "link_clicks", "video_views", "comments", "shares"]);
     expect(biggestMove({ engagements: ch(100, 300), impressions: ch(1000, 1100) })?.key).toBe("impressions");
   });
+  // QA 31 Dec 2026 (Bader Law, November): the line said "comments moved most at +170%".
+  it("names the largest change even when it is too large for a percent, and says to word it by its values", () => {
+    expect(biggestMove({ comments: ch(10, 27), reactions: ch(204, 1580), video_views: ch(6722, 143313) })).toMatchObject({ key: "video_views", previous: 6722, current: 143313, values: true });
+    expect(biggestMove({ comments: ch(10, 27) })).toMatchObject({ key: "comments", values: false });
+  });
   it("returns null when every metric is on a tiny base", () => {
     expect(biggestMove({ comments: ch(1, 0), shares: ch(2, 9) })).toBeNull();
   });

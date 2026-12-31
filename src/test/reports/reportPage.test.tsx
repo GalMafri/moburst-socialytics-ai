@@ -113,6 +113,16 @@ describe("report page figures", () => {
     expect(screen.getByText("Biggest move").parentElement?.textContent).toMatch(/\+40%.*Impressions/);
     expect(document.body.textContent).toMatch(/of 4 metrics rose/);
   });
+
+  it("gives the headline to a change too large for a percent, by its two values", async () => {
+    f.report = reportRow(baseData({
+      ai_analysis: { sprout_performance_analysis: { key_insights: ["Video views rose."] } },
+      sprout_performance: { month_comparison: { changes: { comments: { previous: 10, current: 27, percent: 170 }, video_views: { previous: 6722, current: 143313, percent: 2032 } } } },
+    }));
+    mount(); await settle();
+    expect(document.body.textContent).toContain("video views moved most, from 6,722 to 143,313.");
+    expect(screen.getByText("Biggest move").parentElement?.textContent).toBe("Biggest move143.3KVideo views, from 6,722 the period before");
+  });
 });
 
 describe("report page reads", () => {
