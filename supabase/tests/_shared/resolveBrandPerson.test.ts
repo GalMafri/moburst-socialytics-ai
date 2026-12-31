@@ -208,7 +208,7 @@ describe("generate-post-image takes person_id as an opt-in", () => {
   // 6 Dec 2026, owner: "ask if they want an ai photo in xyz style"; Gilad Bechar's cards are square, every image was 16:9.
   it("makes a photo in the person's photo style with no references, and gives each image the person's own shape", () => {
     expect(src).toMatch(/const asPhoto = !!personId && image_style === "photo"/);
-    expect(src).toMatch(/let resolvedRefs: string\[\] = asPhoto \? \[\] :/);
+    expect(src).toMatch(/const resolvedRefs: string\[\] = asPhoto \? \[\] :/);
     expect(src).toMatch(/personSpec && asPhoto \? buildPersonPhotoPrompt\(/);
     expect(src).toMatch(/personAspect\(\{ kind: personKind, style: asPhoto \? "photo" : "card", refSizes: refImages\.map/);
     expect(src).toMatch(/if \(personSpec\) aspectRatio = personSpec\.aspect/);
@@ -218,6 +218,6 @@ describe("generate-post-image takes person_id as an opt-in", () => {
   it("refuses a first-pipeline client with the same status and message, plus a stable code", () => {
     expect(REFERENCE_PIPELINE_V1).toBe("reference_pipeline_v1");
     expect(src).toContain("Prepare a new creative direction from the client’s social references before rendering.");
-    expect(src).toMatch(/reference_pipeline_version === 1 && !creative\) return jsonResp\(\{ error: V1_MESSAGE, code: REFERENCE_PIPELINE_V1 \}, 500\)/);
+    expect(src).toMatch(/reference_pipeline_version === 1\) return jsonResp\(\{ error: V1_MESSAGE, code: REFERENCE_PIPELINE_V1 \}, 500\)/);
   });
 });

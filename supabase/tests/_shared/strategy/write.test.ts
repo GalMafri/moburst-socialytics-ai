@@ -422,6 +422,14 @@ describe("writing a strategy, one model call per run", () => {
     expect(bodies[1].messages[0].content).toContain("- Double installs by March (Instagram median engagement per post: 42 today, above it by Jan 31, 2027)");
   });
 
+  it("never asks the check about a planned share, which is our plan and in no evidence (Moburst, 31 Dec 2026)", async () => {
+    const { out, bodies } = await drive(reply(draft()), clean);
+    const read = String(bodies[1].messages[0].content).split("The strategy, by section:")[1];
+    expect(read).toContain("Make captains laugh and share.");
+    expect(read).not.toMatch(/planned share/i);
+    expect(out.kind === "passed" && (out.value.sections["pillar:Beer League Truths"] as any).planned_share).toBe(60);
+  });
+
   it("ends the write when the fix is still flagged, after at most three Opus and two Sonnet calls", async () => {
     const { out, phases, bodies } = await drive(reply(draft({ goals: goals("A — b") })), reply(draft()), flagged(), reply(draft()), flagged());
     expect(phases).toEqual(["write", "reask", "check", "fix", "recheck"]);

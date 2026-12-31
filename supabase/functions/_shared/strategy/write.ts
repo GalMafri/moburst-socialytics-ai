@@ -825,8 +825,13 @@ List every number, name, result or claim in the strategy that the evidence does 
 Plans, advice, directions such as "above today's figure", and example post hooks that state no fact are fine. Copy each statement word for word.
 Answer with one JSON object and nothing else.`;
 
+/**
+ * The strategy as the check reads it. A pillar's planned share is left out: it is our plan, so no evidence can hold
+ * it, and code already checks the shares (31 Dec 2026: "Planned share: 25%" was flagged and ended Moburst's write).
+ */
 function sectionsText(sections: Record<string, unknown>): string {
-  return Object.entries(sections).map(([k, v]) => `[${k}]\n${sectionLines(k, v)}`).join("\n\n");
+  const checked = (v: unknown) => (v && typeof v === "object" ? { ...v, planned_share: undefined } : v);
+  return Object.entries(sections).map(([k, v]) => `[${k}]\n${sectionLines(k, checked(v))}`).join("\n\n");
 }
 
 /** The Messages API request that checks a strategy against its evidence. */
