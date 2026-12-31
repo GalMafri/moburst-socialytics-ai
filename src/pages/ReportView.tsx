@@ -23,7 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ExternalLink,
   TrendingUp,
-      Eye,
+  Eye,
   Heart,
   MessageCircle,
   Share2,
@@ -39,8 +39,9 @@ import {
   AlertCircle,
   Crosshair,
   ArrowRight,
-      CalendarPlus,
-  FileText } from "lucide-react";
+  CalendarPlus,
+  FileText,
+} from "lucide-react";
 import { PlatformBadge, PlatformIcon, getPlatformColor } from "@/lib/platform-config";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";

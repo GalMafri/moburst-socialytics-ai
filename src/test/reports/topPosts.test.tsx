@@ -108,10 +108,13 @@ describe("report top posts per network", () => {
     expect(screen.queryByText("LinkedIn post 1")).not.toBeInTheDocument();
   });
 
-  it("lists a post once per ranking when it is in both lists", async () => {
+  it("lists a post once, by impressions and by engagement, when it is in both stored lists", async () => {
     f.report = reportRow(baseData({ sprout_performance: { top_posts: [li(1), li(2)], top_posts_by_platform: { LinkedIn: [li(1), li(2)] } } }));
     mount(); await settle();
-    expect(screen.getAllByText("LinkedIn post 1")).toHaveLength(2);
+    expect(screen.getAllByText("LinkedIn post 1")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "By engagement" }));
+    expect(screen.getByRole("heading", { name: "Top posts by engagement" })).toBeInTheDocument();
+    expect(screen.getAllByText("LinkedIn post 1")).toHaveLength(1);
   });
 
   it("opens a report stored with only the flat list", async () => {

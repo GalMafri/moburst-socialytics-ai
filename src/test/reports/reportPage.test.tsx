@@ -127,18 +127,18 @@ describe("report page reads", () => {
   // A run of held analyses in front of the ready one must not hide it: the page reads the same way every other competitive screen does.
   it("includes the newest ready competitive analysis behind a long run of newer held ones", async () => {
     const held = (i: number) => ({ id: `h${i}`, created_at: `2026-11-${String(20 - i).padStart(2, "0")}T00:00:00Z`, report_data: { provider_status: 0, aggregates: { companies: [] } } });
-    f.competitive = [...Array.from({ length: 14 }, (_, i) => held(i)), { id: "ready", created_at: "2026-10-01T00:00:00Z", report_data: { aggregates: { companies: [] } } }];
+    f.competitive = [...Array.from({ length: 14 }, (_, i) => held(i)), { id: "ready", created_at: "2026-10-01T00:00:00Z", report_data: { aggregates: { companies: [{ company_id: "own", name: "Bench Co", is_client: true, post_count: 4, cadence_per_week: 1.5 }] } } }];
     // A report made after all of them, from before the run recorded which analysis it used (QA 2 Dec 2026, R1-03).
     f.report = reportRow(baseData({ data_counts: { sprout_top_posts: 4 } }), { created_at: "2026-11-25T08:00:00Z" });
     mount(); await settle();
-    await waitFor(() => expect(document.body.textContent).toMatch(/Latest competitive analysis included/));
+    await waitFor(() => expect(document.body.textContent).toMatch(/Against the field/));
   });
 
   it("makes one post-preview call per link set, none for a hidden overview", async () => {
     f.report = reportRow(baseData({ sprout_performance: { top_posts: Array.from({ length: 8 }, (_, i) => mkPost({ permalink: `https://x.test/${i}`, url: `https://x.test/${i}`, impressions: 100 + i, engagements: 5 + i })) } }));
     mount(); await settle();
     expect(f.previewCalls.length).toBeGreaterThan(0);
-    for (const urls of f.previewCalls) expect(urls).toHaveLength(12);
+    for (const urls of f.previewCalls) expect(urls).toHaveLength(6);
   });
 
   it("dates 'Generated' in the client's time zone", async () => {

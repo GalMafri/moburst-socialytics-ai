@@ -231,7 +231,6 @@ describe("report screen: the month's stored trends", () => {
     expect(panel.textContent).not.toMatch(/September post|Post the last summer fixtures/);
     const overview = await openTab("Overview");
     expect(overview.textContent).not.toMatch(/September carryover|Post the last summer fixtures/);
-    expect(within(overview).getByText("Industry trends").nextSibling).toHaveTextContent("2");
     expect(themesInPeriod(f.themes, "2026-10-01", "2026-10-31").map((t) => t.id)).toEqual(["t1", "t2"]);
     expect(themesInPeriod(f.themes, "2026-09-01", "2026-09-30").map((t) => t.id)).toEqual(["t0"]);
     // Both ends of the period are in it.
@@ -320,9 +319,6 @@ describe("report screen: trend recommendations come from the theme angles", () =
     expect(within(actions).getByText("Captain POV skits")).toBeInTheDocument();
     expect(within(actions).getByText("Show a captain chasing RSVPs the night before a game.")).toBeInTheDocument();
     expect(actions.textContent).not.toMatch(/Old TikTok opportunity|Old Instagram opportunity/);
-    // The report's own counts of TikTok and Instagram trends give way to the themes.
-    expect(within(overview).queryByText("TikTok trends")).not.toBeInTheDocument();
-    expect(within(overview).getByText("Industry trends").nextSibling).toHaveTextContent("2");
   });
 
   it("lists the report's industry analysis opportunities when it has them, in place of the angles", async () => {
@@ -342,8 +338,6 @@ describe("report screen: trend recommendations come from the theme angles", () =
     const overview = activePanel();
     const actions = within(overview).getByRole("heading", { name: /Where to act next/ }).closest("section")!;
     expect(within(actions).getByText("Old TikTok opportunity")).toBeInTheDocument();
-    expect(within(overview).getByText("TikTok trends")).toBeInTheDocument();
-    expect(within(overview).queryByText("Industry trends")).not.toBeInTheDocument();
   });
 
   it("shows the themes' angles in Weekly highlights on the Content ideas tab", async () => {

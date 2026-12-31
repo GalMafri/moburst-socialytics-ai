@@ -341,7 +341,8 @@ it('the snapshot with no competitor reads "No data" in place of the whole cadenc
   const text = document.body.textContent ?? '';
   expect(text).toContain('competitor average No data');
   expect(text).not.toMatch(/No data\/wk/);
-  expect(text).toContain('6 of 6 posts');
+  // With no competitor there is no share of voice: its 100% compared the client with nobody.
+  expect(text).not.toMatch(/100%|6 of 6 posts/);
 });
 
 // The snapshot reads like every other competitive screen: the newest ready analysis, however many newer held ones sit in front of it.
