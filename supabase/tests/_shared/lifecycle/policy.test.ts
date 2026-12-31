@@ -73,6 +73,25 @@ describe("rowAfter", () => {
     expect(second.attempts).toBe(2);
     expect(Date.parse(second.next_attempt_at!) - NOW.getTime()).toBe(retryAfterMinutes(2) * 60_000);
   });
+  it("keeps backing off when each try runs in stages (Moburst and Bader Law, Dec 2026: a strategy that failed was written again every hour)", () => {
+    // write -> check -> fix are waits a minute apart; the failure that ends them is still the next one in a row.
+    const staged = (from: StepRow | null) => {
+      const writing = rowAfter(from, base, { status: "waiting", reason: "in_progress", recheckMinutes: 1, result: { phase: "check" } }, NOW);
+      expect(writing.error).toBeNull();
+      return rowAfter({ ...writing, status: "running" }, base, { status: "failed", error: "did not meet the rules" }, NOW);
+    };
+    const first = staged(null);
+    const second = staged(first);
+    const third = staged(second);
+    const fourth = staged(third);
+    expect([first, second, third, fourth].map((r) => r.attempts)).toEqual([1, 2, 3, 4]);
+    expect(Date.parse(fourth.next_attempt_at!) - NOW.getTime()).toBe(7 * 24 * 60 * 60_000);
+  });
+  it("starts counting again after a wait for data that was not there", () => {
+    const failed = rowAfter(null, base, { status: "failed", error: "down" }, NOW);
+    const waited = rowAfter(failed, base, { status: "waiting", reason: "posts", recheckDays: 7 }, NOW);
+    expect(rowAfter(waited, base, { status: "failed", error: "down" }, NOW).attempts).toBe(1);
+  });
   it("keeps retrying weekly, never gives up", () => {
     expect(retryAfterMinutes(9)).toBe(7 * 24 * 60);
   });

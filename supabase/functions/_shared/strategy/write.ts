@@ -782,6 +782,17 @@ function parkedMentions(d: StrategyDraft, e: StrategyEvidence, parked: string[])
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 const rows = (x: unknown): Any[] => (Array.isArray(x) ? x.filter((r) => r && typeof r === "object") : []);
 
+/** How far from 100 whole-percent shares may land and still be a rounding slip. */
+const SHARE_SLIP = 2;
+
+/** Whole shares that miss 100 by a rounding slip are settled on the biggest pillar; anything further off is still a problem for the writer. */
+function settleShares(pillars: StrategyDraft["pillars"]): void {
+  if (!pillars.length || !pillars.every((p) => Number.isInteger(p.planned_share) && p.planned_share >= 0)) return;
+  const off = 100 - pillars.reduce((s, p) => s + p.planned_share, 0);
+  if (!off || Math.abs(off) > SHARE_SLIP) return;
+  pillars.reduce((a, b) => (b.planned_share > a.planned_share ? b : a)).planned_share += off;
+}
+
 /** The strategy in a reply, or what is wrong with it. */
 export function parseStrategy(text: string, e: StrategyEvidence): { value: StrategyDraft } | { error: string } {
   const parsed = parseAnswer(text);
@@ -802,6 +813,7 @@ export function parseStrategy(text: string, e: StrategyEvidence): { value: Strat
     candidates: rows(v.candidates).map((c) => ({ platform: str(c.platform), decision: str(c.decision).toLowerCase(), reason: str(c.reason) })),
     avoid: rows(v.avoid).map((a) => ({ pattern: str(a.pattern), source: str(a.source).toLowerCase() })),
   };
+  settleShares(draft.pillars);
   const problems = strategyProblems(draft, e);
   return problems.length ? { error: problems.join(" ") } : { value: draft };
 }

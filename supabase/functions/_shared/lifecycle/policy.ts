@@ -107,15 +107,20 @@ export function rowAfter(prev: StepRow | null, base: { client_id: string; step: 
     return { ...base, status: "done", attempts: 0, attempted_at: at, done_at: producedAt, next_attempt_at: null, result: outcome.result, error: null };
   }
   if (outcome.status === "waiting") {
+    // A wait of minutes is one try going through its stages (a strategy is
+    // written, checked and fixed over several runs), so it keeps the failures
+    // in a row; only a result, new inputs or a wait for data clears them.
+    // Cleared here until 31 Dec 2026, a strategy that failed its last stage was
+    // written again every hour (Bader Law, 25 to 28 Dec: 219 paid calls).
     return {
-      ...base, status: "waiting", attempts: 0, attempted_at: at, done_at: sameInputs ? prev?.done_at ?? null : null,
+      ...base, status: "waiting", attempts: outcome.recheckMinutes && sameInputs ? prev?.attempts ?? 0 : 0, attempted_at: at, done_at: sameInputs ? prev?.done_at ?? null : null,
       next_attempt_at: outcome.recheckMinutes ? new Date(now.getTime() + outcome.recheckMinutes * 60_000).toISOString()
         : outcome.recheckDays ? new Date(now.getTime() + outcome.recheckDays * DAY).toISOString() : null,
       result: { ...(sameInputs ? prev?.result ?? {} : {}), ...(outcome.result ?? {}), waiting_for: outcome.reason }, error: null,
     };
   }
-  // A run is marked "running" first; the failure count survives that mark through `error`.
-  const attempts = (sameInputs && prev?.error ? prev.attempts : 0) + 1;
+  // The failures in a row survive the "running" mark and the waits between a try's stages.
+  const attempts = (sameInputs ? prev?.attempts ?? 0 : 0) + 1;
   const minutes = outcome.soonMinutes ?? retryAfterMinutes(attempts);
   // The earlier work is kept, never what an earlier wait waited for: a failed
   // row is not waiting (QA 22 Nov 2026, P39-01: a failed tracking row kept

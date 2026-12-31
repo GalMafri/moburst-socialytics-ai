@@ -172,6 +172,19 @@ describe("the code checks", () => {
     expect(problems({ pillars: [a, { ...b, ideas: [b.ideas[0]] }] })).toMatch(/exactly two ideas/);
   });
 
+  it("settle planned shares a rounding slip away from 100 on the biggest pillar (Moburst, 31 Dec 2026: 101 threw the strategy away)", () => {
+    const [a, b] = draft().pillars;
+    const shares = (x: number, y: number) => {
+      const parsed = parseStrategy(JSON.stringify(draft({ pillars: [{ ...a, planned_share: x }, { ...b, planned_share: y }] })), E);
+      return "error" in parsed ? parsed.error : parsed.value.pillars.map((p) => p.planned_share);
+    };
+    expect(shares(61, 40)).toEqual([60, 40]);
+    expect(shares(40, 59)).toEqual([40, 60]);
+    expect(shares(60, 42)).toEqual([58, 42]);
+    expect(shares(60, 43)).toMatch(/add up to 103/);
+    expect(shares(60.5, 40.5)).toMatch(/must be a whole percent/);
+  });
+
   it("reject a positioning point against a company that is not tracked", () => {
     expect(problems({ positioning: { statement: "x", points: [{ vs: "Spond", point: "y" }] } })).toMatch(/"Spond", which is not a tracked competitor/);
   });
