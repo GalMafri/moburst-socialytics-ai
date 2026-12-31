@@ -325,6 +325,12 @@ export type ReadLike = { competitor_id: string | null; platform: string; handle:
 export type ProfileState = "read" | "not_found" | "waiting";
 
 const clean = (h: unknown) => String(h ?? "").trim().replace(/^@/, "").toLowerCase();
+/**
+ * Whether a read is of this handle. A read is stored under the name in the profile's address, which for a Facebook
+ * page can be its number (facebook.com/376730853080334) while the handle is its name (TopDogLaw).
+ */
+const isReadOf = (h: HandleLike, r: ReadLike) => clean(r.handle) === clean(h.handle)
+  || String(h.profile_url ?? "").toLowerCase().split(/[/?#]+/).includes(clean(r.handle));
 
 /**
  * Each read platform's state for a competitor: read; not found (no handle, or
@@ -339,7 +345,7 @@ export function profileStates(competitorId: string, handles: HandleLike[], reads
       .filter((h) => h.competitor_id === competitorId && String(h.platform).toLowerCase() === platform && h.is_active !== false && h.source !== "rejected" && clean(h.handle))
       .sort((a, b) => weight(b) - weight(a))[0];
     if (!handle) return { platform, state: "not_found" as const };
-    const read = reads.find((r) => r.competitor_id === competitorId && r.platform === platform && clean(r.handle) === clean(handle.handle));
+    const read = reads.find((r) => r.competitor_id === competitorId && r.platform === platform && isReadOf(handle, r));
     const state: ProfileState = read?.last_read_status === "done" ? "read" : read?.confirmed === false ? "not_found" : "waiting";
     return { platform, state, handle, readAt: read?.last_read_at ?? null };
   });

@@ -862,7 +862,7 @@ export default function CompetitiveReportView() {
                 </div>
                 <div className="space-y-3">
                     <p className="t-subhead">{rateLabel}</p><p className="t-secondary">{byFollowers ? `${FOLLOWER_RATE_NOTE}.` : <>Likes, comments and shares divided by impressions (views on video), the same for every company, for companies with an impressions figure.{effectivePlat === "all" ? " Tracked networks, excluding LinkedIn." : ""}</>}</p>
-                  <RankedBars emphasis legend={{ subject: clientName, others: "Competitors" }} format={(v) => rate(v)} rows={ordered.filter(c => { const b = bucketFor(c, effectivePlat); return b.post_count > 0 && b.engagement_rate_avg != null; }).map((c) => ({ key: c.company_id, name: c.name, label: displayCompanyName(c.name), value: Number(bucketFor(c, effectivePlat).engagement_rate_avg || 0), emphasized: !!c.is_client }))} />
+                  <RankedBars emphasis legend={{ subject: clientName, others: "Competitors" }} format={(v) => figure(v)} rows={ordered.filter(c => { const b = bucketFor(c, effectivePlat); return b.post_count > 0 && b.engagement_rate_avg != null; }).map((c) => ({ key: c.company_id, name: c.name, label: displayCompanyName(c.name), value: Number(bucketFor(c, effectivePlat).engagement_rate_avg || 0), emphasized: !!c.is_client }))} />
                 </div>
               </CardContent>
             </Card>

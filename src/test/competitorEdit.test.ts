@@ -198,6 +198,16 @@ describe("a competitor's profiles", () => {
     expect(states[0].handle?.id).toBe("h1");
     expect(states[3].handle).toBeUndefined();
   });
+  // QA 31 Dec 2026 (Bader Law): three Facebook pages read on Dec 28 said "Waiting", as a read keeps the page's number.
+  it("finds the read of a Facebook page stored under the page's number", () => {
+    const page = (profile_url: string | null) => [{ id: "h9", competitor_id: "toast", platform: "facebook", handle: "TopDogLaw", profile_url, is_active: true, source: "rivaliq" }];
+    const read = [{ competitor_id: "toast", platform: "facebook", handle: "376730853080334", confirmed: true, last_read_at: "2026-12-28T03:12:09Z", last_read_status: "done" }];
+    const state = (url: string | null) => profileStates("toast", page(url), read).find((s) => s.platform === "facebook")?.state;
+    expect(state("https://facebook.com/376730853080334")).toBe("read");
+    // A page a person has just changed is still waiting: the old read is not of it.
+    expect(state("https://facebook.com/anotherpage")).toBe("waiting");
+    expect(state(null)).toBe("waiting");
+  });
   it("reads a typed handle or a pasted profile address, and refuses a post", () => {
     expect(readTypedHandle("@toasttab", "instagram")).toMatchObject({ platform: "instagram", handle: "toasttab" });
     expect(readTypedHandle("https://www.instagram.com/toasttab/", "facebook")).toMatchObject({ platform: "instagram", handle: "toasttab" });

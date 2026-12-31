@@ -931,14 +931,14 @@ function LiveSproutSection({
 
       {posts.length > 0 && (
         <Section layout="card" id={idPrefix ? `${idPrefix}-top-posts` : undefined} title="Top posts" meta={`${rangeLabel}, ranked by ${fromPublicReads ? "engagement" : "reach"}`}>
-            <div className="grid gap-inner md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-inner md:grid-cols-2">
               {posts.slice(0, 6).map((p: any, i: number) => (
                 <div key={i} className="flex gap-4 glass-inner p-inner">
                   <PostVisual url={p.permalink} image={p.thumbnail_url} preview={p.permalink ? previews[p.permalink] : null} mediaType={p.media_type || postType(p)} platform={p.network_type} className="w-28 shrink-0 self-start" compact />
                   <div className="flex-1 min-w-0 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                       {p.network_type ? <PlatformBadge platform={p.network_type} size="sm" /> : <span />}
-                      <span className="t-secondary">{formatDate(p.posted_at)}</span>
+                      <span className="t-secondary whitespace-nowrap">{formatDate(p.posted_at)}</span>
                     </div>
                     {(() => {
                       const caption = p.text ? cleanText(p.text) : "";
@@ -957,7 +957,7 @@ function LiveSproutSection({
                         </div>
                       );
                     })()}
-                    <div className="flex items-center gap-4 t-secondary">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 t-secondary">
                       {(() => {
                         // Views on YouTube, impressions where the network reports them.
                         const reach = postReach(p);

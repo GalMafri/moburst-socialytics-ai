@@ -296,9 +296,42 @@ export interface ShownCompetitive {
   gaps: ShownGap[];
 }
 
+const PER_THOUSAND = " per 1,000 followers";
+
+/**
+ * Insights stored before 10 Dec 2026 write a followers-basis report's engagement rate as a percent ("11.2%") when it
+ * is per 1,000 followers, as the report's own tiles say (QA 31 Dec 2026, 42 stored reports; facts.ts writes it right
+ * since). The figure is right and only its unit is not, so the unit is read as what it is: in each rate fact, and in
+ * the words wherever they write a rate fact's figure. A figure that is also a true percent of another fact stays.
+ */
+function withRateUnits(row: ShownInsightsRow | null | undefined, basis: unknown): ShownInsightsRow | null | undefined {
+  const isRate = (f: Fact) => f.metric === "compared_rate" && f.unit === "percent";
+  if (basis !== "followers" || row?.fields?.kind !== "competitive" || !Array.isArray(row.facts) || !row.facts.some(isRate)) return row;
+  // A percent as facts.ts writes it: two decimals under 10, one from there.
+  const written = (n: unknown): string[] => (typeof n === "number" && Number.isFinite(n) ? [String(Math.abs(n) < 10 ? Math.round(n * 100) / 100 : Math.round(n * 10) / 10)] : []);
+  const rates = new Set(row.facts.filter(isRate).flatMap((f) => [f.value, f.leaderValue, f.median].flatMap(written)));
+  for (const f of row.facts) {
+    if (isRate(f)) continue;
+    const percents = [f.percent == null ? null : Math.abs(f.percent), ...(f.unit === "percent" ? [f.value, f.leaderValue, f.median] : [])];
+    for (const p of percents.flatMap(written)) rates.delete(p);
+  }
+  const words = (text: string) => String(text ?? "").replace(/(\d[\d,]*(?:\.\d+)?)%/g, (whole, n: string) => (rates.has(String(Number(n.replace(/,/g, "")))) ? `${n}${PER_THOUSAND}` : whole));
+  const all = (text: string) => String(text ?? "").replace(/(\d)%/g, `$1${PER_THOUSAND}`);
+  return {
+    ...row,
+    facts: row.facts.map((f) => (isRate(f) ? { ...f, unit: "per_thousand_followers" as const, sentence: all(f.sentence), basis: all(f.basis) } : f)),
+    fields: {
+      ...row.fields,
+      summary: (row.fields.summary ?? []).map((c) => ({ ...c, text: words(c.text) })),
+      gaps: row.fields.gaps ? row.fields.gaps.map((g) => ({ ...g, gap: words(g.gap), why_it_matters: words(g.why_it_matters), suggested_play: words(g.suggested_play) })) : null,
+    },
+  };
+}
+
 /** A competitive report as shown, from its stored data and its insights row. */
-export function shownCompetitive(reportData: unknown, row: ShownInsightsRow | null | undefined, opts: { staff?: boolean } = {}): ShownCompetitive {
+export function shownCompetitive(reportData: unknown, stored: ShownInsightsRow | null | undefined, opts: { staff?: boolean } = {}): ShownCompetitive {
   const normalized: Any = normalizedCompetitiveMetrics(reportData);
+  const row = withRateUnits(stored, normalized?.aggregates?.metric_basis);
   const fields = row?.fields?.kind === "competitive" ? row.fields : null;
   const companyNames: string[] = (Array.isArray(normalized?.aggregates?.companies) ? normalized.aggregates.companies : []).map((c: Any) => c?.name).filter((n: unknown) => typeof n === "string");
   const paragraphs: ShownText[] = (fields?.summary ?? []).filter((c) => c?.text)

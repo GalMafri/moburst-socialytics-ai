@@ -8,7 +8,7 @@ export type StatDelta = {
   percent: number | null | undefined;
   /** Short suffix such as "vs prev. period" or "MoM". */
   label?: string;
-  /** Formatted previous value, shown as "vs 12.3K". */
+  /** Formatted previous value, shown as "vs 12.3K" beside a percent; a change that already reads "from 1 to 19" says it once. */
   previous?: string;
   /** The raw values the percent was made from. With them, a change on a tiny base reads "from 1 to 19" (describeChange). */
   from?: number;
@@ -23,6 +23,8 @@ export const DELTA_MAX_PERCENT = 500;
 export interface ChangeText {
   text: string;
   direction: "up" | "down" | "flat";
+  /** The text already names the previous value ("from 1 to 19"). */
+  values?: true;
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -41,7 +43,7 @@ export function describeChange(c: { previous?: number | null; current?: number |
     const direction = current > previous ? "up" : current < previous ? "down" : "flat";
     const pct = finite(c.percent) ? c.percent : ((current - previous) / previous) * 100;
     if (current !== previous && (previous < DELTA_MIN_BASE || Math.abs(pct) > DELTA_MAX_PERCENT)) {
-      return { text: `from ${previous.toLocaleString("en-US")} to ${current.toLocaleString("en-US")}`, direction };
+      return { text: `from ${previous.toLocaleString("en-US")} to ${current.toLocaleString("en-US")}`, direction, values: true };
     }
     return { text: formatPercentChange(pct), direction };
   }
@@ -80,7 +82,7 @@ export function biggestMove(changes: Record<string, { previous?: unknown; curren
 
 export function formatPercentChange(pct: number): string {
   const abs = Math.abs(pct);
-  const body = abs > 0 && abs < 0.1 ? Number(abs.toPrecision(2)).toString() : abs >= 100 ? Math.round(abs).toString() : abs.toFixed(1).replace(/\.0$/, "");
+  const body = abs > 0 && abs < 0.1 ? Number(abs.toPrecision(2)).toString() : abs >= 100 ? Math.round(abs).toLocaleString("en-US") : abs.toFixed(1).replace(/\.0$/, "");
   return `${pct > 0 ? "+" : pct < 0 ? "-" : ""}${body}%`;
 }
 
@@ -115,6 +117,7 @@ export function StatCard({
   const tone = !change ? "" : change.direction === "up" ? "text-success" : change.direction === "down" ? "text-destructive" : "text-muted-foreground";
   const DeltaIcon = !change ? null : change.direction === "up" ? TrendingUp : change.direction === "down" ? TrendingDown : Minus;
   const compact = size === "compact";
+  const previous = change?.values ? undefined : delta?.previous;
   const body = (
     <>
         <p className="t-label uppercase tracking-wider flex items-center gap-1.5 min-w-0 [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0">
@@ -122,7 +125,7 @@ export function StatCard({
           <span className="min-w-0 break-words">{label}</span>
         </p>
         <p className={compact ? "t-h2 tabular-nums" : "t-stat tabular-nums"}>{value}</p>
-        {(change || delta?.previous || sub) && (
+        {(change || previous || sub) && (
           <div className="flex items-center gap-2 flex-wrap">
             {change && DeltaIcon && (
               <span className={cn("inline-flex items-center gap-1 t-label font-semibold", tone)}>
@@ -131,7 +134,7 @@ export function StatCard({
                 {delta?.label ? ` ${delta.label}` : ""}
               </span>
             )}
-            {delta?.previous && <span className="t-label">vs {delta.previous}</span>}
+            {previous && <span className="t-label">vs {previous}</span>}
             {sub && <span className={compact ? "t-label" : "t-secondary"}>{sub}</span>}
           </div>
         )}

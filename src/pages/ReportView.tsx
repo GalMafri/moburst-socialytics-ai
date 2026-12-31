@@ -848,12 +848,12 @@ function PostCard({ post, preview }: { post: any; preview?: PostPreview | null }
             compact
           />
           <div className="flex-1 min-w-0 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <span className="flex flex-wrap items-center gap-2">
             <PlatformBadge platform={post.network_type || post.platform} size="sm" />
             {post.boosted && <Badge variant="secondary" title="Promoted with paid reach: its figures may include it">Boosted</Badge>}
           </span>
-          <span className="t-secondary">
+          <span className="t-secondary whitespace-nowrap">
             {formatDate(post.posted_at)}
           </span>
         </div>

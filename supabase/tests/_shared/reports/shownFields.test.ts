@@ -233,3 +233,36 @@ describe("shownCompetitive", () => {
     expect(shown.summary).toEqual([{ text: expect.stringMatching(/^No posts for Moburst were returned/), basedOn: "" }]);
   });
 });
+
+// QA 31 Dec 2026 (Bader Law, November): "It has 11.2% on Facebook" beside a tile that says 11.2 per 1,000 followers.
+// Insights stored before 10 Dec 2026 name the followers-basis rate a percent.
+describe("an older insights row's engagement rate on the followers basis", () => {
+  const rate = fact({
+    id: "F4", key: "ranking|facebook|compared_rate|Moburst", kind: "ranking", platform: "facebook", metric: "compared_rate", unit: "percent", company: "Moburst",
+    value: 11.1683, leaderValue: 11.1683, median: 1.0014, percent: undefined, previous: undefined, rank: 1, of: 2, leader: "Moburst",
+    sentence: "Moburst leads on engagement rate with 11.2%; the median is 1%.", basis: "Engagement rate on Facebook: Moburst 11.2%, median 1% across 2 companies",
+  });
+  const voice = fact({ id: "F5", key: "ranking|all|share_of_voice|Moburst", kind: "ranking", metric: "share_of_voice", unit: "percent", company: "Moburst", value: 27.4, leaderValue: 31, median: 27.4, percent: undefined, basis: "Share of voice: Moburst 27.4%, Rival Co 31% (highest)" });
+  const older = (): ShownInsightsRow => ({
+    report_id: "r1", confirmed_at: "2026-12-07T09:04:13Z", facts: [...FACTS, rate, voice],
+    fields: {
+      kind: "competitive",
+      summary: [{ text: "Moburst has 11.2% on Facebook, against a median of 1%. Impressions rose 26.5%, and it holds 27.4% share of voice.", facts: ["F4", "F1", "F5"] }],
+      gaps: [{ gap: "Facebook posting is thin", platform: "instagram", why_it_matters: "The 11.2% rate is the best of the group.", suggested_play: "Post 20% more.", facts: ["F4"] }],
+    },
+  });
+  const followers = () => { const r = competitive(); return { ...r, aggregates: { ...r.aggregates, metric_basis: "followers" } }; };
+
+  it("reads as per 1,000 followers in the words and in what they rest on, and leaves true percents", () => {
+    const shown = shownCompetitive(followers(), older());
+    expect(shown.summary[0].text).toBe("Moburst has 11.2 per 1,000 followers on Facebook, against a median of 1 per 1,000 followers. Impressions rose 26.5%, and it holds 27.4% share of voice.");
+    expect(shown.summary[0].basedOn).toContain("Engagement rate on Facebook: Moburst 11.2 per 1,000 followers, median 1 per 1,000 followers across 2 companies");
+    expect(shown.summary[0].basedOn).toContain("Rival Co 31% (highest)");
+    expect(shown.gaps[0].why_it_matters).toBe("The 11.2 per 1,000 followers rate is the best of the group.");
+    expect(shown.gaps[0].suggested_play).toBe("Post 20% more.");
+  });
+
+  it("stays a percent on a report whose rate is one", () => {
+    expect(shownCompetitive(competitive(), older()).summary[0].text).toContain("11.2% on Facebook");
+  });
+});

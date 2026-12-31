@@ -119,7 +119,7 @@ export function fmt(n: number, unit: FactUnit): string {
   if (unit === "per_thousand_followers") return `${Math.abs(n) < 10 ? round1(n) : Math.round(n).toLocaleString("en-US")} per 1,000 followers`;
   return Math.round(n).toLocaleString("en-US");
 }
-const fmtPct = (n: number) => `${round1(Math.abs(n))}%`;
+const fmtPct = (n: number) => `${round1(Math.abs(n)).toLocaleString("en-US")}%`;
 const fmtX = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)}x`;
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

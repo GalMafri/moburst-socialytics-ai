@@ -31,6 +31,18 @@ describe("StatCard delta", () => {
     expect(screen.getByText(/from 1 to 19/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/1800/);
   });
+  // QA 31 Dec 2026 (Bader Law, Nov): the tile read "from 204 to 1,580 vs 204".
+  it("names the previous value once: in the words, or beside the percent", () => {
+    const { container, rerender } = render(<StatCard label="Reactions" value="1,580" delta={{ percent: 674.5, from: 204, to: 1580, previous: "204" }} />);
+    expect(container.textContent).toContain("from 204 to 1,580");
+    expect(container.textContent).not.toContain("vs");
+    rerender(<StatCard label="Impressions" value="15.7K" delta={{ percent: 12, from: 13975, to: 15652, previous: "14.0K" }} />);
+    expect(container.textContent).toContain("+12%");
+    expect(container.textContent).toContain("vs 14.0K");
+  });
+  it("writes a large percent with a separator", () => {
+    expect(describeChange({ percent: 16890.1 })?.text).toBe("+16,890%");
+  });
   it("still renders a plain percent for callers that pass only a percent", () => {
     render(<StatCard label="Reach" value="5" delta={{ percent: 12.5 }} />);
     expect(screen.getByText(/\+12\.5%/)).toBeInTheDocument();

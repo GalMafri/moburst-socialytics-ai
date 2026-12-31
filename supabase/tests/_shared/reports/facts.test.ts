@@ -56,6 +56,12 @@ describe("socialFacts", () => {
     expect(views.numbers).toEqual(expect.arrayContaining([292, 575, 283, 49.2]));
   });
 
+  it("writes a percent of a thousand or more with its separator, as the tiles do", () => {
+    const rise = socialChanges(social({ impressions: 25000, previousImpressions: 1000 })).find((f) => f.sentence.startsWith("Instagram impressions"))!;
+    expect(rise.sentence).toBe("Instagram impressions rose 2,400% to 25,000.");
+    expect(rise.percent).toBe(2400);
+  });
+
   it("keeps the five largest changes without three earlier reports", () => {
     const changes = socialFacts(social()).filter((f) => f.kind === "change");
     expect(changes).toHaveLength(5);
