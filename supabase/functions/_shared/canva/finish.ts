@@ -219,11 +219,6 @@ export function canvasPage(page: { width: number; height: number }): { width: nu
   return { width, height };
 }
 
-export const CLEAN_PROMPT =
-  "Remove every letter, word, number and logo from this image, including their glows and shadows. " +
-  "Where they were, continue exactly the surface that was beneath them (the same panel, glass, gradient, light and texture). " +
-  "Keep everything else exactly as it is: the same composition, objects, panels, colors, lighting and sharpness. Add no text.";
-
 /**
  * The copy-and-logo layer laid over the picture: straight-alpha RGBA "over"
  * an opaque picture of the same size. Only the layer's inked pixels change;

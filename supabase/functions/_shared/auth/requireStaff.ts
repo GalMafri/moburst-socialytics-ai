@@ -3,8 +3,7 @@
 // Context: this project runs every function with verify_jwt = false because
 // two of its entry points (gOS bridge, hub bridge) legitimately have no
 // Supabase JWT. The side effect is that NOTHING verifies the caller unless the
-// function does it itself — update-report shipped without such a check and is
-// flagged as a pre-existing hole. New functions use this guard instead.
+// function does it itself. Functions a person calls use this guard.
 //
 // supabase.functions.invoke() always forwards the signed-in user's JWT in the
 // Authorization header, for both portals (legacy hub bridge and gOS both mint

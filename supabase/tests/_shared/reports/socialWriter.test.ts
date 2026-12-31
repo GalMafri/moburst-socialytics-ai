@@ -1,7 +1,6 @@
 // @vitest-environment node
-// The social report writer, shared by update-report (n8n's writeback) and the
-// in-app pipeline. n8n's path is update-report's as it was before the move;
-// the in-app path adds the attempt fence and the running-only rule.
+// The social report writer: what it stores, and the attempt fence and the
+// running-only rule the in-app pipeline sets.
 import { describe, expect, it } from "vitest";
 import { fakeDb } from "../../support/lifecycleFakeDb";
 import { handleSocialWrite } from "../../../functions/_shared/reports/socialWriter";
@@ -10,7 +9,7 @@ const CREATED = "2026-11-07T07:15:02.000Z";
 const NOW = () => Date.parse("2026-11-07T07:40:30.000Z");
 const db = (status = "running") => fakeDb({ reports: [{ id: "r1", created_at: CREATED, status, report_data: {}, gamma_url: null, duration_minutes: null }] });
 
-describe("n8n's writeback, unchanged", () => {
+describe("a write with no option set", () => {
   it("needs a report id", async () => {
     expect(await handleSocialWrite(db(), { status: "completed" })).toEqual({ status: 400, body: { error: "report_id is required" } });
   });

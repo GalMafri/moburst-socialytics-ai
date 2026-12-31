@@ -25,7 +25,6 @@ import { displayCompanyName } from "@/lib/companyName";
 import { useToast } from "@/hooks/use-toast";
 import { PostVisual, usePostPreviews, normalizePlatform, platformLabel } from "@/components/competitive/PostVisual";
 import { sendQuietly, writeResendable } from "@/lib/quietSend";
-import { codeSentence, invokeErrorCode } from "@/lib/invokeError";
 import { NotYet } from "@/components/ui/not-yet";
 import { cleanText, formatDate, formatDateTime, formatRange, NO_DATA } from "@/lib/display";
 import { fetchOpenTopics } from "@/lib/openTopics";
@@ -128,10 +127,9 @@ export default function CompetitiveFeed() {
       toast({ title: "Feed refreshed", description: pending ? `${d.posts} posts from the last week. ${pending}` : `${d.posts} posts from the last week, ${d.alerts} shared topic${d.alerts === 1 ? "" : "s"} detected.` });
     },
     onMutate: () => setNotRefreshed(null),
-    onError: async (e: any) => {
+    onError: (e: any) => {
       console.warn("[feed refresh] not refreshed yet", e);
-      const why = codeSentence(await invokeErrorCode(e));
-      setNotRefreshed(why ? `Not refreshed yet. ${why}` : "Not refreshed yet.");
+      setNotRefreshed("Not refreshed yet.");
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: ["competitor-feed", id] });

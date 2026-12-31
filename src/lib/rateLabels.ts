@@ -14,7 +14,6 @@ export const SPROUT_RATE_NOTE = "All engagements, including clicks, divided by i
 export const COMPARED_RATE_LABEL = "Engagement rate, compared on likes, comments and shares";
 /** For a small tile beside the full label. */
 export const COMPARED_RATE_SHORT = "Compared engagement rate";
-export const COMPARED_RATE_NOTE = "likes, comments and shares divided by impressions (views on video), the same for every company";
 
 /**
  * The comparison rate of a report made from Socialytics' own public profile

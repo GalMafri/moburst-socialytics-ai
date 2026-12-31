@@ -45,7 +45,3 @@ export interface DesignSystem {
 export const FORMAT_DIMENSIONS: Record<FormatKey, { width: number; height: number }> = {
   '4:5': { width: 1080, height: 1350 }, '1:1': { width: 1080, height: 1080 }, '9:16': { width: 1080, height: 1920 }, '16:9': { width: 1200, height: 675 }, '2:3': { width: 1000, height: 1500 },
 };
-
-export function formatKeyFor(aspect: string): FormatKey {
-  return (['4:5', '1:1', '9:16', '16:9', '2:3'].includes(aspect) ? aspect : '1:1') as FormatKey;
-}

@@ -8,13 +8,7 @@ verify_jwt = false
 [functions.sprout-profiles]
 verify_jwt = false
 
-[functions.update-report]
-verify_jwt = false
-
 [functions.generate-post-image]
-verify_jwt = false
-
-[functions.trigger-scheduled-reports]
 verify_jwt = false
 
 # The scheduled-jobs worker: called by pg_cron every minute with the operational secret.
@@ -86,12 +80,6 @@ verify_jwt = false
 [functions.confirm-competitor-set]
 verify_jwt = false
 
-# n8n writeback for the competitive pipeline. Gated by the
-# X-Socialytics-Secret header (SOCIALYTICS_N8N_SECRET edge secret) — the
-# secret is the auth, hence verify_jwt off like the rest of the project.
-[functions.update-competitive-report]
-verify_jwt = false
-
 [functions.post-preview]
 verify_jwt = false
 
@@ -126,21 +114,6 @@ verify_jwt = false
 [functions.linkedin-auth]
 verify_jwt = false
 
-[functions.competitive-owned-source]
-verify_jwt = false
-
-# Creative runs. The worker is called by the schedule with the shared secret
-# and by the app with a staff session; both are checked in code, so the
-# gateway JWT check stays off like the rest of the project.
-[functions.advance-creative-plan]
-verify_jwt = false
-
-[functions.get-creative-plan]
-verify_jwt = false
-
-# The Creative Production agent's door: authenticated by x-agent-key in code.
-[functions.agent-brief]
-verify_jwt = false
 
 [functions.build-design-system]
 verify_jwt = false

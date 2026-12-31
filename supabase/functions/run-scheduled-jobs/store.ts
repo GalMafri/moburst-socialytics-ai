@@ -151,11 +151,6 @@ export function makeDispatchStore(db: SupabaseClient): DispatchStore {
       await must(db.from("scheduled_jobs").update({ status: "queued", available_at: now, lease_until: null, updated_at: now })
         .eq("kind", "dispatch").eq("status", "waiting").in("schedule_id", ids).or("phase.is.null,phase.eq.prepared"));
     },
-    async webhooks() {
-      const rows = (await must(db.from("app_settings").select("key, value").in("key", ["n8n_webhook_url", "competitive_n8n_webhook_url"]))) as Array<{ key: string; value: string | null }> | null;
-      const get = (k: string) => rows?.find((r) => r.key === k)?.value || null;
-      return { social: get("n8n_webhook_url"), competitive: get("competitive_n8n_webhook_url") };
-    },
     async insertCompetitiveReport(row) {
       const r = (await must(db.from("competitive_reports").insert(row).select("id").single())) as { id: string };
       return r.id;

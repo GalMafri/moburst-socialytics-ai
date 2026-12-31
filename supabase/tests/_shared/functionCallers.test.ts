@@ -20,8 +20,6 @@ const OUTSIDE_DOORS: Record<string, string> = {
   "hub-auth-bridge": "the Hub sign-in handoff, called by the browser from another site",
   "google-auth": "the Google OAuth redirect",
   "higgsfield-auth": "the Higgsfield OAuth redirect",
-  "update-competitive-report": "the competitive n8n workflow's report writer, kept as the fallback engine (its workflow export is not in the repository)",
-  "agent-brief": "read by the Creative agent that runs outside the app",
 };
 
 function walk(dir: string, accept: (f: string) => boolean, out: string[] = []): string[] {

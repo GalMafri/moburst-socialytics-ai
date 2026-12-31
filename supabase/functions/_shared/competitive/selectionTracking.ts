@@ -171,48 +171,9 @@ export function selectionTracking(
   return { tracked: true, landscape: match, matched_by: matchedBy, client_company: clientMatches[0], selected_companies: selectedMatchesIn(match).flat() };
 }
 
-const FACT_WORDS: Array<[SelectionFactCode, string]> = SELECTION_FACT_CODES.map((code) => [code, SELECTION_FACT_MESSAGES[code].split(". ")[0].replace(/\.$/, "")]);
-
-/**
- * The selection fact a text carries, or null. A run that stopped on one keeps
- * its message as the run's outcome, so the dispatch reads the fact back from
- * there (also from a run the earlier code stopped after its retries, whose
- * outcome carries the same message after "did not finish in 5 tries"). Only
- * the landscape decision's own words count: another step's message that
- * begins with the same code (the aggregate's check of the companies answer)
- * is a fault, made again as before.
- */
-export function selectionFactIn(text: unknown): SelectionFactCode | null {
-  if (typeof text !== "string" || !text) return null;
-  return FACT_WORDS.find(([, words]) => text.includes(words))?.[0] ?? null;
-}
-
-// deno-lint-ignore no-explicit-any
-type Db = { from(table: string): any };
-
-/** The set's confirmed competitors, as the run's request carries them (reports/payloads.ts buildCompetitivePayload). */
-export async function readSelection(db: Db, setId: string): Promise<SelectedCompany[]> {
-  const { data, error } = await db.from("competitors").select("name, website_url, rivaliq_company_id, selected_rank")
-    .eq("set_id", setId).eq("is_selected", true).order("selected_rank");
-  if (error) throw new Error(`Could not read the confirmed competitors: ${error.message}`);
-  return (data ?? []) as SelectedCompany[];
-}
-
-/**
- * How a competitive schedule records that its confirmed selection is not
- * tracked (report_schedules.last_result begins with it). The dispatch writes
- * it when it waits for tracking, and the scheduled-jobs worker keeps it true
- * between runs, for every client, on each tick (lifecycle/trackingNote.ts).
- * It is the one tracking fact a client's own screens can read, so the prefix
- * is the contract they read: a screen never promises a run date while the
- * note stands.
- */
-export const NEEDS_TRACKING = "needs tracking";
-
 // ── What the decision left on the set ───────────────────────────────────────
 
 /** The answers a landscape check gives about tracking (landscapeCheck.ts says what follows from each). */
-export const CLIENT_NOT_TRACKED = "RIVALIQ_CLIENT_NOT_TRACKED";
 export const LANDSCAPE_MISSING = "RIVALIQ_LANDSCAPE_MISSING";
 export const SELECTION_NOT_COVERED = "RIVALIQ_SELECTION_NOT_COVERED";
 
@@ -262,9 +223,4 @@ export function recordedTracking(set: TrackedSetRow | null | undefined): Recorde
   }
   if (check.code === LANDSCAPE_MISSING && check.gone === true) return { state: "gone" };
   return { state: "not_tracked" };
-}
-
-/** Whether an analysis can run on the set, by the one record. */
-export function trackedOnRecord(set: TrackedSetRow | null | undefined): boolean {
-  return recordedTracking(set).state === "tracked";
 }

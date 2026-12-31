@@ -26,14 +26,6 @@ import { type CompetitiveLearning, editedSuggestion, learningLines, type Suggest
  */
 export const STUCK_AFTER_MINUTES = 90;
 
-/** True when a row claims to be running but has stopped saying anything. */
-export function isStuckRun(status: string | null | undefined, createdAt: string | null | undefined, now = Date.now()): boolean {
-  if (status !== "running") return false;
-  const started = createdAt ? new Date(createdAt).getTime() : NaN;
-  if (!Number.isFinite(started)) return false;
-  return now - started >= STUCK_AFTER_MINUTES * 60000;
-}
-
 export interface ReportRange {
   start: string;
   end: string;

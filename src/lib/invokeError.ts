@@ -3,17 +3,10 @@
 // Function returned a non-2xx status code" and leaves the server's body on
 // error.context. That body is written for developers (a database message, a
 // model's parse message), so it goes to the console only:
-// the screen gets one plain sentence chosen by the error code or the HTTP
+// the screen gets one plain sentence chosen by the HTTP
 // status. Work the product does on its own never reaches a person this way.
 
 type InvokeContext = { json?: () => Promise<unknown>; clone?: () => { json: () => Promise<unknown> }; status?: number };
-
-/** Sentences for the codes the functions send with a failure. */
-const BY_CODE: Record<string, string> = {
-  RIVALIQ_CLIENT_NOT_TRACKED: "Competitor tracking for this client is still starting. The feed fills in on its own once it is ready.",
-  RIVALIQ_LANDSCAPE_MISSING: "Competitor tracking for this client is being connected again. The feed fills in on its own once it is ready.",
-  RIVALIQ_BUSY: "The competitor data source is busy right now. This runs again on its own shortly.",
-};
 
 const OFFLINE = "This was not sent. Check your internet connection.";
 const UNKNOWN = "This did not go through, and nothing was changed.";
@@ -44,11 +37,6 @@ async function readBody(ctx: InvokeContext | undefined): Promise<Record<string, 
   }
 }
 
-/** The plain sentence for a code the functions send with a failure, or null for a code with none. */
-export function codeSentence(code: string | null | undefined): string | null {
-  return code && Object.prototype.hasOwnProperty.call(BY_CODE, code) ? BY_CODE[code] : null;
-}
-
 /** The code the function sent with a non-2xx reply (its body's `code`), or null when the reply has none. */
 export async function invokeErrorCode(error: unknown): Promise<string | null> {
   const body = await readBody((error as { context?: unknown } | null)?.context as InvokeContext | undefined);
@@ -66,7 +54,6 @@ export async function describeInvokeError(error: unknown, data?: { error?: unkno
   const status = typeof ctx?.status === "number" ? ctx.status : null;
   const code = typeof body?.code === "string" ? body.code : null;
   if (error || data?.error) console.error("[request failed]", { status, code, server: body?.error ?? body?.message ?? null, message: err?.message ?? null });
-  if (code && BY_CODE[code]) return BY_CODE[code];
   if (status != null) return statusSentence(status);
   // No response at all: the request never reached the server.
   if (err && (err.name === "FunctionsFetchError" || /fetch|network|load failed/i.test(String(err.message ?? "")))) return OFFLINE;

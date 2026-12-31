@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asMediaBackend, mediaBackendFor } from "../../../supabase/functions/_shared/higgsfield/backend";
+import { asMediaBackend, mediaBackendFor } from "../../../supabase/functions/generate-post-image/higgsfield/backend";
 
 /** Just enough of the Supabase client for a single maybeSingle() read. */
 function db(result: { data?: any; error?: any } | (() => never)) {

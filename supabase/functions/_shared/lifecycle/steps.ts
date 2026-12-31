@@ -2334,5 +2334,3 @@ export const STEPS: Record<string, StepDef> = {
     },
   },
 };
-
-export const STEP_NAMES = Object.keys(STEPS);

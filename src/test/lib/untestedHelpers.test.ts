@@ -43,11 +43,6 @@ describe("describeInvokeError", () => {
     expect(await describeInvokeError(withContext(502))).toMatch(/did not go through/i);
   });
 
-  it("chooses a plain sentence by code when the function sent one", async () => {
-    quiet();
-    expect(await describeInvokeError(withContext(422, { error: "RIVALIQ_CLIENT_NOT_TRACKED: x", code: "RIVALIQ_CLIENT_NOT_TRACKED" }))).toMatch(/tracking for this client is still starting/i);
-  });
-
   it("says the request was not sent when there was no response at all", async () => {
     quiet();
     expect(await describeInvokeError({ name: "FunctionsFetchError", message: "Failed to send a request to the Edge Function" })).toMatch(/was not sent/i);

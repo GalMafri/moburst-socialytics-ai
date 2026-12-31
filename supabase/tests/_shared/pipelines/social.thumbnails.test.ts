@@ -7,7 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { MOBURST, moburstPages, moburstRequest } from "../../../fixtures/pipelines/social";
 import { makeRegistry } from "../../../functions/_shared/pipelines/registry";
-import { startReportPipeline } from "../../../functions/run-scheduled-jobs/pipelines/shadow";
+import { startReportPipeline } from "../../../functions/run-scheduled-jobs/pipelines/startReport";
 import { drivePipeline, pipelineDb, testClock } from "../../support/pipelineTestDriver";
 import type { SproutReader } from "../../../functions/_shared/pipelines/social/providers";
 import { socialPipeline, type SocialDeps } from "../../../functions/_shared/pipelines/definitions/social";

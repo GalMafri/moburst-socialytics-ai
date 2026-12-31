@@ -16,9 +16,8 @@
 //   repair         the parser's autoFix: the repair prompt, as a batch.
 //   parse_repair   the repaired answer, parsed and checked.
 //   assemble       Assemble Report Data.
-//   write          Mark Report Complete. App: the real report, through the
-//                  writer update-competitive-report uses, only while the
-//                  report is running. Shadow: shadow_competitive_reports
+//   write          Mark Report Complete. App: the real report, through its
+//                  writer (writers.ts), only while the report is running. Shadow: shadow_competitive_reports
 //                  only, as that writer would store it.
 //
 // Snapshots: in app mode written to rivaliq_snapshots (the table keeps its
@@ -79,7 +78,7 @@ async function need<T = Any>(ctx: StepContext, key: string): Promise<T> {
   return value;
 }
 
-/** A snapshot of the run, as n8n cached them through update-competitive-report: real in app mode, kept with the run in shadow. */
+/** A snapshot of the run: real in app mode, kept with the run in shadow. */
 const snapshot = (ctx: StepContext, endpoint: string, landscapeId: Any, payload: Any) =>
   ctx.output.write(`snapshot.${endpoint}`, { landscape_id: landscapeId, payload });
 
@@ -230,7 +229,7 @@ export function competitivePipeline(deps: CompetitiveDeps = {}): PipelineDefinit
       async write(ctx) {
         const assembled = await need<{ report_data: Any; duration_minutes: number }>(ctx, "report");
         if (ctx.run.mode === "app") {
-          // Mark Report Complete: the writer update-competitive-report uses (writers.ts).
+          // Mark Report Complete: the competitive writer (writers.ts).
           await ctx.output.write("report", { status: "complete", report_data: assembled.report_data, duration_minutes: assembled.duration_minutes });
           const pictures = postsShown(assembled.report_data);
           await copyPictures(pictures, deps.preview ?? ((body) => callFunction("post-preview", body, callEnvFromDeno())));

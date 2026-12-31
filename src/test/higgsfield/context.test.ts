@@ -4,7 +4,7 @@ import {
   MAX_REFERENCE_IMAGES,
   resolveContextImageUrls,
   toHiggsfieldAspectRatio,
-} from "../../../supabase/functions/_shared/higgsfield/context";
+} from "../../../supabase/functions/generate-post-image/higgsfield/context";
 
 /** Fake storage client whose signed URL embeds bucket+path, for assertions. */
 function fakeSupabase(failFor: string[] = []) {

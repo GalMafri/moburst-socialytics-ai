@@ -1,6 +1,6 @@
 // Every in-app pipeline this deployment can run. A run names its pipeline;
 // a run whose pipeline is not here (a rollback, say) stops quietly, and for a
-// report the dispatch then makes it again on n8n.
+// report the dispatch then makes it again later.
 
 import { trendsPipeline } from "./definitions/trends.ts";
 import { competitivePipeline } from "./definitions/competitive.ts";

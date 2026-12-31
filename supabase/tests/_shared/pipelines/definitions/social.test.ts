@@ -15,7 +15,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MOBURST, moburstPages, moburstRequest } from "../../../../fixtures/pipelines/social";
 import { makeRegistry } from "../../../../functions/_shared/pipelines/registry";
-import { startReportPipeline } from "../../../../functions/run-scheduled-jobs/pipelines/shadow";
+import { startReportPipeline } from "../../../../functions/run-scheduled-jobs/pipelines/startReport";
 import { makePayloadStore } from "../../../../functions/_shared/pipelines/store";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
 import { compareSocial, compareSocialRun, startSocialReplay, startSocialShadow } from "../../../../functions/run-scheduled-jobs/pipelines/social/harness";
@@ -278,7 +278,7 @@ describe("social_v1, live, on what the providers answered n8n for fd501cba", () 
     for (const p of kept) expect(Date.parse(p.expires_at) - Date.parse(p.created_at)).toBe(90 * 86_400_000);
   });
 
-  it("app: writes the real report through update-report's writer, for the report's attempt, while it runs", async () => {
+  it("app: writes the real report through its writer, for the report's attempt, while it runs", async () => {
     const { db, driven } = await run({ mode: "app", reportStatus: "running" });
     expect(driven.outcome.status).toBe("done");
     const row = db.tables.reports[0];

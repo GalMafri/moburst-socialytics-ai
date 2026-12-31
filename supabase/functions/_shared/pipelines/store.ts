@@ -280,14 +280,12 @@ export function makeShadowOutput(db: Db, run: PipelineRun, payloads: PayloadStor
 /**
  * Writes one target of a real report. The registry refuses app mode for a
  * kind with no "report" writer. A writer writes only while the report is
- * still running (the dispatch may have taken it away and started another),
- * as n8n's callbacks are fenced today.
+ * still running (the dispatch may have taken it away and started another).
  *
- *   competitive      the report and its RivalIQ snapshots, through the
- *                    writer update-competitive-report uses (writers.ts).
+ *   competitive      the report and its RivalIQ snapshots, through its
+ *                    writer (writers.ts).
  *   linkedin_source  the answer, kept with the run.
- *   social           the report, through the writer update-report uses
- *                    (writers.ts).
+ *   social           the report, through its writer (writers.ts).
  */
 export type RealWriter = (db: Db, run: PipelineRun, data: Record<string, unknown>) => Promise<void>;
 export const REAL_WRITERS: Record<PipelineKind, Record<string, RealWriter>> = {
@@ -365,7 +363,7 @@ export async function appRunView(db: Db, reportId: string): Promise<AppRunView |
 /**
  * A shadow run's result and the real result it shadows, for compareResults
  * (compare.ts). For a report, the real report's report_data; for the LinkedIn
- * source, what the n8n workflow answered (kept with the run).
+ * source, the answer it is compared with (kept with the run).
  */
 export async function loadShadowPair(db: Db, runId: string): Promise<{ run: PipelineRun; real: unknown; shadow: unknown } | null> {
   const run = (await must(db.from("report_pipeline_runs").select("*").eq("id", runId).maybeSingle())) as PipelineRun | null;

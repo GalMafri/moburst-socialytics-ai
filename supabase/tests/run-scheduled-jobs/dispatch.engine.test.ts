@@ -1,18 +1,15 @@
 // @vitest-environment node
-// The dispatch under the engine switch. With the switch on n8n (set by hand),
-// every scenario makes the same requests, writes, job saves and outcomes
-// whether or not the in-app hooks are wired. Then shadow (n8n for real, plus
-// an in-app run queued once n8n has the request) and app (no n8n request; the
-// job watches the in-app run's heartbeat instead of the 90-minute clock).
-// Nothing else ever goes to n8n: no switch reader, an unreadable switch, a
-// missing pipeline, stopped app runs and a repeated request all run again in
-// the app.
+// The dispatch and the in-app run that makes the report: it queues the run and
+// watches its heartbeat, runs the report again when the run stopped or none
+// could start, closes a month with nothing in it, and waits for a set's first
+// profile reads. The shared rules (held social reports, redos, waits) are in
+// dispatch.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { DEMO_COPY_JOB_REASON, PROFILES_NEVER_READ, PROFILES_NOT_READ, RETRY_FIRST_MINUTES, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
-import type { ReportPipelineStart } from "../../functions/run-scheduled-jobs/pipelines/shadow";
+import type { ReportPipelineStart } from "../../functions/run-scheduled-jobs/pipelines/startReport";
 import type { AppRunView } from "../../functions/_shared/pipelines/store";
-import type { Engine, PipelineDefinition } from "../../functions/_shared/pipelines/types";
+import type { PipelineDefinition } from "../../functions/_shared/pipelines/types";
 import { REGISTRY } from "../../functions/_shared/pipelines/registry";
 
 const NOW = new Date("2026-11-07T07:20:00Z");
@@ -44,7 +41,6 @@ function world(kinds: Array<"competitive" | "social"> = ["social"], set: { id: s
     async reportRun(table, id) { const r = rows(table).find((x) => x.id === id); return r ? { status: r.status, created_at: r.created_at ?? null, error: r.error ?? null, held: false } : null; },
     async pairedCompetitivePending() { return false; },
     async releaseHeldSocial(clientId) { writes.push(`release social ${clientId}`); },
-    async webhooks() { return { social: "https://n8n.fixture/social", competitive: "https://n8n.fixture/competitive" }; },
     async insertCompetitiveReport(row) { const id = `comp-${++made.competitive}`; tables.competitive.push({ id, client_id: row.client_id, status: "running", date_range_start: row.date_range_start, date_range_end: row.date_range_end, set_id: row.set_id, created_at: row.created_at }); writes.push(`insert competitive ${id}`); return id; },
     async insertSocialReport(row) { const id = `social-${++made.social}`; tables.reports.push({ id, client_id: row.client_id, status: "running", date_range_start: row.date_range_start, date_range_end: row.date_range_end, created_at: tables.clock.toISOString() }); writes.push(`insert social ${id}`); return id; },
     async holdSocial(_c, reportId) { writes.push(`hold ${reportId}`); },
@@ -65,50 +61,24 @@ const job = (kind: "competitive" | "social", over: Partial<ScheduledJob> = {}): 
   created_at: DUE, started_at: DUE, finished_at: null, ...over,
 });
 
-/** none: no switch reader at all. n8n-bare: a reader that answers n8n, and no in-app hooks. */
-type Switch = "none" | "n8n-bare" | "n8n" | "unreadable" | "app-unreadable" | "shadow" | "app" | "app-no-watch" | "app-no-pipeline";
+/** app-no-pipeline: no pipeline of the kind can run in this deployment. */
+type Switch = "app" | "app-no-pipeline";
 const placeholder = (kind: "social" | "competitive") => REGISTRY.get(`placeholder_${kind}`)!;
 const appPipeline = (kind: "social" | "competitive"): PipelineDefinition => ({ ...placeholder(kind), name: `real_${kind}`, modes: ["shadow", "app"], appCapable: true });
 
-function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "accept" | "reject" | "throw"; startFails?: boolean; appRun?: () => AppRunView | null; alert?: (text: string) => Promise<boolean>; profilesRead?: boolean; dryRun?: boolean } = {}) {
-  const posts: string[] = [];
+function harness(w: ReturnType<typeof world>, sw: Switch, opts: { startFails?: boolean; appRun?: () => AppRunView | null; alert?: (text: string) => Promise<boolean>; profilesRead?: boolean; dryRun?: boolean } = {}) {
   const saved: Array<Record<string, unknown>> = [];
   const starts: ReportPipelineStart[] = [];
-  const order: string[] = [];
-  let transport = opts.transport ?? "accept";
-  const engineDeps = (): Partial<DispatchDeps> => {
-    if (sw === "none") return {};
-    if (sw === "n8n-bare") return { async engine() { return { engine: "n8n" as const }; } };
-    const resolve = async (kind: "social" | "competitive"): Promise<{ engine: Engine; pipeline?: PipelineDefinition; refused?: string }> => {
-      if (sw === "unreadable") throw new Error("report_engines does not exist");
-      // What readEngine answers when the table cannot be read: no throw, the flag set.
-      if (sw === "app-unreadable") return { engine: "app", refused: "The engine switch could not be read (relation does not exist).", unreadable: true };
-      if (sw === "n8n") return { engine: "n8n" };
-      if (sw === "shadow") return { engine: "shadow", pipeline: placeholder(kind) };
-      if (sw === "app-no-pipeline") return { engine: "app", refused: `No app-capable ${kind} pipeline with its secrets set is in this deployment.` };
-      return { engine: "app", pipeline: appPipeline(kind) };
-    };
-    return {
-      engine: resolve,
-      async startPipeline(a) { order.push(`start ${a.mode}`); starts.push(a); if (opts.startFails) throw new Error("report_pipeline_start failed"); return { run_id: `run-${starts.length}` }; },
-      ...(sw === "app-no-watch" ? {} : { async pipelineRun() { return opts.appRun ? opts.appRun() : null; } }),
-    };
-  };
   const deps = (j: ScheduledJob): DispatchDeps => ({
     store: w.store,
     now: () => w.tables.clock,
-    // Tests only: a fixture set linked to a landscape takes the n8n route, so the shared rules are tested through it.
-    readsFromProfiles: (s) => !String(s.rivaliq_landscape_id ?? "").trim(),
-    async post(url) {
-      posts.push(url); order.push("post");
-      if (transport === "throw") throw new Error("Fixture network failure");
-      return transport === "reject" ? { ok: false, status: 503 } : { ok: true, status: 200 };
-    },
+    pipelineFor: (kind) => (sw === "app" ? { pipeline: appPipeline(kind) } : { refused: `No app-capable ${kind} pipeline with its secrets set is in this deployment.` }),
+    async startPipeline(a) { starts.push(a); if (opts.startFails) throw new Error("report_pipeline_start failed"); return { run_id: `run-${starts.length}` }; },
+    async pipelineRun() { return opts.appRun ? opts.appRun() : null; },
     async buildSocialPayload(a) { return { report_id: a.reportId, date_range_start: a.range.start, date_range_end: a.range.end }; },
     async buildCompetitivePayload(a) { return { report_id: a.reportId, set_id: a.set.id, attempt_started_at: a.attemptStartedAt }; },
-    ...(opts.profilesRead !== undefined ? { async profilesRead() { return opts.profilesRead!; } } : {}),
-    async saveJob(patch) { saved.push(JSON.parse(JSON.stringify(patch))); order.push(`save ${patch.phase ?? "-"}`); Object.assign(j, patch); },
-    ...engineDeps(),
+    async profilesRead() { return opts.profilesRead ?? true; },
+    async saveJob(patch) { saved.push(JSON.parse(JSON.stringify(patch))); Object.assign(j, patch); },
     ...(opts.alert ? { alert: opts.alert } : {}),
     ...(opts.dryRun ? { dryRun: true } : {}),
   });
@@ -118,144 +88,15 @@ function harness(w: ReturnType<typeof world>, sw: Switch, opts: { transport?: "a
     j.status = outcome.status;
     return outcome;
   };
-  return { posts, saved, starts, order, run, setTransport: (t: "accept" | "reject" | "throw") => { transport = t; } };
+  return { saved, starts, run };
 }
-
-/** A scenario: leases of one job with things happening between them. Returns everything observable. */
-type Scenario = (w: ReturnType<typeof world>, h: ReturnType<typeof harness>) => Promise<unknown[]>;
-const SCENARIOS: Record<string, { kinds: Array<"competitive" | "social">; play: Scenario }> = {
-  "a social report that runs and completes": {
-    kinds: ["social"],
-    async play(w, h) {
-      const j = job("social");
-      const out = [await h.run(j)];
-      w.tables.reports[0].status = "completed";
-      out.push(await h.run({ ...j, status: "running" }));
-      return out;
-    },
-  },
-  "a competitive analysis that runs and completes": {
-    kinds: ["competitive"],
-    async play(w, h) {
-      const j = job("competitive");
-      const out = [await h.run(j)];
-      w.tables.competitive.find((r) => r.id === "comp-1")!.status = "complete";
-      out.push(await h.run({ ...j, status: "running" }));
-      return out;
-    },
-  },
-  "a refused request": {
-    kinds: ["social"],
-    async play(_w, h) { h.setTransport("reject"); return [await h.run(job("social"))]; },
-  },
-  "an unanswered request, sent again for the same report": {
-    kinds: ["social"],
-    async play(w, h) {
-      h.setTransport("throw");
-      const j = job("social");
-      const out = [await h.run(j)];
-      h.setTransport("accept");
-      w.tables.clock = minutes(10);
-      out.push(await h.run({ ...j, status: "running", attempts: 2 }));
-      return out;
-    },
-  },
-  "a report n8n stopped answering for 90 minutes": {
-    kinds: ["social"],
-    async play(w, h) {
-      const j = job("social");
-      const out = [await h.run(j)];
-      w.tables.clock = minutes(95);
-      out.push(await h.run({ ...j, status: "running" }));
-      return out;
-    },
-  },
-  "a manual competitive run": {
-    kinds: [],
-    async play(_w, h) {
-      const j = job("competitive", { schedule_id: null, occurrence: null, payload: { run: "manual", kind: "competitive", range: { start: "2026-10-01", end: "2026-10-31" }, requested_by: "user-1", requested_at: DUE } });
-      return [await h.run(j)];
-    },
-  },
-};
-
-async function observe(name: string, sw: Switch) {
-  const s = SCENARIOS[name];
-  const w = world(s.kinds);
-  const h = harness(w, sw);
-  const outcomes = await s.play(w, h);
-  return { trace: { outcomes, posts: h.posts, saved: h.saved, writes: w.writes, reports: w.tables.reports, competitive: w.tables.competitive, schedules: w.tables.schedules }, starts: h.starts };
-}
-
-describe("with every switch on n8n, nothing changes", () => {
-  for (const name of Object.keys(SCENARIOS)) {
-    it(`${name}: the same requests, writes, saves and outcomes as with no in-app hooks`, async () => {
-      const before = await observe(name, "n8n-bare");
-      expect(before.trace.posts.length).toBeGreaterThan(0);
-      const after = await observe(name, "n8n");
-      expect(after.trace).toEqual(before.trace);
-      expect(after.starts).toEqual([]);
-    });
-  }
-
-  it("an n8n run never carries an engine in its memory", async () => {
-    const { trace } = await observe("a social report that runs and completes", "n8n");
-    expect(JSON.stringify(trace.saved)).not.toContain("engine");
-    expect(JSON.stringify(trace.outcomes)).not.toContain("engine");
-  });
-});
-
-describe("shadow: n8n runs for real, and an in-app run is queued next to it", () => {
-  it("sends n8n exactly what it sends today, then queues the shadow with the same request", async () => {
-    const name = "a social report that runs and completes";
-    const n8n = await observe(name, "n8n-bare");
-    const shadow = await observe(name, "shadow");
-    expect(shadow.trace).toEqual(n8n.trace);
-    expect(shadow.starts).toEqual([{
-      mode: "shadow", kind: "social", pipeline: placeholder("social"), clientId: "client-1", reportId: "social-1",
-      range: { start: "2026-10-01", end: "2026-10-31" }, setId: null,
-      request: { report_id: "social-1", date_range_start: "2026-10-01", date_range_end: "2026-10-31" },
-    }]);
-  });
-
-  it("queues the shadow only once n8n has the request", async () => {
-    const w = world(["social"]);
-    const h = harness(w, "shadow");
-    await h.run(job("social"));
-    expect(h.order).toEqual(["save prepared", "save posting", "post", "save sent", "start shadow"]);
-  });
-
-  it("gives a competitive shadow its set", async () => {
-    const { starts } = await observe("a competitive analysis that runs and completes", "shadow");
-    expect(starts).toEqual([expect.objectContaining({ mode: "shadow", kind: "competitive", reportId: "comp-1", setId: "set-1" })]);
-  });
-
-  it("queues no shadow when n8n refused the request", async () => {
-    const { starts } = await observe("a refused request", "shadow");
-    expect(starts).toEqual([]);
-  });
-
-  it("changes nothing when the shadow cannot be queued", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const w = world(["social"]);
-    const h = harness(w, "shadow", { startFails: true });
-    const outcome = await h.run(job("social"));
-    expect(outcome).toMatchObject({ status: "waiting", reason: "The report is running." });
-    expect(h.posts).toEqual(["https://n8n.fixture/social"]);
-    const base = await observe("a social report that runs and completes", "n8n-bare");
-    expect(outcome).toEqual(base.trace.outcomes[0]);
-    expect(warn.mock.calls.map((c) => c.join(" "))).toEqual([expect.stringContaining("shadow run not queued")]);
-    warn.mockRestore();
-  });
-});
 
 describe("app: the in-app pipeline makes the report", () => {
-  it("sends nothing to n8n, queues the app run for the report, and watches it", async () => {
+  it("queues the app run for the report, and watches it", async () => {
     const w = world(["social"]);
     const h = harness(w, "app", { appRun: () => ({ status: "running", heartbeat_at: w.tables.clock.toISOString(), outcome: null }) });
     const j = job("social");
     const first = await h.run(j);
-    expect(h.posts).toEqual([]);
     expect(h.starts).toEqual([expect.objectContaining({ mode: "app", kind: "social", reportId: "social-1", pipeline: expect.objectContaining({ name: "real_social" }) })]);
     expect(first).toMatchObject({ status: "waiting", result: { engine: "app", pipeline_run_id: "run-1" } });
     expect(j.phase).toBe("sent");
@@ -301,13 +142,12 @@ describe("app: the in-app pipeline makes the report", () => {
     expect(w.writes).toContain("advance sched-social");
   });
 
-  it("runs the report again, with nothing sent anywhere, when the app run cannot be queued", async () => {
+  it("runs the report again when the app run cannot be queued", async () => {
     const w = world(["social"]);
     const h = harness(w, "app", { startFails: true });
     const outcome = await h.run(job("social"));
     expect(outcome.status).toBe("queued");
     expect(outcome.reason).toContain("could not be queued");
-    expect(h.posts).toEqual([]);
     expect(w.writes).toContain("drop reports social-1");
   });
 
@@ -330,49 +170,9 @@ describe("app: the in-app pipeline makes the report", () => {
     expect((out.result as { runs: Array<{ end?: string }> }).runs.at(-1)?.end).toBe("no_activity");
   });
 
-  it("watches the report itself when the app run cannot be watched, and still sends nothing to n8n", async () => {
-    const { starts, trace } = await observe("a social report that runs and completes", "app-no-watch");
-    expect(starts).toEqual([expect.objectContaining({ mode: "app", kind: "social", reportId: "social-1" })]);
-    expect(trace.posts).toEqual([]);
-    expect(trace.outcomes.map((o) => (o as JobOutcome).status)).toEqual(["waiting", "done"]);
-  });
 });
 
-describe("no automatic hand-off to n8n", () => {
-  it("a dispatch with no switch reader sends nothing to n8n: like an app with no pipeline, the occurrence runs again later", async () => {
-    for (const kind of ["social", "competitive"] as const) {
-      const w = world([kind]);
-      w.store.webhooks = async () => ({ social: null, competitive: null });
-      const h = harness(w, "none");
-      const outcome = await h.run(job(kind));
-      expect(outcome.status).toBe("queued");
-      expect(outcome.available_at).toBe(minutes(RETRY_FIRST_MINUTES).toISOString());
-      expect(h.posts).toEqual([]);
-      expect(w.writes).toContain(`drop ${kind === "social" ? "reports social-1" : "competitive_reports comp-1"}`);
-    }
-    // With the webhooks set too, nothing is posted.
-    const w = world(["social"]);
-    const h = harness(w, "none");
-    expect((await h.run(job("social"))).status).toBe("queued");
-    expect(h.posts).toEqual([]);
-  });
-
-  it("an app route with no way to queue the in-app run runs again later, sending nothing to n8n", async () => {
-    const w = world(["social"]);
-    const h = harness(w, "app");
-    const outcome = await runDispatch(job("social"), {
-      store: w.store, now: () => w.tables.clock,
-      async post(url) { h.posts.push(url); return { ok: true, status: 200 }; },
-      async buildSocialPayload(a) { return { report_id: a.reportId }; },
-      async buildCompetitivePayload(a) { return { report_id: a.reportId }; },
-      async saveJob() {},
-      async engine(kind) { return { engine: "app", pipeline: appPipeline(kind) }; },
-    });
-    expect(outcome.status).toBe("queued");
-    expect(outcome.reason).toContain("could not be queued");
-    expect(h.posts).toEqual([]);
-  });
-
+describe("a report that cannot be made now runs again later", () => {
   it("runs again in the app, with the same waits, however many in-app runs of one report have stopped", async () => {
     const w = world(["social"]);
     const h = harness(w, "app", { appRun: () => ({ status: "stopped", heartbeat_at: w.tables.clock.toISOString(), outcome: "Step fetch did not finish in 5 tries" }) });
@@ -388,12 +188,10 @@ describe("no automatic hand-off to n8n", () => {
       Object.assign(j, { status: "running", phase: null, report_id: null, result: again.result });
     }
     expect(waits).toEqual([30, 60, 120, 240]);
-    expect(h.posts).toEqual([]);
-    const runs = (j.result as { runs: Array<{ engine?: string; outcome?: string }> }).runs;
-    expect(runs.map((r) => [r.engine ?? "n8n", r.outcome ?? "open"])).toEqual([["app", "stopped"], ["app", "stopped"], ["app", "stopped"], ["app", "stopped"]]);
+    expect((j.result as { runs: Array<{ outcome?: string }> }).runs.map((r) => r.outcome)).toEqual(["stopped", "stopped", "stopped", "stopped"]);
   });
 
-  it("a missing pipeline (or its secret) waits and runs again later like a stopped run, sending nothing anywhere", async () => {
+  it("a missing pipeline (or its secret) waits and runs again later like a stopped run", async () => {
     for (const kind of ["social", "competitive"] as const) {
       const w = world([kind]);
       const h = harness(w, "app-no-pipeline");
@@ -402,8 +200,6 @@ describe("no automatic hand-off to n8n", () => {
       expect(first.status).toBe("queued");
       expect(first.available_at).toBe(minutes(RETRY_FIRST_MINUTES).toISOString());
       expect(first.reason).toContain(`No app-capable ${kind} pipeline`);
-      expect(first.reason).not.toContain("n8n");
-      expect(h.posts).toEqual([]);
       expect(h.starts).toEqual([]);
       const id = kind === "social" ? "social-1" : "comp-1";
       expect(w.writes).toContain(`drop ${kind === "social" ? "reports" : "competitive_reports"} ${id}`);
@@ -413,7 +209,6 @@ describe("no automatic hand-off to n8n", () => {
       Object.assign(j, { status: "running", phase: null, report_id: null, result: first.result });
       const second = await h.run(j);
       expect(second.available_at).toBe(minutes(40 + 2 * RETRY_FIRST_MINUTES).toISOString());
-      expect(h.posts).toEqual([]);
     }
   });
 
@@ -425,73 +220,18 @@ describe("no automatic hand-off to n8n", () => {
     const outcome = await h.run(job("social"));
     expect(outcome.status).toBe("skipped");
     expect(w.writes).toContain("close sched-social");
-    expect(h.posts).toEqual([]);
   });
 
-  it("an unreadable switch reads as app: nothing goes to n8n, and with no pipeline known the occurrence runs again later", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const w = world(["social"]);
-    const h = harness(w, "unreadable");
-    const outcome = await h.run(job("social"));
-    expect(outcome.status).toBe("queued");
-    expect(outcome.available_at).toBe(minutes(RETRY_FIRST_MINUTES).toISOString());
-    expect(outcome.reason).toContain("report_engines does not exist");
-    expect(h.posts).toEqual([]);
-    expect(w.writes).toContain("drop reports social-1");
-    expect(warn.mock.calls.map((c) => c.join(" "))).toEqual([expect.stringContaining("engine switch could not be read")]);
-    warn.mockRestore();
-  });
-
-  it("a repeated request in the posting phase with an app route starts the app run for the same report", async () => {
-    const w = world(["social"]);
-    const h = harness(w, "app", { appRun: () => ({ status: "running", heartbeat_at: w.tables.clock.toISOString(), outcome: null }) });
-    w.tables.reports.push({ id: "social-9", client_id: "client-1", status: "running", date_range_start: "2026-10-01", date_range_end: "2026-10-31", created_at: NOW.toISOString() });
-    const j = job("social", { phase: "posting", report_id: "social-9", result: { range: { start: "2026-10-01", end: "2026-10-31" }, runs: [{ report_id: "social-9", started_at: NOW.toISOString() }] } });
-    const outcome = await h.run(j);
-    expect(h.posts).toEqual([]);
-    expect(h.starts).toEqual([expect.objectContaining({ mode: "app", kind: "social", reportId: "social-9" })]);
-    expect(outcome).toMatchObject({ status: "waiting", result: { engine: "app", pipeline_run_id: "run-1" } });
-    expect(w.tables.reports.map((r) => r.id)).toEqual(["social-9"]);
-  });
-
-  it("a repeated request in the posting phase with an app route and no pipeline runs again later and never posts", async () => {
-    const w = world(["social"]);
-    const h = harness(w, "app-no-pipeline");
-    w.tables.reports.push({ id: "social-9", client_id: "client-1", status: "running", date_range_start: "2026-10-01", date_range_end: "2026-10-31", created_at: NOW.toISOString() });
-    const j = job("social", { phase: "posting", report_id: "social-9", result: { range: { start: "2026-10-01", end: "2026-10-31" }, runs: [{ report_id: "social-9", started_at: NOW.toISOString() }] } });
-    const outcome = await h.run(j);
-    expect(outcome.status).toBe("queued");
-    expect(outcome.available_at).toBe(minutes(RETRY_FIRST_MINUTES).toISOString());
-    expect(outcome.reason).toContain("No app-capable social pipeline");
-    expect(h.posts).toEqual([]);
-    expect(h.starts).toEqual([]);
-    expect(w.writes).toContain("drop reports social-9");
-    expect((outcome.result as { runs: Array<{ outcome?: string }> }).runs.map((r) => r.outcome)).toEqual(["stopped"]);
-  });
-
-  it("a missing webhook URL does not stop an app route", async () => {
+  it("starts the in-app run for each kind of report", async () => {
     for (const kind of ["social", "competitive"] as const) {
       const w = world([kind]);
-      w.store.webhooks = async () => ({ social: null, competitive: null });
       const h = harness(w, "app", { appRun: () => ({ status: "running", heartbeat_at: w.tables.clock.toISOString(), outcome: null }) });
       const outcome = await h.run(job(kind));
       expect(outcome).toMatchObject({ status: "waiting", reason: "The report is running." });
       expect(h.starts).toEqual([expect.objectContaining({ mode: "app", kind })]);
-      expect(h.posts).toEqual([]);
     }
   });
 
-  it("a missing webhook URL on an n8n route set by hand still blocks without a report, as before", async () => {
-    for (const kind of ["social", "competitive"] as const) {
-      const w = world([kind]);
-      w.store.webhooks = async () => ({ social: null, competitive: null });
-      const outcome = await harness(w, "n8n").run(job(kind));
-      expect(outcome.status).toBe("blocked");
-      expect(outcome.reason).toMatch(/not configured/);
-      expect(w.tables.reports).toHaveLength(0);
-      expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
-    }
-  });
 });
 
 describe("app: one Slack alert for a report still not made after a day", () => {
@@ -525,7 +265,6 @@ describe("app: one Slack alert for a report still not made after a day", () => {
     w.tables.reports.at(-1)!.status = "completed";
     expect((await h.run(j)).status).toBe("done");
     expect(slack.sent.map((m) => m.text)).toEqual([stuck("social", "it is still running"), `<@U03AZ88435H> The social report for Fixture (October 2026) is ready now. ${PAGE("social")}`]);
-    expect(h.posts).toEqual([]);
   });
 
   it("a report made at 23 hours never alerts", async () => {
@@ -564,13 +303,10 @@ describe("app: one Slack alert for a report still not made after a day", () => {
     expect(alerted.starts).toEqual(plain.starts);
     expect(plain.starts).toContain(minutes(1896).toISOString());
     expect(alerted.h.starts).toHaveLength(plain.h.starts.length);
-    expect(alerted.h.posts).toEqual([]);
   });
 
   for (const [sw, reason] of [
     ["app-no-pipeline", "the in-app pipeline could not start"],
-    ["unreadable", "the report engine setting could not be read"],
-    ["app-unreadable", "the report engine setting could not be read"],
   ] as const) {
     it(`words a report that could not start (${sw}) plainly, and alerts once`, async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -586,7 +322,6 @@ describe("app: one Slack alert for a report still not made after a day", () => {
           Object.assign(j, { status: "running", phase: null, report_id: null, result: out.result });
         }
         expect(slack.sent.map((m) => m.text)).toEqual([stuck(kind, reason)]);
-        expect(h.posts).toEqual([]);
       }
       warn.mockRestore();
     });
@@ -613,14 +348,11 @@ describe("app: one Slack alert for a report still not made after a day", () => {
       expect(await ended({ status: "done", heartbeat_at: NOW.toISOString(), outcome: null })).toBe("app_ended_without_report");
       expect(await ended({ status: "running", heartbeat_at: minutes(2 * HOUR).toISOString(), outcome: null }, (w) => w.tables.reports.splice(0))).toBe("report_removed");
     });
-    it("an in-app run that could not be queued, no pipeline, and a switch that could not be read", async () => {
+    it("an in-app run that could not be queued, and no pipeline", async () => {
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       for (const [sw, opts, code] of [
         ["app", { startFails: true }, "app_not_queued"],
         ["app-no-pipeline", {}, "no_pipeline"],
-        ["unreadable", {}, "engine_unreadable"],
-        ["app-unreadable", {}, "engine_unreadable"],
-        ["none", {}, "engine_unreadable"],
       ] as const) {
         const w = world(["social"]);
         expect(endOf(await harness(w, sw, opts).run(job("social"))), sw).toBe(code);
@@ -637,14 +369,7 @@ describe("a set reported from the public profile reads", () => {
     const w = world(["competitive"], PUBLIC_SET);
     const h = harness(w, "app", { profilesRead: true });
     await h.run(job("competitive"));
-    expect(h.posts).toEqual([]);
     expect(h.starts).toHaveLength(1);
-  });
-  it("is never sent to n8n, even on the n8n switch (n8n has no such source)", async () => {
-    const w = world(["competitive"], PUBLIC_SET);
-    const h = harness(w, "n8n", { profilesRead: true });
-    await h.run(job("competitive"));
-    expect(h.posts).toEqual([]);
   });
   it("waits, with nothing made, until one of its profiles is read", async () => {
     const w = world(["competitive"], PUBLIC_SET);
@@ -670,13 +395,6 @@ describe("a set reported from the public profile reads", () => {
       expect(w.tables.schedules[0].next_run_at).not.toBe(DUE);
     });
   }
-  it("still runs for a demo client whose set is read from RivalIQ", async () => {
-    const w = world(["competitive"]);
-    w.store.client = async (id) => (id === "client-1" ? { id, name: "Fixture", archived_at: null, demo_job_id: "demo-1" } : null);
-    const h = harness(w, "app", { profilesRead: false });
-    await h.run(job("competitive"));
-    expect(w.writes.filter((x) => /insert competitive/.test(x))).toHaveLength(1);
-  });
 });
 
 // Natural Intelligence and Aranelli, 7 Dec 2026: demo copies whose monthly social schedule fired in the daily run made

@@ -1,14 +1,9 @@
-// The one way a competitive report and its RivalIQ snapshots are written:
-// update-competitive-report (the n8n workflow's writeback) and the in-app
-// competitive pipeline in app mode (_shared/pipelines/writers.ts) both call
-// handleCompetitiveWrite, so a report the app makes is stored exactly as one
-// n8n makes: the same attempt fence, the same evidence limits, the same
-// coverage notes and quality check, the same set lifecycle.
-//
-// Moved here from update-competitive-report on 20 Oct 2026, unchanged, with
-// one option the in-app pipeline sets: onlyRunning, which writes only while
-// the report is still running (the dispatch may have taken it away and
-// started another).
+// The one way a competitive report and its snapshots are written: the in-app
+// competitive pipeline in app mode (_shared/pipelines/writers.ts) calls
+// handleCompetitiveWrite, which keeps the attempt fence, the evidence limits,
+// the coverage notes and quality check, and the set lifecycle. onlyRunning
+// writes only while the report is still running (the dispatch may have taken
+// it away and started another).
 //
 //   { op: "snapshot", ... }  append a raw RivalIQ response to rivaliq_snapshots
 //   { op: "report", ... }    update a competitive_reports row (status/data/deck)
@@ -125,8 +120,8 @@ export async function handleCompetitiveWrite(supabase: Db, body: Any, opts: Comp
     if (gamma_url !== undefined) updates.gamma_url = gamma_url;
     if (duration_minutes !== undefined) updates.duration_minutes = duration_minutes;
 
-    // Same as update-report: derive the runtime from created_at when the
-    // workflow does not send a real one, because created_at is the only
+    // Derive the runtime from created_at when the caller does not send a
+    // real one, because created_at is the only
     // authoritative start and a code node's idea of it has proven wrong.
     if (!Number(duration_minutes)) {
       const { data: row } = await supabase

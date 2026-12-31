@@ -121,23 +121,6 @@ export async function resolveContextImageUrls(
   return { referenceUrls, brandBookSkipped, brandGroundingMissing };
 }
 
-// ── Model routes ────────────────────────────────────────────────────────────
-//
-// Higgsfield model endpoints are account-specific ("Use the generation
-// endpoint available to your account"), so the defaults below are overridable
-// via env without a code change. Soul is the documented image default; the
-// video route must be confirmed against the account's enabled models.
-
-export function imageModelPath(): string {
-  const env = (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env;
-  return env?.get("HIGGSFIELD_IMAGE_MODEL_PATH") || "/higgsfield-ai/soul/v2/standard";
-}
-
-export function videoModelPath(): string {
-  const env = (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env;
-  return env?.get("HIGGSFIELD_VIDEO_MODEL_PATH") || "/higgsfield-ai/dop/v2/standard";
-}
-
 /**
  * Map the app's platform/format-derived aspect ratio (computed by the existing
  * getAspectRatio helpers) to the string Higgsfield expects. Higgsfield accepts

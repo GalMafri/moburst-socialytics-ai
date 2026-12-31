@@ -20,8 +20,7 @@
 // allowed are in the files listed below, each with what it must hold. A call
 // that needs its tool lets the model choose, asks for the call in the
 // instruction, marks the tool strict and checks the answer in code, as the
-// sizes read and the creative review (advance-creative-plan/design-prompts/validateImage.ts)
-// do.
+// sizes read does.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";

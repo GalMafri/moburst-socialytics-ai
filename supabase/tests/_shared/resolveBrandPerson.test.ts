@@ -191,9 +191,8 @@ describe("generate-post-image takes person_id as an opt-in", () => {
     expect(src).toMatch(/person: personLook/);
   });
 
-  it("keeps the client's backend and creative plans for calls without a person; a person call is Gemini with the no-people rule", () => {
+  it("keeps the client's backend for calls without a person; a person call is Gemini with the no-people rule", () => {
     expect(src).toMatch(/const backend: MediaBackend = personId \? "gemini" : await mediaBackendFor\(brandDb, client_id \|\| client_context\?\.client_id\)/);
-    expect(src).toMatch(/const creative = creative_plan_id && !personId \? await loadCreativePlan\(brandDb, creative_plan_id, resolvedClientId\) : null/);
     expect(src).toMatch(/if \(personId\) designPrompt = withNoPeopleRule\(designPrompt\)/);
   });
 

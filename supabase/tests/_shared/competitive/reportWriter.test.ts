@@ -1,6 +1,5 @@
 // @vitest-environment node
-// The competitive writer shared by update-competitive-report (n8n's
-// writeback) and the in-app pipeline: the attempt fence, the snapshot and
+// The competitive report writer: the attempt fence, the snapshot and
 // report writes, the coverage notes, the quality hold, the set lifecycle,
 // and the in-app pipeline's rule that writes only while the report runs.
 import { describe, expect, it } from "vitest";

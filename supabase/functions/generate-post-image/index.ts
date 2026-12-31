@@ -1,6 +1,3 @@
-import {startImageWithHiggsfield} from "../_shared/higgsfield/startImage.ts";
-import { loadCreativePlan } from "../_shared/design-prompts/loadCreativePlan.ts";
-import { creativeImagePrompt, frameReferenceIndices} from '../_shared/design-prompts/creativePlan.ts';
 import { createClient } from "../_shared/supabase.ts";
 import { brandBookFitsRequest } from "../_shared/brand/brandBookLimits.ts";
 import { buildImagePrompt } from "./design-prompts/buildImagePrompt.ts";
@@ -8,14 +5,14 @@ import { loadDesignLearnings } from "../_shared/design-prompts/learnings.ts";
 import { imageAspectRatio, platformDesignSpec} from '../_shared/design-prompts/aspect.ts';
 import { brandFootingAdvice, footingOf, resolveBrandContext } from "./design-prompts/resolveBrand.ts";
 import { AuthzError, requireStaff } from "../_shared/auth/requireStaff.ts";
-import { type MediaBackend, mediaBackendFor } from "../_shared/higgsfield/backend.ts";
+import { type MediaBackend, mediaBackendFor } from "./higgsfield/backend.ts";
 import { buildPersonImagePrompt, buildPersonPhotoPrompt } from "./design-prompts/personImagePrompt.ts";
 import { loadPersonLook, PERSON_REFERENCES_NOTE, type PersonLookInput, type PersonPhotoStyle, REFERENCE_PIPELINE_V1, rotateReferences, withNoPeopleRule } from "../_shared/design-prompts/personLook.ts";
 import { personAspect } from "../_shared/design-prompts/personShape.ts";
 import { imageSize } from "../_shared/design/logoPick.ts";
 import { renderImageWithHiggsfield } from "./higgsfield/renderImage.ts";
 import { HiggsfieldError } from "../_shared/higgsfield/generate.ts";
-import { resolveContextImageUrls } from "../_shared/higgsfield/context.ts";
+import { resolveContextImageUrls } from "./higgsfield/context.ts";
 import { anthropicFetch } from "../_shared/anthropic.ts";
 import { ANSWER_BY_MS, withinTime, copyForCheck, FRAME_QUESTION, parseFrameVerdict, refillFramed, retryNotes, type FrameVerdict } from "./frameCheck.ts";
 import { CARD_QUESTION, parseCardReading, rereadCard, type CardReading } from "./cardCheck.ts";
@@ -228,7 +225,6 @@ Deno.serve(async (req) => {
       slide_context,                  // new — { index, total } for carousels
       variant_angle,                  // new — creative angle override (Phase 6)
       reference_path,
-      creative_plan_id, creative_frame_index = 0, creative_correction,
       render_text,                    // false → imagery only; the app types the words on top
       person_id,                      // opt-in: a thought leadership person's look (personLook.ts)
       headline,                       // person images only: the exact words in the image, or none (null) for a picture only
@@ -290,7 +286,7 @@ Deno.serve(async (req) => {
 
     const resolvedBrand = brand.brandIdentity;
     // A person's image sees a few of the person's references, a different few for each piece (rotateReferences).
-    let resolvedRefs: string[] = asPhoto ? [] : personId ? rotateReferences(brand.designReferences, Number.isFinite(Number(variant_index)) ? Number(variant_index) : 0) : brand.designReferences;
+    const resolvedRefs: string[] = asPhoto ? [] : personId ? rotateReferences(brand.designReferences, Number.isFinite(Number(variant_index)) ? Number(variant_index) : 0) : brand.designReferences;
     const resolvedBrandBookPath: string | null = brand.brandBookPath;
     const resolvedSynthesis = brand.synthesis;
     const resolvedPillars = brand.pillars;
@@ -318,37 +314,12 @@ Deno.serve(async (req) => {
 
     // Every new composition sees real, post-relevant reference images. A
     // published post is evidence of the brand, never a canvas to repaint.
-    // A person's image takes no creative plan (those stay with the calendar).
-    const creative = creative_plan_id && !personId ? await loadCreativePlan(brandDb, creative_plan_id, resolvedClientId) : null;
-    if (creative?.mode === 'video' || (creative && (!Number.isInteger(creative_frame_index) || !creative.plan.frames[creative_frame_index]))) throw new Error('Invalid image scene.');
     // The same status and message as before, with a stable code beside the message (callers never match on text).
-    if (resolvedSynthesis?.reference_pipeline_version === 1 && !creative) return jsonResp({ error: V1_MESSAGE, code: REFERENCE_PIPELINE_V1 }, 500);
-    if (creative) resolvedRefs = frameReferenceIndices(creative.plan.frames[creative_frame_index]).map((i:number) => creative.reference_paths[i]);
+    if (resolvedSynthesis?.reference_pipeline_version === 1) return jsonResp({ error: V1_MESSAGE, code: REFERENCE_PIPELINE_V1 }, 500);
 
     // A person's image is always Gemini: inline and fast, inside the thought leadership job's wait.
     const backend: MediaBackend = personId ? "gemini" : await mediaBackendFor(brandDb, client_id || client_context?.client_id);
     console.log("[generate-post-image] backend:", backend);
-    if(creative && backend==='higgsfield') {
-      const attempt=creative_correction?1:0;
-      const key={creative_plan_id:creative.id,creative_frame_index,creative_attempt:attempt};
-      const {data:existing}=await brandDb.from('media_jobs').select('id,status').eq('client_id',resolvedClientId).contains('input',key).maybeSingle();
-      if(existing) return jsonResp({job_id:existing.id,status:existing.status,rendered_by:'reference_creative'},202);
-      const {data:row,error}=await brandDb.from('media_jobs').insert({client_id:resolvedClientId,kind:'image',provider:'higgsfield',created_by:caller.userId,status:'pending',input:key}).select('id').single();
-      if(error) throw new Error('The image job could not be reserved. Reopen the design to resume it.');
-      try {
-        const {referenceUrls}=await resolveContextImageUrls({design_references:resolvedRefs},brandDb);
-        if(referenceUrls.length!==resolvedRefs.length) throw new Error('The selected client references could not be opened.');
-        const started=await startImageWithHiggsfield(brandDb,imageCost('post.image',row.id),creativeImagePrompt(creative.plan,creative_frame_index,typeof creative_correction==='string'?creative_correction:'',platformDesignSpec(platform,format)),imageAspectRatio(platform,format),referenceUrls);
-        const {error:recordError}=await brandDb.from('media_jobs').update({request_id:started.jobId,model_path:started.model,status:'submitted'}).eq('id',row.id);
-        if(recordError) throw new Error(`Image submitted as ${started.jobId} but recording failed. Do not resubmit.`);
-      } catch(error) {
-        await brandDb.from('media_jobs').update({status:'failed',error:error instanceof Error?error.message:'Image submission unavailable'}).eq('id',row.id);
-        throw error;
-      }
-      return jsonResp({job_id:row.id,status:'running',rendered_by:'reference_creative'},202);
-    }
-
-
     // ── The Gemini key (the paying desk reads it: env, then app_settings) ──
     if (backend === "gemini" && !(await hasKey("gemini"))) {
       return jsonResp(
@@ -397,7 +368,7 @@ Deno.serve(async (req) => {
     // A person's image follows the person alone: the client's review rules are about the client's brand.
     const learnings = personId ? null : await loadDesignLearnings(brandDb, client_id || client_context?.client_id);
     // QA 2 Dec 2026, TL images: a person's image has its own prompt (personImagePrompt.ts), not the calendar's brand prompt.
-    let designPrompt = creative ? creativeImagePrompt(creative.plan, creative_frame_index, typeof creative_correction === "string" ? creative_correction : "", platformDesignSpec(platform, format)) : personSpec && asPhoto ? buildPersonPhotoPrompt({
+    let designPrompt = personSpec && asPhoto ? buildPersonPhotoPrompt({
       concept: String(prompt || post?.copy || ""),
       kind: personKind,
       photo: personPhoto,
@@ -438,8 +409,7 @@ Deno.serve(async (req) => {
 
     if (refImages.length > 0) {
       contentParts.push({
-        text: creative ? "These are the selected REAL CLIENT REFERENCES. Preserve their brand identity and design language while creating the new subject and composition specified below. Their campaign imagery and words must not be reused." :
-          personId ? PERSON_REFERENCES_NOTE :
+        text: personId ? PERSON_REFERENCES_NOTE :
           "These are the client's own published designs. Match their visual SYSTEM exactly — the same layout zones, " +
           "the same colour fields in the same proportions, the same photographic treatment, the same placement of type — " +
           "so the new image looks like the same designer made it. Do not copy their photographs or their words; " +
@@ -625,7 +595,7 @@ Deno.serve(async (req) => {
     let validationLayout: "single" | "multi" | "skipped" = "skipped";
     let validationReason = "";
 
-    if (!creative && slide_context && imageB64 && imageMime) {
+    if (slide_context && imageB64 && imageMime) {
       // Validation needs an Anthropic key (the paying desk reads it: env, then app_settings).
       if (await hasKey("anthropic")) {
         const validation = await detectContactSheet(imageB64, imageMime, imageCost("post.image_check"));
@@ -667,7 +637,7 @@ Deno.serve(async (req) => {
     // ── An AI photo of a person that came back framed (8 Dec 2026) or with writing on it (13 Dec 2026) is made once more (frameCheck.ts) ──
     let frameRetried = false;
     let frameReason = "";
-    if (asPhoto && personSpec && !creative && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
+    if (asPhoto && personSpec && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
       const promptPart = contentParts[contentParts.length - 1];
       const refilled = await refillFramed({
         image: { b64: imageB64, mime: imageMime },
@@ -693,7 +663,7 @@ Deno.serve(async (req) => {
     }
 
     // ── A person's designed card is read back: the headline once and in order, and whole objects (14 Dec 2026, cardCheck.ts) ──
-    if (!asPhoto && personSpec && !creative && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
+    if (!asPhoto && personSpec && imageB64 && imageMime && backend === "gemini" && (await hasKey("anthropic"))) {
       const promptPart = contentParts[contentParts.length - 1];
       const cardHeadline = typeof headline === "string" && headline.trim() ? headline.trim() : null;
       const reread = await rereadCard({
@@ -725,10 +695,6 @@ Deno.serve(async (req) => {
 
     return jsonResp({
       image_url: imageUrl,
-      reference_preview_url: creative ? (await brandDb.storage.from("design-references").createSignedUrl(resolvedRefs[0],3600)).data?.signedUrl : null,
-      creative_plan_id: creative?.id,
-      creative_frame_index: creative ? creative_frame_index : null,
-      expected_text: creative?.plan.frames[creative_frame_index].headline,
       reference_path: null,
       template_regions: null,
       template_headline: null,
@@ -740,7 +706,7 @@ Deno.serve(async (req) => {
       validation_reason: validationReason,
       brand_footing: footing.strong ? "strong" : footing.weak ? "weak" : "none",
       brand_advice: brandAdvice,
-      rendered_by: creative ? "reference_creative" : backend,
+      rendered_by: backend,
       model: renderedModel,
     });
   } catch (err: any) {

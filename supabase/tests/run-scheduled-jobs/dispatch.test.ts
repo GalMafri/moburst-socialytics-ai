@@ -1,12 +1,14 @@
 // @vitest-environment node
 // Node, like the Deno runtime, has AbortSignal.timeout; jsdom does not.
 import { describe, it, expect, vi } from "vitest";
-import { ALERT_AFTER_MINUTES, HELD_REDO_MINUTES, LAST_RUN_LEAD_MINUTES, makePoster, MANUAL_RUN_DAYS, manualRun, NEEDS_TRACKING, nextRunOfOccurrence, PLAIN_REASONS, plainReason, retryWaitMinutes, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
+import { ALERT_AFTER_MINUTES, HELD_REDO_MINUTES, LAST_RUN_LEAD_MINUTES, manualRun, nextRunOfOccurrence, PLAIN_REASONS, plainReason, retryWaitMinutes, runDispatch, type DispatchDeps, type DispatchStore, type ScheduleRow } from "../../functions/run-scheduled-jobs/dispatch";
 import { HELD_REDOS } from "../../functions/_shared/competitive/reportEvidence";
 import { LITAL_SLACK, postIssue } from "../../functions/run-scheduled-jobs/alerts/slack";
 import { makeDispatchStore, makeJobStore } from "../../functions/run-scheduled-jobs/store";
+import { REGISTRY } from "../../functions/_shared/pipelines/registry";
 import { RETRY_MINUTES } from "../../functions/run-scheduled-jobs/worker";
 import type { JobOutcome, ScheduledJob } from "../../functions/_shared/scheduled-jobs/types";
+import type { AppRunView } from "../../functions/_shared/pipelines/store";
 
 // The behaviours QA-10, QA-11 and QA-04 in scripts/qa-backend.cjs checked
 // against the old single-request scheduler, now checked against the queue's
@@ -30,7 +32,6 @@ function world(opts: { kinds?: Array<"competitive" | "social">; set?: boolean } 
   const tables = {
     schedules,
     clients: [{ id: "client-1", name: "Fixture", archived_at: null as string | null }],
-    // A set linked to a RivalIQ landscape: a set with none is reported from the public profile reads (dispatch.engine.test.ts).
     sets: opts.set === false ? [] : [{ id: "set-1", client_id: "client-1", status: "complete", rivaliq_landscape_id: "ls-1" }],
     competitive: [{ id: "old-complete", client_id: "client-1", status: "complete", date_range_start: "2026-08-01", date_range_end: "2026-08-31", set_id: "set-1" }] as Row[],
     reports: [] as Row[],
@@ -42,7 +43,6 @@ function world(opts: { kinds?: Array<"competitive" | "social">; set?: boolean } 
     retrying: new Set<string>(),
     /** Social jobs put back in the queue by releaseHeldSocial. */
     released: [] as string[],
-    webhooks: { social: "https://n8n.fixture/social", competitive: "https://n8n.fixture/competitive" } as { social: string | null; competitive: string | null },
     clock: NOW,
   };
   const writes: string[] = [];
@@ -71,7 +71,6 @@ function world(opts: { kinds?: Array<"competitive" | "social">; set?: boolean } 
       }
       writes.push(`release social ${clientId}`);
     },
-    async webhooks() { return tables.webhooks; },
     async insertCompetitiveReport(row) {
       const id = `comp-${made.competitive++}`;
       tables.competitive.push({ id, client_id: row.client_id, status: "running", date_range_start: row.date_range_start, date_range_end: row.date_range_end, set_id: row.set_id, created_at: row.created_at, created_by: row.created_by });
@@ -140,8 +139,13 @@ function jobFor(kind: "competitive" | "social", over: Partial<ScheduledJob> = {}
 }
 
 
-type Transport = "accept" | "reject" | "throw";
+/** reject: the in-app run cannot be queued. */
+type Transport = "accept" | "reject";
 
+/**
+ * The dispatch with its in-app runs stood in for: posts holds what each run was started with, and a run is read
+ * back from its report row (running until the row says it failed; its last sign of life is when it started).
+ */
 function harness(w: ReturnType<typeof world>, transport: Transport = "accept", opts: { onCompetitivePost?: () => void; dryRun?: boolean; alert?: (text: string) => Promise<boolean>; strategyOnly?: () => boolean } = {}) {
   const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
   const saved: Array<Record<string, unknown>> = [];
@@ -151,14 +155,20 @@ function harness(w: ReturnType<typeof world>, transport: Transport = "accept", o
     store: w.store,
     now: () => w.tables.clock,
     dryRun: opts.dryRun,
-    // Tests only: a fixture set linked to a landscape takes the n8n route, so the shared rules are tested through it.
-    readsFromProfiles: (s) => !String(s.rivaliq_landscape_id ?? "").trim(),
-    async post(url, body) {
-      posts.push({ url, body: body as Record<string, unknown> });
-      if (mode === "throw") throw new Error("Fixture network failure");
-      if (url.endsWith("/competitive")) opts.onCompetitivePost?.();
-      return mode === "reject" ? { ok: false, status: 503 } : { ok: true, status: 200 };
+    pipelineFor: (kind) => ({ pipeline: REGISTRY.get(`placeholder_${kind}`)! }),
+    async startPipeline(a) {
+      posts.push({ url: `app/${a.kind}`, body: a.request });
+      if (mode === "reject") throw new Error("Fixture database failure");
+      if (a.kind === "competitive") opts.onCompetitivePost?.();
+      return { run_id: `run-${posts.length}` };
     },
+    async pipelineRun(reportId) {
+      const report = [...w.tables.reports, ...w.tables.competitive].find((r) => r.id === reportId);
+      if (!report) return null;
+      const stopped = report.status === "failed";
+      return { status: stopped ? "stopped" : "running", heartbeat_at: report.created_at ?? null, outcome: stopped ? "a step did not finish" : null } as AppRunView;
+    },
+    profilesRead: async () => true,
     async buildSocialPayload(a) {
       payloadArgs.push(a);
       const comp = a.competitiveReportId ? w.tables.competitive.find((r) => r.id === a.competitiveReportId) : w.tables.competitive.filter((r) => r.status === "complete").at(-1);
@@ -168,8 +178,6 @@ function harness(w: ReturnType<typeof world>, transport: Transport = "accept", o
       return { report_id: a.reportId, set_id: a.set.id, attempt_started_at: a.attemptStartedAt, date_range_start: a.range.start, date_range_end: a.range.end, stagger_seconds: a.staggerSeconds };
     },
     async saveJob(patch) { saved.push(patch); Object.assign(job, patch); },
-    // These rules are checked on the n8n route, a switch set by hand; the app route is in dispatch.engine.test.ts.
-    async engine() { return { engine: "n8n" as const }; },
     ...(opts.alert ? { alert: opts.alert } : {}),
     ...(opts.strategyOnly ? { strategyOnly: async () => opts.strategyOnly!() } : {}),
   });
@@ -197,7 +205,7 @@ describe("runDispatch", () => {
       const outcomes = [];
       for (const kind of order) outcomes.push([kind, await h.run(jobs[kind])] as const);
       // Only the competitive request went out; the social report is held.
-      expect(h.posts.map((p) => p.url)).toEqual(["https://n8n.fixture/competitive"]);
+      expect(h.posts.map((p) => p.url)).toEqual(["app/competitive"]);
       const comp = w.tables.competitive.at(-1)!;
       expect(comp.status).toBe("running");
       expect(jobs.competitive.phase).toBe("sent");
@@ -240,7 +248,7 @@ describe("runDispatch", () => {
     await h.run(jobFor("competitive"));
     const social = await h.run(jobFor("social"));
     expect(social.status).toBe("waiting");
-    expect(h.posts.map((p) => p.url)).toEqual(["https://n8n.fixture/competitive", "https://n8n.fixture/social"]);
+    expect(h.posts.map((p) => p.url)).toEqual(["app/competitive", "app/social"]);
     expect(h.posts[1].body.competitive_report_id).toBe(w.tables.competitive.at(-1)!.id);
   });
 
@@ -253,7 +261,7 @@ describe("runDispatch", () => {
     expect(w.tables.competitive.map((r) => r.id)).toEqual(["old-complete"]);
     // The competitive schedule stays due for its daily recheck; the social report goes out.
     expect(social.status).toBe("waiting");
-    expect(h.posts.map((p) => p.url)).toEqual(["https://n8n.fixture/social"]);
+    expect(h.posts.map((p) => p.url)).toEqual(["app/social"]);
     expect(w.tables.schedules.find((s) => s.report_kind === "competitive")!.next_run_at).toBe(DUE);
     expect(w.tables.notes.map((n) => n.result)).toContain("Waiting for a confirmed competitor set. The paired social report goes ahead without it.");
   });
@@ -312,7 +320,7 @@ describe("runDispatch", () => {
     const job = jobFor("competitive", { stagger_seconds: 150 });
     const r = await h.run(job);
     expect(r.status).toBe("waiting");
-    expect(h.saved.map((s) => s.phase)).toEqual(["prepared", "posting", "sent"]);
+    expect(h.saved.map((s) => s.phase)).toEqual(["prepared", "sent"]);
     expect(h.saved[0].report_id).toBe(w.tables.competitive.at(-1)!.id);
     expect(h.posts[0].body.stagger_seconds).toBe(150);
     expect(h.posts[0].body.attempt_started_at).toBe(w.tables.competitive.at(-1)!.created_at);
@@ -373,15 +381,6 @@ describe("runDispatch", () => {
     expect(moved.tables.reports).toHaveLength(0);
   });
 
-  it("blocks, without a report, when a webhook URL is missing", async () => {
-    const w = world({ kinds: ["social"] });
-    w.tables.webhooks.social = null;
-    const r = await harness(w).run(jobFor("social"));
-    expect(r.status).toBe("blocked");
-    expect(r.reason).toMatch(/not configured/);
-    expect(w.tables.reports).toHaveLength(0);
-  });
-
   it("dry run builds every payload and writes nothing", async () => {
     const w = world();
     const h = harness(w, "accept", { dryRun: true });
@@ -407,7 +406,7 @@ describe("a report that does not finish", () => {
     expect(nextRunOfOccurrence(9, new Date(Date.parse(NEXT) - 2 * 3_600_000), NEXT)).toBeNull();
   });
 
-  it("is taken away and runs again when the workflow reports it did not finish", async () => {
+  it("is taken away and runs again when its run stopped", async () => {
     const w = world({ kinds: ["social"] });
     const h = harness(w);
     const job = jobFor("social");
@@ -434,7 +433,7 @@ describe("a report that does not finish", () => {
     expect((job.result as { runs: Array<{ outcome: string }> }).runs.map((r) => r.outcome)).toEqual(["stopped", "ran"]);
   });
 
-  it("is taken away and runs again when the workflow stops answering for 90 minutes", async () => {
+  it("is taken away and runs again when its run stops answering for 90 minutes", async () => {
     const w = world({ kinds: ["social"] });
     const h = harness(w);
     const job = jobFor("social");
@@ -448,7 +447,7 @@ describe("a report that does not finish", () => {
     expect(w.tables.reports).toHaveLength(0);
   });
 
-  it("runs again later when the workflow refuses the request", async () => {
+  it("runs again later when its run cannot be queued", async () => {
     const w = world({ kinds: ["social"] });
     const h = harness(w, "reject");
     const r = await h.run(jobFor("social"));
@@ -458,27 +457,11 @@ describe("a report that does not finish", () => {
     expect(w.tables.notes.some((n) => /error|fail/i.test(n.result ?? ""))).toBe(false);
   });
 
-  it("sends an unanswered request again for the same report, never making a second one", async () => {
-    const w = world({ kinds: ["social"] });
-    const h = harness(w, "throw");
-    const job = jobFor("social");
-    const r = await h.run(job);
-    expect(r).toMatchObject({ status: "queued", available_at: at(RETRY_MINUTES).toISOString(), deferred: true });
-    expect(job.phase).toBe("posting");
-    expect(w.tables.reports).toHaveLength(1);
-    h.setTransport("accept");
-    w.tables.clock = at(RETRY_MINUTES);
-    expect((await h.run(job)).status).toBe("waiting");
-    expect(w.tables.reports).toHaveLength(1);
-    expect(h.posts.map((p) => p.body.report_id)).toEqual(["social-0", "social-0"]);
-    expect(job.phase).toBe("sent");
-  });
-
-  it("does not send again when the interrupted request's report already finished", async () => {
+  it("starts nothing again when the run it queued finished before the job could record it", async () => {
     const w = world({ kinds: ["social"] });
     w.tables.reports.push({ id: "social-0", client_id: "client-1", status: "completed", date_range_start: "2026-09-01", date_range_end: "2026-09-30", created_at: DUE });
     const h = harness(w);
-    const r = await h.run(jobFor("social", { phase: "posting", report_id: "social-0", attempts: 2, result: { range: { start: "2026-09-01", end: "2026-09-30" }, runs: [{ report_id: "social-0", started_at: DUE }] } }));
+    const r = await h.run(jobFor("social", { phase: "prepared", report_id: "social-0", attempts: 2, result: { range: { start: "2026-09-01", end: "2026-09-30" }, runs: [{ report_id: "social-0", started_at: DUE }] } }));
     expect(r.status).toBe("done");
     expect(h.posts).toHaveLength(0);
     expect(w.tables.schedules[0].next_run_at).toBe(NEXT);
@@ -499,7 +482,7 @@ describe("a report that does not finish", () => {
     expect(w.tables.released).toEqual(["sched-social"]);
     // A competitive job between runs never holds the social report.
     expect((await h.run(social)).status).toBe("waiting");
-    expect(h.posts.at(-1)!.url).toBe("https://n8n.fixture/social");
+    expect(h.posts.at(-1)!.url).toBe("app/social");
     expect(h.posts.at(-1)!.body.competitive_report_id).toBe("old-complete");
   });
 
@@ -525,17 +508,6 @@ describe("a report that does not finish", () => {
     expect(r.status).toBe("queued");
     expect(w.tables.reports).toHaveLength(0);
     expect(w.tables.schedules[0].next_run_at).toBe(DUE);
-  });
-});
-
-describe("makePoster", () => {
-  it("sends the workflow secret with every dispatch", async () => {
-    const seen: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
-    const post = makePoster("the-secret", async (url, init) => { seen.push({ url: String(url), headers: init.headers as Record<string, string>, body: String(init.body) }); return new Response("{}", { status: 200 }); });
-    const r = await post("https://n8n.fixture/social", { a: 1 });
-    expect(r).toEqual({ ok: true, status: 200 });
-    expect(seen[0].headers["X-Socialytics-Secret"]).toBe("the-secret");
-    expect(JSON.parse(seen[0].body)).toEqual({ a: 1 });
   });
 });
 
@@ -840,7 +812,7 @@ describe("one Slack alert for a report still not made after a day", () => {
     const plain = await quickFailures(false, 40 * HOUR);
     const alerted = await quickFailures(true, 40 * HOUR);
     const day = new Date(NOW.getTime() + 24 * HOUR).toISOString();
-    expect(alerted.slack.sent).toEqual([{ at: day, text: stuck("social", "September 2026", "the n8n workflow did not finish it") }]);
+    expect(alerted.slack.sent).toEqual([{ at: day, text: stuck("social", "September 2026", "the in-app run stopped") }]);
     // Without the alert the next run would start at 31.6 hours; it still does.
     expect(alerted.starts).toEqual(plain.starts);
     expect(plain.starts).toContain(new Date(NOW.getTime() + 1896 * MIN).toISOString());
@@ -876,7 +848,7 @@ describe("one Slack alert for a report still not made after a day", () => {
     await untilRunning(w, h, job, out);
     w.tables.reports.at(-1)!.status = "completed";
     expect((await h.run(job)).status).toBe("done");
-    expect(slack.sent.map((m) => m.text)).toEqual([stuck("social", "September 2026", "the n8n workflow did not finish it"), ready("social", "September 2026")]);
+    expect(slack.sent.map((m) => m.text)).toEqual([stuck("social", "September 2026", "the in-app run stopped"), ready("social", "September 2026")]);
     expect(w.tables.schedules[0].next_run_at).toBe(NEXT);
   });
 
@@ -919,7 +891,7 @@ describe("one Slack alert for a report still not made after a day", () => {
     out = await untilRunning(w, h, job, out);
     webhook = "https://hooks.slack.test/services/fixture";
     out = await stopAt(w, h, job, new Date(w.tables.clock.getTime() + HOUR));
-    expect(posted).toEqual([stuck("social", "September 2026", "the n8n workflow did not finish it")]);
+    expect(posted).toEqual([stuck("social", "September 2026", "the in-app run stopped")]);
     expect(job.result?.alerted_at).toBe(w.tables.clock.toISOString());
     out = await untilRunning(w, h, job, out);
     await stopAt(w, h, job, new Date(w.tables.clock.getTime() + HOUR));
@@ -973,7 +945,7 @@ describe("one Slack alert for a report still not made after a day", () => {
     w.tables.clock = new Date(NOW.getTime() + 25 * HOUR);
     w.tables.competitive.at(-1)!.status = "failed";
     expect((await h.run(job)).status).toBe("queued");
-    expect(slack.sent.map((m) => m.text)).toEqual([stuck("competitive", "September 2026", "the n8n workflow did not finish it")]);
+    expect(slack.sent.map((m) => m.text)).toEqual([stuck("competitive", "September 2026", "the in-app run stopped")]);
   });
 
   it("a manual run alerts the same way, for the person's period", async () => {
@@ -983,7 +955,7 @@ describe("one Slack alert for a report still not made after a day", () => {
     const job = manualJob("social");
     await h.run(job);
     await stopAt(w, h, job, new Date(NOW.getTime() + 25 * HOUR));
-    expect(slack.sent.map((m) => m.text)).toEqual([stuck("social", "August 2026", "the n8n workflow did not finish it")]);
+    expect(slack.sent.map((m) => m.text)).toEqual([stuck("social", "August 2026", "the in-app run stopped")]);
   });
 
   it("a dry run never alerts", async () => {
@@ -1037,10 +1009,8 @@ describe("one Slack alert for a report still not made after a day", () => {
       app_ended_without_report: "the in-app run ended without the report",
       app_not_queued: "the in-app run could not start",
       no_pipeline: "the in-app pipeline could not start",
-      engine_unreadable: "the report engine setting could not be read",
       report_removed: "the report was removed before it finished",
       interrupted: "the job was interrupted before the report could start",
-      n8n: "the n8n workflow did not finish it",
       held: "the analysis did not pass its checks",
       still_running: "it is still running",
       error: "the run ended without a recorded reason",
@@ -1051,27 +1021,19 @@ describe("one Slack alert for a report still not made after a day", () => {
     for (const text of Object.values(PLAIN_REASONS)) expect(text).not.toMatch(/[—–]| - /);
   });
 
-  describe("the code each call site on the n8n route passes", () => {
+  describe("the code each call site passes", () => {
     const endOf = (job: ScheduledJob) => (job.result as { runs: Array<{ end?: string }> }).runs.at(-1)?.end;
-    it("a report the workflow did not finish, stopped answering for, or refused: n8n", async () => {
-      for (const make of [
-        async (w: ReturnType<typeof world>, h: H, job: ScheduledJob) => { await h.run(job); w.tables.reports[0].status = "failed"; return h.run(job); },
-        async (w: ReturnType<typeof world>, h: H, job: ScheduledJob) => { await h.run(job); w.tables.clock = new Date(NOW.getTime() + 91 * MIN); return h.run(job); },
-        async (_w: ReturnType<typeof world>, h: H, job: ScheduledJob) => { h.setTransport("reject"); return h.run(job); },
-      ]) {
+    it("a run that stopped, stopped answering, or could not be queued", async () => {
+      for (const [end, make] of [
+        ["app_stopped", async (w: ReturnType<typeof world>, h: H, job: ScheduledJob) => { await h.run(job); w.tables.reports[0].status = "failed"; return h.run(job); }],
+        ["app_stopped_answering", async (w: ReturnType<typeof world>, h: H, job: ScheduledJob) => { await h.run(job); w.tables.clock = new Date(NOW.getTime() + 91 * MIN); return h.run(job); }],
+        ["app_not_queued", async (_w: ReturnType<typeof world>, h: H, job: ScheduledJob) => { h.setTransport("reject"); return h.run(job); }],
+      ] as const) {
         const w = world({ kinds: ["social"] });
         const job = jobFor("social");
         expect((await make(w, harness(w), job)).status).toBe("queued");
-        expect(endOf(job)).toBe("n8n");
+        expect(endOf(job)).toBe(end);
       }
-    });
-
-    it("a request that was never answered: n8n", async () => {
-      const w = world({ kinds: ["social"] });
-      w.tables.reports.push({ id: "social-0", client_id: "client-1", status: "running", date_range_start: "2026-09-01", date_range_end: "2026-09-30", created_at: new Date(NOW.getTime() - 2 * HOUR).toISOString() });
-      const job = jobFor("social", { phase: "posting", report_id: "social-0", attempts: 2, result: { range: { start: "2026-09-01", end: "2026-09-30" }, runs: [{ report_id: "social-0", started_at: DUE }] } });
-      expect((await harness(w).run(job)).status).toBe("queued");
-      expect(endOf(job)).toBe("n8n");
     });
 
     it("a report taken away while it ran: report_removed", async () => {

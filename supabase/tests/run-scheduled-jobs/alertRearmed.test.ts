@@ -16,7 +16,7 @@ function setup() {
   const store = {
     schedule: async () => ({ ...schedule }), client: async () => ({ id: "c1", name: "Client", archived_at: null }),
     competitorSet: async () => ({ id: "set-1", rivaliq_landscape_id: "ls-1" }), competitiveReport: async () => null, reportRun: async () => null,
-    pairedCompetitivePending: async () => false, releaseHeldSocial: async () => {}, webhooks: async () => ({ social: null, competitive: null }),
+    pairedCompetitivePending: async () => false, releaseHeldSocial: async () => {},
     insertCompetitiveReport: async () => `r${n++}`, recordRedo: async () => {}, insertSocialReport: async () => "x", holdSocial: async () => {},
     setAnalyzing: async () => {}, dropReport: async () => {}, releaseSet: async () => {}, advance: async () => {}, close: async () => {}, note: async () => {},
   } satisfies DispatchStore;
@@ -35,11 +35,14 @@ describe("P60 alert re-armed after a tracking wait", () => {
         alerted_at: "2026-11-13T07:20:00.000Z", tracking_wait_at: "2026-11-17T07:00:00.000Z" },
     };
     const deps: DispatchDeps = {
-      store, now: () => clock, post: async () => ({ ok: true, status: 200 }),
+      store, now: () => clock,
       buildSocialPayload: async () => ({}), buildCompetitivePayload: async () => ({}),
       saveJob: async (p) => { Object.assign(job, p); },
       // Tracking has come; every run now stops at once (no in-app pipeline can start).
-      engine: async () => ({ engine: "app" as const, refused: "no pipeline" }),
+      pipelineFor: () => ({ refused: "no pipeline" }),
+      startPipeline: async () => { throw new Error("not reached"); },
+      pipelineRun: async () => null,
+      profilesRead: async () => true,
       alert: async () => true,
     };
     const spins: string[] = [];

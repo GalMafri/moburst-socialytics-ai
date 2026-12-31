@@ -191,8 +191,7 @@ export function mergePostPages(pages: Any[], expectedWindows: number) {
 /**
  * Merge Owned Posts: the client's posts from its assigned Sprout profiles
  * replace the public copies of the same networks; other client networks
- * stay. collected is what competitive-owned-source answers (the client id
- * and collectOwnedCompetitive's result).
+ * stay. collected is the client id and collectOwnedCompetitive's result.
  */
 export function mergeOwnedPosts(cfg: RunConfig, landscape: Any, collected: Any, input: Any) {
   if (collected.client_id !== cfg.client_id || collected.period?.start !== cfg.range_start || collected.period?.end !== cfg.range_end) throw new Error("Owned social source identity or period does not match this report");

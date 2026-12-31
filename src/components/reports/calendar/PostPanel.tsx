@@ -47,7 +47,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { postCopyOf } from "@/lib/postCopy";
 import { ClientFeedback } from "./ClientFeedback";
-import { finishIterations, type ProductionPlan } from "@/lib/creativeProduction";
 import { canAct } from "@/lib/whoActs";
 
 interface Props {
@@ -78,9 +77,6 @@ function isVideoUrl(url: string): boolean {
 
 /** How late a filmed post's shot brief may be before the panel asks for it to be written again. */
 const BRIEF_WAIT_MS = 60_000;
-/** A reference artwork that could not be finished is tried this many times in all, this long apart. */
-const FINISH_TRIES = 3;
-const FINISH_RETRY_MS = 30_000;
 
 export function PostPanel({
   open,
@@ -315,53 +311,6 @@ export function PostPanel({
       return false;
     }
   };
-  // Artwork the server completed while nobody was watching still needs its
-  // headline card, type and logo. Finish it here, once per row.
-  // QA 22 Nov 2026: a row that could not be finished was forgotten and tried
-  // again on the next render of the board, which hands over a new array every
-  // render: a plan call, a canvas render and a stored file per render. A row
-  // is now tried at most FINISH_TRIES times, the next try no sooner than
-  // FINISH_RETRY_MS after the last, and the effect follows the pending rows'
-  // ids rather than the array.
-  const finishingRef = useRef(new Set<string>());
-  const finishTries = useRef(new Map<string, { tries: number; at: number }>());
-  const [finishClock, setFinishClock] = useState(0);
-  const pendingFinishIds = postIterations
-    .filter((it) => it.id && it.finishing === "pending" && /^Reference creative ([0-9a-f-]{36})/.test(String(it.variant_angle || "")))
-    .map((it) => it.id)
-    .join(",");
-  useEffect(() => {
-    if (!isMoburstStaff || !clientId) return;
-    const now = Date.now();
-    const due = (id: string) => {
-      const t = finishTries.current.get(id);
-      return !t || (t.tries < FINISH_TRIES && now - t.at >= FINISH_RETRY_MS);
-    };
-    const pending = postIterations.filter((it) => it.id && it.finishing === "pending" && /^Reference creative ([0-9a-f-]{36})/.test(String(it.variant_angle || "")) && !finishingRef.current.has(it.id) && due(it.id));
-    if (!pending.length) return;
-    const byPlan = new Map<string, Iteration[]>();
-    for (const it of pending) { const planId = String(it.variant_angle).match(/^Reference creative ([0-9a-f-]{36})/)![1]; byPlan.set(planId, [...(byPlan.get(planId) || []), it]); finishingRef.current.add(it.id!); }
-    (async () => {
-      for (const [planId, rows] of byPlan) {
-        try {
-          const { data: plan, error } = await supabase.functions.invoke("get-creative-plan", { body: { plan_id: planId, client_id: clientId } });
-          if (error || !plan?.id) throw new Error("plan unavailable");
-          await finishIterations(rows.map((r, i) => ({ id: r.id!, media_urls: r.media_urls || [], frames: [], finishing: r.finishing || undefined })), { ...(plan as ProductionPlan), client_id: clientId }, { platform: plan.platform || post?.platform, format: plan.format || post?.format });
-          refreshMedia();
-        } catch (e) {
-          console.warn("[PostPanel] finishing failed:", e);
-          for (const r of rows) {
-            finishingRef.current.delete(r.id!);
-            const tries = (finishTries.current.get(r.id!)?.tries ?? 0) + 1;
-            finishTries.current.set(r.id!, { tries, at: Date.now() });
-          }
-          // The next try, when one is left, comes after the wait.
-          if (rows.some((r) => (finishTries.current.get(r.id!)?.tries ?? 0) < FINISH_TRIES)) window.setTimeout(() => setFinishClock((n) => n + 1), FINISH_RETRY_MS);
-        }
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingFinishIds, isMoburstStaff, clientId, finishClock]);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewIsVideo, setPreviewIsVideo] = useState(false);

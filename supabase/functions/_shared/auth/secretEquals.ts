@@ -5,7 +5,7 @@
 // requests that difference is measurable, and it turns guessing a secret from
 // an impossible search of the whole space into a tractable one, character by
 // character. These endpoints are world-reachable (verify_jwt is false for every
-// function in this project) and the n8n workflows call them constantly, so a
+// function in this project) and the schedulers call them constantly, so a
 // few thousand extra requests would not stand out.
 //
 // The digest comparison below always reads every byte of two equal-length

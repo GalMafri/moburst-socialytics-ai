@@ -436,15 +436,6 @@ window.addEventListener("load", async function () {
 </html>`;
 }
 
-/**
- * Opens the PDF's page in a new window, where the print dialog saves it.
- * Opened before anything is awaited, so the browser counts it as the press's
- * own window. Throws PopupBlockedError when the browser keeps it closed.
- */
-export function printCalendarExport(html: string): void {
-  writeCalendarExport(openExportWindow(), html);
-}
-
 /** The PDF's window, opened on the press before anything is awaited. Throws PopupBlockedError when the browser keeps it closed. */
 export function openExportWindow(): Window {
   const win = window.open("", "_blank");

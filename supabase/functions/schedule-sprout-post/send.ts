@@ -93,7 +93,6 @@ export const WORKING_STATUSES = { sending: "sending", asked: "asked", unconfirme
  * An asked or unconfirmed row with no post id holds its post until a person sends it again
  * (SendRequest.supersede): an unconfirmed row at once, an asked row once its send can no longer be running.
  */
-export const HELD_STATUSES = [WORKING_STATUSES.sending, WORKING_STATUSES.asked, WORKING_STATUSES.unconfirmed] as const;
 
 export async function sendToSprout(req: SendRequest, store: SentStore, opts: {
   fetchImpl?: typeof fetch;

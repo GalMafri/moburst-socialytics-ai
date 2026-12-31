@@ -36,7 +36,7 @@
 //                in app mode only. A failed first try is tried again with
 //                the answer it kept; after that, the report goes on without.
 //   summary      Generate Run Summary.
-//   write        App: the real report, through the writer update-report uses
+//   write        App: the real report, through its writer
 //                (writers.ts), fenced to the report's attempt and only while it
 //                is running. Shadow: shadow_social_reports only.
 //

@@ -48,33 +48,16 @@
 //
 //   prepared  the report row exists and its id is on the job. A resumed job
 //             reuses it.
-//   posting   written immediately before the webhook request. A job found in
-//             this phase sends the same request again: the workflow writes
-//             into that one report (a competitive one is also fenced by
-//             attempt_started_at), so a repeat never makes a second report.
-//             With the switch on app by then, the in-app run makes that same
-//             report instead.
-//   sent      the workflow accepted the request, or the in-app run was
-//             queued. From here the job only watches its report.
+//   sent      the in-app run was queued. From here the job only watches its
+//             report.
 //
-// Which engine makes the report is the engine switch (report_engines, read
-// through run-scheduled-jobs/pipelines/engine.ts), read once per lease before anything
-// is made. n8n, a row set by hand: everything above is exactly as it was,
-// and without its webhook the dispatch is blocked before anything is made, as
-// before. shadow: the request goes to n8n as above, and once n8n has it an
-// in-app pipeline run is queued that writes only to shadow tables. Anything
-// else is app: no request goes to n8n and no webhook is needed; the in-app
-// run makes the report, and the job watches that run instead of the
-// 90-minute clock: a run the worker is still taking step by step is not
-// stuck however long it takes, and a run that stopped, or that nothing has
-// touched for 90 minutes, ends this run of the report.
-//
-// n8n is never the backup. However many in-app runs stop, the occurrence
-// runs again in the app later, with the waits and the closing rule above. A
-// missing or unknown row is app and runs now with the app pipeline; only a
-// dispatch given no switch, a switch that cannot be read, or an app with no
-// pipeline that can run in this deployment (a secret not set) waits, and
-// runs again later the same way.
+// Every report is made by an in-app pipeline run (_shared/pipelines), which
+// writes the report itself. The job watches that run's heartbeat: a run the
+// worker is still taking step by step is not stuck however long it takes, and
+// a run that stopped, or that nothing has touched for 90 minutes, ends this
+// run of the report. The occurrence then runs again later, with the waits and
+// the closing rule above. So does one with no pipeline that can run in this
+// deployment (a secret not set).
 //
 // A report still not made a day after its first try gets one Slack message
 // to #ai-products-issues (run-scheduled-jobs/alerts/slack.ts), at the day itself. The
@@ -115,8 +98,8 @@ export const PROFILES_NEVER_READ = "This client's profiles are never read (a dem
 import { STRATEGY_ONLY_JOB_REASON } from "../_shared/sprout/strategyOnly.ts";
 import { isNoActivity } from "../_shared/pipelines/social/noActivity.ts";
 import { profilesNeverRead } from "../_shared/strategy/competitorSet.ts";
-import type { Engine, PipelineDefinition } from "../_shared/pipelines/types.ts";
-import type { ReportPipelineStart } from "./pipelines/shadow.ts";
+import type { PipelineDefinition } from "../_shared/pipelines/types.ts";
+import type { ReportPipelineStart } from "./pipelines/startReport.ts";
 import type { AppRunView } from "../_shared/pipelines/store.ts";
 
 // How a competitive schedule recorded, until 1 Dec 2026, that its confirmed
@@ -141,7 +124,7 @@ export const ALERT_AFTER_MINUTES = 24 * 60;
  */
 export type RunEnd =
   | "app_stopped" | "app_gone" | "app_stopped_answering" | "app_ended_without_report" | "app_not_queued"
-  | "no_pipeline" | "engine_unreadable" | "report_removed" | "interrupted" | "n8n" | "held" | "still_running" | "error"
+  | "no_pipeline" | "report_removed" | "interrupted" | "held" | "still_running" | "error"
   /** The run stopped on a fact about the selection: its competitors are not tracked yet. The occurrence waits; it is not made again. */
   | "needs_tracking"
   /** The scheduled run stopped because its month had no post and no stored trend (pipelines/social/noActivity.ts). The occurrence closes; nothing is made. */
@@ -155,10 +138,8 @@ export const PLAIN_REASONS: Readonly<Record<RunEnd, string>> = {
   app_ended_without_report: "the in-app run ended without the report",
   app_not_queued: "the in-app run could not start",
   no_pipeline: "the in-app pipeline could not start",
-  engine_unreadable: "the report engine setting could not be read",
   report_removed: "the report was removed before it finished",
   interrupted: "the job was interrupted before the report could start",
-  n8n: "the n8n workflow did not finish it",
   held: "the analysis did not pass its checks",
   still_running: "it is still running",
   error: "the run ended without a recorded reason",
@@ -266,7 +247,6 @@ export interface DispatchStore {
   pairedCompetitivePending(clientId: string, now: Date): Promise<boolean>;
   /** Put the client's waiting, unpinned social dispatches back in the queue. */
   releaseHeldSocial(clientId: string): Promise<void>;
-  webhooks(): Promise<{ social: string | null; competitive: string | null }>;
   insertCompetitiveReport(row: NewReportRow & { created_at: string; set_id: string }): Promise<string>;
   /**
    * Write the dispatch's decision for a held analysis on its row
@@ -296,25 +276,18 @@ export interface DispatchStore {
 export interface DispatchDeps {
   store: DispatchStore;
   now(): Date;
-  /** Sends the workflow request. Throws on a network failure. */
-  post(url: string, body: unknown): Promise<{ ok: boolean; status: number }>;
   buildSocialPayload(args: { client: ClientRow; reportId: string; range: ReportRange; scheduled: boolean; staggerSeconds: number; competitiveReportId?: string }): Promise<Record<string, unknown>>;
   buildCompetitivePayload(args: { client: ClientRow; reportId: string; set: CompetitorSetRow; range: ReportRange; attemptStartedAt: string; scheduled: boolean; staggerSeconds: number }): Promise<Record<string, unknown>>;
   /** Persist the job's phase before the step that depends on it. */
   saveJob(patch: Partial<Pick<ScheduledJob, "phase" | "report_id" | "result">>): Promise<void>;
   /** Read and build everything, write nothing, send nothing. */
   dryRun?: boolean;
-  /**
-   * The engine switch for this report kind and client (run-scheduled-jobs/pipelines/engine.ts
-   * readEngine). An app with no pipeline cannot run now; a throw, or no
-   * switch given at all, reads as that. Only a switch that answers n8n (or
-   * shadow) sends a request to n8n.
-   */
-  engine?(kind: "social" | "competitive", clientId: string): Promise<{ engine: Engine; pipeline?: PipelineDefinition; refused?: string; unreadable?: boolean }>;
-  /** Queue the report's in-app pipeline run (run-scheduled-jobs/pipelines/shadow.ts). Throws when it could not be queued; absent, nothing can be queued. */
-  startPipeline?(args: ReportPipelineStart): Promise<{ run_id: string }>;
-  /** The in-app run that makes a report (app engine), or null. Without it the job watches the report's own 90-minute clock. */
-  pipelineRun?(reportId: string): Promise<AppRunView | null>;
+  /** The in-app pipeline that makes this kind of report (pipelines/appPipeline.ts), or why none can run here. */
+  pipelineFor(kind: "social" | "competitive"): { pipeline?: PipelineDefinition; refused?: string };
+  /** Queue the report's in-app pipeline run (pipelines/startReport.ts). Throws when it could not be queued. */
+  startPipeline(args: ReportPipelineStart): Promise<{ run_id: string }>;
+  /** The in-app run that makes a report, or null when it is gone. */
+  pipelineRun(reportId: string): Promise<AppRunView | null>;
   /** Posts one message to #ai-products-issues; true when it was posted. Absent: nothing is posted. */
   alert?(text: string): Promise<boolean>;
   /** Is the client strategy-only (_shared/sprout/strategyOnly.ts isStrategyOnly)? Absent: no client is. */
@@ -324,12 +297,6 @@ export interface DispatchDeps {
    * those reads (pipelines/competitive/publicSources.ts). Absent: never.
    */
   profilesRead?(clientId: string): Promise<boolean>;
-  /**
-   * Tests only: false sends a competitive report down the n8n route, which production never takes since 1 Dec
-   * 2026 (every set is made in the app from the profile reads). The shared rules (held social reports, redos,
-   * alerts) are still tested through that route. Absent, as in production: every set is made in the app.
-   */
-  readsFromProfiles?(set: CompetitorSetRow): boolean;
 }
 
 /** One run of an occurrence, kept on the job for the logs. */
@@ -340,7 +307,7 @@ export interface DispatchRun {
   /** held: it finished, did not pass its checks, and is made again. */
   outcome?: "ran" | "stopped" | "held";
   note?: string;
-  /** Set only on a run the in-app pipeline made (the app engine). */
+  /** The in-app pipeline was queued for it. */
   engine?: "app";
   /** Why the run ended, as a code (PLAIN_REASONS). */
   end?: RunEnd;
@@ -357,7 +324,7 @@ export interface DispatchMemory {
   competitive_report_id?: string | null;
   competitive_report_skipped?: string;
   runs?: DispatchRun[];
-  /** Set only when the in-app pipeline makes the report (the app engine); an n8n run never carries it. */
+  /** Set once the in-app run is queued. release_ready_dispatches reads it, to let the job out by the run's heartbeat. */
   engine?: "app";
   pipeline_run_id?: string;
   /** When the Slack alert for this occurrence was posted; set once, kept by every later run. */
@@ -373,26 +340,8 @@ export interface DispatchMemory {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** A dispatch that cannot be made until a person sets something up (its webhook): blocked, not tried again. */
-class NotConfigured extends Error {}
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-
-/** Both n8n webhooks answer on receipt; a request still open after this long is treated as unanswered. */
-export const POST_TIMEOUT_MS = 30_000;
-
-export function makePoster(secret: string, fetchImpl: (url: string, init: RequestInit) => Promise<Response> = (u, i) => fetch(u, i)) {
-  return async (url: string, body: unknown) => {
-    const r = await fetchImpl(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Socialytics-Secret": secret },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(POST_TIMEOUT_MS),
-    });
-    await r.body?.cancel().catch(() => {});
-    return { ok: r.ok, status: r.status };
-  };
-}
 
 /**
  * True for a run that stopped because the selection was not tracked. It also
@@ -619,39 +568,32 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
       }
       return { status: "done", result: { ...memory, runs, report_id: reportId } };
     }
-    if (memory.engine === "app" && d.pipelineRun) {
-      // Made in the app: the run's own heartbeat, not the report's age, says whether it is stuck.
-      const app = await d.pipelineRun(reportId);
-      // A scheduled month with nothing in it: the run stopped on purpose, so no report is made, now or later. The
-      // occurrence closes with the reason on the schedule; no retry and no alert (pipelines/social/noActivity.ts).
-      if (app?.status === "stopped" && isNoActivity(app.outcome)) {
-        const open = runs.find((r) => r.report_id === reportId && !r.ended_at);
-        if (open) Object.assign(open, { ended_at: now.toISOString(), outcome: "stopped" as const, end: "no_activity" as const });
-        const range = period();
-        const why = `No report for ${range.start} to ${range.end}: no posts and no industry trends in the period.`;
-        if (d.dryRun) return { status: "skipped", reason: `dry run: ${why}`, result: keep() };
-        await noRedoComes(runs, d);
-        await d.store.dropReport(table, reportId);
-        if (schedule) await d.store.advance(schedule, moved ? schedule.next_run_at : followingRun(schedule, occurrence, now), why);
-        const kept = keep();
-        await d.saveJob({ phase: null, report_id: null, result: kept });
-        return { status: "skipped", reason: why, result: kept };
-      }
-      const seen = Date.parse(app?.heartbeat_at ?? "");
-      const alive = app?.status === "running" && Number.isFinite(seen) && now.getTime() - seen < STUCK_AFTER_MINUTES * MINUTE;
-      if (run && inProgress(run.status) && alive) return stillRunning();
-      const [why, end]: [string, RunEnd] = !run ? ["the report was removed", "report_removed"]
-        : !app ? ["the in-app pipeline run is gone", "app_gone"]
-        : app.status === "stopped" ? [`the in-app pipeline stopped (${app.outcome ?? "no reason recorded"})`, "app_stopped"]
-        : app.status === "done" ? ["the in-app pipeline finished without completing the report", "app_ended_without_report"]
-        : ["the in-app pipeline stopped answering", "app_stopped_answering"];
-      return runAgain(reportId, why, end, run);
+    // The run's own heartbeat, not the report's age, says whether it is stuck.
+    const app = await d.pipelineRun(reportId);
+    // A scheduled month with nothing in it: the run stopped on purpose, so no report is made, now or later. The
+    // occurrence closes with the reason on the schedule; no retry and no alert (pipelines/social/noActivity.ts).
+    if (app?.status === "stopped" && isNoActivity(app.outcome)) {
+      const open = runs.find((r) => r.report_id === reportId && !r.ended_at);
+      if (open) Object.assign(open, { ended_at: now.toISOString(), outcome: "stopped" as const, end: "no_activity" as const });
+      const range = period();
+      const why = `No report for ${range.start} to ${range.end}: no posts and no industry trends in the period.`;
+      if (d.dryRun) return { status: "skipped", reason: `dry run: ${why}`, result: keep() };
+      await noRedoComes(runs, d);
+      await d.store.dropReport(table, reportId);
+      if (schedule) await d.store.advance(schedule, moved ? schedule.next_run_at : followingRun(schedule, occurrence, now), why);
+      const kept = keep();
+      await d.saveJob({ phase: null, report_id: null, result: kept });
+      return { status: "skipped", reason: why, result: kept };
     }
-    const started = Date.parse(run?.created_at ?? "");
-    const stale = !Number.isFinite(started) || now.getTime() - started >= STUCK_AFTER_MINUTES * MINUTE;
-    if (run && inProgress(run.status) && !stale) return stillRunning();
-    if (!run) return runAgain(reportId, "the report was removed", "report_removed", run);
-    return runAgain(reportId, inProgress(run.status) ? "the workflow stopped answering" : "the workflow did not finish the report", "n8n", run);
+    const seen = Date.parse(app?.heartbeat_at ?? "");
+    const alive = app?.status === "running" && Number.isFinite(seen) && now.getTime() - seen < STUCK_AFTER_MINUTES * MINUTE;
+    if (run && inProgress(run.status) && alive) return stillRunning();
+    const [why, end]: [string, RunEnd] = !run ? ["the report was removed", "report_removed"]
+      : !app ? ["the in-app pipeline run is gone", "app_gone"]
+      : app.status === "stopped" ? [`the in-app pipeline stopped (${app.outcome ?? "no reason recorded"})`, "app_stopped"]
+      : app.status === "done" ? ["the in-app pipeline finished without completing the report", "app_ended_without_report"]
+      : ["the in-app pipeline stopped answering", "app_stopped_answering"];
+    return runAgain(reportId, why, end, run);
   };
 
   if (job.phase === "sent" && job.report_id) return watch(job.report_id);
@@ -720,22 +662,16 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
 
   let reportId: string | null = job.report_id;
   let setId: string | null = memory.set_id ?? null;
-  /** Repeating the request a job may already have sent: the same report, range and fence. */
-  let repeat = false;
   if (reportId && !d.dryRun) {
     const run = await d.store.reportRun(table, reportId);
-    if (job.phase === "posting") {
-      const started = Date.parse(run?.created_at ?? "");
-      // The workflow may have the request already: its report says so.
-      if (!run || !inProgress(run.status)) return watch(reportId);
-      if (!Number.isFinite(started) || now.getTime() - started >= STUCK_AFTER_MINUTES * MINUTE) return runAgain(reportId, "the request was never answered", "n8n", run);
-      repeat = true;
-    } else if (!run || !inProgress(run.status)) {
+    // Its run was queued and finished before the job could record that: nothing is made again.
+    if (run && finished(run.status)) return watch(reportId);
+    if (!run || !inProgress(run.status)) {
       // A prepared report that was closed meanwhile is not reused: this run
       // starts over with a new one, and the closed one is taken away.
       if (run) await d.store.dropReport(table, reportId);
       const open = runs.find((r) => r.report_id === reportId && !r.ended_at);
-      if (open) Object.assign(open, { ended_at: now.toISOString(), outcome: "stopped" as const, note: "closed before the request was sent" });
+      if (open) Object.assign(open, { ended_at: now.toISOString(), outcome: "stopped" as const, note: "closed before its run was queued" });
       reportId = null;
       setId = null;
       delete memory.set_id;
@@ -744,43 +680,22 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
   }
 
   /**
-   * Where this lease's request goes: the in-app run (app), or the n8n
-   * webhook (n8n and shadow, rows set by hand), which only those routes need.
+   * Queue the in-app run that makes the report; the job then watches it. When
+   * none can be queued, this run ends and the occurrence runs again later.
    */
-  type Target =
-    | { engine: "app"; pipeline?: PipelineDefinition; refused?: string; unreadable?: boolean }
-    | { engine: "n8n" | "shadow"; pipeline?: PipelineDefinition; url: string };
-
-  /**
-   * The engine switch, read once per lease. n8n and shadow only where a row
-   * asks for them; no switch, or one that cannot be read, is app with no
-   * pipeline, so nothing goes out and the occurrence runs again later.
-   */
-  const readRoute = async (): Promise<{ engine: Engine; pipeline?: PipelineDefinition; refused?: string; unreadable?: boolean }> => {
-    if (!d.engine) return { engine: "app", refused: "No engine switch is given to this dispatch.", unreadable: true };
-    try {
-      return await d.engine(kind, client.id);
-    } catch (e) {
-      const refused = `The engine switch could not be read (${message(e)}).`;
-      console.warn(`[dispatch] ${refused}`);
-      return { engine: "app", refused, unreadable: true };
+  const start = async (payload: Record<string, unknown>, result: DispatchMemory): Promise<JobOutcome> => {
+    const { pipeline, refused } = d.pipelineFor(kind);
+    if (!pipeline) {
+      Object.assign(memory, result);
+      return runAgain(reportId, `the report could not start in the app (${(refused ?? "no in-app pipeline can run").replace(/\.$/, "")})`, "no_pipeline");
     }
-  };
-
-  /** What the in-app run is given: the report, its range and the request n8n gets. */
-  const pipelineStart = (mode: "shadow" | "app", pipeline: PipelineDefinition, payload: Record<string, unknown>, result: DispatchMemory): ReportPipelineStart => ({
-    mode, kind, pipeline, clientId: client.id, reportId: reportId!,
-    range: result.range as ReportRange, setId: competitive ? (result.set_id ?? null) : null, request: payload,
-  });
-
-  /** The app engine: no request to n8n; the in-app run makes the report and the job watches that run. */
-  const startApp = async (pipeline: PipelineDefinition, payload: Record<string, unknown>, result: DispatchMemory): Promise<JobOutcome> => {
     let runId: string;
     try {
-      if (!d.startPipeline) throw new Error("nothing can queue it in this dispatch");
-      runId = (await d.startPipeline(pipelineStart("app", pipeline, payload, result))).run_id;
+      runId = (await d.startPipeline({
+        mode: "app", kind, pipeline, clientId: client.id, reportId: reportId!,
+        range: result.range as ReportRange, setId: competitive ? (result.set_id ?? null) : null, request: payload,
+      })).run_id;
     } catch (e) {
-      // Nothing started: this run ends and the occurrence runs again.
       Object.assign(memory, result);
       return runAgain(reportId, `the in-app pipeline could not be queued (${message(e)})`, "app_not_queued");
     }
@@ -792,55 +707,7 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     return { status: "waiting", reason: "The report is running.", result: started };
   };
 
-  /** The shadow: queued once n8n has the request. It never changes this job's outcome. */
-  const startShadow = async (pipeline: PipelineDefinition, payload: Record<string, unknown>, result: DispatchMemory) => {
-    if (!d.startPipeline) return;
-    try {
-      await d.startPipeline(pipelineStart("shadow", pipeline, payload, result));
-    } catch (e) {
-      console.warn(`[dispatch] shadow run not queued for ${reportId}: ${message(e)}`);
-    }
-  };
-
-  /** Send the request; a confirmed answer moves the job to watching its report. */
-  const send = async (target: Target, payload: Record<string, unknown>, result: DispatchMemory): Promise<JobOutcome> => {
-    if (target.engine === "app") {
-      // A repeated request is made in the app too: the in-app run writes into the same report.
-      if (target.pipeline) return startApp(target.pipeline, payload, result);
-      // Nothing can make it in the app now: as after a run that stopped, the occurrence runs again later.
-      Object.assign(memory, result);
-      return runAgain(reportId, `the report could not start in the app (${(target.refused ?? "no in-app pipeline can run").replace(/\.$/, "")})`, target.unreadable ? "engine_unreadable" : "no_pipeline");
-    }
-    await d.saveJob({ phase: "posting", result });
-    let r: { ok: boolean; status: number };
-    try {
-      r = await d.post(target.url, payload);
-    } catch (e) {
-      // Unanswered: the workflow may have the request. It is sent again for
-      // the same report shortly, which can never make a second report.
-      return { status: "queued", reason: `The request was not answered (${message(e)}); it is sent again shortly.`, available_at: new Date(now.getTime() + RETRY_MINUTES * MINUTE).toISOString(), deferred: true, result };
-    }
-    // Refused: nothing started, so this run ends and the occurrence runs again.
-    if (!r.ok) {
-      Object.assign(memory, result);
-      return runAgain(reportId, `the workflow refused the request (${r.status})`, "n8n");
-    }
-    await d.saveJob({ phase: "sent", result });
-    if (target.engine === "shadow" && target.pipeline) await startShadow(target.pipeline, payload, result);
-    await note("The report is running.");
-    return { status: "waiting", reason: "The report is running.", result };
-  };
-
   try {
-    const hooks = await d.store.webhooks();
-    const route = await readRoute();
-    const url = competitive ? hooks.competitive : hooks.social;
-    let target: Target;
-    if (route.engine === "app") target = { engine: "app", pipeline: route.pipeline, refused: route.refused, unreadable: route.unreadable };
-    else if (url) target = { engine: route.engine, pipeline: route.pipeline, url };
-    // Only a request to n8n needs its webhook. Without it: blocked, before anything is made.
-    else throw new NotConfigured(competitive ? "competitive webhook URL not configured" : "n8n webhook URL not configured");
-
     if (competitive) {
       const set = await d.store.competitorSet(client.id);
       if (!set) {
@@ -851,20 +718,18 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
         }
         return { status: "waiting", reason };
       }
-      // The set is reported from Socialytics' own profile reads, in the app (the n8n workflow has no such source).
-      // It waits, looked at again daily, until its first reads are done.
-      const fromReads = d.readsFromProfiles ? d.readsFromProfiles(set) : true;
-      if (fromReads && target.engine !== "app") target = { engine: "app", pipeline: route.pipeline, refused: route.refused, unreadable: route.unreadable };
+      // The set is reported from Socialytics' own profile reads. It waits, looked at again daily, until its first
+      // reads are done.
       // A demo or test client is never read, so its set would wait for good: the occurrence ends quietly, as a
       // strategy-only client's social report does, and the schedule's next run takes over.
-      if (fromReads && !reportId && profilesNeverRead(client)) {
+      if (!reportId && profilesNeverRead(client)) {
         if (d.dryRun) return { status: "skipped", reason: `dry run: ${PROFILES_NEVER_READ}` };
         await d.store.releaseHeldSocial(client.id);
         await noRedoComes(runs, d);
         if (schedule) await d.store.close(schedule, moved ? schedule.next_run_at : deadline);
         return { status: "skipped", reason: PROFILES_NEVER_READ };
       }
-      if (fromReads && !reportId && !(await d.profilesRead?.(client.id))) {
+      if (!reportId && !(await d.profilesRead?.(client.id))) {
         const reason = PROFILES_NOT_READ;
         if (!d.dryRun) {
           await note(reason);
@@ -893,8 +758,8 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
         await d.store.setAnalyzing(set.id);
       }
       const payload = await d.buildCompetitivePayload({ client, reportId, set, range, attemptStartedAt, scheduled: !manual, staggerSeconds: job.stagger_seconds });
-      if (d.dryRun) return { status: "done", reason: "dry run: would post", result: { ...result, payload_keys: Object.keys(payload) } };
-      return await send(target, payload, result);
+      if (d.dryRun) return { status: "done", reason: "dry run: would start the report", result: { ...result, payload_keys: Object.keys(payload) } };
+      return await start(payload, result);
     }
 
     // Social.
@@ -905,10 +770,7 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     /** A pinned competitive report that will not arrive, and what became of it. */
     let without: string | null = null;
     const dependencyId = schedule?.pending_competitive_report_id || undefined;
-    if (repeat) {
-      // The same request as the one that may already have gone out.
-      competitiveReportId = memory.competitive_report_id ?? undefined;
-    } else if (dependencyId) {
+    if (dependencyId) {
       const dependency = await d.store.competitiveReport(dependencyId, client.id);
       if (dependency?.status === "complete") {
         if (!dependency.date_range_start || !dependency.date_range_end) throw new Error("The required competitive report has no reporting period.");
@@ -950,9 +812,9 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
       const preview = { range, payload_keys: Object.keys(payload) };
       return wait
         ? { status: "waiting", reason: `dry run: ${wait}`, result: preview }
-        : { status: "done", reason: "dry run: would post", result: preview };
+        : { status: "done", reason: "dry run: would start the report", result: preview };
     }
-    return await send(target, payload, result);
+    return await start(payload, result);
   } catch (err) {
     const msg = message(err);
     if (d.dryRun) return { status: "failed", reason: `dry run: ${msg}` };
@@ -964,7 +826,7 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
     // shortly while it has tries left, as the worker does for a thrown job.
     // Every error used to block it, and only the next day's enqueue released
     // a blocked dispatch.
-    if (!(err instanceof NotConfigured) && job.attempts < job.max_attempts) {
+    if (job.attempts < job.max_attempts) {
       return { status: "queued", reason: `${msg}; it is tried again shortly.`, available_at: new Date(now.getTime() + RETRY_MINUTES * MINUTE).toISOString() };
     }
     // Blocked: a social report held for this competitive one is not held any longer.

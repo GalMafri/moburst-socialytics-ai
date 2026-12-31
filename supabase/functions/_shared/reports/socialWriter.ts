@@ -1,17 +1,11 @@
-// The one way a social report (public.reports) is written: update-report
-// (the n8n workflow's writeback) and the in-app social pipeline in app mode
-// (_shared/pipelines/writers.ts) both call handleSocialWrite, so a report the
-// app makes is stored exactly as one n8n makes: the same fields, the same
-// runtime rule, the same rule that a finished report is never failed.
-//
-// Moved here from update-report on 20 Oct 2026, unchanged for n8n, with two
-// options the in-app pipeline sets:
+// The one way a social report (public.reports) is written: the in-app social
+// pipeline in app mode (_shared/pipelines/writers.ts) calls handleSocialWrite.
+// A finished report is never failed. Two options the pipeline sets:
 //   attemptStartedAt  the report's created_at when the run was started: a
 //                     report the dispatch has since taken away and made
 //                     again (a new row) is never written by the old run;
 //   onlyRunning       writes only while the report is running or pending.
-// A write either option turns away is answered as skipped, as update-report
-// answers a late writeback today.
+// A write either option turns away is answered as skipped.
 
 // deno-lint-ignore no-explicit-any
 type Db = any;

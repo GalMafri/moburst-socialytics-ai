@@ -7,8 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { compareResults } from "../../../../functions/run-scheduled-jobs/pipelines/compare";
 import { makeRegistry } from "../../../../functions/_shared/pipelines/registry";
-import { shadowLinkedInSource } from "../../../../functions/run-scheduled-jobs/pipelines/shadow";
-import { loadShadowPair } from "../../../../functions/_shared/pipelines/store";
+import { loadShadowPair, makePayloadStore, startPipelineRun } from "../../../../functions/_shared/pipelines/store";
 import { drivePipeline, pipelineDb, testClock } from "../../../support/pipelineTestDriver";
 import { linkedInSourceAnswer, prepareSourceRequest, verifyLinkedInRows } from "../../../../functions/_shared/pipelines/linkedin/sources";
 import { fakeActor, linkedInRows, POSTS } from "../../../../fixtures/pipelines/moburst";
@@ -31,9 +30,14 @@ async function shadowRun(o: { statuses: ApifyRunStatus[]; tokenAfterMinutes?: nu
   const start = clock.now().getTime();
   const env = (n: string) => (n === "APIFY_API_TOKEN" && clock.now().getTime() >= start + (o.tokenAfterMinutes ?? 0) * 60_000 ? "token" : undefined);
   const pipeline = linkedInSourcePipeline({ apify: apifyWhenToken(env, fakeActor(o.statuses, calls)) });
-  const runId = await shadowLinkedInSource(db, { engine: "shadow", pipeline }, { clientId: MOBURST, sources: SOURCES, period: PERIOD, real: n8nAnswer(), now: clock.now });
-  const result = await drivePipeline(db, makeRegistry([pipeline]), runId!, { clock, env });
-  return { db, calls, result, runId: runId! };
+  const { run_id: runId } = await startPipelineRun(db, {
+    mode: "shadow", pipeline, clientId: MOBURST, realTable: "rivaliq_snapshots", realId: null,
+    realRef: { client_id: MOBURST, endpoint: "feed", window: PERIOD, requested_at: clock.now().toISOString() },
+    input: { sources: SOURCES, period: PERIOD }, dedupe: "shadow:linkedin_source:test",
+  });
+  await makePayloadStore(db, runId).put("real.output", n8nAnswer());
+  const result = await drivePipeline(db, makeRegistry([pipeline]), runId, { clock, env });
+  return { db, calls, result, runId };
 }
 
 describe("the LinkedIn source pipeline, shadowing n8n", () => {

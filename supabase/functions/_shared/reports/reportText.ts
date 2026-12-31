@@ -678,12 +678,6 @@ function toAmericanBare(word: string): string {
 /** Text inside double or single quotation marks (a post or a client term quoted as written). An apostrophe inside a word does not open a quote. */
 const QUOTED = /"[^"]*"|\u201c[^\u201d]*\u201d|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])|\u2018[^\u2019\n]*\u2019(?![\p{L}\p{N}])/gu;
 
-/** A pattern for the names of companies, which may hold any word; null when there are none. */
-export function namesPattern(names: Array<string | null | undefined>): RegExp | null {
-  const list = [...new Set(names.map((n) => String(n ?? "").trim()).filter(Boolean))].sort((a, b) => b.length - a.length);
-  return list.length ? new RegExp(list.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "gi") : null;
-}
-
 /**
  * What a text may spell the British way without it being the model's
  * spelling: the names of companies (any words), and the phrases of the text

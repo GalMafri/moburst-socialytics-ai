@@ -30,15 +30,6 @@ function loadModule(rel,mocks,globals,transform,cache){
 }
 async function check(id,kind,name,fn){try{const evidence=await fn();results.push({id,kind,name,result:'pass',evidence});}catch(e){results.push({id,kind,name,result:'FAIL',error:String(e),stack:e.stack});}}
 
-async function competitiveWritebackQa({authorized=true,op='report',failedWindows=0,periodTotal=0,stale=false,missingSnapshot=false}={}){
- let handler;const state=database();state.tables.competitive_reports=[{id:'qa-report',client_id:'fixture-client',status:'running',created_at:new Date().toISOString()}];
- const attempt = state.tables.competitive_reports[0].created_at;
- state.tables.rivaliq_snapshots=missingSnapshot?[]:[{attempt_started_at:attempt,report_id:'qa-report',endpoint:'socialposts',fetched_at:new Date().toISOString(),payload:{failed_windows:failedWindows,expected_windows:5}}];
- moduleFrom('supabase/functions/update-competitive-report/index.ts',{'https://esm.sh/@supabase/supabase-js@2':{createClient:()=>state.db},'../_shared/auth/secretEquals.ts':{secretEquals:async()=>authorized}},{Deno:{env:{get:()=> 'fixture'},serve:f=>handler=f}});
- const report_data={aggregates:{companies:[{name:'Fixture',is_client:true,post_count:0,comparison_metrics:{posts:{current:periodTotal}}}]},ai_analysis:{executive_summary:'Unsupported absence claim',gaps_for_client:[{gap:'Missing content'}]}};
- const response=await handler(new Request('https://fixture.invalid',{method:'POST',body:JSON.stringify(op==='snapshot'?{attempt_started_at:stale?'2000-01-01T00:00:00Z':attempt,op,landscape_id:'123',report_id:'qa-report',endpoint:'status',payload:{status:2}}:{attempt_started_at:stale?'2000-01-01T00:00:00Z':attempt,op,report_id:'qa-report',status:'complete',report_data,duration_minutes:1})}));
- return{status:response.status,body:await response.json(),state};
-}
 
 // The handler's own gates: staff, a complete request, the client's own profile
 // and report, all before Sprout or scheduled_posts is touched. What happens
@@ -78,7 +69,7 @@ function database(){
  const old={id:'old-complete',client_id:client.id,status:'complete',created_at:'2026-08-07T07:00:00Z',report_data:{ai_analysis:{executive_summary:'Prior cycle'},aggregates:{companies:[]}}};
  const competitors=[1,2,3].map(i=>({id:'fixture-competitor-'+i,set_id:'fixture-set',client_id:client.id,name:'Fixture competitor '+i,is_selected:true,selected_rank:i}));
  const competitor_handles=competitors.map((c,i)=>({id:'fixture-handle-'+i,competitor_id:c.id,client_id:client.id,platform:'instagram',handle:'fixture'+i,source:'auto',detection_confidence:.9,is_active:true}));
- const tables={reports:[],competitive_reports:[old],app_settings:[{key:'n8n_webhook_url',value:'https://fixture.invalid/social'},{key:'competitive_n8n_webhook_url',value:'https://fixture.invalid/competitive'}],clients:[client],competitor_sets:[{id:'fixture-set',client_id:client.id,status:'confirmed',confirmed_at:'2026-01-01',clients:client}],rivaliq_snapshots:[],scheduled_jobs:[],social_profiles:[{client_id:client.id,competitor_id:null,confirmed:true,last_read_status:'done',active:true}],sprout_profiles:[],competitive_insight_feedback:[],competitors,competitor_handles};
+ const tables={reports:[],competitive_reports:[old],app_settings:[],clients:[client],competitor_sets:[{id:'fixture-set',client_id:client.id,status:'confirmed',confirmed_at:'2026-01-01',clients:client}],rivaliq_snapshots:[],scheduled_jobs:[],social_profiles:[{client_id:client.id,competitor_id:null,confirmed:true,last_read_status:'done',active:true}],sprout_profiles:[],competitive_insight_feedback:[],competitors,competitor_handles};
  const operations=[];
  const rpcs={client_strategy_only:()=>false};
  const db={async rpc(name,args){operations.push({rpc:name,args});if(name in rpcs)return{data:rpcs[name](args),error:null};throw Error('Unmocked RPC '+name)},from(table){const filters=[];let mode='select',payload,one=false,limit=Infinity,sort;const q={
@@ -116,14 +107,6 @@ async function runManual(kick='accept', options={}){
 // The last 30 complete UTC days, a period every competitive run accepts.
 function lastDays(){const end=new Date(Date.now()-86400000);const start=new Date(end.getTime()-29*86400000);return{date_range_start:start.toISOString().slice(0,10),date_range_end:end.toISOString().slice(0,10)};}
 
-async function runCallback(state,kind,status,reportId,{authorized=true,resume=true}={}){
- let handler;const requests=[];
- const attempt = state.tables.competitive_reports.find(r=>r.id===reportId)?.created_at;
- if(kind==='competitive') state.tables.rivaliq_snapshots.push({report_id:reportId,attempt_started_at:attempt,endpoint:'socialposts',fetched_at:new Date().toISOString(),payload:{expected_windows:5,failed_windows:0}});
- moduleFrom('supabase/functions/update-'+(kind==='competitive'?'competitive-':'')+'report/index.ts',{'https://esm.sh/@supabase/supabase-js@2':{createClient:()=>state.db},'../_shared/auth/secretEquals.ts':{secretEquals:async()=>authorized}},{Deno:{env:{get:()=> 'https://fixture.invalid'},serve:f=>handler=f},fetch:async(url,opts)=>{requests.push({url,body:JSON.parse(opts.body)});throw Error('Unexpected outbound call');}});
- const response=await handler(new Request('https://fixture.invalid/callback',{method:'POST',body:JSON.stringify({op:'report',report_id:reportId,attempt_started_at:attempt,status,report_data:{ai_analysis:{executive_summary:'Completed fixture'}}})}));
- return{status:response.status,body:await response.json(),requests};
-}
 async function detectHandlesQa({html='',existing=[],readError=false,fetchMode='ok',writeError=false}={}) {
  // writes: competitor_handles only; costs: the cost rows the paying desk records for each Firecrawl read.
  let handler;const writes=[],requests=[],costs=[];
@@ -188,10 +171,6 @@ async function confirmCompetitorsQa({selected=[1,2,3].map(i=>({id:'competitor-'+
  for(const kick of ['throw','reject'])await check('QA-11','regression','a failed worker call ('+kick+') never fails the request or leaves a report row',async()=>{const r=await runManual(kick);assert.equal(r.calls.length,1);assert.equal(r.status,200);assert.equal(r.body.queued,true);assert.equal(r.jobs.length,1);assert.equal(r.state.tables.reports.length,0);});
  await check('QA-11','regression','a second request while one is open answers with the open one and queues nothing',async()=>{const state=database();const first=await runManual('accept',{state});state.tables.scheduled_jobs[0].status='queued';state.tables.scheduled_jobs[0].schedule_id=null;const again=await runManual('accept',{state});assert.equal(again.status,200);assert.equal(again.body.resumed,true);assert.equal(again.body.job_id,first.body.job_id);assert.equal(state.tables.scheduled_jobs.length,1);});
 
- await check('QA-10','regression','completed competitive callback leaves the held social report to the scheduled-jobs worker',async()=>{const state=database();state.tables.competitive_reports.push({id:'comp-new',client_id:'fixture-client',status:'running',set_id:'fixture-set',created_at:new Date().toISOString()});const callback=await runCallback(state,'competitive','complete','comp-new');assert.equal(callback.status,200);assert.equal(callback.body.warning,undefined);assert.equal(callback.requests.length,0);assert.equal(state.operations.filter(o=>o.rpc).length,0);assert.equal(state.tables.competitive_reports.at(-1).status,'complete');});
- await check('QA-11','regression','social failure callback closes running row',async()=>{const state=database();state.tables.reports.push({id:'fixture',status:'running'});const callback=await runCallback(state,'social','failed','fixture');assert.equal(callback.status,200);assert.equal(state.tables.reports[0].status,'failed');});
- await check('QA-11','regression','late social failure cannot erase a completed report',async()=>{const state=database();state.tables.reports.push({id:'fixture',status:'completed',report_data:{keep:'original'}});const callback=await runCallback(state,'social','failed','fixture');assert.equal(callback.status,200);assert.equal(state.tables.reports[0].status,'completed');assert.equal(state.tables.reports[0].report_data.keep,'original');});
- await check('QA-11','control','unauthorized callback cannot change report',async()=>{const state=database();state.tables.reports.push({id:'fixture',status:'running'});const callback=await runCallback(state,'social','failed','fixture',{authorized:false});assert.equal(callback.status,401);assert.equal(state.tables.reports[0].status,'running');});
  for (const kind of ['social','competitive']) {
   const table=kind==='social'?'reports':'competitive_reports';
   for (const age of [10,45,89]) await check('QA-90','regression',kind+' retry of a report running for '+age+' minutes answers that run and queues nothing',async()=>{
@@ -214,12 +193,6 @@ async function confirmCompetitorsQa({selected=[1,2,3].map(i=>({id:'competitor-'+
  });
  await check('QA-HANDLES','regression','identification preserves existing drafts when fewer than three sites are reachable',async()=>{const r=await identifySitesQa(2);assert.equal(r.status,422);assert.equal(r.writes.length,0,JSON.stringify(r.writes));assert.equal(r.body.rejected.length,2);});
  await check('QA-HANDLES','control','identification saves reachable candidates and excludes failed AI domains',async()=>{const r=await identifySitesQa(3);assert.equal(r.status,200);assert.equal(r.writes.find(w=>w.table==='competitors').payload.length,3);assert.equal(r.body.rejected.length,1);});
- for (const op of ['report','snapshot']) await check('QA-ATTEMPT','regression','old '+op+' callback cannot overwrite a retry',async()=>{const r=await competitiveWritebackQa({op,stale:true});assert.equal(r.status,200);assert.equal(r.body.skipped,'superseded report attempt');assert.equal(r.state.operations.length,0);});
- await check('QA-ATTEMPT','regression','completion requires source coverage from this attempt',async()=>{const r=await competitiveWritebackQa({missingSnapshot:true});assert.equal(r.status,409);assert.equal(r.state.operations.length,0);});
- await check('QA-EVIDENCE','regression','report callback withholds unsupported absence claims while preserving provider measurements',async()=>{const r=await competitiveWritebackQa();assert.equal(r.status,200);const rd=r.state.tables.competitive_reports[0].report_data;assert.equal(rd.ai_analysis.gaps_for_client.length,0);assert.equal(rd.aggregates.companies[0].comparison_metrics.posts.current,0);assert.doesNotMatch(rd.schema_note,/does not establish/);});
- await check('QA-EVIDENCE','regression','partial windows are held instead of released as complete',async()=>{const r=await competitiveWritebackQa({failedWindows:1});const rd=r.state.tables.competitive_reports[0].report_data;assert.match(rd.schema_note,/1 of 5/);assert.equal(r.state.tables.competitive_reports[0].status,'failed');assert.equal(rd.quality_check.state,'needs_review');assert.doesNotMatch(rd.schema_note,/does not establish/);assert.equal(rd.ai_analysis.gaps_for_client.length,0);});
- await check('QA-EVIDENCE','regression','mismatched post totals cannot be released or linked to a presentation',async()=>{const r=await competitiveWritebackQa({periodTotal:5});const row=r.state.tables.competitive_reports[0];assert.equal(row.status,'failed');assert.equal(row.gamma_url,null);assert.equal(row.report_data.quality_check.state,'needs_review');});
- await check('QA-EVIDENCE','control','callback secret rejection and raw snapshot storage remain intact',async()=>{const denied=await competitiveWritebackQa({authorized:false});assert.equal(denied.status,401);assert.equal(denied.state.operations.length,0);const snap=await competitiveWritebackQa({op:'snapshot'});assert.equal(snap.status,200);assert.deepEqual(snap.state.tables.rivaliq_snapshots.at(-1).payload,{status:2});});
  await check('QA-HANDLES','regression','failed website lookup is not reported as a completed empty search',async()=>{const r=await detectHandlesQa({fetchMode:'failed'});assert.equal(r.body.results[0].status,'failed');assert.match(r.body.results[0].warnings.join(' '),/403/);assert.equal(r.writes.length,0,JSON.stringify(r.writes));});
  await check('QA-HANDLES','regression','rendered lookup failure is disclosed as partial when direct pages worked',async()=>{const r=await detectHandlesQa({fetchMode:'partial'});assert.equal(r.body.results[0].status,'partial');assert.match(r.body.results[0].warnings.join(' '),/503/);});
  await check('QA-HANDLES','control','completed empty lookup is distinguished from provider failure',async()=>{const r=await detectHandlesQa();assert.equal(r.body.results[0].status,'not_found');assert.equal(r.body.results[0].warnings.length,0);});

@@ -1,11 +1,9 @@
-// The real writers of the in-app pipelines in app mode, each through the same
-// function n8n's writeback runs, fenced to the report's attempt and written
-// only while the report is still running:
-//   competitive  the report and its RivalIQ snapshots, as
-//                update-competitive-report writes them
+// The real writers of the in-app pipelines in app mode, each fenced to the
+// report's attempt and writing only while the report is still running:
+//   competitive  the report and its snapshots
 //                (_shared/competitive/reportWriter.ts); the attempt is the
 //                request's attempt_started_at.
-//   social       the report, as update-report writes it
+//   social       the report
 //                (_shared/reports/socialWriter.ts); the attempt is the
 //                report's created_at when the run started (input.attempt_started_at).
 //                And the report's insights, worded in the run,
@@ -46,7 +44,7 @@ export const COMPETITIVE_WRITERS: Record<string, RealWriter> = {
   "snapshot.socialposts": snapshotWriter("socialposts"),
 };
 
-/** Mark the report complete: { status, report_data, gamma_url, duration_minutes }, as update-report receives it from n8n. */
+/** Mark the report complete: { status, report_data, gamma_url, duration_minutes }. */
 export const SOCIAL_WRITERS: Record<string, RealWriter> = {
   async report(db, run, data) {
     if (run.kind !== "social" || run.real_table !== "reports" || !run.real_id) throw new Error("Only an in-app social run that makes a social report writes one.");

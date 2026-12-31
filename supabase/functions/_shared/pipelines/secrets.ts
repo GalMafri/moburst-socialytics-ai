@@ -1,7 +1,7 @@
 // The secrets the in-app report pipelines read, by the exact name each one is
 // read under (Deno.env.get). A pipeline lists what it reads in its
 // definition, and a pipeline whose secrets are not all set is never chosen
-// (engine.ts), so a missing key keeps that kind on n8n instead of failing.
+// (registry.ts forKind), so a missing key makes that kind wait instead of failing.
 // A secret a pipeline lists as awaited (APIFY_API_TOKEN, until the owner adds
 // it) does not keep a shadow from being chosen: its step waits for it quietly
 // and says so in the step log. App mode needs every one of them set.
@@ -28,7 +28,7 @@ export const SPROUT_CLIENT_SECRET = "SPROUT_CLIENT_SECRET";
 /** What each kind's real pipeline will read once it is built. */
 export const PIPELINE_SECRETS: Record<PipelineKind, SecretNeed[]> = {
   social: [
-    { name: ANTHROPIC_API_KEY, set: true, why: "the brief analysis and the report synthesis (n8n uses OpenAI and Gemini nodes for these)" },
+    { name: ANTHROPIC_API_KEY, set: true, why: "the brief analysis and the report synthesis" },
     { name: SPROUT_CLIENT_ID, set: true, why: "Sprout analytics for the month and the month before" },
     { name: SPROUT_CLIENT_SECRET, set: true, why: "Sprout analytics for the month and the month before" },
     { name: APIFY_API_TOKEN, set: true, why: "the TikTok and Instagram trend scrapers" },
@@ -37,7 +37,7 @@ export const PIPELINE_SECRETS: Record<PipelineKind, SecretNeed[]> = {
     { name: ANTHROPIC_API_KEY, set: true, why: "the competitive analysis; its posts and followers come from the profile reads already stored" },
   ],
   linkedin_source: [
-    { name: APIFY_API_TOKEN, set: true, why: "the LinkedIn company-posts actor the n8n workflow runs" },
+    { name: APIFY_API_TOKEN, set: true, why: "the LinkedIn company-posts actor" },
   ],
   trends: [
     { name: APIFY_API_TOKEN, set: true, why: "the six trend sources (TikTok, Instagram, LinkedIn, YouTube, Pinterest, Facebook)" },

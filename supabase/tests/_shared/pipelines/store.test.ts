@@ -8,7 +8,7 @@ import { fakeDb, type FakeDb } from "../../support/lifecycleFakeDb";
 import type { ScheduledJob } from "../../../functions/_shared/scheduled-jobs/types";
 import { REGISTRY } from "../../../functions/_shared/pipelines/registry";
 import { runPipelineJob } from "../../../functions/_shared/pipelines/runner";
-import { shadowLinkedInSource, startReportPipeline } from "../../../functions/run-scheduled-jobs/pipelines/shadow";
+import { startReportPipeline } from "../../../functions/run-scheduled-jobs/pipelines/startReport";
 import {
   appRunView, expirePayloads, loadShadowPair, makeAppOutput, makePayloadStore, makeRunStore, makeShadowOutput, makeStepLog, makeStepServices,
   PAYLOAD_BUCKET, PAYLOAD_READ_TRIES, PAYLOAD_READ_WAITS_MS, PAYLOAD_TTL_DAYS, PayloadUnread, PipelineWriteRefused, readOnlyDb, SHADOW_WRITABLE_TABLES, startPipelineRun,
@@ -243,7 +243,7 @@ describe("outputs", () => {
     })]);
   });
 
-  it("writes a social report through update-report's writer, only for the run's attempt and only while it runs", async () => {
+  it("writes a social report through its writer, only for the run's attempt and only while it runs", async () => {
     const at = "2026-11-07T07:15:02.000Z";
     const d = db({ reports: [{ id: "report-1", created_at: at, status: "running", report_data: {} }] });
     const app = (over: Partial<PipelineRun> = {}) => makeAppOutput(d, run({ mode: "app", input: { attempt_started_at: at }, ...over }));
@@ -276,7 +276,7 @@ describe("outputs", () => {
 
 describe("starting runs", () => {
   const placeholder = REGISTRY.get("placeholder_social")!;
-  it("starts a report's shadow once per report, with the request n8n got", async () => {
+  it("starts a report's run once per report and mode, with its request", async () => {
     const calls: Array<Record<string, unknown>> = [];
     const d = db({ reports: [{ id: "report-1", created_at: "2026-11-07T07:15:02.000Z", status: "running" }] }, { report_pipeline_start: (args) => { calls.push(args); return { run_id: "run-1", started: calls.length === 1 }; } });
     const a = { mode: "shadow" as const, kind: "social" as const, pipeline: placeholder, clientId: "client-1", reportId: "report-1", range: { start: "2026-10-01", end: "2026-10-31" }, request: { report_id: "report-1" } };
@@ -295,27 +295,6 @@ describe("starting runs", () => {
     const d = db({}, { report_pipeline_start: () => ({ run_id: "x", started: true }) });
     await expect(startPipelineRun(d, { mode: "app", pipeline: placeholder, clientId: "c", realTable: "reports", realId: "r", input: {}, dedupe: "d" })).rejects.toThrow("does not run in app mode");
     expect(d.rpcCalls).toHaveLength(0);
-  });
-
-  it("starts the LinkedIn source shadow only on shadow, keeps what n8n answered, and never throws", async () => {
-    const sources = [{ company_id: "1", name: "Moburst", profile_url: "https://www.linkedin.com/company/moburst" }];
-    const period = { start: "2026-10-29", end: "2026-11-04" };
-    const real = { socialPosts: [{ postLink: "https://www.linkedin.com/posts/1" }], additional_metrics: {} };
-    const pipeline = REGISTRY.get("placeholder_linkedin_source")!;
-
-    const off = db({}, { report_pipeline_start: () => ({ run_id: "run-9", started: true }) });
-    expect(await shadowLinkedInSource(off, { engine: "n8n" }, { clientId: "client-1", sources, period, real })).toBeNull();
-    expect(off.rpcCalls).toHaveLength(0);
-    expect(off.uploads.size).toBe(0);
-
-    const on = db({}, { report_pipeline_start: () => ({ run_id: "run-9", started: true }) });
-    expect(await shadowLinkedInSource(on, { engine: "shadow", pipeline }, { clientId: "client-1", sources, period, real, now: () => NOW })).toBe("run-9");
-    expect(on.rpcCalls[0].args).toMatchObject({ p_kind: "linkedin_source", p_mode: "shadow", p_real_table: "rivaliq_snapshots", p_real_id: null, p_input: { sources, period } });
-    expect(await makePayloadStore(on, "run-9").get("real.output")).toEqual(real);
-
-    const broken = db({}, { report_pipeline_start: () => { throw new Error("function missing"); } });
-    expect(await shadowLinkedInSource(broken, { engine: "shadow", pipeline }, { clientId: "client-1", sources, period, real })).toBeNull();
-    expect(await shadowLinkedInSource(on, { engine: "shadow", pipeline }, { clientId: "client-1", sources: [], period, real })).toBeNull();
   });
 });
 

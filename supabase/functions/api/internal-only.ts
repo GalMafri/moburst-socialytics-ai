@@ -19,7 +19,6 @@ export const INTERNAL_ONLY: Record<string, string> = {
   "client-notes": "Adds and edits the notes staff keep about a client; the Claude connector saves notes for staff, and the API does not take free text into a client's record.",
   "confirm-competitor-set": "A person confirms the competitor set and its ranking on the Competitors screen; that judgement stays with the team.",
   "detect-competitor-handles": "Re-detects one proposed competitor's social handles while a person reviews the set; identify_competitors already detects them for a new draft.",
-  "get-creative-plan": "Reads the creative plan a post panel shows beside a design; a display read for that panel.",
   "calendar-approval": "The calendar's approval links: staff make and close a link, and the client answers it on its own page with the link's token; a person sends the link.",
   "record-design-feedback": "Turns down or archives a design with the person's reason, which teaches the client's design memory; a person's judgement.",
   "revise-suggestion": "Rewrites a competitive report's suggested test from the team's feedback, and learns from the edit; a person's judgement on the report.",

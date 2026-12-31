@@ -86,14 +86,6 @@ export function describeSelection(sets: SetRow[]): FlowState {
   return { headline: chosen, ready: true };
 }
 
-/** The set's recorded landscape check, when it is about the landscape the set links to now. */
-export function currentTrackingCheck(set: SetRow | null): { code: string; message: string | null; checked_at: string } | null {
-  const raw = set?.tracking_check as { code?: unknown; landscape_id?: unknown; message?: unknown; checked_at?: unknown } | null | undefined;
-  if (!raw || typeof raw !== "object" || typeof raw.code !== "string" || typeof raw.checked_at !== "string") return null;
-  if (String(raw.landscape_id ?? "") !== String(set?.rivaliq_landscape_id ?? "")) return null;
-  return { code: raw.code, message: typeof raw.message === "string" ? raw.message : null, checked_at: raw.checked_at };
-}
-
 /**
  * Step 2, as a fact: tracking for the confirmed selection.
  *
@@ -104,7 +96,7 @@ export function currentTrackingCheck(set: SetRow | null): { code: string; messag
  * been tracked, or that tracking has not started and what it waits for
  * (`step`, the lifecycle's tracking step, where the screen has read it).
  * Whether a set is tracked is the one rule every screen and the run request
- * read (selectionTracking.ts trackedOnRecord). It never asks anyone to act.
+ * read (selectionTracking.ts recordedTracking). It never asks anyone to act.
  * Tracking a company from now on does not give RivalIQ its past posts, so
  * this never promises history.
  */

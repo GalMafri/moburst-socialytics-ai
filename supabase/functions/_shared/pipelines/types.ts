@@ -1,23 +1,11 @@
-// Shapes shared by the in-app report pipelines: the engine switch, the step
-// runner, the shadow storage and the pipelines themselves.
-//
-// Moving the report workflows from n8n into the app happens behind one switch
-// per report kind and client (report_engines):
-//   n8n     the n8n workflow, as before; only where a row set by hand asks
-//           for it. n8n is never a backup for the app.
-//   shadow  n8n still runs for real, and the in-app pipeline runs next to it,
-//           writing only to shadow storage, so the two can be compared.
-//   app     only the in-app pipeline runs, and writes the real report. A run
-//           that stops, or cannot start, is run again in the app.
-// The tables are in supabase/migrations/20261020110000_inhouse_groundwork.sql.
+// Shapes shared by the in-app report pipelines: the step runner, the shadow
+// storage and the pipelines themselves. A run in app mode writes the real
+// report; a shadow run writes only to shadow storage, so a staff tool can
+// compare it with the report that exists. The tables are in
+// supabase/migrations/20261020110000_inhouse_groundwork.sql.
 
 /** The three report workflows that serve Socialytics today. */
 export type ReportKind = "social" | "competitive" | "linkedin_source";
-export const REPORT_KINDS: readonly ReportKind[] = ["social", "competitive", "linkedin_source"];
-
-/** What a report_engines row asks for. */
-export type Engine = "n8n" | "app" | "shadow";
-export const ENGINES: readonly Engine[] = ["n8n", "app", "shadow"];
 
 /** How an in-app pipeline run writes: shadow storage only, or the real report. */
 export type RunMode = "shadow" | "app";

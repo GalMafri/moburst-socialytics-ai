@@ -59,11 +59,6 @@
 // POST {"mode":"trends_now","client_id":"<id>"}
 //                              this week's industry trends for one client now
 //                              (trends_v1, app mode; paid: Apify and Claude).
-// POST {"mode":"trends_recollect"[,"client_id":"<id>"]}
-//                              this week's trends again for each client whose week the
-//                              code before this release saved partial with nothing back
-//                              (every watched platform failed, no kept post, no theme);
-//                              paid, never scheduled; remove after 16 Nov 2026.
 //
 // A trend week saved without a source (partial) has that source collected
 // again by the tick itself (trends.ts queueSourceRecollects, every 5 minutes):
@@ -112,7 +107,7 @@ import { secretEquals } from "../_shared/auth/secretEquals.ts";
 import { buildCompetitivePayload, buildSocialPayload } from "../_shared/reports/payloads.ts";
 import { closeAbandonedRuns } from "./reports/schedule.ts";
 import { noteSchedulesTracking } from "./lifecycle/trackingNote.ts";
-import { makePoster, runDispatch, type DispatchDeps } from "./dispatch.ts";
+import { runDispatch, type DispatchDeps } from "./dispatch.ts";
 import { alertTest, ISSUES_WEBHOOK_ENV, postIssue } from "./alerts/slack.ts";
 import { bindRefreshFeed, runFeedJob } from "./feed.ts";
 import { runVoiceProfile, runWeekPlan, runWeekRevise } from "../_shared/calendar/runWeek.ts";
@@ -122,10 +117,10 @@ import { isStrategyOnly } from "../_shared/sprout/strategyOnly.ts";
 import { skipTlOnly } from "./tlOnly.ts";
 import { skipSatellite } from "./satellite.ts";
 import { LEASE_SECONDS, PIPELINE_CONCURRENCY, PRESSED_CONCURRENCY, repairsFor, summarize, workerTick, type TickResult } from "./worker.ts";
-import { readEngine } from "./pipelines/engine.ts";
+import { appPipeline } from "./pipelines/appPipeline.ts";
 import { REGISTRY } from "../_shared/pipelines/registry.ts";
 import { runPipelineJob, type RunnerDeps } from "../_shared/pipelines/runner.ts";
-import { startReportPipeline } from "./pipelines/shadow.ts";
+import { startReportPipeline } from "./pipelines/startReport.ts";
 import { compareCompetitiveRun, startCompetitiveReplay, startCompetitiveShadow } from "./pipelines/competitive/harness.ts";
 import { COMPETITIVE_PIPELINE } from "../_shared/pipelines/definitions/competitive.ts";
 import { SOCIAL_PIPELINE } from "../_shared/pipelines/definitions/social.ts";
@@ -137,7 +132,7 @@ import { publicReadsReady } from "../_shared/competitive/publicFeed.ts";
 import { makeDispatchStore, makeJobStore } from "./store.ts";
 import { sentSweepDue, settleSentPosts } from "./sentPosts.ts";
 import { listRecentPosts } from "../_shared/sprout/posts.ts";
-import { filterCheckRequest, queueSourceRecollects, recollectEmptyWeeks, recollectSweepDue, runTrendJob, startTrendReplay, startTrendWeek } from "./trends.ts";
+import { filterCheckRequest, queueSourceRecollects, recollectSweepDue, runTrendJob, startTrendReplay, startTrendWeek } from "./trends.ts";
 import { liveOnboardingDeps, runSproutOnboardingJob, sproutOnboarding } from "./sproutOnboarding.ts";
 import { onboardingFieldsCheck } from "./fieldsCheck.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
@@ -205,22 +200,19 @@ Deno.serve(async (req) => {
     const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const jobs = makeJobStore(db);
     const store = makeDispatchStore(db);
-    const post = makePoster(secret);
     const env = (name: string) => Deno.env.get(name);
     // A dry run may preview a later tick; nothing else ever moves the clock.
     const at = mode === "dry_run" && typeof body.at === "string" && !Number.isNaN(Date.parse(body.at)) ? new Date(body.at) : null;
     const dispatchDeps = (job: ScheduledJob, dryRun: boolean): DispatchDeps => ({
       store,
       now: () => (dryRun && at ? at : new Date()),
-      post,
       // deno-lint-ignore no-explicit-any
       buildSocialPayload: (a) => buildSocialPayload({ supabase: db, ...a } as any),
       // deno-lint-ignore no-explicit-any
       buildCompetitivePayload: (a) => buildCompetitivePayload({ supabase: db, ...a } as any),
       saveJob: (patch) => (dryRun ? Promise.resolve() : jobs.saveJob(job.id, patch)),
       dryRun,
-      // The engine switch (report_engines). With every switch on n8n, nothing above changes.
-      engine: (kind, clientId) => readEngine(db, kind, clientId, { registry: REGISTRY, env }),
+      pipelineFor: (kind) => appPipeline(kind, REGISTRY, env),
       startPipeline: (a) => startReportPipeline(db, a),
       pipelineRun: (reportId) => appRunView(db, reportId),
       // A report still not made a day after its first try: one message to #ai-products-issues.
@@ -474,13 +466,6 @@ Deno.serve(async (req) => {
       const clientId = typeof body.client_id === "string" ? body.client_id : "";
       if (!clientId) return json({ error: "client_id is required" }, 400);
       return json(await startTrendWeek(db, clientId, new Date(), { suffix: `now-${Date.now()}` }));
-    }
-
-    // POST {"mode":"trends_recollect"[,"client_id":"<id>"]}: a week that brought
-    // nothing back, collected again (paid: Apify and Claude, once per client).
-    if (mode === "trends_recollect") {
-      const clientId = typeof body.client_id === "string" && body.client_id ? body.client_id : undefined;
-      return json({ weeks: await recollectEmptyWeeks(db, new Date(), clientId) });
     }
 
     // POST {"mode":"replay_trends","run_id":"<id>"}: the run's week again from
