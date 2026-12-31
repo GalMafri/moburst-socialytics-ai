@@ -43,6 +43,8 @@ import { buildPublicSources, loadPublicSources } from "../competitive/publicSour
 import { clientFiguresFromStoredPosts } from "../../competitive/storedFigures.ts";
 import { completedCompetitiveReport } from "../../competitive/reportWriter.ts";
 import { withCompetitiveEvidenceLimits } from "../../competitive/reportEvidence.ts";
+import { copyPictures, postsShown } from "../../competitive/reportPictures.ts";
+import { callEnvFromDeno, callFunction, type CallResult } from "../../invoke.ts";
 import { COMPETITIVE_REPORT_FEATURES } from "../reportFeatures.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -61,8 +63,11 @@ function freshAnalysis(ctx: StepContext, problems: string[]): StepResult {
   throw new Error(`The analysis did not match its format after a repair and a fresh analysis: ${problems.slice(0, 5).join("; ")}`);
 }
 
-/** The pipeline's outside services. Every source is the database now, so there are none; the paying desk stands in for Claude in tests. */
-export type CompetitiveDeps = Record<string, never>;
+/** The pipeline's outside services. Every source is the database now; the paying desk stands in for Claude in tests. */
+export interface CompetitiveDeps {
+  /** Copies the pictures of a written report's posts into storage (reportPictures.ts), through post-preview. */
+  preview?: (body: unknown) => Promise<CallResult>;
+}
 
 const input = (ctx: StepContext) => (ctx.run.input ?? {}) as { request?: Any; replay?: ReplayInput; range?: { start: string; end: string } };
 const requestOf = (ctx: StepContext): Any => input(ctx).request ?? {};
@@ -80,7 +85,7 @@ const snapshot = (ctx: StepContext, endpoint: string, landscapeId: Any, payload:
 
 const METRIC_PARTS = ["summary", "previous", "timeseries", "audience"] as const;
 
-export function competitivePipeline(_deps: CompetitiveDeps = {}): PipelineDefinition {
+export function competitivePipeline(deps: CompetitiveDeps = {}): PipelineDefinition {
   return {
     name: COMPETITIVE_PIPELINE,
     kind: "competitive",
@@ -227,7 +232,9 @@ export function competitivePipeline(_deps: CompetitiveDeps = {}): PipelineDefini
         if (ctx.run.mode === "app") {
           // Mark Report Complete: the writer update-competitive-report uses (writers.ts).
           await ctx.output.write("report", { status: "complete", report_data: assembled.report_data, duration_minutes: assembled.duration_minutes });
-          return { type: "done", detail: { wrote: "competitive_reports" } };
+          const pictures = postsShown(assembled.report_data);
+          await copyPictures(pictures, deps.preview ?? ((body) => callFunction("post-preview", body, callEnvFromDeno())));
+          return { type: "done", detail: { wrote: "competitive_reports", pictures: pictures.length } };
         }
         // As the writer would store it: the evidence limits, the coverage notes, the quality check.
         const posts = await need(ctx, "posts.merged");

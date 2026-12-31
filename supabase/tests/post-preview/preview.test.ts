@@ -109,6 +109,18 @@ describe("post-preview", () => {
     expect(w.upserts[0]).toMatchObject({ url, image_url: null, status: "unavailable" });
   });
 
+  it("finds the picture on the post's own page when the link it was given has expired", async () => {
+    const url = "https://www.facebook.com/reel/1901318387693843/";
+    const expired = "https://scontent-phl2-1.xx.fbcdn.net/v/t15/old.jpg?oe=1";
+    vi.stubGlobal("fetch", async (u: string) => {
+      w.fetched.push(String(u));
+      return String(u).startsWith("https://www.facebook.com/") ? new Response('<meta property="og:image" content="https://pictures.example.com/new.jpg">', { headers: { "content-type": "text/html" } }) : new Response("", { status: 403 });
+    });
+    const h = await load();
+    const { previews } = await (await call(h, { posts: [{ url, image: expired, media_type: "video" }] })).json();
+    expect(previews[url]).toMatchObject({ image_url: "https://pictures.example.com/new.jpg", media_type: "video", status: "ok" });
+  });
+
   it("drops a link that points inside the network, and answers no previews when none is left", async () => {
     const h = await load();
     const res = await call(h, { urls: ["http://169.254.169.254/latest/meta-data", "http://localhost:54321/x", "file:///etc/passwd"] });

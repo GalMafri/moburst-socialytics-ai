@@ -211,13 +211,6 @@ const readableText = (text: string) => text.split("\u0000").join("{}");
 const OWN_PAGE_OF: Record<string, string[]> = {
   // Supabase Auth's consent step for the Claude connector: it is Claude's own sign-in page.
   "pages/OAuthConsent.tsx": ["Claude"],
-  // Lital, 23 Dec 2026, "Clients send too": the client's own users send their posts to their own Sprout account and
-  // approve the drafts there, so the screens that send, and the lines about a sent post, name it.
-  "components/reports/SchedulePostModal.tsx": ["Sprout"],
-  "components/reports/calendar/PostPanel.tsx": ["Sprout"],
-  "components/reports/calendar/DocumentTitle.tsx": ["Sprout"],
-  "components/reports/calendar/UploadOwnDesign.tsx": ["Sprout"],
-  "lib/display.ts": ["Sprout"],
 };
 
 const VENDORS = /\b(?:OpenAI|Anthropic|Claude|Sonnet|Opus|Haiku|Gemini|GPT|Higgsfield|Apify|RivalIQ|Supabase|Sprout|Lovable|Vercel|Snowflake|n8n)\b/g;

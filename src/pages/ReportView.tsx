@@ -1,5 +1,6 @@
 import { COMPARED_RATE_LABEL, FOLLOWER_RATE_LABEL, SPROUT_RATE_LABEL } from "@/lib/rateLabels";
-import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
+import { basisOf, rateNumber } from "../../supabase/functions/_shared/competitive/rateFormat";
+import { shareOfVoice } from "../../supabase/functions/_shared/competitive/shareOfVoice";
 import { useNavigate, useParams } from "react-router-dom";
 import { NO_DATA, cleanText, compactNumber, countryNames, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames, monthlyReportStatus, platformKey, platformName } from "@/lib/display";
 import { reportsMeasure } from "@/lib/platformMeasures";
@@ -441,7 +442,7 @@ export default function ReportView() {
   for (const o of trends.items.slice(0, 2)) if (actions.length < 6) actions.push({ source: "Trends", title: o.theme ?? o.text, detail: o.theme ? o.text : undefined, tab: "trends" });
   const compAgg = (latestCompetitive?.report_data as any)?.aggregates;
   const compMe = compAgg?.companies?.find((c: any) => c.is_client);
-  const compTotal = (compAgg?.companies || []).reduce((s: number, c: any) => s + (c.post_count || 0), 0);
+  const compShare = shareOfVoice(compMe?.post_count, (compAgg?.companies || []).filter((c: any) => c !== compMe).map((c: any) => c.post_count));
   const compRate: number | null = typeof compMe?.engagement_rate_avg === "number" && Number.isFinite(compMe.engagement_rate_avg) ? compMe.engagement_rate_avg : null;
   const openAction = (a: Action) => {
     if (a.href) return navigate(a.href);
@@ -663,8 +664,8 @@ export default function ReportView() {
                 <Card className="glass-accent">
                   <CardContent>
                     <dl className="grid gap-inner [grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))]">
-                      {compRate != null && <div><dt className="t-subhead">{basisOf(latestCompetitive?.report_data) === "followers" ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL}</dt><dd className="t-stat tabular-nums">{formatRate(compRate, basisOf(latestCompetitive?.report_data))}</dd></div>}
-                      {compTotal ? <div><dt className="t-subhead">Share of voice</dt><dd className="t-stat tabular-nums">{Math.round((compMe.post_count / compTotal) * 100)}%</dd></div> : null}
+                      {compRate != null && <div><dt className="t-subhead">{basisOf(latestCompetitive?.report_data) === "followers" ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL}</dt><dd className="t-stat tabular-nums">{rateNumber(compRate, basisOf(latestCompetitive?.report_data))}</dd></div>}
+                      {compShare !== null ? <div><dt className="t-subhead">Share of voice</dt><dd className="t-stat tabular-nums">{Math.round(compShare * 100)}%</dd></div> : null}
                       {compMe.cadence_per_week != null && <div><dt className="t-subhead">Posts a week</dt><dd className="t-stat tabular-nums">{compMe.cadence_per_week}</dd></div>}
                     </dl>
                   </CardContent>

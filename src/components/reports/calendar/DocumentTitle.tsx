@@ -8,6 +8,7 @@ import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NotYet } from "@/components/ui/not-yet";
 import { useCopy } from "@/hooks/useCopy";
+import { schedulingTool } from "@/lib/display";
 
 export function CopyDocumentTitle({ title }: { title: string }) {
   const { copied, line, copy } = useCopy();
@@ -23,7 +24,7 @@ export function CopyDocumentTitle({ title }: { title: string }) {
 }
 
 /** The title a sent PDF went with, on the post's Schedule tab. */
-export function SentDocumentTitle({ title }: { title: string }) {
+export function SentDocumentTitle({ title, isClient = false }: { title: string; isClient?: boolean }) {
   return (
     <div className="glass-inner p-inner space-y-2" data-testid="document-title">
       <p className="t-label">Document title</p>
@@ -31,7 +32,7 @@ export function SentDocumentTitle({ title }: { title: string }) {
         <p className="t-body min-w-0 flex-1 break-words">{title}</p>
         <CopyDocumentTitle title={title} />
       </div>
-      <p className="t-secondary">Paste it into the draft's document title in Sprout. Sprout doesn't accept it from here.</p>
+      <p className="t-secondary">Paste it into the draft's document title in {schedulingTool(isClient)}. It can't be sent from here.</p>
     </div>
   );
 }

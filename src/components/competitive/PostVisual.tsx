@@ -243,7 +243,8 @@ export function PostVisual({ url, image, preview, mediaType, platform, className
           </span>
         </div>
       ))}
-      {src && kind === "video" && (
+      {/* Over a picture only: while there is none, the tile says so in words the mark would cover (QA 30 Dec 2026). */}
+      {src && !retrying && kind === "video" && (
         <span className="absolute inset-0 flex items-center justify-center">
           <span className="h-11 w-11 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center"><Play className="h-5 w-5 text-white ml-0.5" fill="white" /></span>
         </span>

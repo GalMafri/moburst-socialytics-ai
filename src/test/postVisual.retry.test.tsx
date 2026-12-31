@@ -71,3 +71,12 @@ it("a source that keeps failing hands over to the next one only after its tries"
   act(() => { vi.advanceTimersByTime(20000); });
   expect(sharp(container)!.getAttribute("src")).toBe("https://cdn.test/b.jpg");
 });
+
+it("puts the play mark over a picture only, never over the words that say there is none", () => {
+  const { container } = render(<PostVisual url="https://x.test/1" image="https://cdn.test/a.jpg" mediaType="video" compact />);
+  const mark = () => container.querySelector(".h-11.w-11");
+  expect(mark()).not.toBeNull();
+  fireEvent.error(sharp(container)!);
+  expect(container.textContent).toContain("No image");
+  expect(mark()).toBeNull();
+});

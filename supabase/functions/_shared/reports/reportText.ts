@@ -26,6 +26,7 @@
 
 import { normalizedCompetitiveMetrics } from "../competitive/reportMetrics.ts";
 import { sourceCompetitiveSummary, withCompetitiveEvidenceLimits } from "../competitive/reportEvidence.ts";
+import { shareOfVoice } from "../competitive/shareOfVoice.ts";
 import { SPROUT_RATE_LABEL } from "./rateNames.ts";
 import { sproutEngagementRate, sproutEngagements, sproutImpressions } from "./socialFigures.ts";
 import { reportTopPosts } from "./topPosts.ts";
@@ -81,7 +82,6 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
   const followers = rd?.aggregates?.metric_basis === "followers";
   const RK: FigureKind = followers ? "per_thousand" : "percent";
   const RS = followers ? 1000 : RATE;
-  const total = companies.reduce((n, c) => n + (valid(c?.post_count) ? c.post_count : 0), 0);
   // QA 10 Dec 2026: monthly reports written before the fix were handed this rate as a bare fraction and wrote it as
   // a percent (47.8 per 1,000 followers as "4.8%"). As written, the rate also stands for that misreading, which no
   // screen shows, so a sentence quoting it is found and reworded to the rate per 1,000 followers.
@@ -150,7 +150,8 @@ export function competitiveFigures(reportData: Any, mode: "stored" | "shown", pr
       metrics(company, "all", c?.owned_metrics);
       if (c?.linkedin_metrics) h.add(`${prefix}${company}|linkedin|posts|current`, `${company}, LinkedIn, posts`, "posts", c.linkedin_metrics.posts);
     }
-    if (total > 0 && valid(c?.post_count)) h.add(`${prefix}${company}|all|share_of_voice`, `${prefix ? "Competitive report: " : ""}${company}, share of voice`, "percent", c.post_count / total, RATE);
+    const share = shareOfVoice(c?.post_count, companies.filter((x) => x !== c).map((x) => x?.post_count));
+    if (share !== null) h.add(`${prefix}${company}|all|share_of_voice`, `${prefix ? "Competitive report: " : ""}${company}, share of voice`, "percent", share, RATE);
   }
   for (const d of (Array.isArray(rd?.ai_analysis?.benchmark_scorecard?.dimensions) ? rd.ai_analysis.benchmark_scorecard.dimensions : [])) {
     const kind: FigureKind | null = /audience/i.test(d?.dimension) ? "audience" : /cadence/i.test(d?.dimension) ? "cadence" : /engagement/i.test(d?.dimension) ? "engagement" : /impression/i.test(d?.dimension) ? "impressions" : null;

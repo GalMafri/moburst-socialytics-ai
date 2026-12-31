@@ -146,7 +146,7 @@ describe("moments_list", () => {
     const out = await runMomentsList(db, job({ kind: "moments_list", client_id: null as unknown as string, payload: { country: "US" } }), NOW);
     expect(out).toMatchObject({ status: "done", result: { country: "US", moments: 1, searches: 3, input_tokens: 5000, output_tokens: 950 } });
     const first = m.anthropic.mock.calls[0][0].body;
-    expect(first.tools).toEqual([{ type: "web_search_20260209", name: "web_search", max_uses: 8, user_location: { type: "approximate", country: "US" } }]);
+    expect(first.tools).toEqual([{ type: "web_search_20260209", name: "web_search", max_uses: 8, allowed_callers: ["direct"], user_location: { type: "approximate", country: "US" } }]);
     expect(first.messages[0].content).toContain("from 2026-11-02 to 2026-12-06");
     expect(first).not.toHaveProperty("temperature");
     // The paused turn goes back as it came.
@@ -162,6 +162,29 @@ describe("moments_list", () => {
     expect(m.anthropic.mock.calls[0][0].body.tools[0]).not.toHaveProperty("user_location");
     expect(db.writes.find((w) => w.table === "moments")).toBeUndefined();
     expect(db.writes.find((w) => w.table === "moment_lists")?.value).toMatchObject({ country: "GLOBAL", found: 0 });
+  });
+
+  it("asks again without a location when the search does not take the country's (Israel)", async () => {
+    const located: boolean[] = [];
+    m.anthropic.mockImplementation(async ({ body }: { body: { tools: Array<Record<string, unknown>> } }) => {
+      located.push("user_location" in body.tools[0]);
+      if (located.at(-1)) throw new Error('Anthropic API error 400: {"type":"error","error":{"message":"tools.0.web_search_20260209: Country code IL is not supported."}}');
+      return { text: JSON.stringify(list), stopReason: "end_turn", raw: {} };
+    });
+    const db = fakeDb({});
+    expect(await runMomentsList(db, job({ kind: "moments_list", payload: { country: "IL" } }), NOW)).toMatchObject({ status: "done", result: { country: "IL", moments: 1 } });
+    expect(located).toEqual([true, false]);
+    expect(m.anthropic.mock.calls[1][0].body.messages[0].content).toContain("marked in Israel");
+  });
+
+  it("asks a country's empty list again, and records it as empty only on the last try", async () => {
+    m.anthropic.mockResolvedValue({ text: '{"moments":[]}', stopReason: "end_turn", raw: {} });
+    const db = fakeDb({});
+    const of = (attempts: number) => runMomentsList(db, job({ kind: "moments_list", payload: { country: "GB" }, attempts }), NOW);
+    expect((await of(1)).status).toBe("queued");
+    expect(db.writes).toEqual([]);
+    expect((await of(3)).status).toBe("done");
+    expect(db.writes.find((w) => w.table === "moment_lists")?.value).toMatchObject({ country: "GB", found: 0 });
   });
 
   it("tries again later when the reply can't be read", async () => {

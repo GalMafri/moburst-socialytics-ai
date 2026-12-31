@@ -13,7 +13,7 @@ import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { compactNumber } from "@/lib/display";
 import { formatPercentChange, StatGrid } from "@/components/ui/stat-card";
-import { firstRunSentence, formatRange, NO_DATA, periodLabel } from "@/lib/display";
+import { firstRunSentence, formatRange, periodLabel } from "@/lib/display";
 import { readAll } from "@/lib/readAll";
 import { displayCompanyName } from "@/lib/companyName";
 import { thisWeek } from "@/lib/weekWindow";
@@ -148,10 +148,12 @@ export function ClientOverview({ clientId }: { clientId: string }) {
             <p className="t-subhead flex items-center gap-1.5"><Crosshair className="h-3.5 w-3.5" aria-hidden /> Competitors</p>
             {standing && competitive ? (
               <>
-                <div>
-                  <p className="t-h2 tabular-nums">{standing.shareOfVoice != null ? `${standing.shareOfVoice}%` : NO_DATA}</p>
-                  <p className="t-label">share of voice</p>
-                </div>
+                {standing.shareOfVoice != null ? (
+                  <div>
+                    <p className="t-h2 tabular-nums">{`${standing.shareOfVoice}%`}</p>
+                    <p className="t-label">share of voice</p>
+                  </div>
+                ) : <p className="t-body">No competitor posts were found in the period.</p>}
                 {standing.competitors.length > 0 && <p className="t-body">Compared with {andList(standing.competitors.map(displayCompanyName))}.</p>}
                 {(standing.ahead.length > 0 || standing.behind.length > 0) && (
                   <p className="t-body">

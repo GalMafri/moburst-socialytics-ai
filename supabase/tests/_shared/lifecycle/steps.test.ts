@@ -1289,6 +1289,28 @@ describe("design_settings", () => {
     expect(await STEPS.design_settings.inputs(db, c(), refs)).toBe(`${INPUTS}${COLORS}|site:|other:c1/design-settings/logo-other-9.png|tone:2|pick:1`);
   });
 
+  it("takes the stored copy as the logo once the website's address for it is gone, and points a logo the lifecycle found at it", async () => {
+    const GONE = "https://brand.test/_next/image?url=logo.png&dpl=old";
+    const COPY = `https://project.test/generated-media/${LOGO}`;
+    const derived = { ...stored().derived, logo_from: GONE };
+    const at = (fieldSources: Record<string, unknown>) => {
+      const w = world({ row: stored({ derived }), site: { [COPY]: LOGO }, given: { lifecycle_write_client: (a) => ({ written: Object.keys(a.p_fields as object).filter((k) => k !== "_from"), skipped: [] }) } });
+      w.db.storage = { from: (bucket: string) => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: `https://project.test/${bucket}/${path}` } }) }) } as never;
+      return { w, cl: c({ logo_url: GONE, field_sources: fieldSources }) };
+    };
+    const found = at({ logo_url: { by: "lifecycle" } });
+    expect(await STEPS.design_settings.run(found.w.db, found.cl, ctx({ rows: refs }))).toMatchObject({ status: "waiting", reason: "logo_file", recheckMinutes: 1 });
+    expect(found.w.db.rpcCalls.find((r) => r.name === "lifecycle_write_client")).toMatchObject({ args: { p_fields: { logo_url: COPY } } });
+    // A logo a person gave keeps their address; the step goes on with the copy.
+    const given = at({ logo_url: { by: "person" } });
+    expect((await STEPS.design_settings.run(given.w.db, given.cl, ctx({ rows: refs }))).status).not.toBe("failed");
+    expect(given.w.db.rpcCalls.some((r) => r.name === "lifecycle_write_client")).toBe(false);
+    expect(given.w.seen.logoPng).toEqual([GONE, COPY]);
+    // No copy made from that address: the step fails and tries again, as before.
+    const none = world({ row: null });
+    await expect(STEPS.design_settings.run(none.db, c({ logo_url: GONE }), ctx({ rows: refs }))).rejects.toThrow("answered 404");
+  });
+
   it("derives the logo file, the placement from the client's posts and the background from the brand colors", async () => {
     const { db, seen } = world({ row: null });
     const out = await STEPS.design_settings.run(db, c(), ctx({ rows: refs }));

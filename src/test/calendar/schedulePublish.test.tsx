@@ -121,8 +121,9 @@ function mountPanel(iterations: any[] = [design], from: CalendarPostRow = row) {
 
 async function openScheduler() {
   fireEvent.mouseDown(await screen.findByRole("tab", { name: "Schedule" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Send to Sprout" }));
-  return screen.findByRole("dialog", { name: /Sprout/ });
+  const tool = f.client ? "your scheduling tool" : "Sprout";
+  fireEvent.click(await screen.findByRole("button", { name: `Send to ${tool}` }));
+  return screen.findByRole("dialog", { name: `Send to ${tool}` });
 }
 
 beforeEach(() => {
@@ -295,7 +296,10 @@ describe("The client's own users", () => {
     mountPanel();
     await openScheduler();
     expect(await screen.findByText("Your LinkedIn account")).toBeInTheDocument();
-    expect(screen.getByText("It arrives in Sprout as a draft, and is posted once it's approved there.")).toBeInTheDocument();
+    expect(screen.getByText("It arrives in your scheduling tool as a draft, and is posted once it's approved there.")).toBeInTheDocument();
+    // The tool's name is the team's: no client reads it, on the panel or in the dialog (QA 30 Dec 2026).
+    expect(document.body.textContent).toContain("Not sent to your scheduling tool yet.");
+    expect(document.body.textContent).not.toMatch(/Sprout/);
     const button = await screen.findByRole("button", { name: "Send" });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);

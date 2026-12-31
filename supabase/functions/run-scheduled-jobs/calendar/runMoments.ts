@@ -93,13 +93,22 @@ export async function runMomentsList(admin: Db, job: WeekJob, now = new Date()):
   try {
     const through = addDays(week, LIST_WEEKS * 7 - 1);
     const where = country === GLOBAL ? "the world" : countryName(country);
-    const tool: Record<string, unknown> = { type: "web_search_20260209", name: "web_search", max_uses: MAX_SEARCHES };
+    // The results go straight to the model. By default this tool searches from inside a code run, and one search over
+    // max_uses ends that run with an error and every result lost: 22 of the 40 lists of Nov and Dec 2026 came back empty.
+    const tool: Record<string, unknown> = { type: "web_search_20260209", name: "web_search", max_uses: MAX_SEARCHES, allowed_callers: ["direct"] };
     if (country !== GLOBAL) tool.user_location = { type: "approximate", country };
     let messages: Array<{ role: string; content: unknown }> = [{ role: "user", content: momentsListPrompt(country, where, week, through) }];
     const used = { input: 0, output: 0, searches: 0 };
     let text = "";
     for (let turn = 0; ; turn++) {
-      const result = await anthropicMessages({ cost: await anthropicCost({ clientId: null, feature: "moments.list", actor: "schedule", executionId: job.id }), body: { model: MOMENTS_MODEL, max_tokens: 16000, output_config: { effort: "medium" }, tools: [tool], messages } });
+      const cost = await anthropicCost({ clientId: null, feature: "moments.list", actor: "schedule", executionId: job.id });
+      const ask = () => anthropicMessages({ cost, body: { model: MOMENTS_MODEL, max_tokens: 16000, output_config: { effort: "medium" }, tools: [tool], messages } });
+      const result = await ask().catch((e) => {
+        // The search takes no location for some countries (Israel). The prompt names the country, so it is asked without one.
+        if (!tool.user_location || !/country code \w+ is not supported/i.test(message(e))) throw e;
+        delete tool.user_location;
+        return ask();
+      });
       const u = usageOf(result.raw);
       used.input += u.input; used.output += u.output; used.searches += u.searches;
       if (result.stopReason === "refusal") throw new Error("The moments list was declined.");
@@ -112,6 +121,8 @@ export async function runMomentsList(admin: Db, job: WeekJob, now = new Date()):
     }
     const moments = parseMomentsList(text, { country, from: week, through });
     if (!readsAsMoments(text)) throw new Error("The moments list could not be read.");
+    // Five weeks of a country with not one dated moment is a search that did not work: asked again, and taken as it is on the last try.
+    if (!moments.length && country !== GLOBAL && job.attempts < job.max_attempts) throw new Error("The moments list came back empty.");
     const at = now.toISOString();
     if (moments.length) {
       const { error } = await admin.from("moments").upsert(moments.map((m) => ({ ...m, listed_for: week, updated_at: at })), { onConflict: "key,date" });

@@ -28,7 +28,8 @@ import { Crosshair, ArrowRight, Lightbulb, ThumbsUp, Rss } from "lucide-react";
 import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { landscapeLabel } from "@/lib/competitiveStatus";
 import { editedSuggestion } from "../../../supabase/functions/_shared/competitive/suggestionEdits";
-import { basisOf, formatRate } from "../../../supabase/functions/_shared/competitive/rateFormat";
+import { basisOf, formatRate, rateNumber } from "../../../supabase/functions/_shared/competitive/rateFormat";
+import { shareOfVoice } from "../../../supabase/functions/_shared/competitive/shareOfVoice";
 
 const whole = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? NO_DATA : Math.round(n).toLocaleString());
 
@@ -99,7 +100,7 @@ export function CompetitiveSnapshot({
   const active = rivals.filter((c) => c.post_count > 0);
   const avg = (f: (c: any) => number) => { const values = active.map(f).filter(n => typeof n === "number" && Number.isFinite(n)); return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null; };
   const totalPosts = companies.reduce((s, c) => s + (c.post_count || 0), 0);
-  const share = me && totalPosts ? Math.round((me.post_count / totalPosts) * 100) : null;
+  const voice = shareOfVoice(me?.post_count, rivals.map((c) => c.post_count));
   const { visible } = partitionGaps<any>(shown.gaps, feedback);
   const gaps = visible.slice(0, 3);
   const period = rd.period?.start ? formatRange(rd.period) : latest.date_range_start ? formatRange({ start: latest.date_range_start, end: latest.date_range_end }) : "";
@@ -134,10 +135,10 @@ export function CompetitiveSnapshot({
         <div id="snapshot-numbers" className="scroll-mt-[156px]"><StatGrid>
           {/* Measured figures only, each against the competitors' average, as on the full report. */}
           <Tile accent label="Avg engagement" value={me.post_count ? whole(me.engagement_avg) : NO_DATA} sub={`competitor average ${whole(avg((c) => c.engagement_avg))}`} />
-          <Tile label="Share of voice" value={share == null ? NO_DATA : `${share}%`} sub={`${me.post_count} of ${countOf(totalPosts, "post")}`} />
+          {voice !== null && <Tile label="Share of voice" value={`${Math.round(voice * 100)}%`} sub={`${me.post_count} of ${countOf(totalPosts, "post")}`} />}
           <Tile label="Cadence" value={`${me.cadence_per_week}/wk`} sub={`competitor average ${rivals.length ? `${(rivals.reduce((sum, c) => sum + c.cadence_per_week, 0) / rivals.length).toFixed(1)}/wk` : NO_DATA}`} />
           {/* Engagements divided by impressions, the same definition for every company. No impressions figure, no tile. */}
-          {me.engagement_rate_avg != null && <Tile label={byFollowers ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL} value={rate(me.engagement_rate_avg)} sub={avg((c) => c.engagement_rate_avg) == null ? (byFollowers ? "engagements per post" : "engagements per impression") : `competitor average ${rate(avg((c) => c.engagement_rate_avg))}`} />}
+          {me.engagement_rate_avg != null && <Tile label={byFollowers ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL} value={rateNumber(me.engagement_rate_avg, byFollowers ? "followers" : "impressions")} sub={avg((c) => c.engagement_rate_avg) == null ? (byFollowers ? "engagements per post" : "engagements per impression") : `competitor average ${rate(avg((c) => c.engagement_rate_avg))}`} />}
         </StatGrid></div>
       )}
 
@@ -214,7 +215,7 @@ export function buildCompetitiveContext(
   const companies: any[] = rd.aggregates?.companies || [];
   const me = companies.find((c) => c.is_client);
   const rivals = companies.filter((c) => !c.is_client && c.post_count > 0);
-  const totalPosts = companies.reduce((s, c) => s + (c.post_count || 0), 0);
+  const voice = shareOfVoice(me?.post_count, rivals.map((c) => c.post_count));
   const rows = feedback || [];
   const verdict = new Map(rows.map((r) => [r.insight_key, r.verdict]));
   const edits = new Map(rows.map((r) => [r.insight_key, r.edited]));
@@ -233,7 +234,9 @@ export function buildCompetitiveContext(
     period: rd.period || null,
     benchmark_score: ai.benchmark_scorecard?.client_score ?? null,
     benchmark_dimensions: (ai.benchmark_scorecard?.dimensions || []).map((d: any) => ({ dimension: d.dimension, client: d.client, competitor_avg: d.competitor_avg })),
-    share_of_voice_pct: me && totalPosts ? Math.round((me.post_count / totalPosts) * 100) : null,
+    share_of_voice_pct: voice === null ? null : Math.round(voice * 100),
+    // How many competitors posted in the period: with none, only their followers compare (clientOverview.ts).
+    competitors_posted: rivals.length,
     client: me
       ? { cadence_per_week: me.cadence_per_week, engagement_rate_avg: me.engagement_rate_avg, channel_mix: me.channel_mix, by_channel: channelSummary(me) }
       : null,

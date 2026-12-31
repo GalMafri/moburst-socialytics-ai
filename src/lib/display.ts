@@ -104,9 +104,14 @@ export function formatDateTime(value: string | number | Date | null | undefined,
  * posts as drafts only (supabase/functions/schedule-sprout-post/sprout/publishing.ts), so
  * every post sent, for a set time or now, is a draft for its time.
  */
-export function sproutDraftLine(sendTime: string | null | undefined, timeZone?: string): string {
+export function sproutDraftLine(sendTime: string | null | undefined, timeZone?: string, isClient = false): string {
   const at = formatDateTime(sendTime, { timeZone, year: false });
-  return at ? `Sent to Sprout as a draft for ${at}.` : "Not sent to Sprout yet.";
+  return at ? `Sent to ${schedulingTool(isClient)} as a draft for ${at}.` : `Not sent to ${schedulingTool(isClient)} yet.`;
+}
+
+/** The tool posts are scheduled in, as the reader knows it: its name is for the team and never on a client's screen. */
+export function schedulingTool(isClient: boolean): string {
+  return isClient ? "your scheduling tool" : "Sprout";
 }
 
 /** "Sep 1, 2026 to Sep 30, 2026". Empty when either end is missing. */

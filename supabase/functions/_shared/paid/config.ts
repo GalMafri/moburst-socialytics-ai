@@ -66,7 +66,6 @@ export const APIFY_ACTORS: ApifyActors = {
   owned: [
     { name: "apidojo/tiktok-scraper", id: "5K30i8aFccKNF5ICs", note: "trends: TikTok" },
     { name: "apify/instagram-hashtag-scraper", id: "reGe1ST3OBgYZSsZJ", note: "trends: Instagram" },
-    { name: "harvestapi/linkedin-post-search", id: "buIWk2uOUzTmcLsuB", note: "trends: LinkedIn" },
     { name: "api-ninja/youtube-search-scraper", id: "nfyn3ecod9uCDaoVH", note: "trends: YouTube" },
     { name: "epctex/pinterest-scraper", id: "rusvWpGtw0MugV2j4", note: "trends: Pinterest" },
     { name: "scraper_one/facebook-posts-search", id: "TMBawM4LZpKN15DZX", note: "trends: Facebook" },
@@ -78,7 +77,6 @@ export const APIFY_ACTORS: ApifyActors = {
     { name: "apify/instagram-post-scraper", id: "nH2AHrwxeTRJoN5hX", note: "competitor reads: Instagram posts" },
     { name: "apify/facebook-pages-scraper", id: "4Hv5RhChiaDk6iwad", note: "competitor reads: Facebook page check" },
     { name: "clockworks/tiktok-profile-scraper", id: "0FXVyOXXEmdGcV88a", note: "competitor reads: TikTok profile and posts" },
-    { name: "apify/instagram-reel-scraper", id: "xMc5Ga1oCONPmWJIa", note: "competitor reads: Instagram reels tab (1 Dec 2026)" },
   ],
   // Generic actors another Moburst tool on the account may run (the same list as AdVisor's).
   shared: [
@@ -88,6 +86,10 @@ export const APIFY_ACTORS: ApifyActors = {
     { name: "apify/cheerio-scraper", note: "generic" },
     { name: "apify/playwright-scraper", note: "generic" },
     { name: "apify/puppeteer-scraper", note: "generic" },
+    // Trends: LinkedIn posts, and competitor reads: Instagram reels. Other tools on the account ran both on 14 to 29 Dec 2026
+    // (searches of six months for PR topics; 100 reels of one profile), so a run nobody here recorded is not this app's.
+    { name: "harvestapi/linkedin-post-search", id: "buIWk2uOUzTmcLsuB", note: "trends: LinkedIn" },
+    { name: "apify/instagram-reel-scraper", id: "xMc5Ga1oCONPmWJIa", note: "competitor reads: Instagram reels tab (1 Dec 2026)" },
     // Competitor reads: Facebook posts. Another tool on the account ran it on 29 Oct 2026 (cost_unclaimed_runs).
     { name: "apify/facebook-posts-scraper", id: "KoJrdxJCTtpon81KY", note: "competitor reads: Facebook posts" },
     // Thought leadership: a person's LinkedIn posts. Another tool on the account ran it 24 Oct to 13 Nov 2026 (cost_unclaimed_runs).

@@ -24,6 +24,11 @@ export function formatRate(value: unknown, basis: MetricBasis, opts: { views?: b
   return `${(value * 100).toFixed(2)}%`;
 }
 
+/** The figure alone ("1.8", "1.23%"), for a place whose own label says what it is per. */
+export function rateNumber(value: unknown, basis: MetricBasis): string {
+  return formatRate(value, basis).replace(/ per 1,000 followers$/, "");
+}
+
 /** What the rate is, in words. */
 export function rateName(basis: MetricBasis): string {
   return basis === "followers" ? "engagements per post per 1,000 followers" : "engagement rate, compared on likes, comments and shares";

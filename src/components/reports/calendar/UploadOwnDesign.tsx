@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { NotYet } from "@/components/ui/not-yet";
 import { DesignNotAccepted, acceptedFiles, acceptedLine, fileKind, ownDesignProblems, ownFileOf, uploadOwnDesign, videoSeconds } from "@/lib/ownDesign";
 import { pdfPages } from "@/lib/pdfPages";
+import { schedulingTool } from "@/lib/display";
 import { SLIDES_MAX } from "../../../../supabase/functions/_shared/picture/contract";
 
 interface Chosen { id: string; file: File; kind: "image" | "video" | "pdf" | null; url: string; seconds: number | null }
@@ -30,6 +31,7 @@ interface Props {
   post: { _calendarPostKey?: string; platform?: string; format?: string; copy?: string; [k: string]: unknown };
   /** The post was already sent to Sprout: the draft there keeps its earlier media. */
   inSprout?: boolean;
+  isClient?: boolean;
   /** The design is in use; resolves once the post's designs were read again. */
   onUploaded: () => Promise<unknown> | void;
 }
@@ -39,7 +41,7 @@ interface Props {
  * long as the post is open, so the chosen files stay when the Design tab
  * draws something else (a design finishing, another tab).
  */
-export function UploadOwnDesign({ pick, clientId, reportId, post, inSprout, onUploaded }: Props) {
+export function UploadOwnDesign({ pick, clientId, reportId, post, inSprout, isClient = false, onUploaded }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<Chosen[]>([]);
@@ -215,7 +217,7 @@ export function UploadOwnDesign({ pick, clientId, reportId, post, inSprout, onUp
               </ul>
             )}
             {reading && isPdf && !problems.length && <p className="t-secondary inline-flex items-center gap-1.5" role="status"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Reading the PDF</p>}
-            {inSprout && <p className="t-secondary">This post is already in Sprout. The draft there keeps its earlier media, so send the post again after you upload.</p>}
+            {inSprout && <p className="t-secondary">This post is already in {schedulingTool(isClient)}. The draft there keeps its earlier media, so send the post again after you upload.</p>}
             {line && <NotYet>{line}</NotYet>}
           </div>
           <DialogFooter>

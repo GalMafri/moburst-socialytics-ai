@@ -26,6 +26,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { PlatformBadge, PlatformIcon } from "@/lib/platform-config";
 import { CopyEditor } from "./CopyEditor";
 import { pageSends, SchedulePostModal, sendStateLine, useScheduledPosts, useSendClock } from "@/components/reports/SchedulePostModal";
+import { schedulingTool } from "@/lib/display";
 import { SharePost } from "./SharePost";
 import { pagesOf } from "../../../../supabase/functions/_shared/calendar/bothPages";
 import { useStrategyOnlyClients } from "@/lib/strategyOnly";
@@ -676,12 +677,12 @@ export function PostPanel({
                   </div>
                 </div>
                 {sends.length > 1
-                  ? <div role="status" className="space-y-1">{sends.map((s) => <p key={s.page} className="t-secondary">{`${s.page}: ${sendStateLine(s.row, clientTimezone, sendClock)}`}</p>)}</div>
-                  : <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock)}</p>}
-                {scheduled?.document_title && <SentDocumentTitle title={scheduled.document_title} />}
+                  ? <div role="status" className="space-y-1">{sends.map((s) => <p key={s.page} className="t-secondary">{`${s.page}: ${sendStateLine(s.row, clientTimezone, sendClock, isClient)}`}</p>)}</div>
+                  : <p className="t-secondary" role="status">{sendStateLine(scheduled, clientTimezone, sendClock, isClient)}</p>}
+                {scheduled?.document_title && <SentDocumentTitle title={scheduled.document_title} isClient={isClient} />}
                 {clientId ? (
                   <>
-                    <Button data-track="post.schedule.send-to-sprout" onClick={() => setScheduleOpen(true)}>Send to Sprout</Button>
+                    <Button data-track="post.schedule.send-to-sprout" onClick={() => setScheduleOpen(true)}>Send to {schedulingTool(isClient)}</Button>
                     <SchedulePostModal
                       open={scheduleOpen}
                       onOpenChange={setScheduleOpen}
@@ -713,6 +714,7 @@ export function PostPanel({
               reportId={reportId}
               post={post}
               inSprout={!story && !!scheduled}
+              isClient={isClient}
               onUploaded={async () => { await refreshMedia(); toast.success("In use for this post"); }}
             />
           )}

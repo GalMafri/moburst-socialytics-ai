@@ -11,6 +11,7 @@
 
 import { readsPublicly } from "../competitive/publicFeed.ts";
 import { basisOf, formatRate, rateName } from "../competitive/rateFormat.ts";
+import { shareOfVoice } from "../competitive/shareOfVoice.ts";
 import { defaultSproutCustomerId } from "../sprout/customer.ts";
 import { competitiveReportQuality, fetchNewestReadyCompetitive } from "../competitive/reportEvidence.ts";
 import { readShownInsights, shownCompetitive, type ShownInsightsRow } from "./shownFields.ts";
@@ -79,7 +80,7 @@ export function competitiveContext(
   const companies: any[] = rd.aggregates?.companies || [];
   const me = companies.find((c) => c.is_client);
   const rivals = companies.filter((c) => !c.is_client && c.post_count > 0);
-  const totalPosts = companies.reduce((sum, c) => sum + (c.post_count || 0), 0);
+  const share = shareOfVoice(me?.post_count, rivals.map((c) => c.post_count));
   const verdict = new Map(feedback.map((r) => [r.insight_key, r.verdict]));
   const gaps: any[] = Array.isArray(ai.gaps_for_client) ? ai.gaps_for_client : [];
   const edits = new Map(feedback.map((r) => [r.insight_key, r.edited]));
@@ -117,7 +118,7 @@ export function competitiveContext(
       client: d.client,
       competitor_avg: d.competitor_avg,
     })),
-    share_of_voice_pct: me && totalPosts ? Math.round((me.post_count / totalPosts) * 100) : null,
+    share_of_voice_pct: share === null ? null : Math.round(share * 100),
     client: me
       ? {
           cadence_per_week: me.cadence_per_week,

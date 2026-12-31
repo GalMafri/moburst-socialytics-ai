@@ -1,5 +1,6 @@
 import { COMPARED_RATE_LABEL, COMPARED_RATE_SHORT, FOLLOWER_RATE_LABEL, FOLLOWER_RATE_NOTE, FOLLOWER_RATE_SHORT, competitiveFigureWords } from "@/lib/rateLabels";
-import { basisOf, formatRate } from "../../supabase/functions/_shared/competitive/rateFormat";
+import { basisOf, formatRate, rateNumber } from "../../supabase/functions/_shared/competitive/rateFormat";
+import { shareOfVoice } from "../../supabase/functions/_shared/competitive/shareOfVoice";
 import { competitiveReportQuality } from "../../supabase/functions/_shared/competitive/reportEvidence";
 // Renders one competitive_reports row (project step 11's in-app half).
 //
@@ -31,7 +32,7 @@ import { LoadRetry } from "@/components/ui/load-error";
 import { landscapeLabel } from "@/lib/competitiveStatus";
 import { watchExpired, watchInterval } from "@/lib/runWatch";
 import { useToast } from "@/hooks/use-toast";
-import { PostVisual, usePostPreviews, normalizePlatform, platformLabel } from "@/components/competitive/PostVisual";
+import { mediaKind, mediaLabel, PostVisual, usePostPreviews, normalizePlatform, platformLabel } from "@/components/competitive/PostVisual";
 import { PlatformIcon } from "@/lib/platform-config";
 import { partitionGaps, useCompetitiveLearnings, useInsightFeedback } from "@/hooks/useInsightFeedback";
 import { NOT_YET, NotYet } from "@/components/ui/not-yet";
@@ -347,6 +348,9 @@ export default function CompetitiveReportView() {
   const basis = basisOf(rd);
   const byFollowers = basis === "followers";
   const rate = (n: number | null | undefined, views = false) => (n == null ? NO_DATA : formatRate(n, basis, { views }));
+  const views = (channel: unknown) => byFollowers && /tiktok|youtube/i.test(String(channel || ""));
+  // Beside a label that says "per 1,000 followers" the figure stands alone; in a sentence it carries its words (rateFormat.ts).
+  const figure = (n: number | null | undefined) => (n == null ? NO_DATA : rateNumber(n, basis));
   const rateLabel = byFollowers ? FOLLOWER_RATE_LABEL : COMPARED_RATE_LABEL;
   const rateShort = byFollowers ? FOLLOWER_RATE_SHORT : COMPARED_RATE_SHORT;
   const ai = rd.ai_analysis || {};
@@ -445,7 +449,7 @@ export default function CompetitiveReportView() {
   const avgCadence = rivalBuckets.length ? rivalBuckets.reduce((sum, x) => sum + x.b.cadence_per_week, 0) / rivalBuckets.length : 0;
   const avg = (f: (b: Bucket) => number) => { const values = activeRivals.map(x => f(x.b)).filter(n => typeof n === "number" && Number.isFinite(n)); return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null; };
   const totalPosts = (meB?.post_count || 0) + rivalBuckets.reduce((s, x) => s + x.b.post_count, 0);
-  const shareOfVoice = meB && totalPosts ? (meB.post_count / totalPosts) * 100 : null;
+  const voice = shareOfVoice(meB?.post_count, rivalBuckets.map((x) => x.b.post_count));
   const scorecard = ai.benchmark_scorecard;
   const period = rd.period?.start ? formatRange(rd.period) : report.date_range_start ? formatRange({ start: report.date_range_start, end: report.date_range_end }) : "";
   const clientName = client?.name || rd.aggregates?.client_name || "Client";
@@ -605,7 +609,7 @@ export default function CompetitiveReportView() {
           const reach = postReach(p);
           return reach ? <Stat label={reach.kind === "views" ? "Views" : reach.kind === "impressions" ? "Impressions" : "Est. impressions"} value={fmt(reach.value)} /> : null;
         })()}
-        {p.engagement_rate != null && <Stat label={rateShort} value={rate(p.engagement_rate, byFollowers && /tiktok|youtube/i.test(String(p.channel || "")))} />}
+        {p.engagement_rate != null && <Stat label={views(p.channel) ? "Per 1,000 views" : rateShort} value={figure(p.engagement_rate)} />}
         {(p.followers_at_publication ?? p.reach) != null && <Stat label="Followers at publication" value={fmt((p.followers_at_publication ?? p.reach)!)} />}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 t-secondary mt-auto">
@@ -772,10 +776,10 @@ export default function CompetitiveReportView() {
             {meM?.audience && meM.audience.current != null && (
               <StatCard label="Followers" value={compactNumber(meM.audience.current)} delta={{ percent: deltaPct(meM.audience), label: "vs. previous period" }} sub={`${effectivePlat === "all" ? figureWords.followersSub : `on ${platformLabel(effectivePlat)}`}${meM.audience_as_of ? ` · as of ${asOf(meM.audience_as_of)}` : ""}`} />
             )}
-            {shareOfVoice != null && <Kpi label="Share of voice" value={`${shareOfVoice.toFixed(0)}%`} sub={`${meB.post_count} of ${totalPosts} tracked posts`} />}
+            {voice !== null && <Kpi label="Share of voice" value={`${Math.round(voice * 100)}%`} sub={`${meB.post_count} of ${totalPosts} tracked posts`} />}
             <Kpi label="Cadence" value={`${meB.cadence_per_week}/wk`} sub={`competitor avg ${avgCadence.toFixed(1)}/wk`} />
             {/* Engagements divided by impressions (views on video), the same for every company. No impressions figure, no tile. */}
-            {meB.post_count > 0 && meB.engagement_rate_avg != null && <Kpi label={rateLabel} value={rate(meB.engagement_rate_avg)} sub={byFollowers
+            {meB.post_count > 0 && meB.engagement_rate_avg != null && <Kpi label={rateLabel} value={figure(meB.engagement_rate_avg)} sub={byFollowers
               ? (avg((b) => b.engagement_rate_avg) == null ? "engagements per post" : `active peers avg ${rate(avg((b) => b.engagement_rate_avg))}`)
               : `${effectivePlat === "all" ? "Excluding LinkedIn · " : ""}${avg((b) => b.engagement_rate_avg) == null ? "engagements per impression" : `active peers avg ${rate(avg((b) => b.engagement_rate_avg))}`}`} />}
             {meB.post_count > 0 && meB.engagement_avg != null && <Kpi label={figureWords.avgEngagement} value={fmt(meB.engagement_avg)} sub={avg((b) => b.engagement_avg) == null ? undefined : `active peers avg ${fmt(avg((b) => b.engagement_avg))}`} />}
@@ -884,7 +888,7 @@ export default function CompetitiveReportView() {
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                           <TileStat value={String(b.post_count)} label="Tracked posts" />
                           <TileStat value={String(b.cadence_per_week)} label="Posts / week" />
-                          {b.engagement_rate_avg != null && <TileStat value={rate(b.engagement_rate_avg)} label={rateShort} />}
+                          {b.engagement_rate_avg != null && <TileStat value={figure(b.engagement_rate_avg)} label={rateShort} />}
                           {b.engagement_avg != null && <TileStat value={compactNumber(b.engagement_avg)} exact={fmt(b.engagement_avg)} label="Engagements / post" />}
                           {b.impressions_avg != null && <TileStat
                             value={compactNumber(b.impressions_avg)}
@@ -1251,11 +1255,11 @@ export default function CompetitiveReportView() {
                                     <span className="t-body font-semibold text-white tabular-nums">{fmt(ex.post.engagement)}</span>
                                     <span className="t-label">engagements</span>
                                   </>}
-                                  {ex.post?.engagement_rate != null ? <span className="t-label">· {rate(ex.post.engagement_rate)} {rateShort.toLowerCase()}</span> : null}
+                                  {ex.post?.engagement_rate != null ? <span className="t-label">· {rate(ex.post.engagement_rate, views(ex.post.channel))}{byFollowers ? "" : ` ${rateShort.toLowerCase()}`}</span> : null}
                                 </span>
                                 <span className="t-label block mt-0.5">
                                   {ex.post?.channel ? platformLabel(ex.post.channel) : "Post"}
-                                  {ex.post?.media_type ? ` · ${ex.post.media_type}` : ""}
+                                  {ex.post?.media_type ? ` · ${mediaLabel(mediaKind(ex.post.media_type, ex.url))}` : ""}
                                   {ex.post?.likely_boosted ? " · likely boosted" : ""}
                                 </span>
                                 {ex.post && (ex.post.applause || ex.post.conversation || ex.post.amplification) ? (

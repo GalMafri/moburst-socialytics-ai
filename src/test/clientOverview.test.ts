@@ -42,6 +42,13 @@ describe('client overview', () => {
     const s = competitiveStanding({ share_of_voice_pct: 19, competitors: [{ name: 'A' }, { name: 'B' }], benchmark_dimensions: [{ dimension: 'Audience', client: 10, competitor_avg: 5 }, { dimension: 'Cadence', client: 2, competitor_avg: 4 }] })!;
     expect(s).toEqual({ shareOfVoice: 19, competitors: ['A', 'B'], ahead: ['audience'], behind: ['cadence'] });
   });
+  it('compares followers only, with no share of voice, when no competitor posted (QA 30 Dec 2026, EPIC Studios)', () => {
+    const s = competitiveStanding({
+      share_of_voice_pct: null, competitors_posted: 0, competitors: [{ name: 'Fanbase' }],
+      benchmark_dimensions: [{ dimension: 'Audience', client: 10, competitor_avg: 50 }, { dimension: 'Cadence', client: 7, competitor_avg: 0 }, { dimension: 'Engagement', client: 90, competitor_avg: 0 }],
+    })!;
+    expect(s).toEqual({ shareOfVoice: null, competitors: ['Fanbase'], ahead: [], behind: ['audience'] });
+  });
   it('names total engagement apart from the engagement rate, so the card agrees with the report (QA 19 Nov 2026, Bader Law)', () => {
     const s = competitiveStanding({
       share_of_voice_pct: 25,

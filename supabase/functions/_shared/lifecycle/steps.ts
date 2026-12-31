@@ -468,7 +468,22 @@ async function writeDesignSettings(db: Db, client: ClientRow, ctx: StepContext, 
   const imaging = await deps.imaging();
   // A logo chosen from the client's posts stands (logoPick.ts): it is written again with its own place, never the website's first logo.
   const standing = standingPick(existing, client);
-  const logo: LogoFile | null = standing ? standing.logo : await imaging.logoPng(db, client.id, String(client.logo_url));
+  let logo: LogoFile | null;
+  try {
+    logo = standing ? standing.logo : await imaging.logoPng(db, client.id, String(client.logo_url));
+  } catch (e) {
+    const copy = storedLogoCopy(e, existing, client);
+    if (!copy) throw e;
+    // The logo's address is gone from the client's website (Buzznow, 29 Dec 2026: a site build's own address). The copy
+    // made from it is the logo now: a logo the lifecycle found is pointed at it, so the app shows it too and this step
+    // runs again on it; a logo a person gave keeps their address.
+    const url = db.storage.from("generated-media").getPublicUrl(copy).data.publicUrl;
+    if (lifecycleMayWrite(client.field_sources, "logo_url")) {
+      await writeClientFields(db, client.id, { logo_url: url }, "lifecycle", { logo_url: "website" });
+      return { outcome: { status: "waiting", reason: "logo_file", recheckMinutes: 1, result: { logo_url: url } } };
+    }
+    logo = await imaging.logoPng(db, client.id, url);
+  }
   if (!logo) return { outcome: { status: "waiting", reason: "logo_file", result: { logo_url: client.logo_url } } };
   // Where the client's own posts put the logo, read from its posts, not its uploads.
   const posts = referencesFor([], await brandPosts(db, { id: String(client.id), harvested_design_references: client.harvested_design_references }), MAX_REFS, null);
@@ -509,6 +524,12 @@ async function writeDesignSettings(db: Db, client: ClientRow, ctx: StepContext, 
   // The new client's row is written at the default place. The read is still owed: the step fails, to be run again.
   if (unread !== null) return { outcome: { status: "failed", error: unread } };
   return { row: { source: "lifecycle", logo_path: logo.path, placement, background: background.hex, reference_paths: paths.slice(0, MAX_REFS), logo_set: existing?.logo_set ?? null }, settings };
+}
+
+/** The stored copy of a client's logo, when its address answers that it is not there and the copy was made from that same address. */
+function storedLogoCopy(e: unknown, row: SettingsRow | null, client: ClientRow): string | null {
+  if (!(e instanceof Error) || !/^The logo file answered 4\d\d\.$/.test(e.message)) return null;
+  return row?.source === "lifecycle" && row.logo_path && row.derived?.logo_from === client.logo_url ? row.logo_path : null;
 }
 
 /**

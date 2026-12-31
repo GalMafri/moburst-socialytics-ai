@@ -67,13 +67,15 @@ const dimensionWords = (dimension: string) => (dimension === "Engagement" ? "tot
  */
 export function competitiveStanding(ctx: {
   share_of_voice_pct?: number | null;
+  /** How many competitors posted in the period. With none, their cadence and engagement are zeros and say nothing about the client. */
+  competitors_posted?: number;
   competitors?: Array<{ name: string; engagement_rate_avg?: number | null }>;
   client?: { engagement_rate_avg?: number | null } | null;
   benchmark_dimensions?: Array<{ dimension: string; client: number; competitor_avg: number }>;
 } | null): Standing | null {
   if (!ctx) return null;
   const dims = (ctx.benchmark_dimensions || [])
-    .filter((d) => finite(d.client) && finite(d.competitor_avg))
+    .filter((d) => finite(d.client) && finite(d.competitor_avg) && (ctx.competitors_posted !== 0 || d.dimension === "Audience"))
     .map((d) => ({ name: dimensionWords(d.dimension), client: d.client, competitor_avg: d.competitor_avg }));
   const rates = (ctx.competitors || []).map((c) => c.engagement_rate_avg).filter(finite);
   const own = ctx.client?.engagement_rate_avg;

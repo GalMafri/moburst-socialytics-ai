@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { formatDateTime, platformKey, platformName, sproutDraftLine, timeZoneName } from "@/lib/display";
+import { formatDateTime, platformKey, platformName, schedulingTool, sproutDraftLine, timeZoneName } from "@/lib/display";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -71,15 +71,19 @@ export function sendStateOf(row: ScheduledRow | null | undefined, now: number = 
   return sendCanStillBeRunning(row.created_at, now) ? "being_sent" : "unconfirmed";
 }
 
-/** The one line that says a post's send state, for staff. */
-export function sendStateLine(row: ScheduledRow | null | undefined, timeZone?: string, now: number = Date.now()): string {
+const stillReadingLine = (tool: string) => `Not sent yet: ${tool} is still reading the video. Send it again in a few minutes.`;
+const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The one line that says a post's send state. A client reads it without the scheduling tool's name. */
+export function sendStateLine(row: ScheduledRow | null | undefined, timeZone?: string, now: number = Date.now(), isClient = false): string {
+  const tool = schedulingTool(isClient);
   const state = sendStateOf(row, now);
-  if (state === "being_sent") return "This post is being sent to Sprout.";
-  if (state === "unconfirmed") return "Sprout did not confirm this post. Send it again to be sure it is there.";
+  if (state === "being_sent") return `This post is being sent to ${tool}.`;
+  if (state === "unconfirmed") return `${upFirst(tool)} did not confirm this post. Send it again to be sure it is there.`;
   // A post the profile published is marked published by the worker's sweep (run-scheduled-jobs/sentPosts.ts, P61-03).
   const at = formatDateTime(row?.scheduled_time, { timeZone, year: false });
-  if (row?.status === "published" && at) return `Posted from Sprout for ${at}.`;
-  return sproutDraftLine(row?.scheduled_time, timeZone);
+  if (row?.status === "published" && at) return `Posted from ${tool} for ${at}.`;
+  return sproutDraftLine(row?.scheduled_time, timeZone, isClient);
 }
 
 /**
@@ -224,6 +228,7 @@ export function SchedulePostModal({
   /** The row this press made on each page, as the server said it, with the answer of the rows query that stood when it was set. */
   const [justSent, setJustSent] = useState<Record<string, { row: ScheduledRow; answeredAt: number }>>({});
   /** "schedule": the set date and time. "now": the earliest minute Sprout takes. */
+  const tool = schedulingTool(isClient);
   const [mode, setMode] = useState<"schedule" | "now">("schedule");
   const mediaSignature = JSON.stringify(generatedMediaUrls);
 
@@ -454,9 +459,9 @@ export function SchedulePostModal({
     }
     setScheduling(false);
     if (missed) return;
-    const said = sent.length > 1 ? `Two drafts sent to Sprout, one for ${pages[0]} and one for ${pages[1]}.` : sent.length ? sproutDraftLine(sent[0].scheduled_time, clientTimezone) : null;
+    const said = sent.length > 1 ? `Two drafts sent to ${tool}, one for ${pages[0]} and one for ${pages[1]}.` : sent.length ? sproutDraftLine(sent[0].scheduled_time, clientTimezone, isClient) : null;
     if (said) {
-      if (isDocument) toast.success(said, { description: "Its document title is on the Schedule tab, ready to copy into Sprout." });
+      if (isDocument) toast.success(said, { description: `Its document title is on the Schedule tab, ready to copy into ${tool}.` });
       else toast.success(said);
     }
     onOpenChange(false);
@@ -467,24 +472,24 @@ export function SchedulePostModal({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Send className="h-4 w-4" /> Send to Sprout
+            <Send className="h-4 w-4" /> Send to {tool}
           </DialogTitle>
           <DialogDescription>
             {shared
-              ? isClient ? "Each page gets its own draft in Sprout, with the same copy and media." : "Each of the client's pages gets its own draft in Sprout, with the same copy and media."
+              ? isClient ? "Each page gets its own draft in your scheduling tool, with the same copy and media." : "Each of the client's pages gets its own draft in Sprout, with the same copy and media."
               : sendState === "unconfirmed"
-              ? sendStateLine(sentState, clientTimezone, Date.now())
+              ? sendStateLine(sentState, clientTimezone, Date.now(), isClient)
               : heldOnPress
               ? "This post is already being sent."
               : sendState === "none"
-              ? isClient ? "The copy and media go to your Sprout profile." : "The copy and media go to the client's Sprout profile."
-              : sendStateLine(sentState, clientTimezone, Date.now())}
+              ? isClient ? "The copy and media go to your scheduling tool." : "The copy and media go to the client's Sprout profile."
+              : sendStateLine(sentState, clientTimezone, Date.now(), isClient)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="schedule-profile">{shared ? "Sprout profiles" : "Sprout profile"}</Label>
+            <Label htmlFor="schedule-profile">{isClient ? (shared ? "Profiles" : "Profile") : shared ? "Sprout profiles" : "Sprout profile"}</Label>
 
             {!dbProfiles && (
               <div className="flex items-center gap-2 t-secondary py-2">
@@ -508,10 +513,10 @@ export function SchedulePostModal({
                   </Select>
                 )}
                 <p role="status" className="t-secondary">
-                  {!v.profiles.length ? `${isClient ? "You have" : "This client has"} no ${v.page} account in Sprout.`
-                    : v.stillReading ? "Not sent yet: Sprout is still reading the video. Send it again in a few minutes."
+                  {!v.profiles.length ? `${isClient ? "You have" : "This client has"} no ${v.page} account in ${tool}.`
+                    : v.stillReading ? stillReadingLine(tool)
                     : v.held ? "This post is already being sent."
-                    : sendStateLine(v.sentState, clientTimezone, clock)}
+                    : sendStateLine(v.sentState, clientTimezone, clock, isClient)}
                 </p>
               </div>
             ))}
@@ -540,22 +545,22 @@ export function SchedulePostModal({
             )}
 
             {!shared && dbProfiles && displayProfiles.length === 0 && (
-              <p className="t-secondary">{isClient ? "You have" : "This client has"} no {platformName(post?.platform) || "matching"} account in Sprout.</p>
+              <p className="t-secondary">{isClient ? "You have" : "This client has"} no {platformName(post?.platform) || "matching"} account in {tool}.</p>
             )}
           </div>
 
           <RadioGroup value={mode} onValueChange={(v) => setMode(v === "now" ? "now" : "schedule")} className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div className="flex items-center gap-2">
               <RadioGroupItem value="now" id="send-now" />
-              <Label htmlFor="send-now" className="t-body font-normal">Send to Sprout now</Label>
+              <Label htmlFor="send-now" className="t-body font-normal">Send to {tool} now</Label>
             </div>
             <div className="flex items-center gap-2">
               <RadioGroupItem value="schedule" id="send-schedule" />
-              <Label htmlFor="send-schedule" className="t-body font-normal">Send to Sprout for a set time</Label>
+              <Label htmlFor="send-schedule" className="t-body font-normal">Send to {tool} for a set time</Label>
             </div>
           </RadioGroup>
 
-          <p className="t-secondary">{isClient ? "It arrives in Sprout as a draft, and is posted once it's approved there." : "It arrives in Sprout as a draft. Approve it there to post it."}</p>
+          <p className="t-secondary">{isClient ? "It arrives in your scheduling tool as a draft, and is posted once it's approved there." : "It arrives in Sprout as a draft. Approve it there to post it."}</p>
           {mode === "schedule" && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-2">
               <Label htmlFor="schedule-date" className="flex items-center gap-1"><Calendar className="h-3 w-3" aria-hidden="true" /> Date</Label>
@@ -579,7 +584,7 @@ export function SchedulePostModal({
                 <Input id="schedule-document-title" className="min-w-0 flex-1" value={title} maxLength={DOCUMENT_TITLE_MAX} onChange={(e) => setWrittenTitle(e.target.value)} />
                 <CopyDocumentTitle title={title.trim()} />
               </div>
-              <p className="t-secondary">LinkedIn shows it on the PDF. Sprout doesn't accept it from here, so paste it into the draft's document title there.</p>
+              <p className="t-secondary">LinkedIn shows it on the PDF. It can't be sent from here, so paste it into the draft's document title in {tool}.</p>
             </div>
           )}
 
@@ -588,8 +593,8 @@ export function SchedulePostModal({
               <Label className="flex items-center gap-1">
                 <ImageIcon className="h-3 w-3" /> Attached media ({mediaUrls.length} {mediaUrls.length === 1 ? "file" : "files"})
               </Label>
-              {asPdf && <p className="t-secondary">These slides go to Sprout as one PDF, a slide per page.</p>}
-              {ownPdf && <p className="t-secondary">The uploaded PDF goes to Sprout as it is.</p>}
+              {asPdf && <p className="t-secondary">These slides go to {tool} as one PDF, a slide per page.</p>}
+              {ownPdf && <p className="t-secondary">The uploaded PDF goes to {tool} as it is.</p>}
               <div className={mediaUrls.length > 1 ? "grid grid-cols-2 gap-2" : ""}>
                 {mediaUrls.map((url, i) => {
                   const isDataImage = url.startsWith("data:image/");
@@ -613,13 +618,13 @@ export function SchedulePostModal({
           {/* The outcome of this press. With no earlier send, the post is not in Sprout; with one, only this press failed. */}
           {/* QA 22 Nov 2026 (P61-02): Sprout drafts cannot be changed or removed from here, so a second send adds a second draft. */}
           {!pending.length && !notScheduled && (
-            <p className="t-secondary">{shared ? "Sending again makes a second draft in Sprout for each page. The first drafts stay there until they are removed in Sprout." : "Sending again makes a second draft in Sprout. The first draft stays there until it is removed in Sprout."}</p>
+            <p className="t-secondary">{shared ? `Sending again makes a second draft in ${tool} for each page. The first drafts stay there until they are removed in ${tool}.` : `Sending again makes a second draft in ${tool}. The first draft stays there until it is removed in ${tool}.`}</p>
           )}
-          {!shared && stillReading && <p role="status" className="t-secondary">Not sent yet: Sprout is still reading the video. Send it again in a few minutes.</p>}
+          {!shared && stillReading && <p role="status" className="t-secondary">{stillReadingLine(tool)}</p>}
           {shared && notScheduledOn.length > 0 && <p role="status" className="t-secondary">{`The draft for ${notScheduledOn.join(" and ")} did not go through. Everything above is kept as it is.`}</p>}
           {!shared && notScheduled && (
             <p role="status" className="t-secondary">
-              {sendState === "none" ? "Not sent to Sprout yet. Everything above is kept as it is." : "This send did not go through. Everything above is kept as it is."}
+              {sendState === "none" ? `Not sent to ${tool} yet. Everything above is kept as it is.` : "This send did not go through. Everything above is kept as it is."}
             </p>
           )}
         </div>

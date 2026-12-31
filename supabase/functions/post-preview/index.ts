@@ -190,6 +190,15 @@ async function resolve(supabase: Db, hint: Hint): Promise<Preview> {
   const url = hint.url;
   const platform = platformOf(url);
   const base: Preview = { url, platform, media_type: "unknown", image_url: null, title: null, status: "unavailable" };
+  /** What the post's own page shows, copied into storage when its link expires. */
+  const fromPage = async (): Promise<Preview> => {
+    const og = await ogPreview(url, platform === "facebook" ? FB_CRAWLER_UA : platform === "linkedin" ? CRAWLER_UA : UA);
+    if (og.status === "ok" && og.image_url) {
+      const durable = isExpiringCdn(og.image_url) ? await persist(supabase, og.image_url, url) : null;
+      return { ...base, ...og, image_url: durable || og.image_url } as Preview;
+    }
+    return { ...base, ...og, media_type: og.media_type || base.media_type } as Preview;
+  };
   try {
     if (platform === "youtube") {
       const id = youtubeId(url);
@@ -244,16 +253,14 @@ async function resolve(supabase: Db, hint: Hint): Promise<Preview> {
       // A copy that could not be stored is still an expiring link. Marking it
       // "ok" put it in a loop: every render re-resolved it and tried again.
       if (!durable && isExpiringCdn(image)) {
+        // The link it was given has expired. The post's own page may still show the picture, with a link that works.
+        const page = await fromPage();
+        if (page.status === "ok" && page.image_url && !isExpiringCdn(page.image_url)) return { ...page, media_type: resolvedType };
         return { ...base, media_type: resolvedType, image_url: image, title, status: "expiring" };
       }
       return { ...base, media_type: resolvedType, image_url: durable || image, title, status: "ok" };
     }
-    const og = await ogPreview(url, platform === "facebook" ? FB_CRAWLER_UA : platform === "linkedin" ? CRAWLER_UA : UA);
-    if (og.status === "ok" && og.image_url) {
-      const durable = isExpiringCdn(og.image_url) ? await persist(supabase, og.image_url, url) : null;
-      return { ...base, ...og, image_url: durable || og.image_url } as Preview;
-    }
-    return { ...base, ...og, media_type: og.media_type || base.media_type } as Preview;
+    return await fromPage();
   } catch {
     return base;
   }

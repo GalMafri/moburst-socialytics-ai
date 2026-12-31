@@ -30,7 +30,7 @@ function claude(answer: string, requests: Any[]) {
   };
 }
 
-async function run(o: { mode: "shadow" | "app"; reportStatus?: string }) {
+async function run(o: { mode: "shadow" | "app"; reportStatus?: string; preview?: (body: Any) => Promise<Any> }) {
   const clock = testClock("2026-10-07T07:15:04.906Z");
   const reportId = "report-live-1";
   const createdAt = clock.now().toISOString();
@@ -57,7 +57,7 @@ async function run(o: { mode: "shadow" | "app"; reportStatus?: string }) {
   }, clock.now);
   const request = await buildCompetitivePayload({ supabase: db, client: CLIENT, reportId, attemptStartedAt: createdAt, set: SET, range: { start: "2026-09-01", end: "2026-09-30" } } as never);
   const requests: Any[] = [];
-  const pipeline = competitivePipeline({ ...viaTestMeter(claude(JSON.stringify(FX.real_analysis), requests)) });
+  const pipeline = competitivePipeline({ ...viaTestMeter(claude(JSON.stringify(FX.real_analysis), requests)), preview: o.preview ?? (async () => ({ ok: true, status: 200, data: {}, text: "" })) });
   const { run_id } = await startPipelineRun(db, { mode: o.mode, pipeline, clientId: "c1", realTable: "competitive_reports", realId: reportId, input: { range: { start: "2026-09-01", end: "2026-09-30" }, set_id: "s1", request }, dedupe: `${o.mode}:competitive:${reportId}` });
   const result = await drivePipeline(db, makeRegistry([pipeline]), run_id, { clock, env: (n: string) => (n === "ANTHROPIC_API_KEY" ? "ak" : undefined) });
   return { db, result, requests, request, reportId, createdAt };
@@ -96,6 +96,19 @@ describe("the in-app competitive pipeline, live, from the profile reads", () => 
     expect(report.report_data).toMatchObject({ source: "public", aggregates: { metric_basis: "followers", source: "public" } });
     expect(r.db.tables.rivaliq_snapshots.map((s: Any) => s.endpoint).sort()).toEqual(["companies", "metrics", "socialposts", "status"]);
     for (const s of r.db.tables.rivaliq_snapshots) expect(s).toMatchObject({ report_id: r.reportId, attempt_started_at: r.createdAt, landscape_id: "public", client_id: "c1" });
+  });
+
+  it("app: copies every shown post's picture as soon as the report is written, and is done even when that is refused", async () => {
+    const asked: Any[] = [];
+    const r = await run({ mode: "app", preview: async (body) => { asked.push(...body.posts); return { ok: false, status: 500, data: null, text: "no" }; } });
+    expect(r.result.outcome.status).toBe("done");
+    expect(r.db.tables.competitive_reports[0].status).not.toBe("running");
+    const urls = asked.map((p) => p.url);
+    expect(urls.length).toBeGreaterThan(0);
+    expect(new Set(urls).size).toBe(urls.length);
+    const shadow: Any[] = [];
+    await run({ mode: "shadow", preview: async (body) => { shadow.push(body); return { ok: true, status: 200, data: {}, text: "" }; } });
+    expect(shadow).toEqual([]);
   });
 
   it("app: writes nothing once the dispatch has taken the report away", async () => {

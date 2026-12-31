@@ -63,6 +63,14 @@ describe("cost guardrails", () => {
     expect(unexplainedNullClients(server, cfg)).toEqual([]);
   });
 
+  it("an actor another tool on the account runs too is shared, so its runs are never put down to Socialytics", () => {
+    const ids = (list: Array<{ id?: string }>) => list.map((a) => a.id);
+    for (const id of ["buIWk2uOUzTmcLsuB", "xMc5Ga1oCONPmWJIa"]) {
+      expect(ids(APIFY_ACTORS.shared)).toContain(id);
+      expect(ids(APIFY_ACTORS.owned)).not.toContain(id);
+    }
+  });
+
   it("every Apify actor the code runs is on APIFY_ACTORS (owned or shared)", () => {
     expect(unlistedApifyActors(server, APIFY_ACTORS)).toEqual([]);
   });
