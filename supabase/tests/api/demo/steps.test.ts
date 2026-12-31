@@ -43,7 +43,6 @@ function harness(over: { input?: Record<string, unknown>; tables?: Partial<FakeT
     return { status: "no_input", result: null, error: null, waiting_for: null, ran: false };
   };
   const defaultCall = (name: string, body: Record<string, unknown>): CallResult => {
-    if (name === "research-brand-identity") return ok({ brand_identity: BRAND });
     if (name === "identify-competitors") {
       const set = t.sets.find((s) => s.client_id === body.client_id && s.status === "draft") ?? (() => { const s = { id: "set-ai", client_id: body.client_id as string, status: "draft", notes: null, source: "ai", rivaliq_landscape_id: null, confirmed_at: null, created_at: clock.toISOString(), demo_job_id: null }; t.sets.push(s); return s; })();
       const names = ["Parachute", "Boll & Branch", "Casper", "Buffy", "NoSite"];

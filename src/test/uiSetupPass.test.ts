@@ -29,8 +29,6 @@ const NEVER_CUT: Array<[string, string]> = [
   ["src/components/onboarding/ParkedAccounts.tsx", "@{account.native_name}</span>"],
   ["src/components/clients/PublicProfiles.tsx", "@{r.handle}</span>"],
   // Uploads: the file and the sentence saying it is not uploaded yet.
-  ["src/components/onboarding/BrandBookUpload.tsx", "{uploadedFileName}</span>"],
-  ["src/components/onboarding/BrandBookUpload.tsx", "is not uploaded yet.</span>"],
   ["src/components/onboarding/StrategyDocUpload.tsx", "{name}</span>"],
   ["src/components/onboarding/StrategyDocUpload.tsx", "is not uploaded yet.</span>"],
   ["src/components/onboarding/LogoFileField.tsx", "is not uploaded yet.</span>"],

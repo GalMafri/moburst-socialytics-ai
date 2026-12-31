@@ -134,7 +134,7 @@ export default function ClientCalendar() {
   const openPostId = params.get("post");
   const openPostKey = openPostId ? all.find((p) => p.id === openPostId)?.post_key : undefined;
 
-  // A design progress card's Open for a post in another week: go to that week and open the post's Design tab.
+  // A post in another week (a Story's post): go to that week and open the post's Design tab.
   const openElsewhere = (postKey: string) => {
     const there = all.find((p) => p.post_key === postKey);
     if (!there) return;

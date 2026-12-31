@@ -8,7 +8,6 @@ import { buttonLabel, doneLine, filmingLine, previewLine, progressLine, waitingL
 import { typicalMinutes } from '@/lib/designRequests';
 import { DesignWeekBand } from '@/components/calendar/DesignWeekButton';
 import { DesignRequestsProvider } from '@/components/reports/calendar/DesignRequestsContext';
-import { DesignRequestsDockItems } from '@/components/reports/calendar/DesignRequestsDock';
 import { PostCard } from '@/components/reports/calendar/PostCard';
 
 // The week's design button (Lital, 2 Nov 2026: "one button to design a whole
@@ -250,7 +249,7 @@ describe('the usual time of a design', () => {
   });
 });
 
-describe('each post and the dock', () => {
+describe('each post of the week', () => {
   const post = (key: string) => ({ _calendarPostKey: key, platform: 'Instagram', format: 'Static', copy: 'Hello' });
   const card = (key: string) => mount(
     <DesignRequestsProvider clientId="c1" onOpenPost={() => {}}>
@@ -270,37 +269,5 @@ describe('each post and the dock', () => {
     f.runs = [run({ posts: [runPost('k3', { waits_for: 'credits' })] })];
     card('k3');
     expect(await screen.findByText('Made once there are enough video credits')).toBeInTheDocument();
-  });
-
-  it("shows the week as one card in the dock, not one per post", async () => {
-    f.runs = [run({ posts: [runPost('a', { state: 'started', request_id: 'r1' }), runPost('b', { state: 'started', request_id: 'r2' }), runPost('c')] })];
-    f.requests = [
-      request('r1', { batch_id: 'run-1', calendar_post_key: 'a', status: 'ready', stage: 'ready' }),
-      request('r2', { batch_id: 'run-1', calendar_post_key: 'b' }),
-    ];
-    mount(<DesignRequestsProvider clientId="c1" onOpenPost={() => {}}><DesignRequestsDockItems /></DesignRequestsProvider>);
-    expect(await screen.findByText("Designing this week's posts")).toBeInTheDocument();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
-    expect(screen.getByText('1 of 3 ready')).toBeInTheDocument();
-    expect(screen.queryByText(/Preparing your/)).toBeNull();
-  });
-
-  it("heads a finished week with its count unless every post is designed", async () => {
-    const recent = new Date().toISOString();
-    f.runs = [run({ status: 'done', finished_at: recent, posts: ['a', 'b', 'c', 'd', 'e'].map((k, i) => runPost(k, { state: 'started', request_id: `r${i}` })) })];
-    f.requests = ['a', 'b', 'c', 'd', 'e'].map((k, i) => request(`r${i}`, { batch_id: 'run-1', calendar_post_key: k, status: i < 3 ? 'ready' : 'closed', stage: 'ready', updated_at: recent }));
-    mount(<DesignRequestsProvider clientId="c1" onOpenPost={() => {}}><DesignRequestsDockItems /></DesignRequestsProvider>);
-    expect(await screen.findByText('3 of 5 posts designed')).toBeInTheDocument();
-    expect(screen.queryByText('3 of 5 ready')).toBeNull();
-    expect(screen.getByText('2 not designed yet')).toBeInTheDocument();
-    expect(screen.queryByText("This week's posts are designed")).toBeNull();
-  });
-
-  it("says the week's posts are designed when every one is", async () => {
-    const recent = new Date().toISOString();
-    f.runs = [run({ status: 'done', finished_at: recent, posts: ['a', 'b'].map((k, i) => runPost(k, { state: 'started', request_id: `r${i}` })) })];
-    f.requests = ['a', 'b'].map((k, i) => request(`r${i}`, { batch_id: 'run-1', calendar_post_key: k, status: 'ready', stage: 'ready', updated_at: recent }));
-    mount(<DesignRequestsProvider clientId="c1" onOpenPost={() => {}}><DesignRequestsDockItems /></DesignRequestsProvider>);
-    expect(await screen.findByText("This week's posts are designed")).toBeInTheDocument();
   });
 });

@@ -4,7 +4,9 @@
 // and derives pillars and keywords, matches the Sprout accounts, picks the
 // competitors, connects tracking and works out the design settings, all on
 // its own. This page shows where each value came from and lets a person
-// change any of it. A save sends only the fields the person changed
+// change any of it. Adding a client asks for a name and a website only; the
+// page itself is four tabs, with what the system fills in or nobody changes
+// under Advanced (31 Dec 2026). A save sends only the fields the person changed
 // (src/lib/clientSetupForm.ts), and Socialytics never overwrites those.
 // Nothing here starts paid work on opening, and nothing tells anyone to set
 // something up.
@@ -15,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoadRetry } from "@/components/ui/load-error";
 import { NOT_YET, NotYet } from "@/components/ui/not-yet";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { CheckCircle2, Loader2, Play, Plus, RefreshCw, Save, X, CalendarClock, Users } from "lucide-react";
+import { CheckCircle2, Loader2, Plus, RefreshCw, Save, X, CalendarClock, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -41,18 +43,17 @@ import { clientOriginLine, countryNames, declinedBrandLine, formatDate, language
 import { changedColumns, EMPTY_FORM, formFromClient, keywordPhrases, existingClient, rebaseForm, setByOf, websiteProblem, type SetupForm } from "@/lib/clientSetupForm";
 import { invokeResendable, sendQuietly, writeResendable } from "@/lib/quietSend";
 import { untilRead } from "@/lib/untilRead";
+import { setupTab } from "@/lib/setupTabs";
 import { useLifecycleStep } from "@/hooks/useLifecycleStep";
 import { type ResolvedRhythmLine, type RhythmSourcesSummary } from "@/lib/postingRhythm";
 import { newestReadyReport } from "../../supabase/functions/_shared/competitive/reportEvidence";
 import { PostingRhythmField } from "@/components/onboarding/PostingRhythmField";
 import { StrategyDocUpload } from "@/components/onboarding/StrategyDocUpload";
-import { BrandBookUpload } from "@/components/onboarding/BrandBookUpload";
 import { DesignReferencesUpload } from "@/components/onboarding/DesignReferencesUpload";
 import { AutomaticBrandReferences } from "@/components/onboarding/AutomaticBrandReferences";
 import { PostsLookback } from "@/components/onboarding/PostsLookback";
 import { SharePostsSwitch } from "@/components/onboarding/SharePostsSwitch";
 import { LogoFileField } from "@/components/onboarding/LogoFileField";
-import { DesignSynthesisCard } from "@/components/onboarding/DesignSynthesisCard";
 import { DesignSettingsCard } from "@/components/onboarding/DesignSettingsCard";
 import { LearnedDesignPreferences } from "@/components/onboarding/LearnedDesignPreferences";
 import { TrendsWeTrack } from "@/components/clients/TrendsWeTrack";
@@ -163,7 +164,6 @@ function StepRefresh({ step, working }: { step: ReturnType<typeof useLifecycleSt
 export default function ClientSetup() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
-  const setupTab = searchParams.get("tab") || "info";
   const navigate = useNavigate();
   const { canManageClients, isAdmin } = useAuth();
   const queryClient = useQueryClient();
@@ -369,9 +369,9 @@ export default function ClientSetup() {
         }
       }
 
-      // References and the brand book are what the design language is learned
-      // from: a person changing them asks the lifecycle to learn it again.
-      if (!isNew && ("design_references" in changes || "brand_book_file_path" in changes || relearnOwed.current)) {
+      // The uploaded references are what the design language is learned from:
+      // a person changing them asks the lifecycle to learn it again.
+      if (!isNew && ("design_references" in changes || relearnOwed.current)) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { error } = await sendQuietly(() => (supabase.rpc as any)("lifecycle_request", { p_client: savedId, p_step: "design_refs" }), { again: writeResendable });
         // QA 22 Nov 2026: the answer was dropped, so a request that never got
@@ -483,104 +483,325 @@ export default function ClientSetup() {
   const geoOptions = [...GEOS, ...form.geo.filter((g) => !GEOS.some((o) => o.value === g)).map((g) => ({ value: g, label: countryNames(g) }))];
   const languageOptions = [...LANGUAGES, ...form.language.filter((l) => !LANGUAGES.some((o) => o.value === l)).map((l) => ({ value: l, label: languageNames(l) }))];
 
+  /** Why the page cannot be saved as it stands, whether the client is new or not. */
+  const held = !form.name.trim() ? "Add the client's name first." : siteProblem ? "Fix the website address first." : sameClient ? "A client with this name or website already exists." : refusedNow ? "This name and website were just refused. Change one of them first." : null;
+  const nameField = (
+    <div className="space-y-2">
+      <Label htmlFor="client-name">Client name *</Label>
+      <Input id="client-name" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g., Acme Corp" />
+    </div>
+  );
+  const websiteField = (
+    <div className="space-y-2">
+      <FieldHead htmlFor="client-website" label="Website URL">
+        {clientId && brandReadOn && (
+          <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />}>Read {brandReadOn}</StatusPill>
+        )}
+        <Origin about="the website">
+          {clientId && brandReadOn
+            ? `The brand, logo, location, time zone and language are read from the website, last on ${brandReadOn}, and again whenever it changes.`
+            : "The brand, logo, location, time zone and language are read from the website."}
+        </Origin>
+        {facts.website && <Origin about="the website check">{facts.website}</Origin>}
+      </FieldHead>
+      <div className="flex gap-2 items-start flex-wrap sm:flex-nowrap">
+        <Input
+          id="client-website"
+          value={form.website_url}
+          onChange={(e) => set("website_url", e.target.value)}
+          placeholder="https://example.com"
+          aria-invalid={siteProblem ? true : undefined}
+          aria-describedby={siteProblem ? "client-website-problem" : undefined}
+          className={siteProblem ? "border-destructive ring-1 ring-destructive/60" : undefined}
+        />
+        {clientId && <StepRefresh step={brandStep} working="Reading the website" />}
+      </div>
+      {siteProblem && <p id="client-website-problem" className="t-label text-destructive">{siteProblem}</p>}
+      {!siteProblem && sameClient && (
+        <p className="t-label">
+          {sameClient.name} is already a client with this {sameClient.by}.{" "}
+          <Link to={`/clients/${sameClient.id}/setup`} className="underline underline-offset-2">Open {sameClient.name}</Link>
+        </p>
+      )}
+    </div>
+  );
+  const saveState = (
+    <>
+      {/* A client the weekly Sprout onboarding added says so under its name. */}
+      <ClientOrigin origin={client?.origin} />
+      {notSaved === "all" && <p role="status" className="t-label">Your changes are kept here and are not saved yet.</p>}
+      {refusedNow && (
+        <p role="status" className="t-label">
+          {sameClient
+            ? <>Not saved. {sameClient.name} is already a client.{" "}<Link to={`/clients/${sameClient.id}/setup`} className="underline underline-offset-2">Open {sameClient.name}</Link></>
+            : <>Not saved. {refusedNow.message || "This brand is already a client."}</>}
+        </p>
+      )}
+      {notSaved === "accounts" && <p role="status" className="t-label">The client details are saved.{accountsRefused ? ` ${accountsRefused}` : ""} The Sprout account changes are kept here and are not saved yet.</p>}
+      {notRelearned && !notSaved && <p role="status" className="t-label">Saved. The design style is not set to be learned again from the new references yet.</p>}
+    </>
+  );
+
+  // Adding a client: a name and a website, and a strategy document when there is one. The rest is read and worked out from them.
+  if (isNew) {
+    return (
+      <AppLayout title="Add client" description="Everything else is filled in from the website and the client's accounts.">
+        <section className="glass mx-auto max-w-xl space-y-4 p-card">
+          {nameField}
+          {websiteField}
+          <StrategyDocUpload
+            clientName={form.name}
+            filePath={form.strategy_doc_file_path}
+            onFilePathChange={(path) => set("strategy_doc_file_path", path)}
+          />
+          {saveState}
+          <div className="flex justify-end">
+            <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !!held} why={held}>
+              {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Plus />}
+              Add client
+            </Button>
+          </div>
+        </section>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout
-      title={isNew ? "New client" : `${form.name || "Client"} setup`}
-      description={isNew
-        ? "A name and a website are all you need."
-        : "Details, profiles, brand, competitors and schedules."}
-      meta={notSaved || refusedNow || notRelearned || clientOriginLine(client?.origin) ? (
-        <>
-          {/* A client the weekly Sprout onboarding added says so under its name. */}
-          <ClientOrigin origin={client?.origin} />
-          {notSaved === "all" && <p role="status" className="t-label">Your changes are kept here and are not saved yet.</p>}
-          {refusedNow && (
-            <p role="status" className="t-label">
-              {sameClient
-                ? <>Not saved. {sameClient.name} is already a client.{" "}<Link to={`/clients/${sameClient.id}/setup`} className="underline underline-offset-2">Open {sameClient.name}</Link></>
-                : <>Not saved. {refusedNow.message || "This brand is already a client."}</>}
-            </p>
-          )}
-          {notSaved === "accounts" && <p role="status" className="t-label">The client details are saved.{accountsRefused ? ` ${accountsRefused}` : ""} The Sprout account changes are kept here and are not saved yet.</p>}
-          {notRelearned && !notSaved && <p role="status" className="t-label">Saved. The design style is not set to be learned again from the new references yet.</p>}
-        </>
-      ) : undefined}
+      title={`${form.name || "Client"} setup`}
+      meta={notSaved || refusedNow || notRelearned || clientOriginLine(client?.origin) ? saveState : undefined}
       actions={
-        <>
-          {!isNew && (
-            <Button onClick={() => leave(`/clients/${id}/analyze`)}>
-              <Play /> Run monthly report
-            </Button>
-          )}
-          <Button variant="outline" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !form.name.trim() || !!siteProblem || !!sameClient || !!refusedNow || (!isNew && !dirty)}
-            why={!form.name.trim() ? "Add the client's name first." : siteProblem ? "Fix the website address first." : sameClient ? "A client with this name or website already exists." : refusedNow ? "This name and website were just refused. Change one of them first." : (!isNew && !dirty) ? (unsavedElsewhere ? "The competitors and design settings have their own Save." : "Nothing has changed yet.") : null}>
-            {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
-            Save
-          </Button>
-        </>
+        <Button onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !!held || !dirty}
+          why={held ?? (!dirty ? (unsavedElsewhere ? "The competitors and design settings have their own Save." : "Nothing has changed yet.") : null)}>
+          {saveMutation.isPending ? <Loader2 className="animate-spin" /> : <Save />}
+          Save
+        </Button>
       }
     >
-
-        <AutomaticBrandReferences
-          clientId={clientId && client ? clientId : undefined}
-          savedVersion={savedVersion}
-          // A style learned again: the design language card reads it from the client row.
-          onReady={() => void refetchClient()}
-        />
-        {clientId && client && <PostsLookback clientId={clientId} months={client.posts_lookback_months} onSaved={() => void refetchClient()} />}
-        {/* A Satellite site's weeks are planned from its articles, one post for each platform. */}
-        {clientId && client && !client.satellite_site_id && <SharePostsSwitch clientId={clientId} on={client.share_meta_posts === true} onSaved={() => void refetchClient()} />}
-        <Tabs defaultValue={setupTab}>
+        <Tabs defaultValue={setupTab(searchParams.get("tab"))}>
           {/* On mobile (<sm), tabs scroll horizontally to keep labels readable. */}
-          <TabsList className={`w-full overflow-x-auto sm:grid ${isNew ? "sm:grid-cols-6" : "sm:grid-cols-7"} flex sm:flex-none gap-1 sm:gap-0 justify-start`}>
-            <TabsTrigger value="info" className="flex-shrink-0">Client info</TabsTrigger>
-            <TabsTrigger value="sprout" className="flex-shrink-0">Sprout Social</TabsTrigger>
-            <TabsTrigger value="strategy" className="flex-shrink-0">Strategy sources</TabsTrigger>
+          <TabsList className="w-full overflow-x-auto sm:grid sm:grid-cols-4 flex sm:flex-none gap-1 sm:gap-0 justify-start">
+            <TabsTrigger value="basics" className="flex-shrink-0">Basics</TabsTrigger>
+            <TabsTrigger value="brand" className="flex-shrink-0">Brand and copy</TabsTrigger>
             <TabsTrigger value="competitors" className="flex-shrink-0">Competitors</TabsTrigger>
-            <TabsTrigger value="brief" className="flex-shrink-0">Brief</TabsTrigger>
-            <TabsTrigger value="schedule" className="flex-shrink-0">Schedule</TabsTrigger>
-            {!isNew && <TabsTrigger value="designs" className="flex-shrink-0">Designs</TabsTrigger>}
+            <TabsTrigger value="advanced" className="flex-shrink-0">Advanced</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="info" className="space-y-section mt-section">
+          <TabsContent value="basics" className="space-y-section mt-section">
             <SetupSection eyebrow="Client" title="Basic information">
-                <div className="space-y-2">
-                  <Label htmlFor="client-name">Client name *</Label>
-                  <Input id="client-name" value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g., Acme Corp" />
-                </div>
-                <div className="space-y-2">
-                  <FieldHead htmlFor="client-website" label="Website URL">
-                    {clientId && brandReadOn && (
-                      <StatusPill tone="success" icon={<CheckCircle2 aria-hidden />}>Read {brandReadOn}</StatusPill>
-                    )}
-                    <Origin about="the website">
-                      {clientId && brandReadOn
-                        ? `The brand, logo, location, time zone and language are read from the website, last on ${brandReadOn}, and again whenever it changes.`
-                        : "The brand, logo, location, time zone and language are read from the website."}
-                    </Origin>
-                    {facts.website && <Origin about="the website check">{facts.website}</Origin>}
-                  </FieldHead>
-                  <div className="flex gap-2 items-start flex-wrap sm:flex-nowrap">
-                    <Input
-                      id="client-website"
-                      value={form.website_url}
-                      onChange={(e) => set("website_url", e.target.value)}
-                      placeholder="https://example.com"
-                      aria-invalid={siteProblem ? true : undefined}
-                      aria-describedby={siteProblem ? "client-website-problem" : undefined}
-                      className={siteProblem ? "border-destructive ring-1 ring-destructive/60" : undefined}
-                    />
-                    {clientId && <StepRefresh step={brandStep} working="Reading the website" />}
-                  </div>
-                  {siteProblem && <p id="client-website-problem" className="t-label text-destructive">{siteProblem}</p>}
-                  {!siteProblem && sameClient && (
-                    <p className="t-label">
-                      {sameClient.name} is already a client with this {sameClient.by}.{" "}
-                      <Link to={`/clients/${sameClient.id}/setup`} className="underline underline-offset-2">Open {sameClient.name}</Link>
-                    </p>
-                  )}
-                </div>
+                {nameField}
+                {websiteField}
+                <LogoFileField
+                  clientId={clientId}
+                  clientName={form.name}
+                  logoUrl={form.logo_url}
+                  onChange={(url) => set("logo_url", url)}
+                  origin={facts.logo || (by("logo_url") === "lifecycle" ? "The logo on file was taken from the client's website." : undefined)}
+                />
+            </SetupSection>
+            <SetupSection
+              eyebrow="Accounts"
+              title="Social accounts"
+              description="Matched daily from Sprout's brand names and the client's website. A profile you remove stays removed."
+            >
+                {clientId && (
+                  <SproutProfileSelector
+                    clientId={clientId}
+                    assigned={assignedProfiles ?? null}
+                    parked={parkedProfiles ?? []}
+                    selected={selectedProfiles}
+                    onChange={setSelectedProfiles}
+                  />
+                )}
+            </SetupSection>
+            {clientId && <ReportScheduleManager clientId={clientId} timeZone={client?.timezone || undefined} />}
+          </TabsContent>
 
+          <TabsContent value="brand" className="space-y-section mt-section">
+            <SetupSection
+              eyebrow="Copy"
+              title="Brief and strategy"
+              description="The content strategy and every post are written from these."
+              action={clientId ? (
+                <Button variant="outline" size="sm" onClick={() => leave(`/clients/${id}/strategy`)}>
+                  Open the content strategy
+                </Button>
+              ) : undefined}
+            >
+                <StrategyDocUpload
+                  clientId={clientId}
+                  clientName={form.name}
+                  filePath={form.strategy_doc_file_path}
+                  onFilePathChange={(path) => set("strategy_doc_file_path", path)}
+                />
+                <div className="space-y-2">
+                  <FieldHead htmlFor="brief-text" label="Brief text">
+                    <Origin about="the brief">
+                      {by("brief_text") === "lifecycle"
+                        ? `${facts.brief || `Written by Socialytics from ${client?.strategy_doc_file_path ? "the strategy document" : "the website"}.`} You can rewrite it; Socialytics never replaces your version.`
+                        : by("brief_text") === "person" ? "" : facts.brief}
+                    </Origin>
+                  </FieldHead>
+                  <Textarea id="brief-text" value={form.brief_text} onChange={(e) => set("brief_text", e.target.value)} rows={10}
+                    placeholder={`Brand voice: Professional yet approachable\nTarget audience: B2B SaaS decision-makers\nCampaign objectives: Increase brand awareness and thought leadership\nContent restrictions: No competitor mentions\nCompetitive positioning: Market leader in AI-powered analytics`}
+                  />
+                </div>
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <Label>Content pillars</Label>
+                      <Origin about="the pillars">
+                        {by("content_pillars") === "person"
+                          ? "Set by your team. Socialytics keeps them as they are."
+                          : facts.brief.startsWith("Written once")
+                            ? facts.brief
+                          : by("content_pillars") === "lifecycle"
+                            ? `Read from ${PILLAR_SOURCES[String(client?.pillars_source ?? "")] ?? "the brief and the website"}${pillarsOn ? ` on ${pillarsOn}` : ""}, and again when the brief or strategy document changes. You can change any of them here.`
+                            : "Read from the strategy document, the brief and the website."}
+                      </Origin>
+                    </div>
+                    {clientId && <StepRefresh step={briefStep} working="Reading the brief and the website" />}
+                  </div>
+                  <div className="space-y-3">
+                    {form.content_pillars.map((pillar, index) => (
+                      <div key={index} className="glass-inner p-inner space-y-2">
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="t-h4 min-w-0 break-words pt-1">{pillar.name}</span>
+                          <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => set("content_pillars", form.content_pillars.filter((_, i) => i !== index))} aria-label={`Remove pillar ${pillar.name}`}>
+                            <X />
+                          </Button>
+                        </div>
+                        <Textarea
+                          aria-label={`Description of ${pillar.name}`}
+                          value={pillar.description}
+                          onChange={(e) => set("content_pillars", form.content_pillars.map((p, i) => (i === index ? { ...p, description: e.target.value } : p)))}
+                          placeholder={`What "${pillar.name}" content looks like: topics, tone, examples...`}
+                          rows={2}
+                          className="t-body"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input aria-label="Content pillar to add" value={newPillarName} onChange={(e) => setNewPillarName(e.target.value)} placeholder="Add a content pillar" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addPillar())} />
+                    <Button variant="outline" size="icon" onClick={addPillar} aria-label="Add content pillar" disabled={!newPillarName.trim() || form.content_pillars.some((p) => p.name === newPillarName.trim())} why={!newPillarName.trim() ? "Type a pillar name first." : form.content_pillars.some((p) => p.name === newPillarName.trim()) ? "That pillar is already in the list." : null}>
+                      <Plus aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <FieldHead label="Social keywords">
+                    <Origin about="the keywords">{`Phrases for the brand's space, used for competitor matching and reports.${by("social_keywords") === "lifecycle" ? " Read with the pillars; you can change any of them here." : ""}`}</Origin>
+                  </FieldHead>
+                  <div className="flex flex-wrap gap-2 mb-2">
+                    {form.social_keywords.map((k) => (
+                      <Badge key={k} variant="outline" className="gap-1.5 pr-1 t-body py-1 max-w-full text-left [overflow-wrap:anywhere]">
+                        <span className="min-w-0">{k}</span>
+                        <button type="button" aria-label={`Remove keyword ${k}`} onClick={() => set("social_keywords", form.social_keywords.filter((x) => x !== k))}
+                          className="shrink-0 rounded-full p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                          <X className="h-3 w-3" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <Input aria-label="Keyword phrase to add" value={newKeyword} onChange={(e) => setNewKeyword(e.target.value)} placeholder="Add keyword phrases (press Enter)" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addKeyword())} />
+                    <Button variant="outline" size="icon" onClick={addKeyword} aria-label="Add keyword phrase" disabled={keywordPhrases(newKeyword, form.social_keywords).length === 0} why={!newKeyword.trim() ? "Type a keyword phrase first." : keywordPhrases(newKeyword, form.social_keywords).length === 0 ? "Those phrases are already in the list." : null}>
+                      <Plus aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="brand-notes">Brand notes</Label>
+                  <Textarea id="brand-notes" value={form.brand_notes} onChange={(e) => set("brand_notes", e.target.value)} placeholder="Brand voice, positioning, key messaging..." rows={3} />
+                </div>
+            </SetupSection>
+
+            {/* What the client told the team: every post follows it, before the learned preferences. */}
+            {clientId && <ClientNotes clientId={clientId} clientName={form.name} brandNotes={client?.brand_notes ?? null} timeZone={client?.timezone ?? null} />}
+
+            {voiceLearnings && voiceLearnings.length > 0 && (
+              <SetupSection
+                eyebrow="Voice"
+                title="Learned writing preferences"
+                description="Learned from copy edits and notes. Every post follows these first."
+              >
+                  <div className="space-y-3">
+                    {voiceLearnings.map((learning) => (
+                      <div key={learning.id} className="glass-inner flex items-start justify-between gap-3 p-inner">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <Badge variant="secondary">{PATTERN_LABELS[learning.pattern_type] ?? "Other"}</Badge>
+                            <span className="t-secondary">
+                              {learning.times_confirmed > 1 ? `Confirmed ${learning.times_confirmed} times` : "Seen once"}
+                              {" · "}
+                              {learning.source === "revise_note" ? "From a revise note" : learning.source === "rewrite_note" ? "From a rewrite note" : "From a copy edit"}
+                            </span>
+                          </div>
+                          <p className="t-body">{learning.pattern_description}</p>
+                          {voiceNotRemoved === learning.id && <NotYet>{NOT_YET.remove}</NotYet>}
+                        </div>
+                        <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove brand voice learning"
+                          disabled={voiceRemoving === learning.id} onClick={() => void removeVoiceLearning(learning.id)}>
+                          {voiceRemoving === learning.id ? <Loader2 className="animate-spin" aria-hidden /> : <X />}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+              </SetupSection>
+            )}
+            {/* What designs follow: the posts picked each week, then what a person uploaded. */}
+            <AutomaticBrandReferences
+              clientId={clientId && client ? clientId : undefined}
+              savedVersion={savedVersion}
+              // A style learned again: the client row holds it.
+              onReady={() => void refetchClient()}
+            />
+            <SetupSection eyebrow="Designs" title="Uploaded references" description="Designs follow these as well as the client's own posts.">
+                <DesignReferencesUpload
+                  clientId={clientId}
+                  clientName={form.name}
+                  designReferences={form.design_references}
+                  onDesignReferencesChange={(refs) => set("design_references", refs)}
+                />
+            </SetupSection>
+          </TabsContent>
+
+          <TabsContent value="competitors" className="space-y-section mt-section">
+            <SetupSection
+              eyebrow="Competitors"
+              title="Competitive context"
+              description="The three closest competitors are chosen automatically. Your notes weigh heavily."
+              action={clientId ? (
+                <Button variant="outline" size="sm" onClick={() => leave(`/clients/${id}/competitive`)}>
+                  Open competitors
+                </Button>
+              ) : undefined}
+            >
+                {/* The chosen three, changed in place by staff (src/lib/competitorEdit.ts). */}
+                {clientId && (
+                  <CompetitorEditor
+                    clientId={clientId}
+                    clientName={form.name}
+                    canEdit={canManageClients}
+                    onDirtyChange={setCompetitorsDirty}
+                    info={facts.competitors.tracking ? <Origin about="the competitors">{facts.competitors.tracking}</Origin> : undefined}
+                  />
+                )}
+                <div className="space-y-2">
+                  <Label htmlFor="competitor-notes">Competitor notes</Label>
+                  <Textarea id="competitor-notes" rows={5}
+                    placeholder={'e.g. "Direct: Brand A, Brand B (same price point). Aspirational: Brand C, do not include. Regional player: Brand D."'}
+                    value={form.competitor_seed_notes}
+                    onChange={(e) => set("competitor_seed_notes", e.target.value)}
+                  />
+                </div>
+            </SetupSection>
+          </TabsContent>
+
+          {/* What the system fills in, or a person rarely changes. */}
+          <TabsContent value="advanced" className="space-y-section mt-section">
+            <SetupSection eyebrow="Audience" title="Time zone, platforms, regions and languages">
                 <div className="space-y-2">
                   <FieldHead htmlFor="client-timezone" label="Client time zone">
                     <Origin about="the time zone">
@@ -602,49 +823,6 @@ export default function ClientSetup() {
                     </SelectContent>
                   </Select>
                 </div>
-
-            </SetupSection>
-                {form.brand_identity && (
-                  <SetupSection
-                    eyebrow="Brand"
-                    title="Brand identity"
-                    description={
-                      by("brand_identity") === "person"
-                        ? "Set by your team. Socialytics keeps it as it is."
-                        : by("brand_identity") === "lifecycle"
-                          ? `Read from the website${brandReadOn ? ` on ${brandReadOn}` : ""}. You can change any of it here.`
-                          : "The colors, type and style the posts are written and designed in."
-                    }
-                  >
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      {([["primary_color", "Primary color"], ["secondary_color", "Secondary color"], ["accent_color", "Accent color"]] as const).map(([key, label]) => (
-                        <div key={key} className="space-y-1">
-                          <Label className="t-label">{label}</Label>
-                          <div className="flex items-center gap-2">
-                            <div className="h-10 w-10 rounded-[8px] border border-white/10 shrink-0" style={{ backgroundColor: form.brand_identity?.[key] || "hsl(var(--muted))" }} />
-                            <Input aria-label={label} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder="#000000" className="font-mono" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      {([["font_family", "Font family", "Inter, sans-serif"], ["visual_style", "Visual style", "Modern, clean, minimalist"], ["tone_of_voice", "Tone of voice", "Warm, approachable, health-conscious"], ["background_style", "Background style", "Soft gradients, lifestyle photography"]] as const).map(([key, label, placeholder]) => (
-                        <div key={key} className="space-y-1">
-                          <Label htmlFor={`brand-${key}`} className="t-label">{label}</Label>
-                          <Input id={`brand-${key}`} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder={placeholder} />
-                        </div>
-                      ))}
-                    </div>
-                    {([["design_elements", "Design elements", "Rounded shapes, lifestyle photography, organic textures"], ["logo_description", "Logo description", "Rounded wordmark in green with leaf icon"]] as const).map(([key, label, placeholder]) => (
-                      <div key={key} className="space-y-1">
-                        <Label htmlFor={`brand-${key}`} className="t-label">{label}</Label>
-                        <Input id={`brand-${key}`} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder={placeholder} />
-                      </div>
-                    ))}
-                  </SetupSection>
-                )}
-
-            <SetupSection eyebrow="Audience" title="Platforms, regions and languages">
                 <div className="space-y-2">
                   <FieldHead label="Primary platforms">
                     <Origin about="the platforms">
@@ -700,167 +878,17 @@ export default function ClientSetup() {
                   </div>
                 </div>
             </SetupSection>
-          </TabsContent>
-
-          <TabsContent value="sprout" className="space-y-section mt-section">
             <SetupSection
-              eyebrow="Accounts"
-              title="Sprout Social profiles"
-              description="Matched daily from Sprout's brand names and the client's website. A profile you remove stays removed."
+              eyebrow="Brand"
+              title="Brand identity"
+              description={
+                by("brand_identity") === "person"
+                  ? "Set by your team. Socialytics keeps it as it is."
+                  : by("brand_identity") === "lifecycle"
+                    ? `Read from the website${brandReadOn ? ` on ${brandReadOn}` : ""}. You can change any of it here.`
+                    : "The colors, type and style the posts are written and designed in."
+              }
             >
-                {clientId ? (
-                  <SproutProfileSelector
-                    clientId={clientId}
-                    assigned={assignedProfiles ?? null}
-                    parked={parkedProfiles ?? []}
-                    selected={selectedProfiles}
-                    onChange={setSelectedProfiles}
-                  />
-                ) : (
-                  <p className="t-label">Matched after the client is created.</p>
-                )}
-            </SetupSection>
-            {clientId && (
-              <SetupSection
-                eyebrow="Accounts"
-                title="Public profiles"
-                description="Read for the strategy and competitor reports. A profile you remove stays removed."
-              >
-                <PublicProfiles clientId={clientId} />
-              </SetupSection>
-            )}
-          </TabsContent>
-
-          <TabsContent value="strategy" className="space-y-section mt-section">
-            <SetupSection
-              eyebrow="Strategy"
-              title="Strategy sources"
-              description="The content strategy is written from these."
-              action={clientId ? (
-                <Button variant="outline" size="sm" onClick={() => leave(`/clients/${id}/strategy`)}>
-                  Open the content strategy
-                </Button>
-              ) : undefined}
-            >
-                <StrategyDocUpload
-                  clientId={clientId}
-                  clientName={form.name}
-                  filePath={form.strategy_doc_file_path}
-                  onFilePathChange={(path) => set("strategy_doc_file_path", path)}
-                />
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <Label>Content pillars</Label>
-                      <Origin about="the pillars">
-                        {by("content_pillars") === "person"
-                          ? "Set by your team. Socialytics keeps them as they are."
-                          : facts.brief.startsWith("Written once")
-                            ? facts.brief
-                          : by("content_pillars") === "lifecycle"
-                            ? `Read from ${PILLAR_SOURCES[String(client?.pillars_source ?? "")] ?? "the brief and the website"}${pillarsOn ? ` on ${pillarsOn}` : ""}, and again when the brief or strategy document changes. You can change any of them here.`
-                            : "Read from the strategy document, the brief and the website."}
-                      </Origin>
-                    </div>
-                    {clientId && <StepRefresh step={briefStep} working="Reading the brief and the website" />}
-                  </div>
-                  <div className="space-y-3">
-                    {form.content_pillars.map((pillar, index) => (
-                      <div key={index} className="glass-inner p-inner space-y-2">
-                        <div className="flex items-start justify-between gap-3">
-                          <span className="t-h4 min-w-0 break-words pt-1">{pillar.name}</span>
-                          <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => set("content_pillars", form.content_pillars.filter((_, i) => i !== index))} aria-label={`Remove pillar ${pillar.name}`}>
-                            <X />
-                          </Button>
-                        </div>
-                        <Textarea
-                          aria-label={`Description of ${pillar.name}`}
-                          value={pillar.description}
-                          onChange={(e) => set("content_pillars", form.content_pillars.map((p, i) => (i === index ? { ...p, description: e.target.value } : p)))}
-                          placeholder={`What "${pillar.name}" content looks like: topics, tone, examples...`}
-                          rows={2}
-                          className="t-body"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <Input aria-label="Content pillar to add" value={newPillarName} onChange={(e) => setNewPillarName(e.target.value)} placeholder="Add a content pillar" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addPillar())} />
-                    <Button variant="outline" size="icon" onClick={addPillar} aria-label="Add content pillar" disabled={!newPillarName.trim() || form.content_pillars.some((p) => p.name === newPillarName.trim())} why={!newPillarName.trim() ? "Type a pillar name first." : form.content_pillars.some((p) => p.name === newPillarName.trim()) ? "That pillar is already in the list." : null}>
-                      <Plus aria-hidden="true" />
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <FieldHead label="Social keywords">
-                    <Origin about="the keywords">{`Phrases for the brand's space, used for competitor matching and reports.${by("social_keywords") === "lifecycle" ? " Read with the pillars; you can change any of them here." : ""}`}</Origin>
-                  </FieldHead>
-                  <div className="flex flex-wrap gap-2 mb-2">
-                    {form.social_keywords.map((k) => (
-                      <Badge key={k} variant="outline" className="gap-1.5 pr-1 t-body py-1 max-w-full text-left [overflow-wrap:anywhere]">
-                        <span className="min-w-0">{k}</span>
-                        <button type="button" aria-label={`Remove keyword ${k}`} onClick={() => set("social_keywords", form.social_keywords.filter((x) => x !== k))}
-                          className="shrink-0 rounded-full p-0.5 hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                          <X className="h-3 w-3" />
-                        </button>
-                      </Badge>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <Input aria-label="Keyword phrase to add" value={newKeyword} onChange={(e) => setNewKeyword(e.target.value)} placeholder="Add keyword phrases (press Enter)" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addKeyword())} />
-                    <Button variant="outline" size="icon" onClick={addKeyword} aria-label="Add keyword phrase" disabled={keywordPhrases(newKeyword, form.social_keywords).length === 0} why={!newKeyword.trim() ? "Type a keyword phrase first." : keywordPhrases(newKeyword, form.social_keywords).length === 0 ? "Those phrases are already in the list." : null}>
-                      <Plus aria-hidden="true" />
-                    </Button>
-                  </div>
-                </div>
-
-                <PostingRhythmField
-                  platforms={form.primary_platforms}
-                  value={form.posting_rhythm}
-                  resolved={planRhythm?.resolved ?? null}
-                  sources={planRhythm?.sources ?? null}
-                  onChange={(posting_rhythm) => set("posting_rhythm", posting_rhythm)}
-                />
-            </SetupSection>
-
-            {clientId && <TrendsWeTrack clientId={clientId} />}
-          </TabsContent>
-
-          <TabsContent value="competitors" className="space-y-section mt-section">
-            <SetupSection
-              eyebrow="Competitors"
-              title="Competitive context"
-              description="The three closest competitors are chosen automatically. Your notes weigh heavily."
-              action={clientId ? (
-                <Button variant="outline" size="sm" onClick={() => leave(`/clients/${id}/competitive`)}>
-                  Open competitors
-                </Button>
-              ) : undefined}
-            >
-                {/* The chosen three, changed in place by staff (src/lib/competitorEdit.ts). */}
-                {clientId && (
-                  <CompetitorEditor
-                    clientId={clientId}
-                    clientName={form.name}
-                    canEdit={canManageClients}
-                    onDirtyChange={setCompetitorsDirty}
-                    info={facts.competitors.tracking ? <Origin about="the competitors">{facts.competitors.tracking}</Origin> : undefined}
-                  />
-                )}
-                <div className="space-y-2">
-                  <Label htmlFor="competitor-notes">Competitor notes</Label>
-                  <Textarea id="competitor-notes" rows={5}
-                    placeholder={'e.g. "Direct: Brand A, Brand B (same price point). Aspirational: Brand C, do not include. Regional player: Brand D."'}
-                    value={form.competitor_seed_notes}
-                    onChange={(e) => set("competitor_seed_notes", e.target.value)}
-                  />
-                </div>
-            </SetupSection>
-          </TabsContent>
-
-          <TabsContent value="brief" className="space-y-section mt-section">
-            <SetupSection eyebrow="Brief" title="Client brief">
                 <div className="space-y-2">
                   <Label>Brand voice preset</Label>
                   <div className="flex flex-wrap gap-2">
@@ -872,104 +900,65 @@ export default function ClientSetup() {
                     ))}
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="brand-notes">Brand notes</Label>
-                  <Textarea id="brand-notes" value={form.brand_notes} onChange={(e) => set("brand_notes", e.target.value)} placeholder="Brand voice, positioning, key messaging..." rows={3} />
-                </div>
-                <LogoFileField clientId={clientId} clientName={form.name} logoUrl={form.logo_url} onChange={(url) => set("logo_url", url)} />
-                {(facts.logo || by("logo_url") === "lifecycle") && (
-                  <div className="flex items-center gap-2 t-label">Logo source <Origin about="the logo">{facts.logo || "The logo on file was taken from the client's website."}</Origin></div>
-                )}
-                <details className="space-y-3"><summary className="cursor-pointer t-secondary">Brand documents and references</summary>
-                  <BrandBookUpload
-                    clientId={clientId}
-                    clientName={form.name}
-                    brandBookUrl={form.brand_book_url}
-                    brandBookFilePath={form.brand_book_file_path}
-                    onBrandBookUrlChange={(url) => set("brand_book_url", url)}
-                    onBrandBookFilePathChange={(path) => set("brand_book_file_path", path)}
-                    onBrandIdentityExtracted={(identity) => setForm((f) => ({ ...f, brand_identity: { ...f.brand_identity, ...identity } }))}
-                  />
-                  <DesignReferencesUpload
-                    clientId={clientId}
-                    clientName={form.name}
-                    designReferences={form.design_references}
-                    onDesignReferencesChange={(refs) => set("design_references", refs)}
-                  />
-                  <DesignSynthesisCard existingSynthesis={client?.design_style_synthesis ?? null} />
-                </details>
-                <div className="space-y-2">
-                  <FieldHead htmlFor="brief-text" label="Brief text">
-                    <Origin about="the brief">
-                      {by("brief_text") === "lifecycle"
-                        ? `${facts.brief || `Written by Socialytics from ${client?.strategy_doc_file_path ? "the strategy document" : "the website"}.`} You can rewrite it; Socialytics never replaces your version.`
-                        : by("brief_text") === "person" ? "" : facts.brief}
-                    </Origin>
-                  </FieldHead>
-                  <Textarea id="brief-text" value={form.brief_text} onChange={(e) => set("brief_text", e.target.value)} rows={10}
-                    placeholder={`Brand voice: Professional yet approachable\nTarget audience: B2B SaaS decision-makers\nCampaign objectives: Increase brand awareness and thought leadership\nContent restrictions: No competitor mentions\nCompetitive positioning: Market leader in AI-powered analytics`}
-                  />
-                </div>
-            </SetupSection>
-
-            {/* What the client told the team: every post follows it, before the learned preferences. */}
-            {clientId && <ClientNotes clientId={clientId} clientName={form.name} brandNotes={client?.brand_notes ?? null} timeZone={client?.timezone ?? null} />}
-
-            {voiceLearnings && voiceLearnings.length > 0 && (
-              <SetupSection
-                eyebrow="Voice"
-                title="Learned writing preferences"
-                description="Learned from copy edits and notes. Every post follows these first."
-              >
-                  <div className="space-y-3">
-                    {voiceLearnings.map((learning) => (
-                      <div key={learning.id} className="glass-inner flex items-start justify-between gap-3 p-inner">
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <Badge variant="secondary">{PATTERN_LABELS[learning.pattern_type] ?? "Other"}</Badge>
-                            <span className="t-secondary">
-                              {learning.times_confirmed > 1 ? `Confirmed ${learning.times_confirmed} times` : "Seen once"}
-                              {" · "}
-                              {learning.source === "revise_note" ? "From a revise note" : learning.source === "rewrite_note" ? "From a rewrite note" : "From a copy edit"}
-                            </span>
+                {form.brand_identity && (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {([["primary_color", "Primary color"], ["secondary_color", "Secondary color"], ["accent_color", "Accent color"]] as const).map(([key, label]) => (
+                        <div key={key} className="space-y-1">
+                          <Label className="t-label">{label}</Label>
+                          <div className="flex items-center gap-2">
+                            <div className="h-10 w-10 rounded-[8px] border border-white/10 shrink-0" style={{ backgroundColor: form.brand_identity?.[key] || "hsl(var(--muted))" }} />
+                            <Input aria-label={label} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder="#000000" className="font-mono" />
                           </div>
-                          <p className="t-body">{learning.pattern_description}</p>
-                          {voiceNotRemoved === learning.id && <NotYet>{NOT_YET.remove}</NotYet>}
                         </div>
-                        <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Remove brand voice learning"
-                          disabled={voiceRemoving === learning.id} onClick={() => void removeVoiceLearning(learning.id)}>
-                          {voiceRemoving === learning.id ? <Loader2 className="animate-spin" aria-hidden /> : <X />}
-                        </Button>
+                      ))}
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {([["font_family", "Font family", "Inter, sans-serif"], ["visual_style", "Visual style", "Modern, clean, minimalist"], ["tone_of_voice", "Tone of voice", "Warm, approachable, health-conscious"], ["background_style", "Background style", "Soft gradients, lifestyle photography"]] as const).map(([key, label, placeholder]) => (
+                        <div key={key} className="space-y-1">
+                          <Label htmlFor={`brand-${key}`} className="t-label">{label}</Label>
+                          <Input id={`brand-${key}`} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder={placeholder} />
+                        </div>
+                      ))}
+                    </div>
+                    {([["design_elements", "Design elements", "Rounded shapes, lifestyle photography, organic textures"], ["logo_description", "Logo description", "Rounded wordmark in green with leaf icon"]] as const).map(([key, label, placeholder]) => (
+                      <div key={key} className="space-y-1">
+                        <Label htmlFor={`brand-${key}`} className="t-label">{label}</Label>
+                        <Input id={`brand-${key}`} value={form.brand_identity?.[key] || ""} onChange={(e) => set("brand_identity", { ...form.brand_identity, [key]: e.target.value })} placeholder={placeholder} />
                       </div>
                     ))}
-                  </div>
+                  </>
+                )}
+            </SetupSection>
+            <SetupSection eyebrow="Weekly plans" title="Posts per week">
+                <PostingRhythmField
+                  platforms={form.primary_platforms}
+                  value={form.posting_rhythm}
+                  resolved={planRhythm?.resolved ?? null}
+                  sources={planRhythm?.sources ?? null}
+                  onChange={(posting_rhythm) => set("posting_rhythm", posting_rhythm)}
+                />
+            </SetupSection>
+            {clientId && client && <PostsLookback clientId={clientId} months={client.posts_lookback_months} onSaved={() => void refetchClient()} />}
+            {/* A Satellite site's weeks are planned from its articles, one post for each platform. */}
+            {clientId && client && !client.satellite_site_id && <SharePostsSwitch clientId={clientId} on={client.share_meta_posts === true} onSaved={() => void refetchClient()} />}
+            {clientId && <TrendsWeTrack clientId={clientId} />}
+            {clientId && <DesignSettingsCard clientId={clientId} onDirtyChange={setDesignsDirty} />}
+            {clientId && <LearnedDesignPreferences clientId={clientId} />}
+            {clientId && (
+              <SetupSection
+                eyebrow="Accounts"
+                title="Public profiles"
+                description="Read for the strategy and competitor reports. A profile you remove stays removed."
+              >
+                <PublicProfiles clientId={clientId} />
               </SetupSection>
             )}
-
             {/* The client's Claude project: the context message and the project instruction, staff only. */}
             {clientId && <ClaudeProject clientId={clientId} clientName={form.name} />}
 
             {/* The client's Thought leadership tab, admins only (changed through the function, never a table write). */}
             {clientId && isAdmin && client && <ThoughtLeadershipSwitch clientId={clientId} on={!!(client as { thought_leadership_enabled?: boolean }).thought_leadership_enabled} />}
-          </TabsContent>
-
-          {clientId && (
-            <TabsContent value="designs" className="space-y-section mt-section">
-              <DesignSettingsCard clientId={clientId} onDirtyChange={setDesignsDirty} />
-              <LearnedDesignPreferences clientId={clientId} />
-            </TabsContent>
-          )}
-
-          <TabsContent value="schedule" className="space-y-section mt-section">
-            {clientId ? (
-              <ReportScheduleManager clientId={clientId} timeZone={client?.timezone || undefined} />
-            ) : (
-              <EmptyState
-                icon={CalendarClock}
-                title="Scheduled once the client is created"
-                description="Both reports run on the 7th of each month."
-              />
-            )}
           </TabsContent>
         </Tabs>
         <ConfirmDialog
@@ -1094,6 +1083,8 @@ function SproutProfileSelector({ clientId, assigned, parked, selected, onChange 
 }) {
   const [allProfiles, setAllProfiles] = useState<SproutProfile[] | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
+  /** Every account on the agency's Sprout is listed only when a person wants to change this client's. */
+  const [listOpen, setListOpen] = useState(false);
 
   /** The last press of Refresh on the list of Sprout accounts did not get an answer (QA 6 Dec 2026: it said nothing). */
   const [notRefreshed, setNotRefreshed] = useState(false);
@@ -1140,6 +1131,12 @@ function SproutProfileSelector({ clientId, assigned, parked, selected, onChange 
     .filter((p) => !searchTerm || (p.name || "").toLowerCase().includes(searchTerm.toLowerCase()) || (p.native_name || "").toLowerCase().includes(searchTerm.toLowerCase()))
     .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
 
+  const listButton = (label: string) => (
+    <Button type="button" variant="outline" size="sm" aria-expanded={listOpen} onClick={() => setListOpen((open) => !open)}>
+      {listOpen ? "Hide the list" : label}
+    </Button>
+  );
+
   return (
     <div className="space-y-4">
       {current.length > 0 ? (
@@ -1158,14 +1155,18 @@ function SproutProfileSelector({ clientId, assigned, parked, selected, onChange 
               </li>
             ))}
           </ul>
+          <div className="pt-1">{listButton("Change accounts")}</div>
         </div>
       ) : (
-        <EmptyState compact icon={Users} title="No accounts matched yet" description="Accounts added to Moburst's Sprout account are picked up within a day." />
+        <>
+          <EmptyState compact icon={Users} title="No accounts matched yet" description="Accounts added to Moburst's Sprout account are picked up within a day." />
+          {listButton("Choose accounts")}
+        </>
       )}
 
       <ParkedAccounts accounts={notUsed} onAddBack={addBack} />
 
-      {allProfiles === null ? (
+      {!listOpen ? null : allProfiles === null ? (
         <Loading label="Loading Sprout Social profiles" />
       ) : (
         <>

@@ -13,13 +13,12 @@ import { WeeklyHighlights } from "./WeeklyHighlights";
 import { NewPostDialog } from "@/components/calendar/NewPostDialog";
 import { DesignRequestsProvider } from "./DesignRequestsContext";
 import { ClientFeedbackProvider } from "./ClientFeedbackContext";
-import { DesignRequestsDock } from "./DesignRequestsDock";
 import type { ClientContext } from "@/lib/clientContext";
 import type { ReportTrends } from "@/lib/reportFigures";
 import { applyCopyRevisions, calendarWithRevisions, iterationMatchesPost } from "@/lib/calendarRevision";
 import { useAuth } from "@/hooks/useAuth";
 import { useInRouterContext, useNavigate } from "react-router-dom";
-import { mondayOf } from "@/lib/calendarPosts";
+import { postDesignUrl } from "@/lib/calendarPostUrl";
 import { NOT_YET, NotYet } from "@/components/ui/not-yet";
 
 interface Props {
@@ -36,13 +35,13 @@ interface Props {
   mode?: "report" | "calendar";
   /** A post to open as soon as the board has it (arriving from the all-clients calendar). */
   openPostKey?: string;
-  /** The tab that post opens on ("design" when arriving from a design progress card). */
+  /** The tab that post opens on ("design" when arriving from the design status bar). */
   openPostTab?: string;
-  /** A progress card's post that is not on this board (another week): the page takes the person to it. */
+  /** A post asked for that is not on this board (another week): the page takes the person to it. */
   onOpenElsewhere?: (calendarPostKey: string) => void;
   /** The post's panel was closed: the page lets go of the post it was asked to open. */
   onPanelClosed?: () => void;
-  /** Shown in place of the board for a week with no posts; design progress stays on screen around it. */
+  /** Shown in place of the board for a week with no posts. */
   empty?: ReactNode;
   /** Which trends the report shows, for its highlights (reportTrends). */
   trends?: ReportTrends;
@@ -74,7 +73,7 @@ export function ContentIdeasTab({
   });
   const filters = useMemo(() => effectiveFilters(chosenFilters, availablePlatforms), [chosenFilters, availablePlatforms]);
   const [activePost, setActivePost] = useState<any | null>(null);
-  /** The tab the panel opens on; "design" when arriving from a design progress card. */
+  /** The tab the panel opens on; "design" when arriving from the design status bar. */
   const [panelTab, setPanelTab] = useState<string | undefined>(undefined);
   const qc = useQueryClient();
   const { isMoburstStaff } = useAuth();
@@ -233,25 +232,17 @@ export function ContentIdeasTab({
     setPanelTab(openPostTab);
   }, [openPostKey, openPostTab, revisedCalendar, iterationsLoading]);
 
-  // QA 22 Nov 2026: on a report's own board the dock lists every design the
-  // person asked for on the client, Calendar posts too, and a report page has
-  // no week to go to. Open on one of those went nowhere; it now goes to the
-  // post on the Calendar, opened on its Design tab (the Calendar itself when
-  // the post is no longer there).
+  // A Story's post, or a post's Story, that is not on a report's own board
+  // opens on the Calendar, on its Design tab.
   const navigate = useNavigateIfRouted();
   const openOnCalendar = useCallback(async (postKey: string) => {
     if (!clientId) return;
-    // calendar_posts is not in the generated types yet.
-    const { data } = await (supabase.from("calendar_posts" as never) as any).select("id, post_date").eq("client_id", clientId).eq("post_key", postKey).maybeSingle();
-    const there = data as { id: string; post_date: string } | null;
-    const url = there
-      ? `/clients/${clientId}/calendar?week=${mondayOf(there.post_date)}&post=${there.id}&tab=design`
-      : `/clients/${clientId}/calendar`;
+    const url = await postDesignUrl(clientId, postKey);
     if (navigate) navigate(url);
     else window.location.assign(url);
   }, [clientId, navigate]);
 
-  // A design progress card names its post by key; find that post on the board.
+  // A Story and its post name each other by key; find that post on the board.
   const openDesignsFor = useCallback((postKey: string) => {
     const post = (revisedCalendar as any[]).flatMap((d: any) => (Array.isArray(d?.posts) ? d.posts : [d])).find((p: any) => p?._calendarPostKey === postKey);
     if (!post) {
@@ -349,9 +340,6 @@ export function ContentIdeasTab({
             if (error || data?.error) throw new Error("feedback not recorded");
           }}
         />
-
-        {/* An open post panel covers the page and shows the cards itself. */}
-        {!(activePost && !iterationsFailed) && <DesignRequestsDock />}
       </div>
     </ClientFeedbackProvider>
     </DesignRequestsProvider>

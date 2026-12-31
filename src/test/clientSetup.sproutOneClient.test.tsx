@@ -66,6 +66,7 @@ afterEach(() => { cleanup(); clients.forEach((c) => c.clear()); clients.length =
 
 it('shows an account another client uses as used by that client, and does not offer it', async () => {
   mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Change accounts' }));
   const box = await screen.findByRole('checkbox', { name: 'Assign Harbor Wax Outlet' });
   expect(box).toBeDisabled();
   const row = box.closest('div')!;
@@ -83,6 +84,7 @@ it('shows an account another client uses as used by that client, and does not of
 it('says why the accounts are not saved when another client took one meanwhile, naming that client', async () => {
   f.refuse = { code: '23505', message: 'The Sprout account "Harbor Wax TikTok" is already used by Harbor Outlet Co.' };
   mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Change accounts' }));
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Assign Harbor Wax TikTok' }));
   fireEvent.click(screen.getByRole('button', { name: /Save/ }));
   await waitFor(() => expect(f.upserts.filter((u) => u.table === 'sprout_profiles')).toHaveLength(1));

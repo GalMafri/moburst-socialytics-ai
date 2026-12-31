@@ -93,7 +93,7 @@ A demo works on its own copy of the brand. It never reads, reuses or writes a pr
 The job runs these steps, each recorded with its outcome and a plain reason:
 
 1. `resolve_client`: reuse the demo client an earlier job created for this website host or exact name, else create one (`company_slug` `demo-<brand>`, owner from the requester's email or the most active creator, Instagram/TikTok/Facebook/LinkedIn, US, English, Gemini for media). A company-scoped key covers its company's demo copy. The outputs carry the slug so the caller can add it to a rep's allowed companies.
-2. `brand_identity`: colours, font, tone and logo description from the website (`research-brand-identity`), written only where empty.
+2. `brand_identity`: colours, font, tone and logo description from the website, written only where empty.
 3. `site_brief`: the homepage's main text (Firecrawl) becomes the brief when the client has none.
 4. `pillars`: content pillars and social keywords derived from the evidence on file.
 5. `design`: only for a brand this job created (approving a design system is a team decision, never taken on a client that existed before); when it has at least three design references, a design system is built and approved; otherwise a gap says designs use the brand colours and fonts only.

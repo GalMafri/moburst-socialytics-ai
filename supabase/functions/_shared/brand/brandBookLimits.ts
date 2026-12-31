@@ -1,22 +1,11 @@
-// What a brand book may be, said once for the setup screen (which checks a
-// file before it uploads) and for extract-brand-from-file (which reads it), so
-// the two never disagree about what is too big.
+// How big a brand book on file may be to go into a model request. Setup stopped
+// asking for one on 31 Dec 2026 (no live client had any); one already on a
+// client's row still counts.
 
 /** The most bytes a brand book may have. */
 export const BRAND_BOOK_MAX_BYTES = 10 * 1024 * 1024;
 
-/** The size as people read it. */
-export const BRAND_BOOK_MAX_TEXT = `${BRAND_BOOK_MAX_BYTES / (1024 * 1024)} MB`;
-
-/** The file types a brand book may be, by extension, with the media type each is sent as. */
-export const BRAND_BOOK_TYPES: Record<string, string> = {
-  pdf: "application/pdf",
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-};
-
-// The upload limit above is what a person may keep. What a model request can
+// The limit above is what a client may have on file. What a model request can
 // carry is smaller, and differs by destination, so each limit is written here
 // next to it and the readers ask these functions instead of keeping numbers.
 

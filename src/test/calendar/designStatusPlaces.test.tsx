@@ -7,13 +7,10 @@ import { ContentIdeasTab } from '@/components/reports/calendar/ContentIdeasTab';
 import { PostPanel } from '@/components/reports/calendar/PostPanel';
 import { PostCard } from '@/components/reports/calendar/PostCard';
 import { DesignRequestsProvider, designRequestsQuery, weekRunsQuery } from '@/components/reports/calendar/DesignRequestsContext';
-import { DesignRequestsDockItems } from '@/components/reports/calendar/DesignRequestsDock';
 
-// Where the progress cards are: everywhere the person can be on a client's
-// calendar (18 Nov 2026). An open post panel covers the page, so the cards
-// show inside it; a week with no posts keeps them; a card whose post is in
-// another week still opens it; a sign-in that was not ready when the calendar
-// opened still gets its cards; the board says when a post's design was not made.
+// Where a design's status shows on a client's calendar besides the status bar
+// (src/test/designStatusBar.test.tsx): the open post's own line, and its card on
+// the board.
 
 const f = vi.hoisted(() => ({ requests: [] as any[], session: { user: { id: 'me' } } as any, authListeners: [] as Array<(event: string, session: any) => void>, unsubscribed: 0 }));
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -67,14 +64,6 @@ function panel(post: any, tab: string) {
 }
 
 describe('with a post panel open', () => {
-  it("shows another post's card inside the panel, where the page's cards are covered", async () => {
-    f.requests = [request('rb', { calendar_post_key: 'post:b', kind: 'carousel', platform: 'LinkedIn', post_copy: 'Five plays worth knowing' })];
-    panel(postA, 'design');
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('Preparing your carousel')).toBeInTheDocument();
-    expect(within(dialog).getByText(/Five plays worth knowing/)).toBeInTheDocument();
-  });
-
   it("says the open post's own status in one line on its Copy tab, and leaves it to the Design tab there, with no card for it", async () => {
     // The Design tab is kept in the page while another tab shows; only the active tab is on screen.
     const onScreen = (text: string) => screen.queryAllByText(text).filter((el) => !el.closest('[role=tabpanel][data-state=inactive]'));
@@ -98,77 +87,20 @@ describe('with a post panel open', () => {
     expect(await screen.findByText("The last design asked for this post wasn't made.")).toBeInTheDocument();
     expect(screen.queryByText(/logo check/)).toBeNull();
   });
-
-  it("puts the cards after the panel's content, in its flow, so they cover nothing, and no wider than a narrow panel", async () => {
-    f.requests = [request('rb', { calendar_post_key: 'post:b', kind: 'carousel', platform: 'LinkedIn', post_copy: 'Five plays worth knowing' })];
-    panel(postA, 'design');
-    const card = (await screen.findByText('Preparing your carousel')).closest('[role=status]') as HTMLElement;
-    const column = card.parentElement as HTMLElement;
-    expect(column.className).not.toMatch(/sticky|fixed|absolute/);
-    expect(column.className).toContain('[&>*]:max-w-full');
-    // After the tabs, as the last thing in the panel's own content.
-    const tabs = screen.getByRole('tablist').parentElement as HTMLElement;
-    expect(tabs.compareDocumentPosition(column) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(column.parentElement).toBe(tabs.parentElement);
-  });
-
-  it('moves the cards from the page into the panel when a post is opened, never both', async () => {
-    f.requests = [request('rb', { calendar_post_key: 'post:b', kind: 'carousel', platform: 'LinkedIn', post_copy: 'Five plays worth knowing' })];
-    board();
-    const card = await screen.findByText('Preparing your carousel');
-    expect(card.closest('[role=dialog]')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: /Open post: Monday with the Harbor Kites/ }));
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('Preparing your carousel')).toBeInTheDocument();
-    expect(screen.getAllByText('Preparing your carousel')).toHaveLength(1);
-  });
 });
 
 describe('a week with no posts', () => {
-  it('keeps the progress cards around its empty state, with no filters or board', async () => {
-    f.requests = [request('rz', { calendar_post_key: 'post:z' })];
+  it('shows its empty state, with no filters or board', async () => {
     board({ contentCalendar: [], empty: <p>No posts planned for this week</p> });
     expect(screen.getByText('No posts planned for this week')).toBeInTheDocument();
-    expect(await screen.findByText('Preparing your design')).toBeInTheDocument();
     expect(screen.queryByText('Loading the calendar')).toBeNull();
   });
 });
 
-describe("a card whose post is not on the week shown", () => {
-  it('hands its Open to the page, which goes to the post', async () => {
-    const elsewhere = vi.fn();
-    f.requests = [request('rz', { calendar_post_key: 'post:z' })];
-    board({ onOpenElsewhere: elsewhere });
-    const card = (await screen.findByText('Preparing your design')).closest('[role=status]') as HTMLElement;
-    fireEvent.click(within(card).getByRole('button', { name: /Open/ }));
-    expect(elsewhere).toHaveBeenCalledWith('post:z');
-  });
-
+describe("arriving with a post to open", () => {
   it('opens on the Design tab when the page arrives with the post and that tab', async () => {
     board({ openPostKey: 'post:b', openPostTab: 'design' });
     expect((await screen.findByRole('tab', { name: /Carousel|Design/ })).getAttribute('aria-selected')).toBe('true');
-  });
-});
-
-describe('who is signed in', () => {
-  it('is learned when the session arrives after the calendar opened, and the cards show then', async () => {
-    f.session = null;
-    f.requests = [request('ra')];
-    const view = render(
-      <QueryClientProvider client={client()}>
-        <DesignRequestsProvider clientId="c1" onOpenPost={vi.fn()}><DesignRequestsDockItems /></DesignRequestsProvider>
-      </QueryClientProvider>,
-    );
-    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-    expect(screen.queryByText('Preparing your design')).toBeNull();
-    expect(f.authListeners).toHaveLength(1);
-    act(() => f.authListeners[0]('SIGNED_IN', { user: { id: 'me' } }));
-    expect(await screen.findByText('Preparing your design')).toBeInTheDocument();
-    // Signed out: nobody's cards.
-    act(() => f.authListeners[0]('SIGNED_OUT', null));
-    expect(screen.queryByText('Preparing your design')).toBeNull();
-    view.unmount();
-    expect(f.unsubscribed).toBe(1);
   });
 });
 

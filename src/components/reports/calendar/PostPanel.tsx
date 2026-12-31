@@ -15,7 +15,6 @@ import { useQuery } from "@tanstack/react-query";
 import { mondayOf, shortDate } from "@/lib/calendarPosts";
 import { previewWeek, waitingLine } from "@/lib/designWeek";
 import { useDesignRequestForPost, useDesignRequests, useFilmedReasonForPost } from "./DesignRequestsContext";
-import { DesignRequestsPanelDock } from "./DesignRequestsDock";
 import { FeedbackDialog, PostDesign } from "./PostDesign";
 import { SentDocumentTitle } from "./DocumentTitle";
 import { UploadOwnButton, UploadOwnDesign, UploadOwnHint } from "./UploadOwnDesign";
@@ -414,7 +413,8 @@ export function PostPanel({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           side="right"
-          className="w-full sm:max-w-2xl overflow-y-auto print:hidden bg-[rgba(11,12,16,0.92)] backdrop-blur-[60px] border-l border-white/[0.08]"
+          // pb-24: the design status bar lies over the panel's bottom edge, so its last line can scroll clear of it.
+          className="w-full sm:max-w-2xl overflow-y-auto pb-24 print:hidden bg-[rgba(11,12,16,0.92)] backdrop-blur-[60px] border-l border-white/[0.08]"
         >
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2 flex-wrap t-h3">
@@ -703,10 +703,8 @@ export function PostPanel({
               </TabsContent>
             )}
           </Tabs>
-          {/* The panel covers the page's progress cards, so they show here while it is open. */}
           {/* The Design tab says this post's own status; on the other tabs one line does. */}
           {tab !== "design" && ownStatusLine(designRequest) && <NotYet className="mt-6">{ownStatusLine(designRequest)}</NotYet>}
-          <DesignRequestsPanelDock exceptPost={post._calendarPostKey} />
           {uploadOwn && (
             <UploadOwnDesign
               key={post._calendarPostKey}

@@ -42,7 +42,7 @@ const mount = (tab: string) => {
       <MemoryRouter initialEntries={[`/clients/c1/setup?tab=${tab}`]}>
         <Routes>
           <Route path="/clients/:id/setup" element={<ClientSetup />} />
-          <Route path="/clients/:id/analyze" element={<p>Monthly report page</p>} />
+          <Route path="/clients/:id/strategy" element={<p>Content strategy page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -55,9 +55,9 @@ for (const [tab, button] of [['competitors', 'Edit the competitors'], ['designs'
     mount(tab);
     await loaded();
     fireEvent.click(await screen.findByRole('button', { name: button }));
-    fireEvent.click(screen.getByRole('button', { name: /Run monthly report/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open the content strategy/ }));
     expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.queryByText('Monthly report page')).toBeNull();
+    expect(screen.queryByText('Content strategy page')).toBeNull();
   });
 
   it(`says the ${tab} edits have their own Save, not that nothing has changed`, async () => {
@@ -74,8 +74,8 @@ it('goes straight on when nothing is unsaved anywhere, and Save keeps its old li
   mount('competitors');
   await loaded();
   expect(screen.getByRole('button', { name: /^Save/ })).toHaveAccessibleDescription('Nothing has changed yet.');
-  fireEvent.click(screen.getByRole('button', { name: /Run monthly report/ }));
-  expect(await screen.findByText('Monthly report page')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Open the content strategy/ }));
+  expect(await screen.findByText('Content strategy page')).toBeInTheDocument();
 });
 
 it('asks the browser to confirm closing the tab while a child holds unsaved edits, and not otherwise', async () => {

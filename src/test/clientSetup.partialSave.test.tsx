@@ -48,7 +48,7 @@ it('does not call a saved name "not saved yet" when only the account change was 
   const name = await screen.findByLabelText('Client name *');
   await waitFor(() => expect(name).toHaveValue('Bader Law'));
   fireEvent.change(name, { target: { value: 'Bader Law Firm' } });
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Sprout Social' }), { button: 0 });
+  fireEvent.click(await screen.findByRole('button', { name: /(Change|Choose) accounts/ }));
   fireEvent.click(await screen.findByRole('checkbox', { name: 'Assign Bader IG' }));
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(f.upserts).toBe(1));

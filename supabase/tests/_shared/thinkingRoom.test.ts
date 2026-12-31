@@ -77,7 +77,6 @@ const SMALL_LIMITS: Record<string, string> = {
   "run-scheduled-jobs/calendar/runMoments.ts": "8,000 and more with effort set to medium, and a reply that does not hold the list is asked for once more",
   "_shared/calendar/runWeek.ts": "12,000 and 16,000, sized with the thinking in them, and a week that does not parse is not kept",
   "build-design-system/index.ts": "Claude Sonnet 4.6, which thinks only when a request asks it to",
-  "extract-brand-from-file/index.ts": "an OpenAI model",
   "generate-post-image/index.ts": "Claude Haiku 4.5, which thinks only when a request asks it to",
 };
 

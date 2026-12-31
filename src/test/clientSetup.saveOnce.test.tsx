@@ -60,10 +60,10 @@ it('sends a new client with the same id on every Save of the form', async () => 
   f.insertError = { code: '42501', message: 'refused' };
   mount('/clients/new/setup');
   fireEvent.change(await screen.findByLabelText('Client name *'), { target: { value: 'Bader Law' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
   await waitFor(() => expect(f.inserts).toHaveLength(1));
   await screen.findByText('Your changes are kept here and are not saved yet.');
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
   await waitFor(() => expect(f.inserts).toHaveLength(2));
   expect(f.inserts[1].id).toBe(f.inserts[0].id);
 });

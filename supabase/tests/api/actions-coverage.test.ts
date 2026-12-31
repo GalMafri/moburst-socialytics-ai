@@ -59,8 +59,8 @@ describe("every function the screens call is classified", () => {
   const called = screenFunctions();
 
   it("finds the screens' calls (the scan itself works)", () => {
-    // Literal names, a name in a variable (calendarRequests.ts, BrandBookUpload.tsx), and a split call.
-    for (const name of ["run-report", "generate-ad-hoc-post", "identify-competitors", "api", "gos-auth-bridge", "calendar-posts", "extract-brand-from-file", "research-brand-identity"]) expect(called.has(name), name).toBe(true);
+    // Literal names, a name in a variable (calendarRequests.ts), and a split call.
+    for (const name of ["run-report", "generate-ad-hoc-post", "identify-competitors", "api", "gos-auth-bridge", "calendar-posts"]) expect(called.has(name), name).toBe(true);
   });
 
   it("is mapped by a public action or marked internal with a reason", () => {

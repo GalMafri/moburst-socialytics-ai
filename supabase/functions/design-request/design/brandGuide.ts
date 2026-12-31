@@ -7,8 +7,8 @@
 // uploaded strategy document's own look (design-request/strategyDocLook.ts) comes after the
 // brand book and before the posts.
 //
-// The brand book is read once, when it is uploaded in Client Setup
-// (extract-brand-from-file), into the client's brand identity. Those fields
+// A brand book was read once, when it was uploaded in Client Setup (until
+// 31 Dec 2026), into the client's brand identity. Those fields
 // count as the brand book's only while a brand book is on file: without one,
 // the identity came from web research or a person's guess, and the posts stay
 // the only guide to the look. Nothing here makes a paid call.

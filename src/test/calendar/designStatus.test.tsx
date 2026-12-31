@@ -1,18 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial query doubles. */
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { PostPanel } from '@/components/reports/calendar/PostPanel';
 import { DesignRequestsProvider } from '@/components/reports/calendar/DesignRequestsContext';
-import { DesignRequestsDockItems } from '@/components/reports/calendar/DesignRequestsDock';
 import { endedWithoutDesign, notMadeLine, stageLine } from '@/lib/designRequests';
 
 // The person who asked for a design sees where it stands from the press until
-// its end (18 Nov 2026: a video that ended without a design took its progress
-// card away with no word, and the post's Design tab went back to how it was,
-// so the press looked like it did nothing). The card and the tab now say the
-// video is filmed, or that it was not made and can be made again, and never why.
+// its end (18 Nov 2026: a video that ended without a design left no word, and
+// the post's Design tab went back to how it was, so the press looked like it
+// did nothing). The tab says the video is filmed, or that it was not made and
+// can be made again, and never why. The status bar: src/test/designStatusBar.test.tsx.
 
 const f = vi.hoisted(() => ({ requests: [] as any[] }));
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -43,19 +42,6 @@ const request = (id: string, over: any = {}) => ({
 const notMade = (id: string, over: any = {}) => request(id, { status: 'closed', end_reason: 'no_design', error: WHY, ended_at: ago(1), ...over });
 const filmed = (id: string, over: any = {}) => request(id, { status: 'needs_filming', stage: 'ready', options_wanted: 0, on_camera: 'it needs the coach talking to camera', created_at: ago(4), ...over });
 
-function dock() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  render(
-    <QueryClientProvider client={qc}>
-      <DesignRequestsProvider clientId="c1" onOpenPost={vi.fn()}>
-        <DesignRequestsDockItems />
-      </DesignRequestsProvider>
-    </QueryClientProvider>,
-  );
-  // What the page's next look at the server brings back.
-  return async (rows: any[]) => { f.requests = rows; await act(async () => { await qc.invalidateQueries({ queryKey: ['design-requests', 'c1'] }); }); };
-}
-
 function panel(iterations: any[], post: any) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
@@ -82,86 +68,6 @@ describe('the words', () => {
     expect(stageLine(filmed('a') as any)).toBe('This video is filmed');
     expect(notMadeLine({ kind: 'video' }, false)).toBe("The last video asked for this post wasn't made. You can make it again.");
     expect(notMadeLine({ kind: 'carousel' }, true)).toBe("The new carousel asked for this post wasn't made. This one stays, and you can make a new one again.");
-  });
-});
-
-describe('the progress card of a request the person made', () => {
-  it('stays when the video ends without a design, and says it was not made', async () => {
-    f.requests = [request('v2')];
-    const next = dock();
-    expect(await screen.findByText('Preparing your video')).toBeInTheDocument();
-    await next([notMade('v2')]);
-    expect(await screen.findByText('Video not made')).toBeInTheDocument();
-    expect(screen.getByText('You can make it again from the post.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Open/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeEnabled();
-    // Never why, and no bar for something that is not in progress.
-    expect(screen.queryByText(/opening shot|brand's rules/)).toBeNull();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-  });
-
-  it('says a video is filmed when the press comes back with that answer', async () => {
-    f.requests = [filmed('v1', { updated_at: ago(0) })];
-    dock();
-    expect(await screen.findByText('This video is filmed')).toBeInTheDocument();
-    expect(screen.getByText('Upload the filmed clip, or make it from your posts.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Open/ })).toBeEnabled();
-  });
-
-  it('is one card per post: the filmed answer, then the video being prepared, then how it ended', async () => {
-    f.requests = [filmed('v1')];
-    const next = dock();
-    expect(await screen.findByText('This video is filmed')).toBeInTheDocument();
-    await next([request('v2'), filmed('v1')]);
-    expect(await screen.findByText('Preparing your video')).toBeInTheDocument();
-    expect(screen.queryByText('This video is filmed')).toBeNull();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
-    await next([notMade('v2'), filmed('v1', { updated_at: ago(4) })]);
-    expect(await screen.findByText('Video not made')).toBeInTheDocument();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
-  });
-
-  it('follows a post asked for again: filmed, not made, then filmed again on the same kept answer', async () => {
-    // The filmed answer is one row per post: asked again, the server stamps it anew and adds no row.
-    f.requests = [filmed('v1', { updated_at: ago(9) })];
-    const next = dock();
-    expect(await screen.findByText('This video is filmed')).toBeInTheDocument();
-    await next([notMade('v2', { created_at: ago(8), ended_at: ago(5), updated_at: ago(5) }), filmed('v1', { updated_at: ago(9) })]);
-    expect(await screen.findByText('Video not made')).toBeInTheDocument();
-    await next([notMade('v2', { created_at: ago(8), ended_at: ago(5), updated_at: ago(5) }), filmed('v1', { updated_at: ago(0) })]);
-    expect(await screen.findByText('This video is filmed')).toBeInTheDocument();
-    expect(screen.queryByText('Video not made')).toBeNull();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
-    // And a request being prepared is where the post stands, whatever was touched after it began.
-    await next([request('v3', { updated_at: ago(2) }), notMade('v2', { updated_at: ago(5) }), filmed('v1', { updated_at: ago(0) })]);
-    expect(await screen.findByText('Preparing your video')).toBeInTheDocument();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
-  });
-
-  it('keeps a carousel on screen through every look at the server until it is ready', async () => {
-    const carousel = (over: any = {}) => request('c1', { calendar_post_key: 'post:c1', kind: 'carousel', platform: 'LinkedIn', options_wanted: 1, ...over });
-    f.requests = [carousel({ stage: 'planning' })];
-    const next = dock();
-    expect(await screen.findByText('Preparing your carousel')).toBeInTheDocument();
-    for (const stage of ['designing', 'designing', 'finishing', 'finishing']) {
-      await next([carousel({ stage, updated_at: ago(0) })]);
-      expect(screen.getByText('Preparing your carousel')).toBeInTheDocument();
-    }
-    await next([carousel({ status: 'ready', stage: 'ready', options_ready: 1, updated_at: ago(0), ended_at: ago(0) })]);
-    expect(await screen.findByText('Carousel ready')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /View carousel/ })).toBeEnabled();
-  });
-
-  it('is there again after a reload, for a while, and only for the person who asked', async () => {
-    f.requests = [
-      notMade('recent'),
-      notMade('old', { calendar_post_key: 'post:old', post_copy: 'An older post', ended_at: ago(300), updated_at: ago(300), created_at: ago(310) }),
-      notMade('theirs', { calendar_post_key: 'post:theirs', post_copy: 'Someone else asked', requested_by: 'someone-else' }),
-    ];
-    dock();
-    expect(await screen.findByText('Video not made')).toBeInTheDocument();
-    expect(screen.getAllByRole('status')).toHaveLength(1);
-    expect(screen.getByText(/Game day with the Harbor Kites/)).toBeInTheDocument();
   });
 });
 

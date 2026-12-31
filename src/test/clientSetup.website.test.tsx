@@ -46,11 +46,11 @@ it('does not save a website that is not a web address, and says what it needs', 
   fireEvent.change(site, { target: { value: 'www.parure.appParure La Plee' } });
   expect(await screen.findByText('Enter a web address, like https://example.com, or leave this empty.')).toBeInTheDocument();
   expect(site).toHaveAttribute('aria-invalid', 'true');
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Add client' })).toBeDisabled();
 
   fireEvent.change(site, { target: { value: 'https://parure.app' } });
   expect(screen.queryByText('Enter a web address, like https://example.com, or leave this empty.')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
   await waitFor(() => expect(f.inserts).toHaveLength(1));
   expect(f.inserts[0].website_url).toBe('https://parure.app');
 });
@@ -62,7 +62,7 @@ it('does not make a second client for a brand that is already a client, and poin
   fireEvent.change(screen.getByLabelText('Website URL'), { target: { value: 'parure.app' } });
   expect(await screen.findByText(/Parure is already a client with this website\./)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open Parure' })).toHaveAttribute('href', '/clients/parure/setup');
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Add client' })).toBeDisabled();
   fireEvent.change(screen.getByLabelText('Website URL'), { target: { value: 'https://parurelaplee.com' } });
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Add client' })).toBeEnabled());
 });

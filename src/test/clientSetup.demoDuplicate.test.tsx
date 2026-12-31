@@ -56,7 +56,7 @@ it('lets an admin create the real client of a prospect that had a demo (the data
   // Give the duplicate list time to answer.
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByText(/is already a client with this/)).toBeNull();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Add client' })).toBeEnabled();
 });
 
 it('lets an admin save a change on the real client while a demo of the same brand exists', async () => {

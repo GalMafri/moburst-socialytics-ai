@@ -18,7 +18,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
  * (clients.logo_url). An upload that does not go through is sent again
  * quietly, and the chosen file stays selected until it has.
  */
-export function LogoFileField({ clientId, clientName, logoUrl, onChange }: { clientId?: string; clientName: string; logoUrl: string; onChange: (url: string) => void }) {
+export function LogoFileField({ clientId, clientName, logoUrl, onChange, origin }: { clientId?: string; clientName: string; logoUrl: string; onChange: (url: string) => void; /** Where the logo on file came from, when the system found it. */ origin?: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState<string | null>(null);
   const folder = clientId || clientName.replace(/[^a-zA-Z0-9]/g, "-") || "client";
@@ -43,6 +43,7 @@ export function LogoFileField({ clientId, clientName, logoUrl, onChange }: { cli
       <div className="flex items-center gap-2">
         <Label className="t-secondary">Logo file</Label>
         <InfoTip label="About the logo file" text="PNG, JPG or WebP under 5 MB. A transparent PNG works best. Without one, the website's logo is used." />
+        {origin && <InfoTip label="About the logo" text={origin} />}
       </div>
       {logoUrl ? (
         <div className="flex items-center gap-3 p-inner glass-inner">

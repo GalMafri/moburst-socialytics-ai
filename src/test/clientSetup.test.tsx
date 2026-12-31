@@ -110,7 +110,8 @@ it('asks the lifecycle to read the website again, quietly, and says so while it 
 
 it('keeps the matched Sprout accounts, and removes only the one a person takes off', async () => {
   mount('sprout');
-  await infoSays('Sprout Social profiles', /Matched daily from Sprout's brand names/);
+  await infoSays('Social accounts', /Matched daily from Sprout's brand names/);
+  fireEvent.click(await screen.findByRole('button', { name: 'Change accounts' }));
   const remove = await screen.findByRole('checkbox', { name: 'Assign Bader FB' });
   fireEvent.click(remove);
   fireEvent.click(screen.getByRole('button', { name: /Save/ }));
@@ -122,6 +123,7 @@ it('keeps the matched Sprout accounts, and removes only the one a person takes o
 
 it('shows a Sprout brand a person chose not to add as declined, and still lets a person assign it', async () => {
   mount('sprout');
+  fireEvent.click(await screen.findByRole('button', { name: 'Change accounts' }));
   expect(await screen.findByText('Declined as a client on Nov 2, 2026')).toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Assign Someone else' })).toBeInTheDocument();
 });
@@ -143,16 +145,15 @@ it('promises no social report date to a strategy-only client, and keeps the comp
   expect(screen.getByText('Paused.')).toBeInTheDocument();
 });
 
-it('names the monthly run in the header, and keeps the data vendor out of the Sprout Social tab', async () => {
+it('starts no report from its header, and keeps the data vendor out of the accounts', async () => {
   const { container } = mount('sprout');
   expect(await screen.findByText('Public profiles')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Run monthly report' })).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Run report' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Run .*report/ })).toBeNull();
   expect(container.textContent).not.toMatch(/RivalIQ/);
 });
 
 it('never calls the app "the product" on any setup tab', async () => {
-  for (const tab of ['info', 'sprout', 'strategy', 'competitors', 'brief', 'schedule']) {
+  for (const tab of ['basics', 'brand', 'competitors', 'advanced']) {
     const { container, unmount } = mount(tab);
     await screen.findAllByText(/./);
     await waitFor(() => expect(container.querySelector('[role="tabpanel"]')?.textContent?.length).toBeGreaterThan(20));

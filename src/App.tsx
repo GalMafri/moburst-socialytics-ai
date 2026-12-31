@@ -13,6 +13,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { StrategyOnlyGate } from "@/components/clients/StrategyOnly";
 import { ClientAccessGate } from "@/components/clients/ClientAccess";
 import { RolePreviewSync } from "@/components/preview/RolePreviewBand";
+import { DesignStatusBar } from "@/components/design-status/DesignStatusBar";
 import Index from "./pages/Index";
 import Auth from "./pages/Auth";
 import AuthHandoff from "./pages/AuthHandoff";
@@ -118,6 +119,8 @@ const App = () => (
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>
+            {/* Outside the routes: the person's designs stay in view from page to page. */}
+            <DesignStatusBar />
           </AuthProvider>
           </ErrorBoundary>
         </BrowserRouter>

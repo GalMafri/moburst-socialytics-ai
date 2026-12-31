@@ -8,11 +8,12 @@
  * as soon as a request finishes another option.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { latestPerPost, type DesignRequest } from "@/lib/designRequests";
 import { fetchWeekRuns, weekStateOf, type WeekRun } from "@/lib/designWeek";
+import { MY_DESIGNS_KEY } from "@/components/design-status/shared";
 
 interface Ctx {
   requests: DesignRequest[];
@@ -24,8 +25,6 @@ interface Ctx {
   weekRuns: WeekRun[];
   /** Open a post's panel on its Design tab. */
   openDesigns: (calendarPostKey: string) => void;
-  /** The signed-in user's id, to tell their own requests from other people's. */
-  myId: string | null;
   /** Reads the requests again; the promise settles once they were read. */
   refresh: () => Promise<void>;
 }
@@ -34,7 +33,7 @@ const DesignRequestsCtx = createContext<Ctx | null>(null);
 
 const POLL_MS = 6000;
 
-const REQUEST_COLUMNS = "id, client_id, report_id, calendar_post_key, platform, post_copy, status, stage, kind, upload_size, options_wanted, options_ready, requested_by, batch_id, error, end_reason, on_camera, footage_path, video_route, note, note_learned, created_at, started_at, ended_at, updated_at";
+export const REQUEST_COLUMNS = "id, client_id, report_id, calendar_post_key, platform, post_copy, status, stage, kind, upload_size, options_wanted, options_ready, requested_by, batch_id, error, end_reason, on_camera, footage_path, video_route, note, note_learned, created_at, started_at, ended_at, updated_at";
 
 async function fetchDesignRequests(clientId: string): Promise<DesignRequest[]> {
   const { data, error } = await supabase.from("design_requests")
@@ -74,21 +73,6 @@ export function weekRunsQuery(clientId: string | undefined) {
 
 export function DesignRequestsProvider({ clientId, onOpenPost, children }: { clientId?: string; onOpenPost: (calendarPostKey: string) => void; children: ReactNode }) {
   const qc = useQueryClient();
-  const [myId, setMyId] = useState<string | null>(null);
-  // Who is signed in, kept current: a session that was not ready when the
-  // calendar opened (a sign-in still being handed over) is known as soon as it
-  // is, so the person's own progress cards never stay away for the visit.
-  useEffect(() => {
-    const auth = supabase.auth as Partial<typeof supabase.auth> | undefined;
-    let live = true;
-    if (typeof auth?.getSession === "function") {
-      void auth.getSession().then(({ data }) => { if (live) setMyId((known) => data.session?.user?.id ?? known); });
-    }
-    const listening = typeof auth?.onAuthStateChange === "function"
-      ? auth.onAuthStateChange((_event, session) => { if (live) setMyId(session?.user?.id ?? null); })
-      : null;
-    return () => { live = false; listening?.data?.subscription?.unsubscribe?.(); };
-  }, []);
   const { data: weekRuns = [] } = useQuery(weekRunsQuery(clientId));
   // A running week starts its posts one after another: its requests are asked for while it runs.
   const { data: requests = [] } = useQuery(designRequestsQuery(clientId, weekRuns.some((r) => r.status === "running")));
@@ -106,6 +90,10 @@ export function DesignRequestsProvider({ clientId, onOpenPost, children }: { cli
     if (changed && clientId) void qc.invalidateQueries({ queryKey: ["post-iterations", clientId] });
   }, [requests, clientId, qc]);
 
+  // A design asked for here shows on the status bar at once (DesignStatusBar reads by person, not by client).
+  const standing = [...requests, ...weekRuns].map((r) => `${r.id}:${r.status}`).join();
+  useEffect(() => { if (standing) void qc.invalidateQueries({ queryKey: MY_DESIGNS_KEY }); }, [standing, qc]);
+
   const value = useMemo<Ctx>(() => {
     const byPost = latestPerPost(requests);
     const filmedByPost = new Map<string, string>();
@@ -118,10 +106,9 @@ export function DesignRequestsProvider({ clientId, onOpenPost, children }: { cli
       filmedByPost,
       weekRuns,
       openDesigns: onOpenPost,
-      myId,
       refresh: () => qc.invalidateQueries({ queryKey: ["design-requests", clientId] }),
     };
-  }, [requests, weekRuns, onOpenPost, qc, clientId, myId]);
+  }, [requests, weekRuns, onOpenPost, qc, clientId]);
 
   return <DesignRequestsCtx.Provider value={value}>{children}</DesignRequestsCtx.Provider>;
 }

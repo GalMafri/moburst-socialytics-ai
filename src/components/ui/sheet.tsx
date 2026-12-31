@@ -2,6 +2,7 @@ import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import * as React from "react";
 
+import { inDesignStatusBar } from "@/components/design-status/shared";
 import { cn } from "@/lib/utils";
 import { POPUP_FOOTER, POPUP_HEADER, PopupClose } from "@/components/ui/dialog";
 
@@ -58,10 +59,13 @@ interface SheetContentProps
     VariantProps<typeof sheetVariants> {}
 
 const SheetContent = React.forwardRef<React.ElementRef<typeof SheetPrimitive.Content>, SheetContentProps>(
-  ({ side = "right", className, children, ...props }, ref) => (
+  ({ side = "right", className, children, onInteractOutside, ...props }, ref) => (
     <SheetPortal>
       <SheetOverlay />
-      <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)} {...props}>
+      <SheetPrimitive.Content ref={ref} className={cn(sheetVariants({ side }), className)}
+        // The design status bar lies over an open panel: pressing it leaves the panel as it is.
+        onInteractOutside={(e) => { if (inDesignStatusBar(e)) e.preventDefault(); onInteractOutside?.(e); }}
+        {...props}>
         {children}
         <PopupClose gap={false} />
       </SheetPrimitive.Content>

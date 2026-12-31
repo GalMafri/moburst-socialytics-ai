@@ -101,6 +101,7 @@ it('shows no such group for a client with no account set aside, nor for an accou
   f.parked = [{ ...LAKESIDE, parked_at: null, parked_reason: null }];
   mount();
   expect(await screen.findByText('Connected')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: 'Change accounts' }));
   await screen.findByRole('checkbox', { name: 'Assign Harbor Wax (Lakeside)' });
   expect(screen.queryByText('Not used')).toBeNull();
   expect(screen.queryByText(/Add it back/)).toBeNull();

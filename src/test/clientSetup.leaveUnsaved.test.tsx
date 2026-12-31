@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial query doubles. */
 // QA 2 Dec 2026, F1-11: Client setup's own buttons that open another page
-// ("Run monthly report", "Open the content strategy", "Open competitors")
+// ("Open the content strategy", "Open competitors")
 // left the page at once, and edits not saved yet were gone without a word.
 // With unsaved edits they ask first, through the app's confirm dialog; with
 // none they go straight on.
@@ -43,7 +43,7 @@ const mount = () => {
       <MemoryRouter initialEntries={['/clients/c1/setup']}>
         <Routes>
           <Route path="/clients/:id/setup" element={<ClientSetup />} />
-          <Route path="/clients/:id/analyze" element={<p>Monthly report page</p>} />
+          <Route path="/clients/:id/strategy" element={<p>Content strategy page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -57,9 +57,9 @@ const edit = async () => {
 it('asks before leaving for another page with edits not saved yet, and stays on Cancel', async () => {
   mount();
   await edit();
-  fireEvent.click(screen.getByRole('button', { name: /Run monthly report/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Open the content strategy/ }));
   expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
-  expect(screen.queryByText('Monthly report page')).toBeNull();
+  expect(screen.queryByText('Content strategy page')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(screen.getByLabelText('Brand notes')).toHaveValue('Never mention prices.');
@@ -68,14 +68,14 @@ it('asks before leaving for another page with edits not saved yet, and stays on 
 it('leaves when the person says so', async () => {
   mount();
   await edit();
-  fireEvent.click(screen.getByRole('button', { name: /Run monthly report/ }));
+  fireEvent.click(screen.getByRole('button', { name: /Open the content strategy/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Leave' }));
-  expect(await screen.findByText('Monthly report page')).toBeInTheDocument();
+  expect(await screen.findByText('Content strategy page')).toBeInTheDocument();
 });
 
 it('goes straight on when nothing is unsaved', async () => {
   mount();
   await waitFor(() => expect(screen.getByLabelText('Client name *')).toHaveValue('Bader Law'));
-  fireEvent.click(screen.getByRole('button', { name: /Run monthly report/ }));
-  expect(await screen.findByText('Monthly report page')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Open the content strategy/ }));
+  expect(await screen.findByText('Content strategy page')).toBeInTheDocument();
 });

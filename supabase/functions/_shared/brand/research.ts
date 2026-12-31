@@ -1,10 +1,8 @@
 // supabase/functions/_shared/brand/research.ts
 //
 // Read a brand from its website: colors, type, tone, logo, and where the
-// business is based. Moved out of the research-brand-identity function on
-// 19 Oct 2026 so the client lifecycle (its brand_read step) runs the same
-// read on the server, and the setup page's button and the step can never
-// drift apart. The model call that reads the brand also reads the
+// business is based. Run by the client lifecycle (its brand_read step) and by
+// a Satellite site's setup. The model call that reads the brand also reads the
 // headquarters the site states and the language it is written in, so the
 // timezone costs no extra call (location.ts decides between that read and
 // the exact addresses in the page).
@@ -653,7 +651,7 @@ export function schemaLogo(html: string): string | null {
   return found;
 }
 
-// ────────────────── Helpers moved unchanged from research-brand-identity ──────────────────
+// ────────────────── Colors, type and images on the page ──────────────────
 
 export function extractStructuredColors(html: string, debug: string[]): StructuredColor[] {
   const colors: StructuredColor[] = [];

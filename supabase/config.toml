@@ -11,9 +11,6 @@ verify_jwt = false
 [functions.update-report]
 verify_jwt = false
 
-[functions.research-brand-identity]
-verify_jwt = false
-
 [functions.generate-post-image]
 verify_jwt = false
 
@@ -55,9 +52,6 @@ verify_jwt = false
 # Design options for a post: called by staff and by the client's own users with
 # their session; the function checks staff access or client membership itself.
 [functions.design-request]
-verify_jwt = false
-
-[functions.extract-brand-from-file]
 verify_jwt = false
 
 [functions.delete-client]

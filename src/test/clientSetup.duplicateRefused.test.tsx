@@ -62,7 +62,7 @@ it('knows a client made a moment ago when the same brand is typed into a new cli
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const first = render(tree(qc));
   await fill();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
   await waitFor(() => expect(f.rows).toHaveLength(1));
   first.unmount();
 
@@ -75,15 +75,15 @@ it('says why the database refused a new client, instead of "not saved yet"', asy
   f.refuse = { code: '23505', message: 'Acme is already a client.' };
   render(tree(new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })));
   await fill();
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
   await waitFor(() => expect(f.inserts).toBe(1));
   await waitFor(() => expect(screen.queryByText(/already a client/)).toBeInTheDocument());
   expect(screen.queryByText('Your changes are kept here and are not saved yet.')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Add client' })).toBeDisabled();
   // Another name is a new try.
   fireEvent.change(screen.getByLabelText('Client name *'), { target: { value: 'Acme Labs' } });
   fireEvent.change(screen.getByLabelText('Website URL'), { target: { value: 'acmelabs.com' } });
-  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'Add client' })).toBeEnabled();
 });
 
 it('names the client that already has the brand, with its link, once the list can see it', async () => {
@@ -92,7 +92,7 @@ it('names the client that already has the brand, with its link, once the list ca
   render(tree(new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })));
   await fill();
   f.rows = [{ id: 'acme-1', name: 'Acme', website_url: 'https://acme.com', archived_at: null }];
-  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
   const links = await screen.findAllByRole('link', { name: 'Open Acme' });
   expect(links[0]).toHaveAttribute('href', '/clients/acme-1/setup');
   expect(f.inserts).toBe(1);

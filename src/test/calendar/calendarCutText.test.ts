@@ -25,7 +25,7 @@ const FILES = [
   "src/components/calendar/WeekPlanControls.tsx",
   "src/components/reports/calendar/CalendarKanban.tsx",
   "src/components/reports/calendar/CopyEditor.tsx",
-  "src/components/reports/calendar/DesignRequestsDock.tsx",
+  "src/components/design-status/DesignStatusBar.tsx",
   "src/components/reports/calendar/NoteBox.tsx",
   "src/components/reports/calendar/PostCard.tsx",
   "src/components/reports/calendar/PostDesign.tsx",
