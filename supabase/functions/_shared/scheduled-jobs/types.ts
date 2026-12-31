@@ -25,6 +25,8 @@ export interface ScheduledJob {
   client_id: string;
   schedule_id: string | null;
   occurrence: string | null;
+  /** The row's own key: one job for each. A report_text job's says what it was queued for (reports/rewritePerformance.ts). */
+  dedupe_key?: string;
   priority: number;
   stagger_seconds: number;
   status: JobStatus;

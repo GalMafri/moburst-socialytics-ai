@@ -137,6 +137,7 @@ import { liveOnboardingDeps, runSproutOnboardingJob, sproutOnboarding } from "./
 import { onboardingFieldsCheck } from "./fieldsCheck.ts";
 import type { ScheduledJob } from "../_shared/scheduled-jobs/types.ts";
 import { runReportText, sonnetCompletion } from "./reports/correctText.ts";
+import { isPerformanceRewrite, opusCompletion, runPerformanceRewrite } from "./reports/rewritePerformance.ts";
 import { runReportInsights } from "../_shared/reports/insights.ts";
 import { repairStoredReports } from "./reports/repairStored.ts";
 import { recountOrganicReports } from "./reports/recountOrganic.ts";
@@ -243,7 +244,15 @@ Deno.serve(async (req) => {
     const runJob = skipTlOnly(db, skipSatellite(db, (job: ScheduledJob): Promise<JobOutcome> => {
         switch (job.kind) {
           // One stored report's figures and text (run-scheduled-jobs/reports/correctText.ts).
-          case "report_text": return runReportText(db, job, {
+          // With the key "performance-rewrite", its performance section written again (reports/rewritePerformance.ts).
+          case "report_text": if (isPerformanceRewrite(job)) return runPerformanceRewrite(db, job, {
+            now: () => new Date(),
+            complete: async (body, waitMs) => {
+              if (!(await hasKey("anthropic"))) throw new Error("ANTHROPIC_API_KEY is not configured.");
+              return opusCompletion(jobCost(job, "report.performance_text"))(body, waitMs);
+            },
+          });
+          return runReportText(db, job, {
             now: () => new Date(),
             complete: async (system, message) => {
               if (!(await hasKey("anthropic"))) throw new Error("ANTHROPIC_API_KEY is not configured.");
