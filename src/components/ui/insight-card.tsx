@@ -33,7 +33,8 @@ const METRIC = /(?:[-+−]?\d[\d,.]*\s?%|\$\d[\d,.]*[KMB]?|\b\d[\d,.]*[KMB]\b|\b
 
 export function extractMetrics(text: string, max = 3): string[] {
   const out: string[] = [];
-  for (const m of String(text || "").matchAll(METRIC)) {
+  // The 1,000 of a rate ("3.6 per 1,000 followers") is its unit, never a figure of its own.
+  for (const m of String(text || "").replace(/\bper 1,000\b/gi, "per thousand").matchAll(METRIC)) {
     const v = m[0].replace(/\s+/g, "");
     if (!out.includes(v)) out.push(v);
     if (out.length >= max) break;

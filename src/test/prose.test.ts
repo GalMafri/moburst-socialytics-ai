@@ -124,6 +124,12 @@ describe("extractMetrics", () => {
     expect(extractMetrics("5% then 5% then 12% then 20% then 30%")).toEqual(["5%", "12%", "20%"]);
   });
 
+  // QA 31 Dec 2026 (Kitcaster, November): a card's one badge read "1,000".
+  it("leaves out the 1,000 of a rate, which is its unit", async () => {
+    const { extractMetrics } = await import("../components/ui/insight-card");
+    expect(extractMetrics("Its engagement rate runs near 3.6 per 1,000, on 14,228 followers.")).toEqual(["14,228"]);
+  });
+
   it("finds nothing in a sentence with no figures", async () => {
     const { extractMetrics } = await import("../components/ui/insight-card");
     expect(extractMetrics("Community content continues to outperform promotional posts.")).toEqual([]);
