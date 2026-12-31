@@ -28,8 +28,13 @@ import ReportView from "@/pages/ReportView";
 
 afterEach(cleanup);
 
+const hiringPost = {
+  platform: "LINKEDIN", platform_display: "LinkedIn", network_type: "LINKEDIN", text: "We are hiring", permalink: "https://example.com/p1",
+  posted_at: "2026-11-05T15:00:00Z", impressions: 900, reactions: 12, comments: 1, shares: 0, link_clicks: 4, video_views: 0, engagement: 13, engagements: 17,
+};
+
 it("reads clean in the summary, the highlights, where to act next and the top content", async () => {
-  f.report = reportRow(baseData({ ai_analysis: {
+  f.report = reportRow(baseData({ sprout_performance: { top_posts: [hiringPost] }, ai_analysis: {
     sprout_performance_analysis: {
       month_over_month_summary: "Sprout data shows reach grew on Reels. Reels carried the month.",
       key_insights: ["Reels lead engagement: they took 60% of it."],
@@ -44,4 +49,22 @@ it("reads clean in the summary, the highlights, where to act next and the top co
   expect(text).toMatch(/carousel on hiring led/);
   expect(text).not.toMatch(/Sprout|RivalIQ/);
   expect(text).not.toMatch(/endorsed|suggested plays/i);
+});
+
+// USIMS, October 2026: the recount left no posts in the month, and the page still said "shares stayed flat while
+// every other metric declined" under this heading.
+it.each([true, false])("names no top content types when the month has no posts to rank (staff: %s)", async (staff) => {
+  f.staff = staff;
+  f.report = reportRow(baseData({ ai_analysis: {
+    sprout_performance_analysis: {
+      month_over_month_summary: "No posts went out in October.",
+      key_insights: ["Reach is flat: nothing was published."],
+      top_performing_content: ["Shareable content held up: shares stayed flat while every other metric declined"],
+    },
+  } }));
+  mount(ReportView); await settle();
+  const text = document.body.textContent ?? "";
+  f.staff = true;
+  expect(text).toMatch(/No posts went out in October/);
+  expect(text).not.toMatch(/Top performing content types|every other metric declined/);
 });

@@ -596,7 +596,8 @@ export default function ReportView() {
                     {insights.length > 0 && (
                     <InsightGrid items={insights.map((t) => formatNumbersInText(t))} basedOn={insightsBasis} />
                     )}
-                    {aiAnalysis?.sprout_performance_analysis?.top_performing_content?.length > 0 && (
+                    {/* With no posts behind it there is nothing to rank, and what was written may predate a recount. */}
+                    {topPosts.length > 0 && aiAnalysis?.sprout_performance_analysis?.top_performing_content?.length > 0 && (
                       <div className="pt-4 border-t border-white/[0.06] space-y-2">
                         <h3 className="t-subhead">Top performing content types</h3>
                         <InsightGrid items={aiAnalysis.sprout_performance_analysis.top_performing_content} numbered={false} />
