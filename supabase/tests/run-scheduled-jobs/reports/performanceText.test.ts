@@ -56,6 +56,19 @@ describe("a line about one platform", () => {
     expect(figureSheet(input)).not.toMatch(/engagement rate/);
   });
 
+  // The first ten rewrites of 31 Dec: "Reactions fell hardest" at 25% beside comments that halved. The numbers were right, the ranking was not.
+  it("refuses a line that ranks one change above the others", () => {
+    expect(instagram("Reactions fell hardest: Instagram's reactions dropped 4.1% to 118.")).toMatch(/"hardest" ranks one change/);
+    expect(linkedin("Video lost the most ground: video views fell 24.4%.")).toMatch(/ranks one change/);
+    expect(youtube("Video views grew fastest.")).toMatch(/ranks one change/);
+    expect(on(null)("Link clicks fell 6.7%, the largest drop of the month.")).toMatch(/ranks one change/);
+  });
+
+  it("still takes a line that ranks what the platforms or posts earned", () => {
+    expect(instagram("Largest reach and the home of comments and shares, on fewer posts")).toBeNull();
+    expect(on(null)("LinkedIn drew the most link clicks.")).toBeNull();
+  });
+
   it("takes a top post's own figures and a number the posts say themselves", () => {
     expect(facebook("The boosted ticket Reel earned 1,391 engagements.")).toBeNull();
     expect(facebook("The ticket Reel earned 3,447 video views, while the holiday repost drew 458.")).toBeNull();
@@ -70,6 +83,17 @@ describe("a line about the month", () => {
     expect(month("Engagements rose 229% to 2,006, and comments rose from 10 to 27.")).toBeNull();
     expect(month("LinkedIn carries the clicks: it brought 291 of 293 link clicks.")).toBeNull();
     expect(month("Facebook carries the clicks: it brought 291 link clicks.")).toMatch(/291/);
+  });
+
+  it("reads the measure and the direction of \"a 6.7% drop in link clicks\"", () => {
+    expect(month("Engagements rose 229%, despite a 6.7% drop in link clicks.")).toBeNull();
+    expect(month("Engagements rose 229%, helped by a 6.7% rise in link clicks.")).toMatch(/6\.7%/);
+    expect(month("Engagements rose 229%, despite a 6.7% drop in comments.")).toMatch(/"6\.7%" for comments/);
+  });
+
+  it("reads \"engagements per post\" as engagements, not a count of posts", () => {
+    const rivals: Figure[] = [{ key: "competitive|TopDog Law|all|engagements|current", label: "Competitive report: TopDog Law, all platforms, engagements", kind: "engagement", value: 28.6 }];
+    expect(textProblem("TopDog Law's engagements per post averaged 28.6.", performanceFacts(rd, rivals), { network: null, words: "", rivals, client: "Bader Law" })).toBeNull();
   });
 
   it("takes a competitor's figure only where the line names the company", () => {

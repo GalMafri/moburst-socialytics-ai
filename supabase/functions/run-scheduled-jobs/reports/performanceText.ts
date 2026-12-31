@@ -148,10 +148,22 @@ const MOVE = new RegExp(`\\b(${ANY_METRIC})\\s+(?:(?!(?:${ANY_METRIC}|per|while|
 const UNIT = new RegExp(`^[\\s-]*(?:(?:out )?of\\s+(?:[\\p{L}'\\u2019]+\\s+){0,3}[\\d,.]+[\\s-]*)?(?:(?!(?:and|or|to|from|on|in|with|while|than|for|at|per|against|versus)\\b)[\\p{L}'\\u2019-]+\\s+){0,2}?(${ANY_METRIC})\\b`, "iu");
 /** "99% of link clicks", "59% of all the comments". */
 const PART_OF = new RegExp(`^\\s+of\\s+(?:[\\p{L}'\\u2019]+\\s+){0,3}?(${ANY_METRIC})\\b`, "iu");
+/** "a 70.7% drop in link clicks": the measure and the direction come after the percent. */
+const FALL_NOUN = "drop|fall|decline|decrease|dip|slide|loss";
+const RISE_NOUN = "rise|gain|increase|jump|growth|lift";
+const CHANGE_IN = new RegExp(`^\\s+(${FALL_NOUN}|${RISE_NOUN})\\s+in\\s+(?:[\\p{L}'\\u2019]+\\s+){0,3}?(${ANY_METRIC})\\b`, "iu");
+/**
+ * One change ranked above the others ("reactions fell hardest", "the steepest drop"). Each figure can be right and the
+ * ranking wrong, so a line says what its figure did. What a platform or a post earned may still be ranked ("the most link clicks").
+ */
+const RANKED_CHANGE = new RegExp(
+  `\\b(?:steepest|sharpest|deepest|hardest|fastest|furthest)\\b`
+  + `|\\b(?:biggest|largest|greatest|smallest)\\s+(?:[a-z-]+\\s+){0,2}(?:${FALL_NOUN}|${RISE_NOUN}|change|move|swing)s?\\b`
+  + `|\\b(?:${UP}|${DOWN}|lost|gained|moved|improved)\\s+(?:the\\s+)?(?:most|least)\\b`, "i");
 /** The measure a number with no unit belongs to: the last one named shortly before it ("Impressions rose 17.8% to 8,209"). */
 const metricBefore = (before: string): Metric | null => {
   const clause = before.slice(-60).split(/[.:;]\s/).pop() ?? "";
-  const named = [...clause.matchAll(new RegExp(`\\b(${ANY_METRIC})\\b`, "gi"))].pop();
+  const named = [...clause.matchAll(new RegExp(`(?<!\\bper )\\b(${ANY_METRIC})\\b`, "gi"))].pop();
   return named ? metricNamed(named[1]) : null;
 };
 const literal = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -180,6 +192,8 @@ export function textProblem(text: string, facts: PerfFact[], scope: TextScope): 
   const about = (who: string) => named.length === 0 || named.includes(who);
   const claims = new Map(quotedFigures(text).map((c) => [c.start, c]));
   if (/\bper\s+1,?000\b(?!\s+followers\b)/i.test(text)) return 'a rate is "per 1,000 followers": write the unit.';
+  const ranked = RANKED_CHANGE.exec(text)?.[0];
+  if (ranked) return `"${ranked}" ranks one change above the others: say what this figure did instead.`;
   for (const n of numbersIn(text)) {
     const before = text.slice(0, n.start), after = text.slice(n.end);
     if (n.value === 1000 && /\bper\s+$/i.test(before)) continue;
@@ -187,11 +201,12 @@ export function textProblem(text: string, facts: PerfFact[], scope: TextScope): 
     if (!n.percent && n.value <= 31 && MONTH_BEFORE.test(before)) continue;
     const unit = n.percent ? null : UNIT.exec(after)?.[1];
     const partOf = n.percent ? PART_OF.exec(after)?.[1] : undefined;
-    const metric = /^\s+per\s+1,?000\b/i.test(after) ? "engagement_rate" as const : unit ? metricNamed(unit) : partOf ? metricNamed(partOf) : metricBefore(before);
+    const changeIn = n.percent ? CHANGE_IN.exec(after) : null;
+    const metric = /^\s+per\s+1,?000\b/i.test(after) ? "engagement_rate" as const : changeIn ? metricNamed(changeIn[2]) : unit ? metricNamed(unit) : partOf ? metricNamed(partOf) : metricBefore(before);
     // A number of the post's own ("the first 72 hours") is not a figure.
     if (!n.percent && saidIn(scope.words, n.text.trim(), unit ? /^[\s-]*\p{L}+/u.exec(after)?.[0] ?? "" : "")) continue;
     if (n.percent && n.value >= 1000) return `"${n.text}" is a change from almost nothing: write the two figures instead of the percent.`;
-    const trend = claims.get(n.start)?.trend;
+    const trend = changeIn ? (new RegExp(`^(?:${RISE_NOUN})$`, "i").test(changeIn[1]) ? 1 : -1) : claims.get(n.start)?.trend;
     const whole = !scope.network || WHOLE_BEFORE.test(before) || WHOLE_AFTER.test(after);
     const found = facts.some((f) => {
       if (f.kind !== (n.percent ? "percent" : "count") || Math.abs(f.value - n.value) > n.tolerance) return false;
@@ -305,6 +320,7 @@ export const PERFORMANCE_SYSTEM = [
   "- Use only the figures you are given, exactly as they are. Never add figures up, work out a new one, or count posts of one kind yourself.",
   "- Write every count in digits, with its measure (\"16 comments\"), so it can be checked. A figure in a platform's text is that platform's own; when you set it against the whole account, say so (\"16 of the account's 27 comments\").",
   "- Say a figure rose or fell only when it did. A change from almost nothing is written with its two figures, never as a percent.",
+  "- Never rank changes against each other (\"fell hardest\", \"grew fastest\", \"the largest drop\"). Say what each figure did.",
   "- Use a number only when it is the point of the sentence, and at most two in one sentence.",
   "- A top post's figures are its own from the day it went out, ads included, so they can be larger than the platform's figures for the period, which leave ads out. Never set one against the other.",
   "- When a boosted post made most of a platform's engagements, say that; never say its audience became more engaged. Never give an engagement rate of the client's own.",
@@ -313,7 +329,7 @@ export const PERFORMANCE_SYSTEM = [
   "- Set companies' engagement rates against each other only where both are across all platforms.",
   "- Plain American English, in the brand's tone. No em dash or en dash. Never name a data tool.",
   "",
-  `Limits, in characters: month_over_month_summary two sentences, 260 in all, leading with the biggest move that matters; key_insights 3 to 5, 180 each; platform headline 90; platform insights 2 or 3, 150 each.`,
+  `Limits, in characters: month_over_month_summary two sentences, 260 in all, leading with what matters most to the client; key_insights 3 to 5, 180 each; platform headline 90; platform insights 2 or 3, 150 each.`,
 ].join("\n");
 
 /** The request for one report's section. */
