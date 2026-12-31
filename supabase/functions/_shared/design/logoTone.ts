@@ -11,7 +11,8 @@
 // carries and on what color, and what a design job reads from the set.
 //
 // Nothing here passes or fails a design: the one test stays logoFound
-// (logoMatch.ts). The numbers below compare files.
+// (logoMatch.ts). The numbers below make and compare files. The making rule
+// itself (the recolored copies) is in logoCopies.ts.
 //
 // Since 17 Nov 2026 (rule 2, spec section 11) a file is always laid on a
 // ground it was made for. A ground is held to the file's weakest whole part
