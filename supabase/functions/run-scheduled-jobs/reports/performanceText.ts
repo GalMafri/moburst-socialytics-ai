@@ -133,7 +133,8 @@ const METRIC_WORDS: Array<[Metric, string]> = [
   ["engagements", "engagements?|interactions?"],
   ["reactions", "reactions?|likes"],
   ["comments", "comments?|replies"],
-  ["shares", "shares|share(?! of\\b)|reposts?"],
+  // "repost" is left out: a text means the post itself ("the Thanksgiving repost drew 8").
+  ["shares", "shares|share(?! of\\b)"],
   ["followers", "followers?|subscribers?"],
   ["posts", "post counts?|posts?|uploads?|output"],
 ];
@@ -186,7 +187,7 @@ export function textProblem(text: string, facts: PerfFact[], scope: TextScope): 
     if (!n.percent && n.value <= 31 && MONTH_BEFORE.test(before)) continue;
     const unit = n.percent ? null : UNIT.exec(after)?.[1];
     const partOf = n.percent ? PART_OF.exec(after)?.[1] : undefined;
-    const metric = unit ? metricNamed(unit) : partOf ? metricNamed(partOf) : metricBefore(before);
+    const metric = /^\s+per\s+1,?000\b/i.test(after) ? "engagement_rate" as const : unit ? metricNamed(unit) : partOf ? metricNamed(partOf) : metricBefore(before);
     // A number of the post's own ("the first 72 hours") is not a figure.
     if (!n.percent && saidIn(scope.words, n.text.trim(), unit ? /^[\s-]*\p{L}+/u.exec(after)?.[0] ?? "" : "")) continue;
     if (n.percent && n.value >= 1000) return `"${n.text}" is a change from almost nothing: write the two figures instead of the percent.`;

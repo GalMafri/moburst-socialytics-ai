@@ -58,6 +58,7 @@ describe("a line about one platform", () => {
 
   it("takes a top post's own figures and a number the posts say themselves", () => {
     expect(facebook("The boosted ticket Reel earned 1,391 engagements.")).toBeNull();
+    expect(facebook("The ticket Reel earned 3,447 video views, while the holiday repost drew 458.")).toBeNull();
     expect(instagram("Preparation sells: the first 72 hours post led the month.")).toBeNull();
     expect(instagram("Preparation sells: the first 72 hours post led the month.", "")).toMatch(/72/);
   });
@@ -76,10 +77,13 @@ describe("a line about the month", () => {
       { key: "competitive|TopDog Law|all|posts|current", label: "Competitive report: TopDog Law, all platforms, posts", kind: "posts", value: 63 },
       { key: "competitive|Bader Law|all|engagement_rate|current", label: "Competitive report: Bader Law, all platforms, rate", kind: "per_thousand", value: 2.4, company: "Bader Law", network: "all", client: true },
     ];
+    rivals.push({ key: "competitive|TopDog Law|all|engagement_rate|current", label: "Competitive report: TopDog Law, all platforms, rate", kind: "per_thousand", value: 0.82, company: "TopDog Law", network: "all" });
     const f = performanceFacts(rd, rivals);
     const scope = { network: null, words: "", rivals, client: "Bader Law" };
     expect(textProblem("The firm averages 2.4 per 1,000 followers.", f, scope)).toBeNull();
     expect(textProblem("The firm averages 2.4 per 1,000.", f, scope)).toMatch(/per 1,000 followers/);
+    // Refused on the live run of 31 Dec: the 0.8 was read as a count of followers, the measure named just before it.
+    expect(textProblem("The firm leads: its 2.4 per 1,000 followers compares with 0.8 per 1,000 followers for TopDog Law.", f, scope)).toBeNull();
     expect(textProblem("TopDog Law published 63 posts.", f, scope)).toBeNull();
     expect(textProblem("Morgan & Morgan published 63 posts.", f, scope)).toMatch(/63/);
   });
