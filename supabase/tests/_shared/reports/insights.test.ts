@@ -9,6 +9,7 @@ import {
   checkInsights, inputHash, INSIGHTS_SYSTEM, insightsInput, insightsPrompt, orderByFacts, parseInsights, runReportInsights, templateInsights, writeInsights,
   type InsightFields, type InsightsInput,
 } from "../../../functions/_shared/reports/insights";
+import { shownSocial, type ShownInsightsRow } from "../../../functions/_shared/reports/shownFields";
 
 const fact = (over: Partial<Fact>): Fact => ({
   id: "F1", key: "change|all|impressions|", kind: "change", platform: "all", metric: "impressions", unit: "count", value: 12400, previous: 9800, change: 2600, percent: 26.5,
@@ -314,6 +315,27 @@ describe("runReportInsights", () => {
     const back = fakeDb({ reports: [REPORT], report_insights: [{ id: "b", report_id: "r1", input_hash: "b".repeat(64), confirmed_at: "2026-11-09T12:00:00Z" }, { id: "a", report_id: "r1", input_hash: a, confirmed_at: "2026-11-09T11:00:00Z" }] });
     await runReportInsights(back, job, { now: () => new Date("2026-11-09T13:00:00Z"), complete: vi.fn() });
     expect(back.writes).toEqual([{ table: "report_insights", op: "update", value: { confirmed_at: "2026-11-09T13:00:00.000Z" }, filters: [["report_id", "r1"], ["input_hash", a]] }]);
+  });
+
+  // USIMS, October (found 31 Dec 2026): the organic recount left the month with no posts, and the page kept "Engagements fell 46.3% to 617" above tiles of 0.
+  it("shows the report's own text once its figures leave nothing to say, instead of insights written from the old figures", async () => {
+    const zero = { engagements: 0, impressions: 0, video_views: 0 };
+    const recounted = { ...REPORT, report_data: [{ sprout_performance: { month_comparison: { current_month: zero, previous_month: zero } } }] };
+    const old = { id: "i1", report_id: "r1", input_hash: "a".repeat(64), fields: { kind: "social", summary: { text: "Engagements fell 46.3% to 617.", facts: ["F1"] }, insights: [], recommendations: null } };
+    const complete = vi.fn();
+    const db = fakeDb({ reports: [recounted], report_insights: [old] });
+    expect(await runReportInsights(db, job, { now: () => new Date("2026-12-31T15:00:00Z"), complete })).toMatchObject({ status: "done", result: { facts: 0, cleared: true } });
+    expect(complete).not.toHaveBeenCalled();
+    const saved = db.writes[0].value as ShownInsightsRow;
+    expect(saved).toMatchObject({ report_id: "r1", kind: "social", confirmed_at: "2026-12-31T15:00:00.000Z", fields: { kind: "social", summary: null, insights: [], recommendations: null } });
+    const own = { sprout_performance_analysis: { month_over_month_summary: "No posts went out this month.", key_insights: ["Nothing was published."] } };
+    const shown = shownSocial(own, saved);
+    expect([shown.summary?.text, shown.insights.map((i) => i.text)]).toEqual(["No posts went out this month.", ["Nothing was published."]]);
+
+    // A report that never had insights gets no empty row.
+    const none = fakeDb({ reports: [recounted] });
+    expect(await runReportInsights(none, job, { now: () => new Date("2026-12-31T15:00:00Z"), complete })).toEqual({ status: "done", result: { facts: 0 } });
+    expect(none.writes).toEqual([]);
   });
 
   it("reads a competitive report's rejected suggestions and learned preferences once, when the job runs, as main's analysis gets them", async () => {

@@ -507,7 +507,13 @@ export async function runReportInsights(db: Db, job: InsightsJob, deps: Insights
     if (!liveFrom || Date.parse(String(row.created_at)) < Date.parse(String(liveFrom))) return { status: "skipped", reason: "The report is from before report insights." };
 
     const input = await insightsInput(db, table, row);
-    if (!input.facts.length) return { status: "done", result: { facts: 0 } };
+    if (!input.facts.length) {
+      // Nothing to say. Insights written from the figures before a repair would stay on the page, so an empty row
+      // takes their place and every reader shows the report's own text (shownFields.ts); a report that never had any keeps none.
+      const { data: earlier, error: earlierError } = await db.from("report_insights").select("id").eq("report_id", reportId).limit(1);
+      if (earlierError) throw new Error(`Could not read the stored insights: ${earlierError.message}`);
+      if (!earlier?.length) return { status: "done", result: { facts: 0 } };
+    }
     const hash = await inputHash(input);
     const confirmedAt = deps.now().toISOString();
     const { data: stored, error: storedError } = await db.from("report_insights").select("id").eq("report_id", reportId).eq("input_hash", hash).limit(1);
@@ -519,6 +525,11 @@ export async function runReportInsights(db: Db, job: InsightsJob, deps: Insights
       return { status: "done", result: { facts: input.facts.length, reused: true } };
     }
 
+    if (!input.facts.length) {
+      const empty = { fields: templateInsights(input.kind, []), source: "template" as const, problems: [], input_tokens: 0, output_tokens: 0 };
+      await storeInsights(db, insightsRow(table, reportId, row.client_id, input, hash, empty, confirmedAt));
+      return { status: "done", result: { facts: 0, cleared: true } };
+    }
     const written = await writeInsights(input, deps);
     await storeInsights(db, insightsRow(table, reportId, row.client_id, input, hash, written, confirmedAt));
     return { status: "done", result: { facts: input.facts.length, source: written.source, input_tokens: written.input_tokens, output_tokens: written.output_tokens } };
