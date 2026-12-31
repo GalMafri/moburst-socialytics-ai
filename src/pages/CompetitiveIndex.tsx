@@ -15,12 +15,13 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { Section } from "@/components/ui/section";
 import { StatGrid } from "@/components/ui/stat-card";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { describeProfiles, describeReport, describeSelection, describeTracking, pickRunSelection, readsPublicly, type SetRow } from "@/lib/competitiveFlow";
 import { useReadProfiles } from "@/hooks/useReadProfiles";
-import { Crosshair, FileText, History, Play, Rss } from "lucide-react";
+import { Crosshair, FileText, History, Play, Rss, MoreVertical } from "lucide-react";
 
 export default function CompetitiveIndex() {
   const navigate = useNavigate();
@@ -131,11 +132,16 @@ export default function CompetitiveIndex() {
                     >
                       <Play /> {c.report?.status === "running" ? "View running report" : "Run competitive analysis"}
                     </Button>
-                    {c.report && (
-                      <Button size="sm" variant="ghost" onClick={() => navigate(`/clients/${c.id}/competitive/reports`)}><History /> All runs</Button>
-                    )}
-                    {c.runnable && (
-                      <Button size="sm" variant="ghost" onClick={() => navigate(`/clients/${c.id}/competitive/feed`)}><Rss /> Feed</Button>
+                    {(c.report || c.runnable) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon-sm" variant="ghost" aria-label="More actions"><MoreVertical /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {c.report && <DropdownMenuItem onClick={() => navigate(`/clients/${c.id}/competitive/reports`)}><History className="h-4 w-4 mr-2" /> All reports</DropdownMenuItem>}
+                          {c.runnable && <DropdownMenuItem onClick={() => navigate(`/clients/${c.id}/competitive/feed`)}><Rss className="h-4 w-4 mr-2" /> Competitor feed</DropdownMenuItem>}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     )}
                   </>
                 }

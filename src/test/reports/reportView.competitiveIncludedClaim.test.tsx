@@ -33,32 +33,30 @@ it("does not say a competitive analysis made after the report was included in it
   // The November report was made on 7 Dec with no competitive analysis (none existed: no competitive_takeaways).
   f.report = reportRow(baseData(), { created_at: "2026-12-07T07:20:00Z", date_range_start: "2026-11-01", date_range_end: "2026-11-30" });
   // The client's first ready analysis lands on 10 Dec.
-  f.competitive = [{ id: "first-analysis", created_at: "2026-12-10T09:00:00Z", report_data: { aggregates: { companies: [] } } }];
+  f.competitive = [{ id: "first-analysis", created_at: "2026-12-10T09:00:00Z", report_data: { aggregates: { companies: [{ company_id: "own", name: "Bench Co", is_client: true, post_count: 4, cadence_per_week: 1.5 }] } } }];
   mount(ReportView); await settle();
   await new Promise((r) => setTimeout(r, 50));
-  expect(document.body.textContent).toMatch(/In this report/);
-  expect(document.body.textContent).not.toMatch(/Latest competitive analysis included/);
+  expect(document.body.textContent).not.toMatch(/Against the field/);
 });
 
 it("shows the analysis the run recorded on the report, and none when it recorded none", async () => {
-  const ready = (id: string, created_at: string) => ({ id, created_at, report_data: { aggregates: { companies: [] } } });
+  const ready = (id: string, created_at: string) => ({ id, created_at, report_data: { aggregates: { companies: [{ company_id: "own", name: "Bench Co", is_client: true, post_count: 4, cadence_per_week: 1.5 }] } } });
   f.competitive = [ready("newer", "2026-12-10T09:00:00Z"), ready("used", "2026-12-06T09:00:00Z")];
   f.report = reportRow(baseData({ rest: { competitive_report_id: "used" } }), { created_at: "2026-12-07T07:20:00Z" });
   mount(ReportView); await settle();
   await new Promise((r) => setTimeout(r, 50));
-  expect(document.body.textContent).toMatch(/Latest competitive analysis included/);
+  expect(document.body.textContent).toMatch(/Against the field/);
   cleanup();
   f.report = reportRow(baseData({ rest: { competitive_report_id: null } }), { created_at: "2026-12-07T07:20:00Z" });
   mount(ReportView); await settle();
   await new Promise((r) => setTimeout(r, 50));
-  expect(document.body.textContent).toMatch(/In this report/);
-  expect(document.body.textContent).not.toMatch(/Latest competitive analysis included/);
+  expect(document.body.textContent).not.toMatch(/Against the field/);
 });
 
 it("an older report with nothing recorded reads the analysis made by the time it was", async () => {
-  f.competitive = [{ id: "before", created_at: "2026-11-06T09:00:00Z", report_data: { aggregates: { companies: [] } } }];
+  f.competitive = [{ id: "before", created_at: "2026-11-06T09:00:00Z", report_data: { aggregates: { companies: [{ company_id: "own", name: "Bench Co", is_client: true, post_count: 4, cadence_per_week: 1.5 }] } } }];
   f.report = reportRow(baseData(), { created_at: "2026-11-07T07:20:00Z" });
   mount(ReportView); await settle();
   await new Promise((r) => setTimeout(r, 50));
-  expect(document.body.textContent).toMatch(/Latest competitive analysis included/);
+  expect(document.body.textContent).toMatch(/Against the field/);
 });

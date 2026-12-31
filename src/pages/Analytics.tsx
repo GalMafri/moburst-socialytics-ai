@@ -1,6 +1,6 @@
 import { SPROUT_RATE_LABEL, SPROUT_RATE_NOTE } from "@/lib/rateLabels";
 import { chunkWindow, DateRange, isValidRange, localToday, PRESET_LABELS, presetRange, rangeDays, rangesOverlap, reportPeriod, toISODate, yesterdayIn } from "@/lib/dateRange";
-import { cleanText, countOf, countryNames, NO_DATA, firstRunSentence, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames } from "@/lib/display";
+import { cleanText, NO_DATA, firstRunSentence, formatDate, formatRange } from "@/lib/display";
 import { useNextRun } from "@/lib/nextRun";
 import { sproutEngagementRate, sproutEngagements } from "@/lib/reportFigures";
 import { describeChange, StatCard } from "@/components/ui/stat-card";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useAuth } from "@/hooks/useAuth";
 import { Segment, SegmentedGroup } from "@/components/ui/segmented";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useMemo, useRef, useState } from "react";
@@ -32,8 +32,6 @@ import {
   Share2,
   TrendingUp,
   TrendingDown,
-  Lightbulb,
-  Sparkles,
   Crosshair,
   ExternalLink,
 } from "lucide-react";
@@ -46,9 +44,7 @@ import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
 import { coverageLine, formatCount, reportsMeasure } from "@/lib/platformMeasures";
-import { useReportInsights } from "@/hooks/useReportInsights";
-import { reportCompanyNames, shownSocial } from "../../supabase/functions/_shared/reports/shownFields";
-import { withoutDashes } from "../../supabase/functions/_shared/trends/text";
+import { ClientSwitcher } from "@/components/clients/ClientSwitcher";
 
 type TimeRange = "7d" | "30d" | "90d" | "all" | "custom";
 type AnalyticsView = "performance" | "trends";
@@ -240,15 +236,6 @@ export default function Analytics() {
     return extractComparison(sp);
   }, [latestRd]);
 
-  // Latest report totals (for summary cards)
-  const latestTotals = useMemo(() => {
-    if (!latestRd) return null;
-    const sp = latestRd.sprout_performance || {};
-    const t = extractTotals(sp);
-    const hasData = t.impressions > 0 || t.reactions > 0 || t.link_clicks > 0 || t.video_views > 0;
-    return hasData ? t : null;
-  }, [latestRd]);
-
   // The client's connected profiles: the active ones as they are now, whatever window is shown.
   const { data: profilesRows } = useQuery({
     queryKey: ["analytics-profiles", id],
@@ -272,44 +259,6 @@ export default function Analytics() {
     [profilesRows],
   );
 
-  // The latest report's insights, worked out from its figures (report_insights); its own fields otherwise (shownFields.ts).
-  const { data: latestInsightsRow } = useReportInsights("reports", (latestReport as { id?: string } | null)?.id);
-
-  // The latest report's analysis, read one way for both Takeaway lines.
-  const latestAnalysis = useMemo(() => {
-    if (!latestRd) return null;
-    return shownSocial(latestRd.ai_analysis, latestInsightsRow, { companyNames: reportCompanyNames(client?.name, latestRd) }).analysis || {};
-  }, [latestRd, latestInsightsRow, client?.name]);
-
-  // Extract AI summary from latest report for the Takeaway card
-  const latestAISummary = useMemo(() => {
-    const ai = latestAnalysis;
-    if (!ai) return null;
-    // Try multiple paths where the AI summary might live
-    const summary =
-      ai.sprout_performance_analysis?.month_over_month_summary ||
-      ai.sprout_performance_analysis?.overall_summary ||
-      ai.executive_summary ||
-      ai.summary ||
-      null;
-    if (!summary || (typeof summary === "string" && summary.trim().length === 0)) return null;
-    return withoutDashes(typeof summary === "string" ? summary : JSON.stringify(summary));
-  }, [latestAnalysis]);
-
-  // The top-performing content line: the reports store a list of sentences; older ones a list of objects.
-  const topContentInsight = useMemo(() => {
-    const ai = latestAnalysis;
-    if (!ai) return null;
-    const topContent = ai.sprout_performance_analysis?.top_performing_content || ai.top_content_summary || null;
-    if (!topContent) return null;
-    const line = (x: any): string | null => {
-      if (typeof x === "string") return x.trim() || null;
-      return x?.insight || x?.summary || x?.description || null;
-    };
-    const text = Array.isArray(topContent) ? line(topContent[0]) : line(topContent);
-    return text ? withoutDashes(text) : null;
-  }, [latestAnalysis]);
-
   const title = client ? `Analytics: ${client.name}` : "Analytics";
 
   // Format large numbers for display
@@ -320,6 +269,7 @@ export default function Analytics() {
 
   const toolbar = (
     <div className="flex items-center gap-2 flex-wrap">
+      {isMoburstStaff && id && <ClientSwitcher value={id} page="analytics" />}
       {/* The period is a filter, so it is the shared segmented control, not a
           row of lime buttons (lime is for the page's primary action). */}
       <SegmentedGroup label="Period">
@@ -374,7 +324,6 @@ export default function Analytics() {
           { id: "engagement-rate", label: SPROUT_RATE_LABEL },
           { id: "profiles", label: "Connected profiles" },
           { id: "insights", label: "Across the reports in this window" },
-          { id: "history", label: "Report history" },
         ]
       : view === "trends"
         ? [{ id: "trends", label: "Trend insights" }]
@@ -426,14 +375,6 @@ export default function Analytics() {
         </Button>
       }
       actions={toolbar}
-      meta={
-        client && (client.geo || client.language) ? (
-          <>
-            {countryNames(client.geo) && <Badge variant="outline">Market: {countryNames(client.geo)}</Badge>}
-            {languageNames(client.language) && <Badge variant="outline">Language: {languageNames(client.language)}</Badge>}
-          </>
-        ) : undefined
-      }
     >
         <div ref={exportRef} className="space-y-section">
 
@@ -493,88 +434,6 @@ export default function Analytics() {
                     idPrefix="live"
                   />
                 )}
-                {/* Summary cards — latest report metrics (All time view) */}
-                {viewWindow || filtered.length === 0 ? null : latestTotals ? (
-                  <div>
-                    <p className="t-secondary mb-2 flex items-center gap-1.5">
-                      <BarChart3 className="h-3 w-3" />
-                      Latest report snapshot{latestReport ? ` for ${formatRange(reportPeriod(latestReport as any))}` : ""}
-                    </p>
-                    <StatGrid>
-                      <SummaryCard
-                        icon={<Eye className="h-3.5 w-3.5" />}
-                        label="Impressions"
-                        value={fmtVal(latestTotals.impressions)}
-                        change={comparison?.changes?.impressions}
-                      />
-                      <SummaryCard
-                        icon={<Heart className="h-3.5 w-3.5" />}
-                        label="Reactions"
-                        value={fmtVal(latestTotals.reactions)}
-                        change={comparison?.changes?.reactions}
-                      />
-                      <SummaryCard
-                        icon={<MousePointerClick className="h-3.5 w-3.5" />}
-                        label="Link clicks"
-                        value={fmtVal(latestTotals.link_clicks)}
-                        change={comparison?.changes?.link_clicks}
-                      />
-                      <SummaryCard
-                        icon={<Play className="h-3.5 w-3.5" />}
-                        label="Video views"
-                        value={fmtVal(latestTotals.video_views)}
-                        change={comparison?.changes?.video_views}
-                      />
-                      <SummaryCard
-                        icon={<MessageCircle className="h-3.5 w-3.5" />}
-                        label="Comments"
-                        value={fmtVal(latestTotals.comments)}
-                        change={comparison?.changes?.comments}
-                      />
-                      <SummaryCard
-                        icon={<Share2 className="h-3.5 w-3.5" />}
-                        label="Shares"
-                        value={fmtVal(latestTotals.shares)}
-                        change={comparison?.changes?.shares}
-                      />
-                    </StatGrid>
-                  </div>
-                ) : (
-                  <StatGrid>
-                    <SummaryCard
-                      icon={<BarChart3 className="h-3.5 w-3.5" />}
-                      label="Reports"
-                      value={filtered.length.toString()}
-                    />
-                  </StatGrid>
-                )}
-
-                {/* Key Takeaway — AI summary from latest report */}
-                {latestAISummary && (
-                  <Card className="glass-accent">
-                    <CardContent>
-                      <div className="flex items-start gap-3">
-                        <div className="rounded-full bg-primary/10 p-2 shrink-0">
-                          <Sparkles className="h-4 w-4 text-primary" />
-                        </div>
-                        <div className="space-y-1">
-                          <p className="t-h4">Takeaway from the latest monthly report</p>
-                          {latestReport && <p className="t-label">Written from the report for {formatRange(reportPeriod(latestReport as any))}.</p>}
-                          <p className="t-secondary leading-relaxed">
-                            {formatNumbersInText(latestAISummary)}
-                          </p>
-                          {topContentInsight && (
-                            <p className="t-label pt-2 border-t border-[rgba(255,255,255,0.06)] mt-2">
-                              <Lightbulb className="h-3 w-3 inline mr-1" />
-                              {formatNumbersInText(topContentInsight)}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-
                 {/* Month over month comparison from the latest report */}
                 {!viewWindow && comparison && Object.keys(comparison.changes).length > 0 && (
                   <Section layout="card" id="mom" title="Month over month" meta="Latest report">
@@ -828,43 +687,6 @@ export default function Analytics() {
                 <div id="insights" className="scroll-mt-[156px]">
                   <AIDeepInsights clientId={id!} reports={filtered} chartData={chartData} />
                 </div>
-
-                {/* Report history: part of Performance, and only when the window holds a report. */}
-                {filtered.length > 0 && (
-                <Section layout="card" id="history" title="Report history" meta={countOf(filtered.length, "report")}>
-                    <div className="space-y-2">
-                      {[...filtered].reverse().map((r: any) => {
-                        const rawRd = r.report_data;
-                        const rd = Array.isArray(rawRd) ? rawRd[0] : rawRd;
-                        const sp = rd?.sprout_performance;
-                        const totals = extractTotals(sp);
-                        const hasMetrics = totals.impressions > 0 || totals.reactions > 0;
-                        const totalEng = sproutEngagements(sp?.overall_totals || sp?.totals || sp?.summary || sp?.month_comparison?.current_month) ?? 0;
-                        return (
-                          <button
-                            key={r.id}
-                            type="button"
-                            className="glass-inner w-full text-left flex flex-wrap items-center gap-x-3 gap-y-1 p-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                            onClick={() => navigate(`/clients/${id}/reports/${r.id}`)}
-                            aria-label={`Open report from ${formatDateTime(r.created_at)}`}
-                          >
-                              <span className="t-body">{formatDateTime(r.created_at)}</span>
-                              {hasMetrics && (
-                                <span className="t-label">
-                                  {fmtVal(totals.impressions)} impressions · {fmtVal(totalEng)} engagements
-                                </span>
-                              )}
-                            {/* How long a run took is for the team, not the client. */}
-                            <span className="ml-auto flex items-center gap-3">
-                              {isMoburstStaff && r.duration_minutes ? <span className="t-label">{r.duration_minutes} min</span> : null}
-                              <span className="t-link">Open report</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                </Section>
-                )}
               </TabsContent>
 
               {reportFreeTabs}

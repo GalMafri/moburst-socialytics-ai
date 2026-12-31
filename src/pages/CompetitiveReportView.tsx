@@ -32,7 +32,8 @@ import { LoadRetry } from "@/components/ui/load-error";
 import { landscapeLabel } from "@/lib/competitiveStatus";
 import { watchExpired, watchInterval } from "@/lib/runWatch";
 import { useToast } from "@/hooks/use-toast";
-import { mediaKind, mediaLabel, PostVisual, usePostPreviews, normalizePlatform, platformLabel } from "@/components/competitive/PostVisual";
+import { PostVisual, usePostPreviews, normalizePlatform, platformLabel } from "@/components/competitive/PostVisual";
+import { mediaKind, mediaLabel } from "../../supabase/functions/_shared/reports/mediaKind";
 import { PlatformIcon } from "@/lib/platform-config";
 import { partitionGaps, useCompetitiveLearnings, useInsightFeedback } from "@/hooks/useInsightFeedback";
 import { NOT_YET, NotYet } from "@/components/ui/not-yet";
@@ -54,7 +55,7 @@ import { companiesFromReport, diffCompanies, pickComparableReport, reportPeriod 
 import { comparisonScale, postReach } from "@/lib/competitiveMetrics";
 import { editedSuggestion } from "../../supabase/functions/_shared/competitive/suggestionEdits";
 import { SuggestionEditor } from "@/components/competitive/SuggestionEditor";
-import { ArrowLeft, Crosshair, ExternalLink, Gauge, Lightbulb, Clock, Trophy, Hash, Layers, ThumbsUp, ThumbsDown, History, CalendarCheck, Eye, RotateCcw, Rss, Images, Users } from "lucide-react";
+import { ArrowLeft, Crosshair, ExternalLink, Gauge, Lightbulb, Clock, Trophy, Layers, ThumbsUp, ThumbsDown, History, CalendarCheck, Eye, RotateCcw, Users } from "lucide-react";
 
 type TopPost = {
   authorship?: string;
@@ -534,13 +535,17 @@ export default function CompetitiveReportView() {
   const acrossAll = scopeTag(false);
 
   // Every creative a company ran in the period (all channels, or the filtered
-  // one), for the mood board grids.
+  // one): the five best as cards, the rest as small pictures under them.
   const moodPosts = (c: Company): TopPost[] => {
     const seen = new Set<string>();
     const out: TopPost[] = [];
     const lists = [bucketFor(c, effectivePlat).top_posts || [], ...(effectivePlat === "all" ? Object.values(c.by_channel || {}).map((b) => b.top_posts || []) : [])];
     for (const list of lists) for (const p of list) { const k = p.url || p.text; if (!k || seen.has(k)) continue; seen.add(k); out.push(p); }
     return out.slice(0, 16);
+  };
+  const morePosts = (c: Company): TopPost[] => {
+    const first = new Set((bucketFor(c, effectivePlat).top_posts || []).filter(hasContent).slice(0, 5).map((p) => p.url || p.text));
+    return moodPosts(c).filter((p) => hasContent(p) && !first.has(p.url || p.text));
   };
 
   /**
@@ -563,13 +568,12 @@ export default function CompetitiveReportView() {
     // A client has nothing to read when every suggestion was hidden, so the section is staff-only then (QA 15 Dec 2026, C-R4).
     gaps: gaps.length > 0 || (isMoburstStaff && hiddenGaps.length > 0),
     wins: teardowns.length > 0 || (effectivePlat !== "all" && Array.isArray(ai.winner_teardown) && ai.winner_teardown.length > 0),
-    moodboards: ordered.some((c) => moodPosts(c).length > 0),
     posts: ordered.some((c) => bucketFor(c, effectivePlat).top_posts?.length),
   };
-  const SCOPED_IDS = ["rhythm", "field", "audience", "gaps", "wins", "moodboards", "posts"];
+  const SCOPED_IDS = ["rhythm", "field", "audience", "gaps", "wins", "posts"];
   const WIDE_IDS = ["summary", "changes", "scorecard"];
   // Posting rhythm sits right after the standing (Lital, 13 Oct).
-  const NATURAL_IDS = ["summary", "changes", "scorecard", "rhythm", "field", "audience", "gaps", "wins", "moodboards", "posts"];
+  const NATURAL_IDS = ["summary", "changes", "scorecard", "rhythm", "field", "audience", "gaps", "wins", "posts"];
   const displayIds = (effectivePlat === "all" ? NATURAL_IDS : [...SCOPED_IDS, ...WIDE_IDS]).filter((id) => present[id]);
   /** The section's number in the order it is read. */
   const num = (id: string) => displayIds.indexOf(id) + 1;
@@ -658,7 +662,6 @@ export default function CompetitiveReportView() {
     rhythm: "Posting rhythm",
     gaps: "Suggested tests",
     wins: "Content examples",
-    moodboards: "Mood boards",
     posts: "Top posts",
   };
   // Same order the page reads in, so the rail matches a filtered page too.
@@ -729,9 +732,6 @@ export default function CompetitiveReportView() {
           actions={
           <div data-print="hide" className="flex gap-2 flex-wrap">
             <Button variant="ghost" size="sm" onClick={() => navigate(`/clients/${clientId}/competitive/reports`)}><History /> All runs</Button>
-            {isMoburstStaff && (
-              <Button variant="ghost" size="sm" onClick={() => navigate(`/clients/${clientId}/competitive/feed`)}><Rss /> Latest posts</Button>
-            )}
             {isMoburstStaff && <ReportSlidesButton reportId={report.id} kind="competitive" />}
             <ExportPdfButton contentRef={printRef} filename={`${clientName.replace(/[^a-z0-9]+/gi, "_")}_competitive_${period ? period.replace(/[^a-z0-9]+/gi, "_") : report.id.slice(0, 8)}`} title={`${clientName} vs. the field${period ? ` (${period})` : ""}`} />
             <ReportActions
@@ -896,14 +896,6 @@ export default function CompetitiveReportView() {
                             label={measuredImpressions(c) ? "Impressions / post" : effectivePlat === "all" ? "Est. impressions / tracked post" : "Est. impressions / post"}
                           />}
                           {b.views_total != null && <TileStat value={compactNumber(b.views_total)} exact={fmt(b.views_total)} label="Reported video views" />}
-                        </div>
-                      )}
-                      {/* QA 22 Nov 2026 (P19-3): only platforms the filter knows (from by_channel); on a report
-                          made before per-platform figures every button here did nothing. */}
-                      {effectivePlat === "all" && (c.channel_mix || []).some((m) => platforms.includes(normalizePlatform(m.key))) && (
-                        <div data-print="hide" className="space-y-2">
-                          <p className="t-label">Filter report by platform</p>
-                          <div className="flex flex-wrap gap-2">{(c.channel_mix || []).filter((m) => platforms.includes(normalizePlatform(m.key))).map((m) => <Button key={m.key} variant="outline" size="sm" onClick={() => setPlat(normalizePlatform(m.key))}>{platformLabel(m.key)} · {m.count} analyzed</Button>)}</div>
                         </div>
                       )}
                       {(b.media_type_mix || []).length > 0 && (
@@ -1281,28 +1273,6 @@ export default function CompetitiveReportView() {
             </Section>
         )}
 
-        {/* Mood boards */}
-        {ordered.some((c) => moodPosts(c).length > 0) && (
-            <Section id="moodboards" index={num("moodboards")} style={{ order: orderOf("moodboards") }} action={scopeTag(true)} title={<><Images className="h-5 w-5" /> Mood boards</>} description={<>The creative each company actually ran in the period, side by side. Click any tile to open the post.</>}>
-            <Card>
-              <CardContent className="pt-5 space-y-6">
-                {ordered.map((c) => {
-                  const posts = moodPosts(c).filter(hasContent);
-                  if (!posts.length) return null;
-                  return (
-                    <div key={c.company_id} data-pdf-company className="space-y-2">
-                      <p className="t-h3 flex items-center gap-2 flex-wrap" title={c.name}>{displayCompanyName(c.name)}{c.is_client && <Badge>client</Badge>}</p>
-                      <div data-pdf-moodboard className="grid gap-2 grid-cols-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
-                        {posts.map((p, i) => <PostVisual key={i} url={p.url} image={p.image} preview={p.url ? previews[p.url] : null} mediaType={p.media_type} platform={p.channel} compact />)}
-                      </div>
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-            </Section>
-        )}
-
         {/* Top posts */}
         {ordered.some((c) => bucketFor(c, effectivePlat).top_posts?.length) && (
             <Section id="posts" index={num("posts")} style={{ order: orderOf("posts") }} action={scopeTag(true)} title={<><Layers className="h-5 w-5" /> Top 5 posts per company</>} description={<>Ranked by total engagement in the period. {byFollowers ? "Every company's posts come from its public profiles." : "Client posts come from the client's connected social profiles. Other posts come from the companies' public profiles and reviewed public LinkedIn pages. Competitor impressions are estimates."}</>}>
@@ -1317,6 +1287,14 @@ export default function CompetitiveReportView() {
                         <p className="t-label col-span-full">{b.top_posts.filter((p) => !hasContent(p)).length} X {b.top_posts.filter((p) => !hasContent(p)).length === 1 ? "post is" : "posts are"} counted in the totals only: {"X posts come without a link, caption or image."}</p>
                       )}
                     </div>
+                    {morePosts(c).length > 0 && (
+                      <div className="space-y-2">
+                        <p className="t-label">More from the period</p>
+                        <div data-pdf-moodboard className="grid gap-2 grid-cols-3 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-8">
+                          {morePosts(c).map((p, i) => <PostVisual key={i} url={p.url} image={p.image} preview={p.url ? previews[p.url] : null} mediaType={p.media_type} platform={p.channel} compact />)}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </CardContent>

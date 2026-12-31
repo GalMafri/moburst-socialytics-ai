@@ -3,7 +3,6 @@
 // completed reports and staff everything.
 
 import { useNavigate, useParams } from "react-router-dom";
-import { landscapeLabel } from "@/lib/competitiveStatus";
 import { firstRunSentence, formatDateTime, formatRange, listedRuns } from "@/lib/display";
 import { useNextRun } from "@/lib/nextRun";
 import { useQuery } from "@tanstack/react-query";
@@ -84,10 +83,7 @@ export default function CompetitiveReportHistory() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Run</TableHead>
-                    <TableHead>Status</TableHead>
                     <TableHead>Period analyzed</TableHead>
-                    {isMoburstStaff && <TableHead>Tracking</TableHead>}
-                    <TableHead>Duration</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -98,16 +94,19 @@ export default function CompetitiveReportHistory() {
                     const period = formatRange(rd.period) || formatRange({ start: r.date_range_start, end: r.date_range_end });
                     return (
                       <TableRow key={r.id} className={running ? "animate-pulse" : ""}>
-                        <TableCell className="t-body">{formatDateTime(r.created_at)}</TableCell>
-                        <TableCell>
-                          <Badge variant={r.display.variant} className="gap-1">
-                            {running && <Loader2 className="h-3 w-3 animate-spin" />}
-                            {r.display.label}
-                          </Badge>
+                        <TableCell className="t-body">
+                          <span className="inline-flex flex-wrap items-center gap-2">
+                            {formatDateTime(r.created_at)}
+                            {/* "Ready" goes without saying (31 Dec 2026). */}
+                            {r.display.state !== "ready" && (
+                              <Badge variant={r.display.variant} className="gap-1">
+                                {running && <Loader2 className="h-3 w-3 animate-spin" />}
+                                {r.display.label}
+                              </Badge>
+                            )}
+                          </span>
                         </TableCell>
                         <TableCell className="t-secondary">{period}</TableCell>
-                        {isMoburstStaff && <TableCell className="t-secondary">{rd.landscape?.name ? landscapeLabel(rd.landscape.name) : ""}</TableCell>}
-                        <TableCell className="t-secondary">{r.display.state === "ready" && r.duration_minutes ? `${r.duration_minutes} min` : ""}</TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1">
                             {(r.display.state === "ready" || r.display.state === "held") && (

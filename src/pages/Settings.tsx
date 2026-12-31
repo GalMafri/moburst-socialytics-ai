@@ -2,10 +2,8 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { Section } from "@/components/ui/section";
 import { useToast } from "@/hooks/use-toast";
 import { Navigate, useSearchParams } from "react-router-dom";
-import { CheckCircle2 } from "lucide-react";
 import { HubCompanySync } from "@/components/HubCompanySync";
 import { HiggsfieldConnection } from "@/components/settings/HiggsfieldConnection";
 import { SatelliteSpendCard } from "@/components/settings/SatelliteSpendCard";
@@ -71,13 +69,6 @@ export default function Settings() {
       <GoogleSlidesConnection signInResult={googleFailure} />
 
       {isAdmin && <SatelliteSpendCard />}
-
-      <Section layout="split" eyebrow="Data" title="Sprout Social" description="Connected once for the whole workspace.">
-        <div className="glass-inner p-inner flex items-start gap-3">
-          <CheckCircle2 className="h-4 w-4 mt-1 shrink-0 text-[#b9e045]" aria-hidden />
-          <p className="t-secondary">Every client's figures come from Sprout Social. Connected.</p>
-        </div>
-      </Section>
     </AppLayout>
   );
 }

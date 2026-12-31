@@ -74,14 +74,12 @@ describe("the staff dashboard's client card", () => {
     // What is closed.
     expect(screen.queryByText("Overview of only")).not.toBeInTheDocument();
     for (const name of REPORT_NAMES) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Last report/)).not.toBeInTheDocument();
   });
 
   it("for a client with an account in Sprout: the card it always had", async () => {
     mount(<AdminDashboard />, "/?client=in");
     expect(await screen.findByText("Overview of in")).toBeInTheDocument();
     for (const name of REPORT_NAMES) expect(screen.getByRole("button", { name })).toBeInTheDocument();
-    expect(screen.getByText(/Last report/)).toBeInTheDocument();
     expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Open the strategy" })).not.toBeInTheDocument();
   });
@@ -93,12 +91,10 @@ describe("the staff dashboard's client card", () => {
     for (const name of REPORT_NAMES) expect(screen.getByRole("button", { name })).toBeInTheDocument();
   });
 
-  it("counts only the reports that are shown: a strategy-only client's stored reports are not in the tiles", async () => {
+  it("counts only the reports that are shown: a strategy-only client's stored reports are not in the line under the title", async () => {
+    w.clients = w.clients.map((c: any) => ({ ...c, reports: c.reports.map((r: any) => ({ ...r, created_at: new Date().toISOString() })) }));
     mount(<AdminDashboard />);
-    const label = await screen.findByText("Completed reports");
-    expect(label.closest("p")!.nextElementSibling!.textContent).toBe("2");
-    const active = screen.getByText("Active clients");
-    expect(active.closest("p")!.nextElementSibling!.textContent).toBe("2");
+    expect(await screen.findByText(/^2 active clients, 2 reports this month\.$/)).toBeInTheDocument();
   });
 });
 
@@ -123,7 +119,9 @@ describe("a client user's dashboard", () => {
     w.clients = [w.clients[1]];
     mount(<ClientDashboard />);
     expect(await screen.findByText("Overview of in")).toBeInTheDocument();
-    for (const name of ["Open report history", "Open competitive analyses", "Open analytics"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    for (const name of ["Open report history", "Open competitive analyses"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    // The overview opens the latest report and the menu opens Analytics.
+    for (const name of ["Open the latest report", "Open analytics"]) expect(screen.queryByRole("button", { name })).toBeNull();
     expect(screen.queryByText(/no social accounts connected/)).not.toBeInTheDocument();
   });
 });

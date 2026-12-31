@@ -69,9 +69,7 @@ export default function ReportHistory() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Date</TableHead>
-                    <TableHead>Status</TableHead>
                     <TableHead>Period</TableHead>
-                    <TableHead>Duration</TableHead>
                     {!isClient && <TableHead>Presentation</TableHead>}
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -81,18 +79,20 @@ export default function ReportHistory() {
                     const isRunning = r.display.state === "running";
                     return (
                       <TableRow key={r.id} className={isRunning ? "animate-pulse" : ""}>
-                        <TableCell className="t-body">{formatDate(r.created_at)}</TableCell>
-                        <TableCell>
-                          <Badge variant={r.display.variant} className="gap-1">
-                            {isRunning && <Loader2 className="h-3 w-3 animate-spin" />}
-                            {r.display.label}
-                          </Badge>
+                        <TableCell className="t-body">
+                          <span className="inline-flex flex-wrap items-center gap-2">
+                            {formatDate(r.created_at)}
+                            {/* "Ready" goes without saying (31 Dec 2026). */}
+                            {r.display.state !== "ready" && (
+                              <Badge variant={r.display.variant} className="gap-1">
+                                {isRunning && <Loader2 className="h-3 w-3 animate-spin" />}
+                                {r.display.label}
+                              </Badge>
+                            )}
+                          </span>
                         </TableCell>
                         <TableCell className="t-secondary">
                           {formatRange({ start: r.date_range_start, end: r.date_range_end })}
-                        </TableCell>
-                        <TableCell className="t-secondary">
-                          {r.duration_minutes ? `${r.duration_minutes} min` : ""}
                         </TableCell>
                         {!isClient && (
                           <TableCell>

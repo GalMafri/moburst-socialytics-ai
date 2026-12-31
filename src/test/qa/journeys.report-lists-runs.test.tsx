@@ -98,7 +98,7 @@ describe('the list queries',()=>{
     f.reports=[report('a')];
     mount(<AllReports/>);await screen.findAllByRole('row');
     mount(<Routes><Route path='/clients/:id/reports' element={<ReportHistory/>}/></Routes>,'/clients/c1/reports');
-    await screen.findAllByText('Ready');
+    await screen.findAllByRole('button',{name:'View'});
     const asked=f.selects.filter(s=>s.table==='reports').map(s=>s.columns);
     expect(asked.length).toBeGreaterThanOrEqual(2);
     for(const columns of asked){expect(columns.replace('report_period:report_data->report_period','')).not.toMatch(/\*|report_data/);}

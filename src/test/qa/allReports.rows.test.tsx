@@ -40,12 +40,12 @@ function mount() {
   );
 }
 
-it("shows the client's logo and a coloured state on each row", async () => {
+it("shows the client's logo on each row, and a state only on a report that is not ready", async () => {
   mount();
-  const ready = (await screen.findByText("Ready")).closest("tr")!;
+  const ready = (await screen.findByRole("link", { name: /^Open report, / })).closest("tr")!;
   expect(ready.querySelector("img")).toHaveAttribute("src", "https://acme.example.com/logo.png");
   expect(within(ready).getByText("Acme")).toBeInTheDocument();
-  expect(within(ready).getByText("Ready").className).toMatch(/text-success/);
+  expect(within(ready).queryByText("Ready")).toBeNull();
   expect(within(screen.getByText("Running").closest("tr")!).getByText("Running").className).toMatch(/text-info/);
 });
 
@@ -54,7 +54,7 @@ it("opens a ready report from anywhere on its row, and not from a running one", 
   const running = (await screen.findByText("Running")).closest("tr")!;
   fireEvent.click(within(running).getByText("Acme"));
   expect(screen.getByTestId("where")).toHaveTextContent("/reports");
-  fireEvent.click(within(screen.getByText("Ready").closest("tr")!).getByText("Acme"));
+  fireEvent.click(within(screen.getByRole("link", { name: /^Open report, / }).closest("tr")!).getByText("Acme"));
   expect(screen.getByTestId("where")).toHaveTextContent("/clients/c1/reports/r1");
 });
 

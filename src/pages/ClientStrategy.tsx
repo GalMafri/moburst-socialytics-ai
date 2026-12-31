@@ -14,14 +14,13 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Compass } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { useActiveClients } from "@/lib/activeClients";
+import { ClientSwitcher } from "@/components/clients/ClientSwitcher";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Section, SectionNav } from "@/components/ui/section";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { newestEdit, shownValue, type PagePlatform, type PageStrategy, type StrategyEdit } from "@/lib/strategyView";
 import { StrategyHeader } from "@/components/strategy/StrategyHeader";
 import { GoalCards, PlanTiles } from "@/components/strategy/GoalCards";
@@ -43,22 +42,6 @@ const NAV = [
   { id: "strategy-platforms", label: "Platforms" },
   { id: "strategy-avoid", label: "What we avoid" },
 ];
-
-/** Another client's strategy, from the active clients. */
-function ClientSwitcher({ value }: { value: string }) {
-  const navigate = useNavigate();
-  const { data: clients = [] } = useActiveClients("id, name");
-  return (
-    <div data-print="hide">
-      <Select value={value} onValueChange={(v) => navigate(`/clients/${v}/strategy`)}>
-        <SelectTrigger className="w-[220px]" aria-label="Client"><SelectValue placeholder="Client" /></SelectTrigger>
-        <SelectContent>
-          {clients.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
 
 /** The strategy's six sections, from the stored strategy and people's versions. */
 export function StrategyBody({ clientId, client, logo, strategy, edits, posts, onSaved, sites }: {
@@ -198,7 +181,7 @@ export default function ClientStrategy() {
       }
       actions={id ? (
         <div className="flex flex-wrap items-start gap-2">
-          <ClientSwitcher value={id} />
+          <ClientSwitcher value={id} page="strategy" />
           {s && <StrategyExports key={id} clientId={id} client={name} writtenAt={s.written_at} newestEdit={newestEdit(edits.data ?? [])} edits={edits.data?.length} contentRef={contentRef} />}
         </div>
       ) : undefined}

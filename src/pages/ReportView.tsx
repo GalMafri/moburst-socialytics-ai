@@ -5,7 +5,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { NO_DATA, cleanText, compactNumber, countryNames, formatDate, formatDateTime, formatNumbersInText, formatRange, languageNames, monthlyReportStatus, platformKey, platformName } from "@/lib/display";
 import { reportsMeasure } from "@/lib/platformMeasures";
 import { reportCounts, reportTrends, sproutEngagementRate, sproutEngagements, themesInPeriod } from "@/lib/reportFigures";
-import { StatCard, biggestMove, describeChange, DELTA_MIN_BASE, SHOWN_METRIC_KEYS } from "@/components/ui/stat-card";
+import { StatCard, biggestMove, describeChange, SHOWN_METRIC_KEYS } from "@/components/ui/stat-card";
 import { useQuery } from "@tanstack/react-query";
 import { useReportInsights } from "@/hooks/useReportInsights";
 import { THEME_WAIT_MS, useTrendThemes, useWaitedOut } from "@/hooks/useTrendThemes";
@@ -16,16 +16,14 @@ import { StatGrid } from "@/components/ui/stat-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { PlatformSegment, Segment, SegmentedGroup } from "@/components/ui/segmented";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ExternalLink,
   TrendingUp,
-  TrendingDown,
-  Minus,
-  Eye,
+      Eye,
   Heart,
   MessageCircle,
   Share2,
@@ -41,13 +39,9 @@ import {
   AlertCircle,
   Crosshair,
   ArrowRight,
-  Rss,
-  ChevronDown,
-  CalendarPlus,
-  FileText,
-} from "lucide-react";
+      CalendarPlus,
+  FileText } from "lucide-react";
 import { PlatformBadge, PlatformIcon, getPlatformColor } from "@/lib/platform-config";
-import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { useRef, useState, useMemo } from "react";
@@ -73,14 +67,13 @@ import { Section, SectionNav } from "@/components/ui/section";
 import { ReportDecks } from "@/components/reports/ReportDecks";
 import { IndustryTrendsSection } from "@/components/reports/IndustryTrendsSection";
 import { InsightGrid } from "@/components/ui/insight-card";
-import { CompareBars, RankedBars } from "@/components/ui/bars";
+import { RankedBars } from "@/components/ui/bars";
 import { todayInZone } from "@/lib/weekWindow";
 import {
   parseCsv,
   stripVoicePreset,
   type ClientContext,
-  type ContentPillar,
-} from "@/lib/clientContext";
+  type ContentPillar } from "@/lib/clientContext";
 import { reportTopPosts } from "../../supabase/functions/_shared/reports/topPosts";
 
 const REPORT_PAGE_TITLE = "Monthly report";
@@ -91,7 +84,6 @@ const OVERVIEW_TITLES = {
   highlights: "Highlights",
   actions: "Where to act next",
   field: "Against the field",
-  period: "Period over period",
   platforms: "Performance by platform",
   posts: "Top posts",
   pillars: "Content pillars",
@@ -390,7 +382,6 @@ export default function ReportView() {
   const hero = biggestMove(monthComparison?.changes);
   const topPosts = reportTopPosts(sproutPerformance);
   // One-line takeaways for the section bands, computed from the data so every section states its point.
-  const metricName = (k: string) => k.replace(/_/g, " ");
   // Only the six metrics the tiles show are counted or ranked, here and in the lines below.
   const shownChanges = SHOWN_METRIC_KEYS.flatMap((k) => {
     const v = monthComparison?.changes?.[k];
@@ -404,15 +395,6 @@ export default function ReportView() {
     if (!shownChanges.length) return "This period against the one before it.";
     const up = shownChanges.filter((m) => m.change.direction === "up").length, down = shownChanges.filter((m) => m.change.direction === "down").length;
     return `${up} of ${shownChanges.length} metrics rose and ${down} fell against the previous period${hero ? `; ${hero.label.toLowerCase()} moved most at ${hero.percent > 0 ? "+" : ""}${Math.round(hero.percent)}%` : ""}.`;
-  })();
-  const periodLine = (() => {
-    if (!shownChanges.length) return "Each metric on its own scale: this period in green, the previous period in gray.";
-    // Moves on a base big enough for a percent come first, largest first; the rest follow by the size of the change.
-    const sized = (m: (typeof shownChanges)[number]) => (m.previous ?? 0) >= DELTA_MIN_BASE;
-    const movers = [...shownChanges].sort((a, b) => Number(sized(b)) - Number(sized(a)) || (sized(a) ? Math.abs(b.percent ?? 0) - Math.abs(a.percent ?? 0) : Math.abs((b.current ?? 0) - (b.previous ?? 0)) - Math.abs((a.current ?? 0) - (a.previous ?? 0))));
-    const flat = movers.filter((m) => m.change.direction === "flat").map((m) => metricName(m.k));
-    const top = movers.filter((m) => m.change.direction !== "flat").slice(0, 2).map((m) => `${metricName(m.k)} ${m.change.text.startsWith("from") || m.change.text === "New" ? m.change.text : `${m.change.text} (${compactNumber(m.current ?? 0)} vs ${compactNumber(m.previous ?? 0)})`}`);
-    return `${top.length ? `${top.join(" and ")}${flat.length ? "; " : ""}` : ""}${flat.length ? `${flat.join(", ")} held flat` : ""}${top.length || flat.length ? ". " : ""}This period in green, the previous period in gray.`;
   })();
   const platformLine = (() => {
     if (!platformBreakdown.length) return undefined;
@@ -467,7 +449,6 @@ export default function ReportView() {
     ["highlights", insights.length > 0 || !!summary],
     ["actions", trends.held || actions.length > 0],
     ["field", !!(latestCompetitive && compMe)],
-    ["period", !!monthComparison?.current_month],
     ["platforms", platformBreakdown.length > 0],
     ["posts", topPosts.length > 0],
     ["pillars", !!pillars],
@@ -673,12 +654,6 @@ export default function ReportView() {
               </Section>
             )}
 
-            {monthComparison?.current_month && (
-              <Section id="period" index={sectionNo("period")} title={OVERVIEW_TITLES.period} description={periodLine}>
-                <Card><CardContent><PerformanceChart comparison={monthComparison} /></CardContent></Card>
-              </Section>
-            )}
-
             {platformBreakdown.length > 0 && (
               <Section id="platforms" index={sectionNo("platforms")} title={OVERVIEW_TITLES.platforms} description={platformLine || "How each connected account performed this period."}>
                 <Card>
@@ -747,23 +722,6 @@ export default function ReportView() {
               </div>
             )}
 
-            {rd?.data_counts && !overviewEmpty && (
-              <Card>
-                <CardContent className="flex items-center gap-x-8 gap-y-3 flex-wrap">
-                  <p className="t-subhead">In this report</p>
-                  <ul className="flex items-center gap-x-6 gap-y-2 flex-wrap t-body">
-                    {counts.postsAnalyzed != null && <li className="flex items-center gap-2"><span>Posts analyzed</span><span className="font-semibold tabular-nums">{counts.postsAnalyzed}</span></li>}
-                    {/* The trend counts and the recommendations wait for the themes (reportTrends' held). */}
-                    {trends.source === "industry" && !trends.held && counts.industryTrends > 0 && <li className="flex items-center gap-2"><span>Industry trends</span><span className="font-semibold tabular-nums">{counts.industryTrends}</span></li>}
-                    {trends.source === "own" && counts.tiktokTrends > 0 && !!tiktokTrends?.posts?.length && <li className="flex items-center gap-2"><span>TikTok trends</span><span className="font-semibold tabular-nums">{counts.tiktokTrends}</span></li>}
-                    {trends.source === "own" && counts.instagramTrends > 0 && !!instagramTrends?.posts?.length && <li className="flex items-center gap-2"><span>Instagram trends</span><span className="font-semibold tabular-nums">{counts.instagramTrends}</span></li>}
-                    {!trends.held && <li className="flex items-center gap-2"><span>Recommendations</span><span className="font-semibold tabular-nums">{counts.recommendations}</span></li>}
-                    {counts.calendarPosts > 0 && <li className="flex items-center gap-2"><span>Calendar posts</span><span className="font-semibold tabular-nums">{counts.calendarPosts}</span></li>}
-                    {latestCompetitive && <li className="t-secondary">Latest competitive analysis included</li>}
-                  </ul>
-                </CardContent>
-              </Card>
-            )}
           </TabsContent>
 
           {/* ── CONTENT IDEAS ── */}
@@ -870,20 +828,7 @@ function MetricsCards({ changes, previousMonth }: { changes: Record<string, any>
   );
 }
 
-/* ─── Performance Chart (per-metric mini bars) ─── */
 const platformLabelOf = platformName;
-
-function PerformanceChart({ comparison }: { comparison: any }) {
-  const order = ["impressions", "video_views", "reactions", "link_clicks", "comments", "shares"];
-  const keys = Object.keys(comparison.current_month || {}).sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
-  const items = keys.map((key) => ({
-    key,
-    label: key.replace(/_/g, " "),
-    current: Number(comparison.current_month?.[key] ?? 0),
-    previous: Number(comparison.previous_month?.[key] ?? 0),
-  }));
-  return <CompareBars items={items} currentLabel="Current period" previousLabel="Previous period" />;
-}
 
 /* ─── Post Card ─── */
 function PostCard({ post, preview }: { post: any; preview?: PostPreview | null }) {
@@ -1065,7 +1010,7 @@ function PlatformPerformanceCard({ platform }: { platform: any }) {
   );
 }
 
-/* ─── Top Posts: by impressions and by engagement, platform filter ─── */
+/* ─── Top Posts: one list, ranked by impressions or by engagement, platform filter ─── */
 function TopPostsSection({ posts }: { posts: any[] }) {
   const platforms = useMemo(() => {
     const keys: string[] = [];
@@ -1076,33 +1021,30 @@ function TopPostsSection({ posts }: { posts: any[] }) {
     return keys;
   }, [posts]);
   const [active, setActive] = useState<string>("all");
+  const [by, setBy] = useState<"impressions" | "engagement">("impressions");
   const effective = active !== "all" && platforms.includes(active) ? active : "all";
   const filtered = effective === "all" ? posts : posts.filter((p) => postPlatformKey(p) === effective);
-  const byImpressions = [...filtered].sort((a: any, b: any) => (b.impressions ?? 0) - (a.impressions ?? 0)).slice(0, 6);
-  const byEngagement = [...filtered].sort((a: any, b: any) => engagementOf(b) - engagementOf(a)).slice(0, 6);
-  const { previews } = usePostPreviews([...byImpressions, ...byEngagement].map((p: any) => p.permalink || p.url));
+  const ranked = [...filtered].sort((a: any, b: any) => (by === "impressions" ? (b.impressions ?? 0) - (a.impressions ?? 0) : engagementOf(b) - engagementOf(a))).slice(0, 6);
+  const { previews } = usePostPreviews(ranked.map((p: any) => p.permalink || p.url));
 
   return (
-    <div className="space-y-8">
-      {platforms.length > 1 && (
-        <SegmentedGroup label="Platform">
-          <Segment active={effective === "all"} onClick={() => setActive("all")}>All</Segment>
-          {platforms.map((k) => <PlatformSegment key={k} platform={platformName(k)} active={effective === k} onClick={() => setActive(k)} />)}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3" data-print="hide">
+        <SegmentedGroup label="Ranked by">
+          <Segment active={by === "impressions"} onClick={() => setBy("impressions")}>By impressions</Segment>
+          <Segment active={by === "engagement"} onClick={() => setBy("engagement")}>By engagement</Segment>
         </SegmentedGroup>
-      )}
-      <div className="space-y-4">
-        <h3 className="t-h3 flex items-center gap-2"><Eye className="h-4 w-4 text-[#b1b7c1]" /> Top posts by impressions</h3>
-        {/* Two across: a post card is a thumbnail beside its copy and figures,
-            and at three across the copy column was too narrow to read. */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-inner">
-          {byImpressions.map((post: any, i: number) => <PostCard key={`imp-${i}`} post={post} preview={previews[post.permalink || post.url]} />)}
-        </div>
+        {platforms.length > 1 && (
+          <SegmentedGroup label="Platform">
+            <Segment active={effective === "all"} onClick={() => setActive("all")}>All</Segment>
+            {platforms.map((k) => <PlatformSegment key={k} platform={platformName(k)} active={effective === k} onClick={() => setActive(k)} />)}
+          </SegmentedGroup>
+        )}
       </div>
-      <div className="space-y-4">
-        <h3 className="t-h3 flex items-center gap-2"><Heart className="h-4 w-4 text-[#b1b7c1]" /> Top posts by engagement</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-inner">
-          {byEngagement.map((post: any, i: number) => <PostCard key={`eng-${i}`} post={post} preview={previews[post.permalink || post.url]} />)}
-        </div>
+      <h3 className="t-h3">{by === "impressions" ? "Top posts by impressions" : "Top posts by engagement"}</h3>
+      {/* Two across: a post card is a thumbnail beside its copy and figures, and at three across the copy column was too narrow to read. */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-inner">
+        {ranked.map((post: any, i: number) => <PostCard key={post.permalink || post.url || i} post={post} preview={previews[post.permalink || post.url]} />)}
       </div>
     </div>
   );

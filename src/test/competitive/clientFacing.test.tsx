@@ -170,14 +170,12 @@ it('keeps polling a run inside the limit', async () => {
   const reads = fixture.reads; await tick(5100); expect(fixture.reads).toBeGreaterThan(reads);
 });
 
-it('history shows clients plain statuses and no landscape column', async () => {
+it('history shows a client the reports, with no internal columns', async () => {
   mount(<CompetitiveReportHistory />, '/clients/client/history', '/clients/:id/history'); await tick(20);
-  expect(screen.getByText('Ready')).toBeInTheDocument();
-  expect(screen.queryByText('Tracking')).toBeNull();
+  expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(banned);
-  cleanup(); fixture.staff = true;
-  mount(<CompetitiveReportHistory />, '/clients/client/history', '/clients/:id/history'); await tick(20);
-  expect(screen.getByText('Tracking')).toBeInTheDocument();
+  // A ready report says nothing about its state, and the list has no tracking or duration (31 Dec 2026).
+  for (const word of ['Ready', 'Tracking', 'Duration', 'Status']) expect(screen.queryByText(word)).toBeNull();
 });
 
 it('snapshot shows measured figures against the competitors, with no score or internal wording', async () => {

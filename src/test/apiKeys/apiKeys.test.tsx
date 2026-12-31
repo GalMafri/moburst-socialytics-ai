@@ -146,26 +146,30 @@ describe("who reaches it", () => {
     expect(screen.getByRole("tab", { name: "Tokens" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("gives a Moburst user an API entry after Competitive, and an admin one before the admin pages", () => {
+  it("keeps the pages that belong to the account out of the menu, which ends with Competitive", () => {
     const staff = sidebarLabels();
-    expect(staff.indexOf("API")).toBe(staff.indexOf("Competitive") + 1);
-    expect(screen.getByRole("link", { name: /^API$/ })).toHaveAttribute("href", "/api-access");
+    expect(staff).toContain("Competitive");
+    expect(staff).not.toContain("API");
     cleanup();
     f.role = "admin";
     const admin = sidebarLabels();
-    expect(admin.indexOf("API")).toBe(admin.indexOf("Competitive") + 1);
-    expect(admin.indexOf("User analytics")).toBe(admin.indexOf("API") + 1);
+    for (const page of ["API", "User analytics", "Settings"]) expect(admin).not.toContain(page);
     expect(activeNavigationSection("/api-keys")).toBe("/api-access");
     expect(activeNavigationSection("/api-access/reference")).toBe("/api-access");
   });
 
-  it("puts API in the account menu as a plain item", async () => {
+  it("puts API, User analytics and Settings in an admin's account menu as plain items", async () => {
+    f.role = "admin";
     render(<QueryClientProvider client={qc}><MemoryRouter><SidebarProvider><AppSidebar /></SidebarProvider></MemoryRouter></QueryClientProvider>);
     const trigger = screen.getByRole("button", { name: "Account menu" });
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
     fireEvent.keyDown(trigger, { key: "Enter" });
     const item = await screen.findByRole("menuitem", { name: "API" });
     expect(item.closest("a") ?? item).toHaveAttribute("href", "/api-access");
+    for (const [name, href] of [["User analytics", "/usage"], ["Settings", "/settings"]]) {
+      const other = screen.getByRole("menuitem", { name });
+      expect(other.closest("a") ?? other).toHaveAttribute("href", href);
+    }
   });
 });
 

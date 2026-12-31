@@ -138,7 +138,19 @@ describe("report top posts per network", () => {
     mount(); await settle();
     expect(document.body.textContent).toContain("The best post reached 266 impressions on Facebook");
     const heading = screen.getByText("Top posts by impressions");
-    const block = heading.closest("div")!.parentElement!;
+    const block = heading.parentElement!;
     expect(within(block).getAllByText(/Facebook video|Instagram sub post/)[0]).toHaveTextContent("Facebook video");
+  });
+
+  // Lital, 31 Dec 2026: the same posts were listed twice, once by impressions and once by engagement.
+  it("is one list, ranked again by engagement on request", async () => {
+    const seen = mkPost({ permalink: "https://www.facebook.com/p/seen", url: "https://www.facebook.com/p/seen", text: "Seen by many", network_type: "FACEBOOK", platform: "FACEBOOK", platform_display: "Facebook", impressions: 900, reactions: 1, comments: 0, shares: 0, engagements: 1 });
+    const liked = mkPost({ permalink: "https://www.facebook.com/p/liked", url: "https://www.facebook.com/p/liked", text: "Liked by many", network_type: "FACEBOOK", platform: "FACEBOOK", platform_display: "Facebook", impressions: 100, reactions: 40, comments: 0, shares: 0, engagements: 40 });
+    f.report = reportRow(baseData({ sprout_performance: { top_posts: [seen, liked] } }));
+    mount(); await settle();
+    const order = () => screen.getAllByText(/^(Seen|Liked) by many$/).map((e) => e.textContent);
+    expect(order()).toEqual(["Seen by many", "Liked by many"]);
+    fireEvent.click(screen.getByRole("button", { name: "By engagement" }));
+    expect(order()).toEqual(["Liked by many", "Seen by many"]);
   });
 });

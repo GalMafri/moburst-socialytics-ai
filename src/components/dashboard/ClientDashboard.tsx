@@ -2,15 +2,12 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useActiveClients, viewerClients } from "@/lib/activeClients";
 import { Button } from "@/components/ui/button";
-import { formatDate } from "@/lib/display";
 import { ClientOverview } from "@/components/dashboard/ClientOverview";
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ClickableCard } from "@/components/ui/clickable-card";
 import { PageHeader } from "@/components/ui/page-header";
-import { FileText, TrendingUp, BarChart3, Clock, Crosshair } from "lucide-react";
+import { FileText, Clock, Crosshair } from "lucide-react";
 import { Loading } from "@/components/ui/loading";
 import { LoadRetry } from "@/components/ui/load-error";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -57,26 +54,6 @@ export function ClientDashboard() {
   // A strategy-only client (no active account in Sprout): the one sentence stands where its overview and report links would.
   const strategyOnly = useStrategyOnlyClients();
 
-  // QA 22 Nov 2026: "No reports available yet" only once the read has answered; a read that fails is
-  // tried again quietly and the card says it is loading meanwhile, never that there is no report.
-  const { data: latestReport, isSuccess: latestReportRead } = useQuery({
-    queryKey: ["client-dashboard-latest-report", clientId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("reports")
-        .select("*")
-        .eq("client_id", clientId!)
-        .eq("status", "completed")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!clientId,
-    retry: true,
-  });
-
   if (isLoading || strategyOnly.isLoading) {
     return <Loading variant="page" label="Loading your dashboard" />;
   }
@@ -120,32 +97,8 @@ export function ClientDashboard() {
         </CardContent>
       </Card>
 
-      {/* Four destinations in one row on a wide screen: two columns of
-          700px tiles carried a single short line each. */}
-      <div className="grid gap-inner sm:grid-cols-2 xl:grid-cols-4 stagger-children">
-        <ClickableCard
-          className="hover-lift"
-          disabled={!latestReport}
-          ariaLabel="Open the latest report"
-          onClick={() => latestReport && navigate(`/clients/${clientId}/reports/${latestReport.id}`)}
-        >
-          <CardHeader>
-            <CardTitle className="t-h3 flex items-center gap-2 [&_svg]:text-[#b9e045]">
-              <TrendingUp className="h-4 w-4 text-accent" />
-              Latest report
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {latestReport ? (
-              <p className="t-secondary">
-                Generated on {formatDate(latestReport.created_at)}
-              </p>
-            ) : (
-              <p className="t-secondary">{latestReportRead ? "No reports available yet" : "Loading the latest report"}</p>
-            )}
-          </CardContent>
-        </ClickableCard>
-
+      {/* The overview above opens the latest report, and the menu opens Analytics: only the two lists of past reports are linked here. */}
+      <div className="grid gap-inner sm:grid-cols-2 stagger-children">
         <ClickableCard
           className="hover-lift"
           ariaLabel="Open report history"
@@ -175,22 +128,6 @@ export function ClientDashboard() {
           </CardHeader>
           <CardContent>
             <p className="t-secondary">How you compare with the rest of the field</p>
-          </CardContent>
-        </ClickableCard>
-
-        <ClickableCard
-          className="hover-lift"
-          ariaLabel="Open analytics"
-          onClick={() => navigate(`/clients/${clientId}/analytics`)}
-        >
-          <CardHeader>
-            <CardTitle className="t-h3 flex items-center gap-2 [&_svg]:text-[#b9e045]">
-              <BarChart3 className="h-4 w-4 text-accent" />
-              Analytics
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="t-secondary">Performance metrics and trend insights</p>
           </CardContent>
         </ClickableCard>
       </div>

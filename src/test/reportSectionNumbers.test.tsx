@@ -107,6 +107,6 @@ describe("report overview section numbers", () => {
     f.report = reportRow(baseData({ ai_analysis: { sprout_performance_analysis: { pillar_alignment: { well_represented: ["Education"], underrepresented: ["Culture"] } } } }));
     mount(); await settle();
     const nums = numbers();
-    expect(nums).toEqual(["01", "02", "03", "04", "05"]);
+    expect(nums).toEqual(["01", "02", "03", "04"]);
   });
 });

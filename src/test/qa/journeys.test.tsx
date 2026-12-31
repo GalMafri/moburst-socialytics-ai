@@ -104,7 +104,7 @@ describe('QA-03 counterexamples through actual permitted client routes',()=>{
   mount(<StaffOnlyRoute><div>Global report list</div></StaffOnlyRoute>);expect(screen.getByText('Global report list')).toBeInTheDocument();
  });
  it('control: gOS client dashboard loads its RLS-visible company without client_users',async()=>{
-  f.role='client';mount(<ClientDashboard/>);expect(await screen.findByRole('button',{name:'Open the latest report'})).toBeInTheDocument();expect(f.reads).not.toContain('client_users');
+  f.role='client';mount(<ClientDashboard/>);expect(await screen.findByRole('button',{name:'Open report history'})).toBeInTheDocument();expect(f.reads).not.toContain('client_users');
  });
  it('a client session with two clients shows both names, and switching shows the second client\'s overview',async()=>{
   f.role='client';f.clientRows=[{id:'fixture-client',name:'Fixture company',hub_company_name:'Legacy name'},{id:'second-client',name:'Second company',hub_company_name:'Legacy name'}];
@@ -119,7 +119,7 @@ describe('QA-03 counterexamples through actual permitted client routes',()=>{
  });
  it('control: actual client history displays its report without client_users',async()=>{
   f.role='client';mount(<Routes><Route path="/clients/:id/reports" element={<ReportHistory/>}/></Routes>,'/clients/fixture-client/reports');
-  expect(await screen.findByText('Ready')).toBeInTheDocument();expect(screen.queryByText('completed')).toBeNull();expect(screen.getByRole('button',{name:'View'})).toBeInTheDocument();expect(f.reads).not.toContain('client_users');
+  expect(await screen.findByRole('button',{name:'View'})).toBeInTheDocument();expect(screen.queryByText('completed')).toBeNull();expect(screen.queryByText('Ready')).toBeNull();expect(f.reads).not.toContain('client_users');
  });
 });
 

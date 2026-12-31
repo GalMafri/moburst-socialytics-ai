@@ -92,7 +92,6 @@ it("reaches the Trends tab for a client with no report at all on All time, while
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "All time" }));
   expect(await screen.findByText("No reports yet")).toBeInTheDocument();
-  expect(screen.queryByText("Report history")).not.toBeInTheDocument();
   await openTrends();
   expect(await screen.findByText("Captain POV skits")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Trend insights" })).toBeInTheDocument();
@@ -110,27 +109,12 @@ it("still shows the Trends tab for a period with no report", async () => {
   expect(await screen.findByText("Captain POV skits")).toBeInTheDocument();
 });
 
-it("does not show Report history under the Trends or Competitive tabs", async () => {
+it("leaves past reports to the Reports page: Performance repeats neither their list nor their takeaway", async () => {
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "All time" }));
-  await screen.findByRole("heading", { name: /^Report history/ });
-  await openTrends();
-  await screen.findByText("Captain POV skits");
-  // Report history belongs to the Performance panel; the open panel here is Trends.
-  const openPanelHistory = () => document.querySelector('[role="tabpanel"][data-state="active"] #history');
-  expect(openPanelHistory()).toBeNull();
-  expect(screen.queryByRole("link", { name: /^Report history/ })).not.toBeInTheDocument();
-  fireEvent.mouseDown(screen.getByRole("tab", { name: /Competitive/ }), { button: 0 });
-  await waitFor(() => expect(document.querySelector('[role="tabpanel"][data-state="active"]')?.id).toMatch(/competitive/));
-  expect(openPanelHistory()).toBeNull();
-  expect(screen.queryByRole("link", { name: /^Report history/ })).not.toBeInTheDocument();
-});
-
-it("shows no empty Report history card in a window no report overlaps", async () => {
-  mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Last 7 days" }));
-  await waitFor(() => expect(screen.queryByRole("heading", { name: /^Report history/ })).not.toBeInTheDocument());
-  expect(screen.queryByText("0 reports")).not.toBeInTheDocument();
+  await waitFor(() => expect(document.querySelector("#profiles")).not.toBeNull());
+  for (const name of [/^Report history/, /^Takeaway from/, /^Latest report snapshot/]) expect(screen.queryByText(name)).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Report history/ })).toBeNull();
 });
 
 it("sends a client user back to the dashboard and says so, and staff back to the client", async () => {

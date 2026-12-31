@@ -6,7 +6,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatCard, StatGrid } from "@/components/ui/stat-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadRetry } from "@/components/ui/load-error";
@@ -20,11 +19,11 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Plus, Play, Calendar, BarChart3, MoreVertical, Archive, RotateCcw, Trash2, Crosshair, Users, Settings, FileText, Loader2 } from "lucide-react";
+import { Plus, Play, BarChart3, MoreVertical, Archive, RotateCcw, Trash2, Crosshair, Users, Settings, FileText, Loader2 } from "lucide-react";
 import { PlatformBadge } from "@/lib/platform-config";
 import { isActiveClient, isDemoClient, LOGO_SURFACE_SELECT } from "@/lib/activeClients";
 import { rememberClient, rememberedClient } from "@/lib/rememberedClient";
-import { formatDate } from "@/lib/display";
+import { countOf } from "@/lib/display";
 import { ClientOrigin } from "@/components/clients/ClientOrigin";
 import { SproutSyncButton, SproutSyncLine } from "@/components/dashboard/SproutSync";
 import { useSproutSync } from "@/hooks/useSproutSync";
@@ -219,10 +218,10 @@ export function AdminDashboard() {
     if (linked && clients?.some((c) => c.id === linked)) rememberClient(linked);
   }, [linked, clients]);
 
-  // The tiles and the header count the agency's clients: a demo client is a prospect's (QA 2 Dec 2026, F2-05),
+  // The line under the title counts the agency's clients: a demo client is a prospect's (QA 2 Dec 2026, F2-05),
   // and a company that buys only thought leadership is counted on the Thought leadership page.
   const active = (clients ?? []).filter((c) => isActiveClient(c) && !isDemoClient(c) && c.tl_only !== true && c.satellite_site_id == null);
-  // The tiles describe the active clients; an archived client's reports are not theirs,
+  // The line under the title describes the active clients; an archived client's reports are not theirs,
   // and a strategy-only client's stored monthly reports are not shown anywhere. Its
   // competitor reports are, as every client's are (1 Dec 2026: 14 November competitor
   // reports ran and "Reports this month" read 0, because only monthly reports were counted).
@@ -234,16 +233,16 @@ export function AdminDashboard() {
   const reportsThisMonth = allReports.filter((r: any) => new Date(r.created_at) >= monthStart).length;
   // A monthly report finishes "completed", a competitor report "complete".
   const runningNow = allReports.filter((r: any) => r.status === "running" || r.status === "analyzing").length;
-  const completedReports = allReports.filter((r: any) => r.status === "completed" || r.status === "complete").length;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Clients"
         description={
-          clientsFailed
+          // A list that has not answered is never counted as zero clients.
+          clientsFailed || isLoading || strategyOnly.isLoading
             ? "Loading the client list."
-            : `${active.length} active ${active.length === 1 ? "client" : "clients"}, each with its setup, competitors and reports.`
+            : `${countOf(active.length, "active client")}, ${countOf(reportsThisMonth, "report")} this month${runningNow ? `, ${runningNow} running now` : ""}.`
         }
         actions={
           <>
@@ -266,18 +265,6 @@ export function AdminDashboard() {
       />
       {/* What the sync from Sprout came to, or that it is taking its time. */}
       {canManageClients && <SproutSyncLine sync={sproutSync} />}
-
-      {/* A failed load leaves `clients` undefined, and every tile below counts
-          off it. Rendering them would put four confident zeros on the staff
-          landing page for an agency with a full roster. */}
-      {!isLoading && !strategyOnly.isLoading && !clientsFailed && (
-        <StatGrid>
-          <StatCard label="Active clients" value={active.length} icon={<Users />} />
-          <StatCard label="Completed reports" value={completedReports} icon={<BarChart3 />} />
-          <StatCard label="Reports this month" value={reportsThisMonth} icon={<Calendar />} />
-          <StatCard label="Running now" value={runningNow} icon={<Play />} sub={runningNow ? "analysis in progress" : undefined} />
-        </StatGrid>
-      )}
 
       {clientsFailed ? (
         <LoadRetry
@@ -304,15 +291,6 @@ export function AdminDashboard() {
           <div className="min-w-0">
           {!selectedClient && <EmptyState icon={Users} title={search ? "No client by that name" : showArchived ? "No archived clients" : "No active clients"} description={search ? "No client name contains that text." : undefined} />}
           {(selectedClient ? [selectedClient] : []).map((client: any) => {
-            // PostgREST returns an embedded resource in no particular order, so
-            // pick the newest row here rather than trusting reports[0].
-            // Finished reports only: a run that failed or is still running is not a report (QA 2 Dec 2026, F2-08).
-            const finished = (client.reports ?? []).filter((r: { status?: string | null }) => r.status === "completed");
-            const lastReport = finished.reduce(
-              (newest: any, r: any) => (!newest || new Date(r.created_at) > new Date(newest.created_at) ? r : newest),
-              null,
-            );
-            const reportCount = finished.length;
             const closed = !client.archived_at && strategyOnly.has(client.id);
             return (
               <Card key={client.id}>
@@ -343,6 +321,7 @@ export function AdminDashboard() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
+                      {canDelete && (
                       <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon-sm" aria-label="More actions">
@@ -350,15 +329,7 @@ export function AdminDashboard() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            {canRunAnalysis && (
-                              <DropdownMenuItem onClick={() => navigate(`/clients/${client.id}/competitive`)}>
-                                <Crosshair className="h-4 w-4 mr-2" /> Edit competitors
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onClick={() => navigate(`/clients/${client.id}/setup`)}>
-                              <Settings className="h-4 w-4 mr-2" /> Client setup
-                            </DropdownMenuItem>
-                            {canDelete && ((client as any).archived_at ? (
+                            {((client as any).archived_at ? (
                               <>
                                 <DropdownMenuItem onClick={() => restoreMutation.mutate(client.id)}>
                                   <RotateCcw className="h-4 w-4 mr-2" /> Restore
@@ -380,6 +351,7 @@ export function AdminDashboard() {
                             ))}
                           </DropdownMenuContent>
                         </DropdownMenu>
+                      )}
                     </div>
                   </div>
                   {/* A client the weekly Sprout onboarding added says so under its name. */}
@@ -398,13 +370,6 @@ export function AdminDashboard() {
                     ? <StrategyOnlyNotice clientId={client.id} clientName={client.name} compact setupLink={false} />
                     : !client.archived_at && <ClientOverview clientId={client.id} />}
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 t-label">
-                    {!closed && (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden />
-                      {lastReport ? `Last report ${formatDate(lastReport.created_at)}` : "No reports yet"}
-                      {reportCount > 0 ? ` · ${reportCount} report${reportCount === 1 ? "" : "s"}` : ""}
-                    </span>
-                    )}
                     <span className="flex flex-wrap items-center gap-1.5">
                       {client.primary_platforms?.map((p: string) => (
                         <PlatformBadge key={p} platform={p} size="sm" />

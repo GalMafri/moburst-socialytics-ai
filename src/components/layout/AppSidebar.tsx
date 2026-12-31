@@ -8,7 +8,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -24,6 +23,9 @@ const NAV_ITEM = "h-[52px] rounded-[12px] px-[12px] gap-[16px] text-[15px] font-
 const NAV_IDLE = "text-[#b1b7c1] opacity-80 hover:opacity-100 hover:text-white hover:bg-[rgba(255,255,255,0.03)]";
 /** A page inside a section, under the section's own row: set in, a step quieter. */
 const NAV_UNDER = "!h-[40px] pl-[28px] [&>svg]:!h-[20px] [&>svg]:!w-[20px] group-data-[collapsible=icon]:pl-[12px]";
+
+/** Pages that belong to the account, not to a client: they are in the account menu, and no menu row stands for them. */
+const ACCOUNT_SECTIONS = ["/api-access", "/usage", "/settings"];
 
 export function AppSidebar() {
   const location = useLocation();
@@ -48,11 +50,6 @@ export function AppSidebar() {
     // Competitive analysis: staff review competitor sets and run the RivalIQ
     // deep analysis here; clients reach finished reports from their dashboard.
     ...(isMoburstStaff ? [{ icon: Crosshair, label: "Competitive", href: "/competitive" }] : []),
-    // The API page: the docs, each staff member's own keys and, for admins,
-    // the tool keys. Also in the account menu below.
-    ...(isMoburstStaff ? [{ icon: KeyRound, label: "API", href: "/api-access" }] : []),
-    ...(isAdmin ? [{ icon: Gauge, label: "User analytics", href: "/usage" }] : []),
-    ...(isAdmin ? [{ icon: Settings, label: "Settings", href: "/settings" }] : []),
   ];
 
   return (
@@ -70,7 +67,6 @@ export function AppSidebar() {
 
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel className="t-label !text-[#b1b7c1] uppercase tracking-wider">Navigation</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
               {/* Switch Tool — only for gOS (moburst.ai) sessions; never shown
@@ -92,7 +88,7 @@ export function AppSidebar() {
               )}
               {navItems.map((item) => {
                 const section = activeNavigationSection(location.pathname);
-                const visibleSection = section === "" ? "" : navItems.some((n) => n.href === section) ? section : "/";
+                const visibleSection = section === "" || ACCOUNT_SECTIONS.includes(section) ? "" : navItems.some((n) => n.href === section) ? section : "/";
                 const isActive = visibleSection === item.href;
                 return (
                   <SidebarMenuItem key={item.href}>
@@ -127,11 +123,8 @@ export function AppSidebar() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button type="button" aria-label="Account menu" className="w-full text-left glass-inner px-3 py-2.5 flex items-center gap-3 group-data-[collapsible=icon]:px-1 group-data-[collapsible=icon]:justify-center" title={`${user.name || ""} ${user.email || ""}`.trim()}>
-                <div className="relative">
-                  <div className="h-8 w-8 rounded-full bg-[#b9e045] flex items-center justify-center text-black t-badge">
-                    {user.name?.charAt(0)?.toUpperCase() || "U"}
-                  </div>
-                  <div className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-success border-2 border-background" />
+                <div className="h-8 w-8 rounded-full bg-[#b9e045] flex items-center justify-center text-black t-badge">
+                  {user.name?.charAt(0)?.toUpperCase() || "U"}
                 </div>
                 <div className="flex-1 min-w-0 group-data-[collapsible=icon]:hidden">
                   <div className="t-body font-medium text-white truncate leading-tight">{user.name}</div>
@@ -145,6 +138,11 @@ export function AppSidebar() {
               {isMoburstStaff && (
                 <DropdownMenuItem asChild>
                   <Link to="/api-access"><KeyRound aria-hidden className="mr-2 h-4 w-4" />API</Link>
+                </DropdownMenuItem>
+              )}
+              {isAdmin && (
+                <DropdownMenuItem asChild>
+                  <Link to="/usage"><Gauge aria-hidden className="mr-2 h-4 w-4" />User analytics</Link>
                 </DropdownMenuItem>
               )}
               {isAdmin && (

@@ -28,13 +28,11 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><AdminDashboard /></MemoryRouter></QueryClientProvider>);
-const tile = async (name: string) => (await screen.findByText(name)).closest("p")!.nextElementSibling!.textContent;
 
 describe("F2-05 demo clients on the admin Dashboard", () => {
-  it("counts only real clients and their reports in the tiles", async () => {
+  it("counts only real clients and their reports in the line under the title", async () => {
     mount();
-    expect(await tile("Active clients")).toBe("1");
-    expect(await tile("Reports this month")).toBe("1");
+    expect(await screen.findByText("1 active client, 1 report this month.")).toBeInTheDocument();
   });
   it("does not open on a demo client by default", async () => {
     mount();

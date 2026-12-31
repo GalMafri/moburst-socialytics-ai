@@ -1,8 +1,7 @@
 import { useReportRun } from "@/hooks/useReportRun";
 import { ReportRunStatus } from "@/components/reports/ReportRunStatus";
-import { RUN_ESTIMATE, lastCompleteMonth, listedMonthlyReports } from "@/lib/reportRun";
-import { Link, useParams, useNavigate } from "react-router-dom";
-import { countryNames, formatDate, formatDateTime, languageNames, platformName } from "@/lib/display";
+import { RUN_ESTIMATE, lastCompleteMonth } from "@/lib/reportRun";
+import { useParams, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -10,7 +9,6 @@ import { track } from "@/lib/telemetry";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Section } from "@/components/ui/section";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { useEffect, useRef, useState } from "react";
 import { Play, CheckCircle2, CalendarDays } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -20,7 +18,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useRealtimeReports } from "@/hooks/useRealtimeReport";
 import { Navigate } from "react-router-dom";
 import { todayInZone } from "@/lib/weekWindow";
-import { fetchNewestReadyCompetitive } from "@/lib/newestReadyCompetitive";
 import { socialRangeError } from "../../supabase/functions/run-report/competitiveRange";
 
 // A person's monthly report run. Asking queues it (run-report); the
@@ -28,7 +25,6 @@ import { socialRangeError } from "../../supabase/functions/run-report/competitiv
 // finish, so this page shows it running from the request until the report
 // exists, and never a failure (useReportRun).
 
-type PastReport = { id: string; client_id: string | null; status: string | null; created_at: string | null; date_range_start: string | null; date_range_end: string | null; duration_minutes: number | null; report_period: unknown };
 
 export default function RunAnalysis() {
   const { id } = useParams();
@@ -82,37 +78,6 @@ export default function RunAnalysis() {
     refetchInterval: (query) => (query.state.status === "error" ? 10_000 : false),
   });
 
-  // The latest competitive analysis that passed its checks: the one the
-  // report is built with (payloads.ts reads the same one, the same way).
-  // QA 2 Dec 2026, R1-04: page by page, so held runs never hide a ready one.
-  const { data: latestCompetitive } = useQuery({
-    queryKey: ["run-competitive-context", id],
-    queryFn: async () => (await fetchNewestReadyCompetitive((from, to) => supabase
-      .from("competitive_reports")
-      .select("id, created_at, report_data")
-      .eq("client_id", id!)
-      .eq("status", "complete")
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range(from, to))).row,
-    enabled: !!id,
-  });
-
-  const { data: pastReports } = useQuery({
-    queryKey: ["reports", id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("reports")
-        .select<string, PastReport>("id, client_id, status, created_at, date_range_start, date_range_end, duration_minutes, report_period:report_data->report_period")
-        .eq("client_id", id!)
-        .order("created_at", { ascending: false })
-        .limit(30);
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!id,
-  });
-
   // A run that is already going shows its own period.
   const runRange = "range" in run.view ? run.view.range : null;
   useEffect(() => {
@@ -147,40 +112,14 @@ export default function RunAnalysis() {
   // A client read that answered with no row says so (QA 22 Nov 2026, P21-04).
   if (!client)
     return (
-      <AppLayout title="Monthly report" description="The configuration the monthly report uses and the period it covers.">
+      <AppLayout title="Monthly report" description="Pick the period and run it. Finished reports are on the Reports page.">
         {clientRead ? <EmptyState title="This client is not available" description="It may have been removed, or your account may not have access to it." />
           : <Loading label="Loading the client" />}
       </AppLayout>
     );
 
-  const listed = listedMonthlyReports(pastReports, { isStaff: true }).slice(0, 10);
-  const summary: [string, React.ReactNode][] = [
-    ["Platforms", (client.primary_platforms || []).map((p: string) => platformName(p)).join(", ") || "None yet"],
-    ["Regions", countryNames(client.geo) || "None yet"],
-    ["Languages", languageNames(client.language) || "None yet"],
-    ["Social accounts", profiles ? profiles.length : "Not read yet"],
-    ["Competitive context", latestCompetitive ? `From ${formatDate(latestCompetitive.created_at)}` : "None yet"],
-  ];
-
   return (
-    <AppLayout title={`Monthly report: ${client.name}`} description="The configuration the monthly report uses and the period it covers.">
-        {/* The same flow panels as the competitive run: what the report
-            uses, the period and options, the run, then past runs. It was five
-            stacked cards in an 896px column with a centered run button. */}
-        <Section layout="split" eyebrow="Client" title="Configuration">
-          <dl className="grid gap-inner grid-cols-2 lg:grid-cols-3">
-            {summary.map(([label, value]) => (
-              <div key={label} className="glass-inner p-inner space-y-0.5 min-w-0">
-                <dt className="t-label">{label}</dt>
-                <dd className="t-body text-white break-words">{value}</dd>
-              </div>
-            ))}
-          </dl>
-          {profiles && profiles.length === 0 && (
-            <p className="t-secondary">No social accounts are connected to this client yet.</p>
-          )}
-        </Section>
-
+    <AppLayout title={`Monthly report: ${client.name}`} description="Pick the period and run it. Finished reports are on the Reports page.">
         <Section
           layout="split"
           eyebrow="Period"
@@ -198,6 +137,7 @@ export default function RunAnalysis() {
             </div>
           </div>
           {rangeError && <p className="t-secondary">{rangeError}</p>}
+          {profiles && profiles.length === 0 && <p className="t-secondary">No social accounts are connected to this client yet.</p>}
           <div className="border-t border-[rgba(255,255,255,0.06)] pt-4 space-y-4">
             {run.view.state === "idle" && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -217,35 +157,6 @@ export default function RunAnalysis() {
             )}
           </div>
         </Section>
-
-        {/* Past runs */}
-        {listed.length > 0 && (
-          <Section layout="split" eyebrow="Results" title="Recent monthly reports" description="Finished reports open from here.">
-            <ul className="space-y-2">
-              {listed.map((r) => {
-                const body = (
-                  <>
-                    <Badge variant={r.display.variant}>{r.display.label}</Badge>
-                    <span className="t-body">{formatDateTime(r.created_at)}</span>
-                    <span className="ml-auto flex items-center gap-3">
-                      {r.display.state === "ready" && Number(r.duration_minutes) > 0 ? <span className="t-label">{r.duration_minutes} min</span> : null}
-                      {r.display.state === "ready" && <span className="t-label !text-[#b9e045]">View report</span>}
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={r.id}>
-                    {r.display.state === "ready" ? (
-                      <Link to={`/clients/${id}/reports/${r.id}`} className="glass-inner flex flex-wrap items-center gap-3 p-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(185,224,69,0.45)]">{body}</Link>
-                    ) : (
-                      <div className="glass-inner flex flex-wrap items-center gap-3 p-inner">{body}</div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </Section>
-        )}
     </AppLayout>
   );
 }

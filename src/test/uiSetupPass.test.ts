@@ -90,7 +90,7 @@ describe("cramped inputs get the room their placeholder needs", () => {
 describe("sections that hold one block are one card", () => {
   it("analytics draws its single-block sections as cards", () => {
     const text = read("src/pages/Analytics.tsx");
-    for (const id of ['id="mom"', 'id="over-time"', 'id="engagement-rate"', 'id="history"', "-by-profile`", "-top-posts`"]) {
+    for (const id of ['id="mom"', 'id="over-time"', 'id="engagement-rate"', "-by-profile`", "-top-posts`"]) {
       const line = text.split("\n").find((l) => l.includes("<Section") && l.includes(id)) ?? "";
       expect(line, id).toMatch(/layout="card"/);
     }

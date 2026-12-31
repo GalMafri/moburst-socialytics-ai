@@ -150,7 +150,7 @@ describe("the Competitive analysis page", () => {
     expect(await screen.findByRole("button", { name: "Edit competitors" })).toBeInTheDocument();
     // "Latest report" opens the newest report that passed its checks, read once the client is on screen (QA 2 Dec 2026, K1-04).
     expect(await screen.findByRole("button", { name: "Latest report" })).toBeInTheDocument();
-    for (const name of ["Run competitive analysis", "All runs"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    for (const name of ["Run competitive analysis", "More actions"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
     expect(screen.getByText("Last report")).toBeInTheDocument();
     expect(screen.queryByText(SHORT)).not.toBeInTheDocument();
   });

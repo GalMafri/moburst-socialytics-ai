@@ -102,20 +102,15 @@ it('custom periods reject reversed/future dates and accept a single complete day
 });
 
 describe('the monthly report run page',()=>{
- it('names the monthly report in its title, list and button, states the usual time, and lists no keywords or rules',async()=>{
+ it('names the monthly report in its title and button, states the usual time, and lists no keywords or rules',async()=>{
   f.past=[{id:'r1',client_id:'client',status:'completed',created_at:'2026-09-01T08:00:00Z',date_range_start:'2026-08-01',date_range_end:'2026-08-31',duration_minutes:8}];
   mount('social');await tick();await tick();
-  expect(screen.getByText('Recent monthly reports')).toBeInTheDocument();
+  // Past reports are on the Reports page, and the client's settings on its setup page.
+  for (const repeated of ['Recent monthly reports','Configuration','Ready']) expect(screen.queryByText(repeated)).toBeNull();
   expect(screen.getByText('This usually takes about 10 minutes.')).toBeInTheDocument();
   expect(screen.queryByText('Keywords')).toBeNull();
   expect(screen.queryByText(/90 minutes|comparison period|Sprout/)).toBeNull();
   expect(screen.queryByText(/Recent analyses|Run full analysis/)).toBeNull();
- });
- it('lists one ready report for a month that was run again',async()=>{
-  const row=(id:string,at:string)=>({id,client_id:'client',status:'completed',created_at:at,date_range_start:'2026-08-01',date_range_end:'2026-08-31',duration_minutes:8});
-  f.past=[row('new','2026-09-03T08:00:00Z'),row('old','2026-09-01T08:00:00Z')];
-  mount('social');await tick();await tick();
-  expect(screen.getAllByText('Ready')).toHaveLength(1);
  });
  it('defaults to the last complete month and takes today from the client\'s zone, not the browser\'s',async()=>{
   // 22:30 UTC on 12 Nov is already 13 Nov in Israel and still 12 Nov in New York.

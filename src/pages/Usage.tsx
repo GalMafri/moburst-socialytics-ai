@@ -14,9 +14,8 @@ import {
   TableCell,
   TableHead,
   TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Loader2, Users, Zap, AlertCircle, MoonStar } from "lucide-react";
+  TableRow } from "@/components/ui/table";
+import { Users, Zap, AlertCircle, MoonStar } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   FunnelCard,
@@ -24,8 +23,7 @@ import {
   FeatureTable,
   type MetricRow,
   type FunnelRow,
-  type FeatureRow,
-} from "@/components/usage/UsageSections";
+  type FeatureRow } from "@/components/usage/UsageSections";
 import { UserDetail } from "@/components/usage/UserDetail";
 import { formatDate, roleName, usageStateName } from "@/lib/display";
 
@@ -36,8 +34,7 @@ import {
   ResponsiveContainer,
   Tooltip,
   XAxis,
-  YAxis,
-} from "recharts";
+  YAxis } from "recharts";
 
 /**
  * Admin-only view of who actually uses Socialytics.
@@ -451,13 +448,6 @@ export default function Usage() {
           name={selected?.name ?? null}
           onClose={() => setSelected(null)}
         />
-
-        <p className="t-label">
-          Actions are the work the product recorded: reports, competitive analyses, posts, approvals,
-          scheduling, designs and videos. Rows written before Aug 2026 mostly carry no author, so
-          per-person figures before then understate real use; the totals were always complete. Page
-          views and report opens are recorded separately and are not counted as actions.
-        </p>
     </AppLayout>
   );
 }

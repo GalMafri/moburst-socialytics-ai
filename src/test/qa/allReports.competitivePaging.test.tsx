@@ -40,5 +40,5 @@ it("page 1 of Competitive analyses lists the ready analysis, not 'No competitive
   fireEvent.mouseDown(tab); fireEvent.click(tab);
   await screen.findByText(/Competitive analyses 1 to/);
   expect(screen.queryByText("No competitive analyses yet")).toBeNull();
-  expect(screen.getByRole("button", { name: /Open report/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Open report/ })).toBeInTheDocument();
 });

@@ -30,10 +30,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); f.invoke.mockReset(); f.toast.mockReset(); });
 
 describe("Settings", () => {
-  it("says only that Sprout Social is connected, with no word on where its sign-in is kept", async () => {
+  it("holds connections a person can change, not a card that only says Sprout Social is connected", async () => {
     mount("/settings");
-    expect(await screen.findByText(/Every client's figures come from Sprout Social\. Connected\./)).toBeTruthy();
-    expect(screen.queryByText(/stored securely on the server/)).toBeNull();
+    expect((await screen.findAllByText(/Google Slides/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/figures come from Sprout Social/)).toBeNull();
   });
 
   it("shows why Google's sign-in did not connect, in words, when it comes back", async () => {

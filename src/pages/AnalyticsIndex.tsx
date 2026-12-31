@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
+import { rememberedClient } from "@/lib/rememberedClient";
 import { useActiveClients, viewerClients } from "@/lib/activeClients";
 import { ClientNotLinked } from "@/components/dashboard/ClientDashboard";
 import { useAuth } from "@/hooks/useAuth";
@@ -14,7 +15,7 @@ import { ClientLogo } from "@/components/clients/ClientLogo";
 
 export default function AnalyticsIndex() {
   const navigate = useNavigate();
-  const { isClient, user, isGosSession } = useAuth();
+  const { isClient, isMoburstStaff, user, isGosSession } = useAuth();
 
   // Active clients only, the one shared definition every client list uses.
   const { data: clients, isLoading, isError, error, refetch } = useActiveClients<{ id: string; name: string; logo_url: string | null; hub_company_name: string | null }>("id, name, logo_url, hub_company_name");
@@ -29,6 +30,10 @@ export default function AnalyticsIndex() {
   const shown = mine ?? clients;
   // Every client has analytics: from Sprout when it is connected, from Socialytics' own reads of its public pages when
   // it is not (9 Dec 2026), so every card opens the client's analytics.
+
+  // The client last worked on opens straight away; its page has the switcher to the others.
+  const last = isMoburstStaff ? clients?.find((c) => c.id === rememberedClient()) : undefined;
+  if (last) return <Navigate to={`/clients/${last.id}/analytics`} replace />;
 
   return (
     <AppLayout title="Analytics"

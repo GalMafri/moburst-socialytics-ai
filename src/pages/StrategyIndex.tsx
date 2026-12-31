@@ -1,6 +1,7 @@
-import { useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { rememberedClient } from "@/lib/rememberedClient";
 import { useActiveClients } from "@/lib/activeClients";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { CardContent } from "@/components/ui/card";
@@ -33,6 +34,10 @@ export default function StrategyIndex() {
     retry: true,
   });
   const byClient = new Map((rows ?? []).map((r) => [r.client_id, r]));
+
+  // The client last worked on opens straight away; its page has the switcher to the others.
+  const last = clients?.find((c) => c.id === rememberedClient());
+  if (last) return <Navigate to={`/clients/${last.id}/strategy`} replace />;
 
   return (
     <AppLayout title="Strategy"

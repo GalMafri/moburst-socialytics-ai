@@ -3,7 +3,7 @@ import { useReportRun } from "@/hooks/useReportRun";
 import { useTrackingStep } from "@/hooks/useTrackingStep";
 import { ReportRunStatus } from "@/components/reports/ReportRunStatus";
 import { RUN_ESTIMATE } from "@/lib/reportRun";
-import { formatDate, formatDateTime, listedRuns } from "@/lib/display";
+import { formatDate } from "@/lib/display";
 // Step 3: a person's competitive analysis for a period. Asking queues it
 // (run-report); the scheduled path makes the report, waits for tracking while
 // the lifecycle connects it, and runs it again quietly when it does not
@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { describeProfiles, describeTracking, pickRunSelection, profileStatus, readsPublicly, stateLine, type SetRow } from "@/lib/competitiveFlow";
 import { useReadProfiles } from "@/hooks/useReadProfiles";
 
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -40,7 +40,7 @@ import { CheckCircle2, Crosshair, History, Play } from "lucide-react";
 export default function CompetitiveRun() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { canRunAnalysis, isMoburstStaff } = useAuth();
+  const { canRunAnalysis } = useAuth();
   const run = useReportRun(id, "competitive");
   const active = run.view.state !== "idle" && run.view.state !== "ready";
   // Period to analyze: presets end yesterday (the last full day of data);
@@ -103,22 +103,6 @@ export default function CompetitiveRun() {
     enabled: !!confirmedSet?.id,
   });
 
-  const { data: pastRuns } = useQuery({
-    queryKey: ["competitive-reports", id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("competitive_reports")
-        .select("*")
-        .eq("client_id", id!)
-        .order("created_at", { ascending: false })
-        .limit(10);
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!id,
-    refetchInterval: active ? 15_000 : false,
-  });
-
   // A run that is already going shows its own period.
   const runRange = "range" in run.view ? run.view.range : null;
   useEffect(() => {
@@ -179,7 +163,6 @@ export default function CompetitiveRun() {
     );
   }
 
-  const listed = listedRuns("competitive", pastRuns, { isStaff: isMoburstStaff });
   const confirmed = selectedCompetitors || [];
 
   return (
@@ -318,46 +301,6 @@ export default function CompetitiveRun() {
             )}
           </div>
         </Section>
-        )}
-
-        {/* Past runs */}
-        {listed.length > 0 && (
-          <Section
-            layout="split"
-            eyebrow="Results"
-            title="Recent runs"
-            description="Finished reports open from here; every run stays in the history."
-          >
-            <ul className="space-y-2">
-              {listed.map((r) => {
-                const opens = r.display.state === "ready" || r.display.state === "held";
-                const body = (
-                  <>
-                    <Badge variant={r.display.variant}>{r.display.label}</Badge>
-                    <span className="t-body">{formatDateTime(r.created_at)}</span>
-                    {r.date_range_start && (
-                      <span className="t-label hidden sm:inline">{formatRange({ start: r.date_range_start, end: r.date_range_end })}</span>
-                    )}
-                    <span className="ml-auto flex items-center gap-3">
-                      {r.display.state === "ready" && r.duration_minutes ? <span className="t-label">{r.duration_minutes} min</span> : null}
-                      {opens && <span className="t-label !text-[#b9e045]">View report</span>}
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={r.id}>
-                    {opens ? (
-                      <Link to={`/clients/${id}/competitive/reports/${r.id}`} className="glass-inner flex flex-wrap items-center gap-3 p-inner focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[rgba(185,224,69,0.45)]">
-                        {body}
-                      </Link>
-                    ) : (
-                      <div className="glass-inner flex flex-wrap items-center gap-3 p-inner">{body}</div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </Section>
         )}
     </AppLayout>
   );

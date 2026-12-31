@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { RedirectToSignIn, SigningIn } from "@/components/RedirectToSignIn";
 import { useAuth } from "@/hooks/useAuth";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -37,6 +38,8 @@ export function AppLayout({
   nav?: ReactNode;
 }) {
   const { isAuthenticated, isLoading, user } = useAuth();
+  // The greeting is the Dashboard's; every other page opens on its own title.
+  const home = useLocation().pathname === "/";
   const firstName = (user?.name || "").trim().split(/\s+/)[0] || "";
   const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
   // The sidebar is a full rail from 1280px up and an icon rail below that, so a
@@ -60,15 +63,19 @@ export function AppLayout({
       <SidebarInset className="intercept-bg min-w-0">
         {/* Shown only to a staff member who is previewing as a client. */}
         <RolePreviewBand />
-        <header className="relative z-10 flex h-16 md:h-[80px] items-center gap-4 border-b border-[rgba(255,255,255,0.06)] bg-[rgba(11,12,16,0.5)] backdrop-blur-[60px] px-page">
+        <header className={`relative z-10 flex ${home ? "h-16 md:h-[80px]" : "h-14"} items-center gap-4 border-b border-[rgba(255,255,255,0.06)] bg-[rgba(11,12,16,0.5)] backdrop-blur-[60px] px-page`}>
           <SidebarTrigger className="text-[#b1b7c1] hover:text-white" />
-          <Separator orientation="vertical" className="h-5" />
-          <div className="min-w-0">
-            <p className="text-[20px] font-bold text-white tracking-[-0.5px] leading-[24px] truncate">
-              {firstName ? `${greeting()}, ${firstName}` : greeting()}
-            </p>
-            <p className="t-label">{today}</p>
-          </div>
+          {home && (
+            <>
+              <Separator orientation="vertical" className="h-5" />
+              <div className="min-w-0">
+                <p className="text-[20px] font-bold text-white tracking-[-0.5px] leading-[24px] truncate">
+                  {firstName ? `${greeting()}, ${firstName}` : greeting()}
+                </p>
+                <p className="t-label">{today}</p>
+              </div>
+            </>
+          )}
         </header>
         {/* One page shell for every screen: the same gutter (p-page), the same
             column (1440px) and the same 24px between blocks. Pages used to

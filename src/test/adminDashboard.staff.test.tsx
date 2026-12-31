@@ -22,18 +22,18 @@ function mount(client = new QueryClient()) {
 beforeEach(() => { f.clients = []; f.onReports = null; f.selects = []; });
 afterEach(() => cleanup());
 
-it("the report tiles count the active clients' reports only", async () => {
+it("the line under the title counts the active clients and their reports only", async () => {
   f.clients = [
     { id: "a", name: "Active", reports: done(2), archived_at: null, primary_platforms: [] },
     { id: "z", name: "Archived", reports: done(3), archived_at: "2026-01-01", primary_platforms: [] },
   ];
   mount();
-  const label = await screen.findByText("Completed reports");
-  // The tile's figure is the element right after its label.
-  expect(label.closest("p")!.nextElementSibling!.textContent).toBe("2");
+  expect(await screen.findByText("1 active client, 0 reports this month.")).toBeInTheDocument();
+  // One line, not four tiles (31 Dec 2026).
+  for (const tile of ["Active clients", "Completed reports", "Reports this month", "Running now"]) expect(screen.queryByText(tile)).toBeNull();
 });
 
-it("the report tiles count competitor reports as well as monthly reports", async () => {
+it("the line counts competitor reports as well as monthly reports, and what is running", async () => {
   // 1 Dec 2026: 14 November competitor reports ran and "Reports this month" read 0.
   const thisMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1, 12).toISOString();
   f.clients = [{
@@ -43,12 +43,11 @@ it("the report tiles count competitor reports as well as monthly reports", async
       { id: "c1", status: "complete", created_at: thisMonth },
       { id: "c2", status: "complete", created_at: "2020-01-01T00:00:00Z" },
       { id: "c3", status: "failed", created_at: thisMonth },
+      { id: "c4", status: "analyzing", created_at: "2020-01-01T00:00:00Z" },
     ],
   }];
   mount();
-  const tile = async (name: string) => (await screen.findByText(name)).closest("p")!.nextElementSibling!.textContent;
-  expect(await tile("Completed reports")).toBe("3");
-  expect(await tile("Reports this month")).toBe("2");
+  expect(await screen.findByText("1 active client, 2 reports this month, 1 running now.")).toBeInTheDocument();
   expect(f.selects.some((s) => s.includes("competitive_reports(id, status, created_at)"))).toBe(true);
 });
 
@@ -70,7 +69,8 @@ it("uses one name per page and action", async () => {
   mount();
   await screen.findByRole("button", { name: "Open Alpha client setup" });
   for (const name of ["Client setup", "Run monthly report", "Run competitive analysis", "Monthly reports", "Competitive analyses", "Edit competitors"]) {
-    expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    // Once each: the menu holds only what the card does not.
+    expect(screen.getAllByRole("button", { name })).toHaveLength(1);
   }
   for (const old of ["Edit client", "Run competitive report", "Competitive reports", "Reports"]) {
     expect(screen.queryByRole("button", { name: old })).not.toBeInTheDocument();

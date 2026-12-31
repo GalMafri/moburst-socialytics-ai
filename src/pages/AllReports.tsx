@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -12,10 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadRetry } from "@/components/ui/load-error";
-import { Eye, Crosshair, FileText } from "lucide-react";
+import { Crosshair, FileText } from "lucide-react";
 import { OpenPresentationButton, ReportActions } from "@/components/reports/ReportActions";
 import { firstRunSentence, formatDate, formatDateTime, formatRange, listedRuns } from "@/lib/display";
-import { landscapeLabel } from "@/lib/competitiveStatus";
 import { LOGO_SURFACE_SELECT, useActiveClients } from "@/lib/activeClients";
 import { useNextRun } from "@/lib/nextRun";
 import { listedMonthlyReports } from "@/lib/reportRun";
@@ -38,6 +37,12 @@ function openOnRowClick(open: (() => void) | null) {
       open();
     },
   };
+}
+
+/** When the report was made: the way into a ready one, and beside any other its state. "Ready" goes without saying (31 Dec 2026). */
+function ReportDate({ display, to, children }: { display: { state: string; label: string }; to: string; children: string }) {
+  if (display.state === "ready") return <Link to={to} className="t-link" aria-label={`Open report, ${children}`}>{children}</Link>;
+  return <span className="inline-flex flex-wrap items-center gap-2">{children} <StatusBadge tone={TONE[display.state] ?? "neutral"}>{display.label}</StatusBadge></span>;
 }
 
 function ClientCell({ client }: { client: { name: string; logo_url?: string | null } | null | undefined }) {
@@ -181,7 +186,6 @@ export default function AllReports() {
                       <TableRow>
                         <TableHead>Client</TableHead>
                         <TableHead>Date</TableHead>
-                        <TableHead>Status</TableHead>
                         <TableHead>Period</TableHead>
                         <TableHead>Presentation</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
@@ -191,10 +195,7 @@ export default function AllReports() {
                       {reports?.slice(0, 50).map((r: any) => (
                         <TableRow key={r.id} {...openOnRowClick(r.display.state === "ready" ? () => navigate(`/clients/${r.clients?.id}/reports/${r.id}`) : null)}>
                           <TableCell className="font-medium t-body"><ClientCell client={r.clients} /></TableCell>
-                          <TableCell className="t-body">{formatDate(r.created_at)}</TableCell>
-                          <TableCell>
-                            <StatusBadge tone={TONE[r.display.state] ?? "neutral"}>{r.display.label}</StatusBadge>
-                          </TableCell>
+                          <TableCell className="t-body"><ReportDate display={r.display} to={`/clients/${r.clients?.id}/reports/${r.id}`}>{formatDate(r.created_at)}</ReportDate></TableCell>
                           <TableCell className="t-secondary">
                             {formatRange({ start: r.date_range_start, end: r.date_range_end })}
                           </TableCell>
@@ -205,11 +206,6 @@ export default function AllReports() {
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
-                              {r.display.state === "ready" && (
-                                <Button size="sm" variant="ghost" onClick={() => navigate(`/clients/${r.clients?.id}/reports/${r.id}`)}>
-                                  <Eye /> Open report
-                                </Button>
-                              )}
                               <ReportActions report={r} />
                             </div>
                           </TableCell>
@@ -247,9 +243,7 @@ export default function AllReports() {
                       <TableRow>
                         <TableHead>Client</TableHead>
                         <TableHead>Run</TableHead>
-                        <TableHead>Status</TableHead>
                         <TableHead>Period analyzed</TableHead>
-                        <TableHead>Tracking</TableHead>
                         <TableHead className="text-right">Actions</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -260,20 +254,10 @@ export default function AllReports() {
                         return (
                           <TableRow key={r.id} {...openOnRowClick(r.display.state === "ready" ? () => navigate(`/clients/${r.client_id}/competitive/reports/${r.id}`) : null)}>
                             <TableCell className="font-medium t-body"><ClientCell client={r.clients} /></TableCell>
-                            <TableCell className="t-body">{formatDateTime(r.created_at)}</TableCell>
-                            <TableCell>
-                              <StatusBadge tone={TONE[r.display.state] ?? "neutral"}>{r.display.label}</StatusBadge>
-                            </TableCell>
+                            <TableCell className="t-body"><ReportDate display={r.display} to={`/clients/${r.client_id}/competitive/reports/${r.id}`}>{formatDateTime(r.created_at)}</ReportDate></TableCell>
                             <TableCell className="t-secondary">{period}</TableCell>
-                            <TableCell className="t-secondary">{rd.landscape?.name ? landscapeLabel(rd.landscape.name) : ""}</TableCell>
                             <TableCell className="text-right">
                               <div className="flex items-center justify-end gap-1">
-                                <Button size="sm" variant="ghost" onClick={() => navigate(`/clients/${r.client_id}/competitive/reports`)}>All runs</Button>
-                                {r.display.state === "ready" && (
-                                  <Button size="sm" variant="ghost" onClick={() => navigate(`/clients/${r.client_id}/competitive/reports/${r.id}`)}>
-                                    <Eye /> Open report
-                                  </Button>
-                                )}
                                 <ReportActions report={r} kind="competitive" />
                               </div>
                             </TableCell>
