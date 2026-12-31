@@ -18,7 +18,7 @@ import { formatInstructions, parseAnswer, SOCIAL_MODEL } from "../../_shared/pip
 import { roomFor } from "../../_shared/anthropicReply.ts";
 import { britishSpelling, mixedNetworks, numbersIn, quotedFigures, type Figure } from "../../_shared/reports/reportText.ts";
 import { DATA_VENDOR_PATTERN } from "../../_shared/reports/shownFields.ts";
-import { sproutEngagementRate, sproutEngagements } from "../../_shared/reports/socialFigures.ts";
+import { sproutEngagements } from "../../_shared/reports/socialFigures.ts";
 import { reportTopPosts } from "../../_shared/reports/topPosts.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -65,7 +65,14 @@ const platforms = (sp: Any): Any[] => (Array.isArray(sp?.platform_breakdown) ? s
 const totals = (sp: Any) => ({ now: sp?.overall_totals || sp?.month_comparison?.current_month || {}, before: sp?.month_comparison?.previous_month || null });
 const percentChange = (now: number, before: number): number | null => (before > 0 ? ((now - before) / before) * 100 : null);
 
-/** Every figure the report's page shows for the period, its changes, each platform's part of the whole, and its top posts. */
+/**
+ * No engagement rate of the client's own is among them: the page shows none,
+ * and a boosted post's engagements over impressions that leave ads out is no
+ * rate at all (Bader Law, November: 49.9% on Facebook).
+ *
+ * Every figure the report's page shows for the period, its changes,
+ * each platform's part of the whole, and its top posts.
+ */
 export function performanceFacts(reportData: Any, rivals: Figure[] = []): PerfFact[] {
   const sp = reportData?.sprout_performance || {};
   const out: PerfFact[] = [];
@@ -95,17 +102,10 @@ export function performanceFacts(reportData: Any, rivals: Figure[] = []): PerfFa
   }
   const sum = (key: string) => { const v = nets.map((p) => num(p?.[key])).filter((n): n is number => n != null); return v.length === nets.length && v.length ? v.reduce((a, b) => a + b, 0) : null; };
   pair("all", "posts", sum("post_count"), sum("previous_post_count"));
-  const rate = (who: string, now: Any, before: Any) => {
-    const a = sproutEngagementRate(now), b = before ? sproutEngagementRate(before) : null;
-    percent(who, "engagement_rate", a == null ? null : a * 100);
-    percent(who, "engagement_rate", b == null ? null : b * 100);
-  };
-  rate("all", all.now, all.before);
   for (const p of nets) {
     const who = networkOf(p?.network);
     pair(who, "posts", num(p?.post_count), num(p?.previous_post_count));
     pair(who, "followers", num(p?.followers?.current), num(p?.followers?.previous));
-    rate(who, p?.current, p?.previous);
   }
   for (const post of reportTopPosts(sp)) {
     const who = networkOf(post?.platform_display || post?.platform);
@@ -178,6 +178,7 @@ export function textProblem(text: string, facts: PerfFact[], scope: TextScope): 
   const named = scope.network ? [scope.network] : NETWORK_WORDS.filter(([, re]) => re.test(text)).map(([n]) => n);
   const about = (who: string) => named.length === 0 || named.includes(who);
   const claims = new Map(quotedFigures(text).map((c) => [c.start, c]));
+  if (/\bper\s+1,?000\b(?!\s+followers\b)/i.test(text)) return 'a rate is "per 1,000 followers": write the unit.';
   for (const n of numbersIn(text)) {
     const before = text.slice(0, n.start), after = text.slice(n.end);
     if (n.value === 1000 && /\bper\s+$/i.test(before)) continue;
@@ -259,11 +260,10 @@ export function figureSheet(input: PerfInput): string {
   const all = totals(sp);
   const block = (name: string, now: Any, before: Any, more: Array<string | null>) =>
     `${name}: ${[...more, ...METRICS.map((k) => line(LABEL[metricOf(k)], value(now, k), before ? value(before, k) : null))].filter(Boolean).join("; ")}.`;
-  const ratePart = (m: Any) => { const r = sproutEngagementRate(m); return r == null ? null : `engagement rate ${fmt(r * 100)}%`; };
-  const out = [block("All platforms", all.now, all.before, [ratePart(all.now)])];
+  const out = [block("All platforms", all.now, all.before, [])];
   for (const p of nets) {
     const parts = METRICS.map((k) => { const now = value(p?.current, k), t = value(all.now, k); return nets.length > 1 && now && t ? `${LABEL[metricOf(k)]} ${fmt((now / t) * 100)}%` : null; }).filter(Boolean);
-    out.push(block(String(p?.network), p?.current, p?.previous, [line("posts", num(p?.post_count), num(p?.previous_post_count)), ratePart(p?.current)])
+    out.push(block(String(p?.network), p?.current, p?.previous, [line("posts", num(p?.post_count), num(p?.previous_post_count))])
       + (parts.length ? ` Its part of all platforms: ${parts.join(", ")}.` : ""));
   }
   return out.join("\n");
@@ -284,7 +284,7 @@ function postSheet(sp: Any): string {
 
 function rivalSheet(rivals: Figure[]): string {
   const lines = rivals.filter((f) => !f.key.includes("|post:") && !f.key.includes("previous") && (f.key.includes("|all|") || f.key.includes("dimension|")));
-  const show = (f: Figure) => (f.kind === "per_thousand" ? `${fmt(f.value)} per 1,000` : f.kind === "percent" ? `${fmt(f.value)}%` : f.kind === "cadence" ? `${fmt(f.value)} a week` : fmt(f.value));
+  const show = (f: Figure) => (f.kind === "per_thousand" ? `${fmt(f.value)} per 1,000 followers` : f.kind === "percent" ? `${fmt(f.value)}%` : f.kind === "cadence" ? `${fmt(f.value)} a week` : fmt(f.value));
   return [...new Set(lines.map((f) => `- ${f.label.replace(/^Competitive report: /, "")}: ${show(f)}`))].slice(0, 60).join("\n");
 }
 
@@ -306,6 +306,7 @@ export const PERFORMANCE_SYSTEM = [
   "- Say a figure rose or fell only when it did. A change from almost nothing is written with its two figures, never as a percent.",
   "- Use a number only when it is the point of the sentence, and at most two in one sentence.",
   "- A top post's figures are its own from the day it went out, ads included, so they can be larger than the platform's figures for the period, which leave ads out. Never set one against the other.",
+  "- When a boosted post made most of a platform's engagements, say that; never say its audience became more engaged. Never give an engagement rate of the client's own.",
   "- Write every insight as a claim of at most 12 words, then a colon, then the evidence in one sentence. The claim must stand alone and agree with the evidence.",
   "- The section as it reads now shows what the team chose to talk about. Keep a point whose evidence still holds. Where the figures say something else, write what they say now. Never mention that anything was corrected or counted again.",
   "- Set companies' engagement rates against each other only where both are across all platforms.",

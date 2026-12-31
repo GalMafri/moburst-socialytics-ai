@@ -50,6 +50,12 @@ describe("a line about one platform", () => {
     expect(youtube("Views rose 16890%.")).toMatch(/two figures instead of the percent/);
   });
 
+  // The first rewrite of this report set a boosted post's engagements over impressions that leave ads out.
+  it("refuses an engagement rate of the platform's own, which the page does not show", () => {
+    expect(facebook("Impressions fell 12.9% while the engagement rate reached 49.9%.")).toMatch(/49\.9%/);
+    expect(figureSheet(input)).not.toMatch(/engagement rate/);
+  });
+
   it("takes a top post's own figures and a number the posts say themselves", () => {
     expect(facebook("The boosted ticket Reel earned 1,391 engagements.")).toBeNull();
     expect(instagram("Preparation sells: the first 72 hours post led the month.")).toBeNull();
@@ -72,7 +78,8 @@ describe("a line about the month", () => {
     ];
     const f = performanceFacts(rd, rivals);
     const scope = { network: null, words: "", rivals, client: "Bader Law" };
-    expect(textProblem("The firm averages 2.4 per 1,000 impressions.", f, scope)).toBeNull();
+    expect(textProblem("The firm averages 2.4 per 1,000 followers.", f, scope)).toBeNull();
+    expect(textProblem("The firm averages 2.4 per 1,000.", f, scope)).toMatch(/per 1,000 followers/);
     expect(textProblem("TopDog Law published 63 posts.", f, scope)).toBeNull();
     expect(textProblem("Morgan & Morgan published 63 posts.", f, scope)).toMatch(/63/);
   });
