@@ -173,6 +173,8 @@ const MONTH_BEFORE = /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)
 /** Words that say a figure is the whole account's, in a text about one platform. */
 const WHOLE_BEFORE = /\b(?:of|all|total|overall|combined)\b[^.;:]{0,24}$/i;
 const WHOLE_AFTER = /^[^.;:]{0,40}\b(?:total|overall|in all|combined|across|every platform|all platforms|account-wide)\b/i;
+/** "on every platform except YouTube": the platform the sentence is not about. */
+const LEFT_OUT = /\b(?:except|besides|outside|other than|apart from|aside from)\s+(?:for\s+|on\s+|of\s+)?[\p{L}/]+/giu;
 const RIVAL_AVERAGE = /\b(?:average|peers?|rivals?|competitors?|field|set)\b/i;
 
 export interface TextScope {
@@ -217,10 +219,12 @@ export function textProblem(text: string, facts: PerfFact[], scope: TextScope): 
     });
     if (!found) return `"${n.text}"${metric ? ` for ${LABEL[metric]}` : ""}${trend ? ` going ${trend > 0 ? "up" : "down"}` : ""} is not a figure the page shows${scope.network ? " for this platform" : ""}.`;
   }
-  // A rise or fall said in words goes the way the figure went.
-  if (named.length <= 1) {
-    const who = named[0] ?? "all";
-    for (const m of text.matchAll(MOVE)) {
+  // A rise or fall said in words goes the way the figure went: the platform's its own sentence names, else the account's.
+  for (const sentence of scope.network ? [text] : text.split(/(?<=[.!?])\s+/)) {
+    const by = scope.network ? [scope.network] : NETWORK_WORDS.filter(([, re]) => re.test(sentence.replace(LEFT_OUT, ""))).map(([n]) => n);
+    if (by.length > 1) continue;
+    const who = by[0] ?? "all";
+    for (const m of sentence.matchAll(MOVE)) {
       const metric = metricNamed(m[1]);
       if (!metric) continue;
       const said = new RegExp(`^(?:${UP})$`, "i").test(m[2]) ? 1 : -1;

@@ -91,6 +91,15 @@ describe("a line about the month", () => {
     expect(month("Engagements rose 229%, despite a 6.7% drop in comments.")).toMatch(/"6\.7%" for comments/);
   });
 
+  // Refused on the live run of 31 Dec, twice at full price: a platform named in the next sentence took over the account's own fall.
+  it("reads a rise or fall as the account's unless its own sentence names one platform", () => {
+    expect(month("Link clicks fell 6.7% as fewer people clicked. YouTube was the bright spot, with video views rising from 779 to 132,353.")).toBeNull();
+    expect(month("Impressions rose 12%, helped by the giveaway. The soft spot was LinkedIn, where impressions fell to 2,341.")).toBeNull();
+    expect(month("Impressions fell this month. LinkedIn was the soft spot.")).toMatch(/goes against the figures: impressions rose/);
+    expect(month("The month grew. LinkedIn impressions rose too.")).toMatch(/goes against the figures: impressions fell/);
+    expect(month("Engagements rose on every platform except LinkedIn, and video views rose.")).toBeNull();
+  });
+
   it("reads \"engagements per post\" as engagements, not a count of posts", () => {
     const rivals: Figure[] = [{ key: "competitive|TopDog Law|all|engagements|current", label: "Competitive report: TopDog Law, all platforms, engagements", kind: "engagement", value: 28.6 }];
     expect(textProblem("TopDog Law's engagements per post averaged 28.6.", performanceFacts(rd, rivals), { network: null, words: "", rivals, client: "Bader Law" })).toBeNull();
