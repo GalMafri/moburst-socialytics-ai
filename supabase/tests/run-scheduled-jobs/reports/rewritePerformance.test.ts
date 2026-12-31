@@ -3,7 +3,7 @@
 // lines match the figures, the text as it was kept beside the new one.
 import { describe, expect, it } from "vitest";
 import { isPerformanceRewrite, runPerformanceRewrite } from "../../../functions/run-scheduled-jobs/reports/rewritePerformance";
-import { baderReport } from "../../_shared/reports/fixtures/baderNovemberFigures";
+import { baderReport } from "./fixtures/baderNovemberFigures";
 
 type Any = any;
 const row = (over: Any = {}) => ({

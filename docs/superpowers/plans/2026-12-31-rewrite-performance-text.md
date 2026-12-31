@@ -10,7 +10,7 @@
 
 ## Tasks
 
-1. `supabase/functions/_shared/reports/performanceText.ts`: the figures a report's page shows as facts (`performanceFacts`), the check of one text (`textProblem`), the request (`performanceRequest`), the check of an answer (`answerProblems`) and what is left of an answer once its wrong lines are out (`keepSound`). Tests: `supabase/tests/_shared/reports/performanceText.test.ts`.
+1. `supabase/functions/run-scheduled-jobs/reports/performanceText.ts`: the figures a report's page shows as facts (`performanceFacts`), the check of one text (`textProblem`), the request (`performanceRequest`), the check of an answer (`answerProblems`) and what is left of an answer once its wrong lines are out (`keepSound`). Tests: `supabase/tests/run-scheduled-jobs/reports/performanceText.test.ts`.
 2. `supabase/functions/run-scheduled-jobs/reports/rewritePerformance.ts`: the job. Runs for a `report_text` job whose key ends in `performance-rewrite`, so `report_text_enqueue('reports', id, 'performance-rewrite')` starts it, once per report. Tests: `supabase/tests/run-scheduled-jobs/reports/rewritePerformance.test.ts`.
 3. Push once, deploy `run-scheduled-jobs`, start Bader Law's November report, check it live as staff and as the client, show Lital.
 4. After Lital has seen it: the others, then a scan of all of them against their figures.

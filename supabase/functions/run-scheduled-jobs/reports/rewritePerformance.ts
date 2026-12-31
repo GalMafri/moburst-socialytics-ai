@@ -1,5 +1,5 @@
 // One stored monthly report's performance text written again from the figures
-// its page shows (_shared/reports/performanceText.ts says why and how).
+// its page shows (performanceText.ts says why and how).
 //
 // It never runs on its own. A report_text job whose key ends in
 // "performance-rewrite" does it, so one report is started with
@@ -19,7 +19,7 @@ import { answerText } from "../../_shared/anthropicReply.ts";
 import { SOCIAL_MODEL } from "../../_shared/pipelines/social/analysis.ts";
 import {
   answerProblems, describeProblems, fieldsOf, keepSound, performanceRequest, readAnswer, repairPerformanceRequest, withPerformance, type PerfInput,
-} from "../../_shared/reports/performanceText.ts";
+} from "./performanceText.ts";
 import { competitiveBeside, type ReportTextJob, type ReportTextOutcome } from "./correctText.ts";
 
 // deno-lint-ignore no-explicit-any

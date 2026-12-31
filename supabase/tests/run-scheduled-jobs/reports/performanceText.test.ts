@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   answerProblems, describeProblems, fieldsOf, figureSheet, keepSound, performanceFacts, performanceRequest, readAnswer, repairPerformanceRequest, textProblem, withPerformance,
-} from "../../../functions/_shared/reports/performanceText";
+} from "../../../functions/run-scheduled-jobs/reports/performanceText";
 import type { Figure } from "../../../functions/_shared/reports/reportText";
 import { SOCIAL_MODEL } from "../../../functions/_shared/pipelines/social/analysis";
 import { baderReport } from "./fixtures/baderNovemberFigures";

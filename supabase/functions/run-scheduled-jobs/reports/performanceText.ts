@@ -12,14 +12,14 @@
 // in one call, and code checks the answer: every number must be one the page
 // shows for that measure and that platform, and every rise or fall must go
 // the way the figure went. The rest of the analysis is not touched.
-// Pure: the job that reads, asks and saves is run-scheduled-jobs/reports/rewritePerformance.ts.
+// Pure: the job that reads, asks and saves is rewritePerformance.ts.
 
-import { formatInstructions, parseAnswer, SOCIAL_MODEL } from "../pipelines/social/analysis.ts";
-import { roomFor } from "../anthropicReply.ts";
-import { britishSpelling, mixedNetworks, numbersIn, quotedFigures, type Figure } from "./reportText.ts";
-import { DATA_VENDOR_PATTERN } from "./shownFields.ts";
-import { sproutEngagementRate, sproutEngagements } from "./socialFigures.ts";
-import { reportTopPosts } from "./topPosts.ts";
+import { formatInstructions, parseAnswer, SOCIAL_MODEL } from "../../_shared/pipelines/social/analysis.ts";
+import { roomFor } from "../../_shared/anthropicReply.ts";
+import { britishSpelling, mixedNetworks, numbersIn, quotedFigures, type Figure } from "../../_shared/reports/reportText.ts";
+import { DATA_VENDOR_PATTERN } from "../../_shared/reports/shownFields.ts";
+import { sproutEngagementRate, sproutEngagements } from "../../_shared/reports/socialFigures.ts";
+import { reportTopPosts } from "../../_shared/reports/topPosts.ts";
 
 // deno-lint-ignore no-explicit-any
 type Any = any;
