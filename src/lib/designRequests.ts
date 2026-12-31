@@ -11,6 +11,7 @@
 
 import { supabase } from "@/integrations/supabase/client";
 import { describeInvokeError } from "@/lib/invokeError";
+import { designAsked } from "@/lib/designAsked";
 import { invokeResendable, sendQuietly, uploadQuietly } from "@/lib/quietSend";
 import { postCopyOf } from "@/lib/postCopy";
 import { isUploadedDesign, type Iteration } from "@/lib/postMediaTiles";
@@ -224,6 +225,7 @@ export async function createDesigns(args: { clientId: string; reportId?: string;
     },
   }));
   if (data?.code === "not_set_up") return { notSetUp: true };
+  if (!error && !data?.error) designAsked();
   // A video with a real person on camera is filmed; the post keeps that answer.
   if (data?.code === "needs_filming") return { request: data.request, needsFilming: String(data.who || "it needs footage filmed for it") };
   if (error || data?.error) throw new Error(await describeInvokeError(error, data));
@@ -276,6 +278,7 @@ export async function uploadFilmedClip(args: { clientId: string; reportId?: stri
     },
   }));
   if (error || data?.error || data?.code === "not_set_up") throw new Error("not started");
+  designAsked();
   return data.request as DesignRequest;
 }
 
@@ -357,6 +360,7 @@ export async function sendDesignFeedback(args: { iterationId: string; verdict: "
     body: { action: "feedback", iteration_id: args.iterationId, verdict: args.verdict, reason: args.reason, note: args.note, make_new: args.makeNew },
   }));
   if (error || data?.error) throw new Error(await describeInvokeError(error, data));
+  if (data?.request) designAsked();
   return { request: (data?.request as DesignRequest | null) ?? null };
 }
 

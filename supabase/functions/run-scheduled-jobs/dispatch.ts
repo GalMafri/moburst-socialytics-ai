@@ -655,7 +655,12 @@ export async function runDispatch(job: ScheduledJob, d: DispatchDeps): Promise<J
 
   if (job.attempts > job.max_attempts) {
     const why = `the worker stopped ${job.attempts - 1} times before the request was answered`;
-    if (job.report_id) return runAgain(job.report_id, why, "interrupted");
+    if (job.report_id) {
+      // Its run may have finished before the job could record that: the report is kept, not made again.
+      const run = d.dryRun ? null : await d.store.reportRun(table, job.report_id);
+      if (run && finished(run.status)) return watch(job.report_id);
+      return runAgain(job.report_id, why, "interrupted");
+    }
     if (!d.dryRun) await note(`error: ${why}`);
     return { status: "blocked", reason: `The worker stopped ${job.attempts - 1} times before the request was answered.` };
   }

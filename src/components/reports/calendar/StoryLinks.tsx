@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Smartphone } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { designAsked } from "@/lib/designAsked";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { Button } from "@/components/ui/button";
 import { canBeStory, isStoryPost } from "@/lib/platform";
@@ -71,6 +72,7 @@ export function StoryLinks({ post, clientId }: Props) {
       }), { again: (e) => invokeResendable(e, { idempotent: true }) });
       const storyKey = data?.story?.post_key as string | undefined;
       if (error || !storyKey) throw new Error("not added");
+      designAsked();
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["calendar-posts", clientId] }),
         qc.invalidateQueries({ queryKey: ["post-story", clientId, key] }),

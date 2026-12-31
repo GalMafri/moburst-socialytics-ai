@@ -2,6 +2,7 @@
 // The design status bar (31 Dec 2026). The social team asked for the running designs stacked in one bar that
 // closes up, stays on every screen until the designs are ready, and goes only when a person closes it. Before,
 // each client's calendar drew a card per post and every other page showed nothing.
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -10,6 +11,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DesignStatusBar } from '@/components/design-status/DesignStatusBar';
 import { designStatusLine, designStatusRows } from '@/lib/designStatus';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogContent, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { designAsked } from '@/lib/designAsked';
 
 const f = vi.hoisted(() => ({ requests: [] as any[], runs: [] as any[], staff: true, session: { user: { id: 'me' } } as any, listeners: [] as Array<(e: string, s: any) => void>, reads: [] as any[] }));
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -107,6 +111,16 @@ describe('what the bar holds', () => {
     expect(list[0]).toMatchObject({ title: 'Week of Jan 4', stage: '1 of 3 posts designed', postKey: 'b', running: true });
     expect(designStatusLine([...list, ...rows([request('z')])]).title).toBe('1 of 4 designs ready');
   });
+
+  it('says a week ended with nothing designed for as long as any other result, and nothing of one stopped before its first', () => {
+    const posts = [runPost('a', { state: 'started', request_id: 'r1' }), runPost('b', { state: 'started', request_id: 'r2' })];
+    const notMade = ['r1', 'r2'].map((id) => request(id, { batch_id: 'run-1', status: 'closed', end_reason: 'no_design', ended_at: ago(2) }));
+    const list = rows(notMade, [run({ status: 'done', posts, finished_at: ago(2) })]);
+    expect(list).toHaveLength(1);
+    expect(designStatusLine(list)).toMatchObject({ title: '0 of 2 posts designed', running: false });
+    expect(rows(notMade, [run({ status: 'done', posts, finished_at: ago(31), updated_at: ago(31) })])).toEqual([]);
+    expect(rows([], [run({ status: 'stopped', posts: [runPost('a')], finished_at: ago(2) })])).toEqual([]);
+  });
 });
 
 describe('the bar', () => {
@@ -138,6 +152,28 @@ describe('the bar', () => {
     await view.next();
     expect(await screen.findByText('1 design ready')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).toBeNull();
+  });
+
+  it('comes up on the page a person went to before the calendar heard back about the design', async () => {
+    mount('/reports');
+    await waitFor(() => expect(f.reads.length).toBeGreaterThan(0));
+    noBar();
+    f.requests = [request('a')];
+    act(() => designAsked());
+    expect(await bar()).toHaveTextContent('1 design in progress');
+  });
+
+  it('leaves every pop-up and page a place to end above it', () => {
+    render(<>
+      <Sheet open><SheetContent aria-describedby={undefined}><SheetTitle>Panel</SheetTitle></SheetContent></Sheet>
+      <Dialog open><DialogContent aria-describedby={undefined}><DialogTitle>Pop-up</DialogTitle></DialogContent></Dialog>
+      <AlertDialog open><AlertDialogContent aria-describedby={undefined}><AlertDialogTitle>Question</AlertDialogTitle></AlertDialogContent></AlertDialog>
+    </>);
+    expect(document.querySelectorAll('.popup-side')).toHaveLength(1);
+    expect(document.querySelectorAll('.popup-center')).toHaveLength(2);
+    const css = readFileSync('src/index.css', 'utf8');
+    for (const name of ['page-end', 'popup-side', 'popup-center']) expect(css).toContain(`:root:has([data-design-status]) .${name} {`);
+    expect(readFileSync('src/components/layout/AppLayout.tsx', 'utf8')).toContain('page-end');
   });
 
   it('goes when a person closes it, designs running or not, and comes back for the next one', async () => {

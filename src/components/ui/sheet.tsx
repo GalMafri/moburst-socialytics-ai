@@ -43,9 +43,9 @@ const sheetVariants = cva(
         // Full width on a phone; on a desktop a column wide enough to read and
         // edit in (sm:max-w-sm, 384px, was a cramped strip). A screen can
         // still set its own width.
-        left: "inset-y-0 left-0 h-full w-full border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-xl",
+        left: "popup-side inset-y-0 left-0 h-full w-full border-r data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:max-w-xl",
         right:
-          "inset-y-0 right-0 h-full w-full border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-xl",
+          "popup-side inset-y-0 right-0 h-full w-full border-l data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-xl",
       },
     },
     defaultVariants: {

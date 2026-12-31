@@ -8,12 +8,13 @@
  * Closed up it is one line; opened, it lists each design. X hides it, while
  * designs are running too, until the person asks for another one. It sits
  * over an open post panel, and pressing it does not close the panel
- * (inDesignStatusBar, asked by the Sheet and the Dialog).
+ * (inDesignStatusBar, asked by the Sheet and the Dialog). While it is up,
+ * pages and pop-ups end above it, so it covers no button (index.css).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Loader2, Sparkles, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useSessionUserId } from "@/hooks/useSessionUserId";
 import { REQUEST_COLUMNS } from "@/components/reports/calendar/DesignRequestsContext";
 import { postDesignUrl } from "@/lib/calendarPostUrl";
+import { onDesignAsked } from "@/lib/designAsked";
 import { designStatusLine, designStatusRows, type DesignStatusRow } from "@/lib/designStatus";
 import type { DesignRequest } from "@/lib/designRequests";
 import { WEEK_RUN_COLUMNS, type WeekRun } from "@/lib/designWeek";
@@ -77,6 +79,8 @@ export function DesignStatusBar() {
     // Current the moment the person comes back to the browser tab.
     refetchIntervalInBackground: true,
   });
+  const qc = useQueryClient();
+  useEffect(() => onDesignAsked(() => void qc.invalidateQueries({ queryKey: MY_DESIGNS_KEY })), [qc]);
   const rows = data && !outside ? designStatusRows(data.requests, data.runs, Date.now()).filter((r) => !hidden.includes(r.id)) : [];
 
   // Staff work on many clients, so each design says whose it is; a client's own user has one.

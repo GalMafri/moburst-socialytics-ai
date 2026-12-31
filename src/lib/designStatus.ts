@@ -45,7 +45,10 @@ export function designStatusRows(requests: DesignRequest[], runs: WeekRun[], now
     const own = requests.filter((r) => r.batch_id === run.id);
     const { total, ready, active } = weekProgress(run, byId);
     const lastReady = own.filter((r) => r.status === "ready").map((r) => r.updated_at).sort().pop();
-    if (!total || (!active && !(ready > 0 && lately(run.finished_at ?? lastReady)))) return [];
+    // A week that ended with nothing designed says so for as long as any other result; one a person stopped before
+    // its first design has nothing to say.
+    const ended = lately(run.finished_at ?? lastReady ?? run.updated_at) && (ready > 0 || run.status !== "stopped");
+    if (!total || (!active && !ended)) return [];
     const target = own.find((r) => r.status === "preparing") ?? own.find((r) => r.status === "ready") ?? own[0];
     return [{
       id: `week:${run.id}`, clientId: run.client_id, postKey: target?.calendar_post_key ?? null,

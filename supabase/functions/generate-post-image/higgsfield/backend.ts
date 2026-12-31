@@ -3,8 +3,8 @@
 // Which provider renders a client's media.
 //
 // Read from the clients row with the service-role key and NEVER from the
-// request body. generate-post-image and generate-post-video run with
-// verify_jwt = false, and although both now require a signed-in staff member,
+// request body. generate-post-image runs with
+// verify_jwt = false, and although it now requires a signed-in staff member,
 // letting the body pick the provider would still mean any caller could aim
 // any client at the paid account. The column is the only say.
 

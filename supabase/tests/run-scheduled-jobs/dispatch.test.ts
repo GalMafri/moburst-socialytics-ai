@@ -467,6 +467,16 @@ describe("a report that does not finish", () => {
     expect(w.tables.schedules[0].next_run_at).toBe(NEXT);
   });
 
+  it("keeps a finished report when the worker stopped on the job's last try", async () => {
+    const w = world({ kinds: ["social"] });
+    w.tables.reports.push({ id: "social-0", client_id: "client-1", status: "completed", date_range_start: "2026-09-01", date_range_end: "2026-09-30", created_at: DUE });
+    const h = harness(w);
+    const r = await h.run(jobFor("social", { phase: "prepared", report_id: "social-0", attempts: 4, result: { range: { start: "2026-09-01", end: "2026-09-30" }, runs: [{ report_id: "social-0", started_at: DUE }] } }));
+    expect(r.status).toBe("done");
+    expect(h.posts).toHaveLength(0);
+    expect(w.tables.reports.map((x) => x.id)).toEqual(["social-0"]);
+  });
+
   it("unpins and releases the social report when a competitive run does not finish", async () => {
     const w = world();
     const h = harness(w);

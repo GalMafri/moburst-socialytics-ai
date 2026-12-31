@@ -1,9 +1,8 @@
 // Replay: the in-app competitive pipeline run again on a past report's saved
 // RivalIQ answers, so it can be compared with what n8n made.
 //
-// n8n saves what it read for every report attempt in rivaliq_snapshots
-// (Cache Status / Companies / Metrics / Posts Snapshot, through
-// update-competitive-report): the readiness status, the landscape's
+// n8n saved what it read for every report attempt in rivaliq_snapshots
+// (Cache Status / Companies / Metrics / Posts Snapshot): the readiness status, the landscape's
 // companies, the four metrics answers, and the posts after the LinkedIn and
 // Sprout collections were merged in (with the LinkedIn figures and the
 // client's Sprout figures). A replay reads those and nothing else: no

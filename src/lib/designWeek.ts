@@ -11,6 +11,7 @@
 
 import { supabase } from "@/integrations/supabase/client";
 import { readAll } from "@/lib/readAll";
+import { designAsked } from "@/lib/designAsked";
 import { invokeResendable, sendQuietly } from "@/lib/quietSend";
 import { typicalMinutes, type DesignRequest } from "@/lib/designRequests";
 import { designWaitingLine, type DesignWaitingFor } from "../../supabase/functions/_shared/design/setup.ts";
@@ -108,6 +109,7 @@ export async function designWeek(args: { clientId: string; week: string; estimat
     body: { action: "week_start", client_id: args.clientId, week_start: args.week, estimate: args.estimate },
   }), { again: (e) => invokeResendable(e, { idempotent: true }) });
   if (error || !data || data.error || data.code) return null;
+  designAsked();
   return {
     run: (data.run as WeekRun | null) ?? null,
     added: Array.isArray(data.added) ? data.added : [],

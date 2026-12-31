@@ -83,7 +83,7 @@ export function AppLayout({
             moved from screen to screen; a form that needs less width now
             gets a two-column layout inside the column instead (Section
             layout="split"). */}
-        <div className="relative z-10 flex-1 p-page">
+        <div className="page-end relative z-10 flex-1 p-page">
           {/* A page with a rail is allowed the rail's width on top of the usual
               column, so the report keeps the width it had. Taking it out of the
               1440 instead cost the content a fifth of its measure and left a

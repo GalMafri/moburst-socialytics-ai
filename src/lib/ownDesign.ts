@@ -7,6 +7,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { describeInvokeError, invokeErrorCode } from "@/lib/invokeError";
 import { postCopyOf } from "@/lib/postCopy";
+import { designAsked } from "@/lib/designAsked";
 import { invokeResendable, sendQuietly, uploadQuietly } from "@/lib/quietSend";
 import { fileKind, type OwnFile } from "../../supabase/functions/design-request/ownDesign";
 
@@ -89,7 +90,7 @@ export async function uploadOwnDesign(args: {
       ...(pages ? { document_path: parts[0].path } : {}),
     },
   }), { again: (e) => invokeResendable(e, { idempotent: true }) });
-  if (!error && !data?.error) return;
+  if (!error && !data?.error) return designAsked();
   const code = error ? await invokeErrorCode(error) : data?.code;
   if (code === "not_accepted") throw new DesignNotAccepted();
   throw new Error(await describeInvokeError(error, data));

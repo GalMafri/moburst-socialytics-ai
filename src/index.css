@@ -357,6 +357,18 @@
   .glass, .glass-inner, .hover-lift, .press-effect { transition: none !important; }
 }
 
+/* While the design status bar is up (bottom right, over everything), pages and pop-ups end above it, so it never
+   covers a button: 16px under it, its 56px, and 16px of air. A bar a person opened is theirs to close again. */
+@media screen {
+  :root:has([data-design-status]) { --above-design-status: 5.5rem; }
+  :root:has([data-design-status]) .page-end { padding-bottom: var(--above-design-status); }
+  :root:has([data-design-status]) .popup-side { bottom: auto; height: calc(100dvh - var(--above-design-status)); }
+  :root:has([data-design-status]) .popup-center {
+    top: calc(50% - var(--above-design-status) / 2);
+    max-height: calc(100dvh - 2rem - var(--above-design-status));
+  }
+}
+
 /* Print and PDF export: no sticky chrome, no entrance animation, no card split across pages. */
 @media print {
   nav[aria-label="Sections"], .sticky { position: static !important; top: auto !important; }
