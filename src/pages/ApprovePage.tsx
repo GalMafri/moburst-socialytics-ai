@@ -161,7 +161,7 @@ export default function ApprovePage() {
         </div>
         <p className="t-secondary">Look at each post the way it will appear. Approve it, or ask for changes and say what to change. You can change your answer any time, and your answers reach the Moburst team right away.</p>
         <div className="space-y-1.5">
-          <p className="t-label font-medium" role="status">{done ? `${total === 1 ? "The post is" : `All ${total} posts are`} answered. Thank you.` : `${answered} of ${total} ${total === 1 ? "post" : "posts"} answered`}</p>
+          <p className="t-label font-medium" role="status">{done ? `${total === 1 ? "Post" : `All ${total} posts`} answered. Thank you.` : `${answered} of ${total} ${total === 1 ? "post" : "posts"} answered`}</p>
           <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-primary transition-all duration-300" style={{ width: total ? `${Math.round((answered / total) * 100)}%` : "0%" }} />
           </div>

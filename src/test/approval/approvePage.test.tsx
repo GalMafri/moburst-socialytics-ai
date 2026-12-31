@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Partial doubles. */
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ApprovePage from '@/pages/ApprovePage';
@@ -263,5 +263,15 @@ describe('the approval page', () => {
     f.view.entries = ['k1', 'st1', 'k2'].map((k) => ({ post_key: k, kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' }));
     page();
     expect(await screen.findByText('All 3 posts answered. Thank you.')).toBeInTheDocument();
+  });
+
+  it('counts one post as one', async () => {
+    f.view.snapshot.days[0].posts = [post('k1')];
+    page();
+    expect(await screen.findByText('0 of 1 post answered')).toBeInTheDocument();
+    cleanup();
+    f.view.entries = [{ post_key: 'k1', kind: 'approve', comment: null, author_name: 'Dana', created_at: '2026-12-20T09:00:00Z' }];
+    page();
+    expect(await screen.findByText('Post answered. Thank you.')).toBeInTheDocument();
   });
 });
