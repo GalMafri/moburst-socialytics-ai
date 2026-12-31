@@ -62,7 +62,7 @@ describe('the post panel', () => {
     panel({}, [{ id: 'v1', created_at: '2026-11-04T10:00:00Z', variant_group_id: 'g', media_urls: ['https://project.supabase.co/storage/v1/object/public/generated-media/c1/v.mp4'], is_selected: true, variant_angle: 'Video 1' }]);
     expect(await screen.findByRole('tab', { name: 'Video' })).toBeInTheDocument();
     expect(screen.getByText('1 video')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^(Create|Make|Generate)/i })).toBeTruthy(); // Create design on the Design tab only
+    expect(await screen.findByRole('button', { name: /^(Create|Make|Generate)/i })).toBeTruthy(); // Create design on the Design tab only
     expect(screen.queryByRole('button', { name: /video/i })).toBeNull();
   });
 

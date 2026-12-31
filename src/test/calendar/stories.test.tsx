@@ -159,6 +159,8 @@ describe('Add a Story, in the post\'s header', () => {
   it('keeps the post\'s own design and Schedule tab, and the block under the design is gone', async () => {
     panel(feedPost(), [design('post:f')]);
     expect(await screen.findByRole('button', { name: 'Add a Story' })).toBeInTheDocument();
+    // The Schedule tab is offered once the client's accounts are read.
+    expect(await screen.findByRole('tab', { name: 'Schedule' })).toBeInTheDocument();
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Copy', 'Design', 'Schedule']);
     expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
     expect(screen.queryByText(STORY_POSTED_BY_HAND)).toBeNull();

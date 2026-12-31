@@ -196,7 +196,7 @@ describe('Trends we track on the Content strategy tab', () => {
 
   it('is not on the page of a client that does not exist yet', async () => {
     mount('strategy', 'new');
-    await screen.findByText('Social keywords');
+    await screen.findByLabelText('Client name *');
     expect(screen.queryByRole('heading', { name: 'Trends we track' })).toBeNull();
     expect(f.reads).toEqual([]);
   });

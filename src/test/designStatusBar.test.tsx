@@ -174,8 +174,10 @@ describe('the bar', () => {
     f.requests = [request('a')];
     const closed = vi.fn();
     mount('/clients/c1/calendar', <Sheet open onOpenChange={closed}><SheetContent aria-describedby={undefined}><SheetTitle>A post</SheetTitle></SheetContent></Sheet>);
+    // The bar arrives after the panel opened, as it does when a design is asked for from the panel.
     const region = await bar();
     expect(region.closest('[aria-hidden=true]')).toBeNull();
+    expect(region.closest('[aria-live=polite]')).not.toBeNull();
     expect(region.style.pointerEvents).toBe('auto');
     const button = within(region).getByRole('button', { name: /1 design in progress/ });
     await new Promise((r) => setTimeout(r, 10)); // Radix listens for outside presses from the next tick.

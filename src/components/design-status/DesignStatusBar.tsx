@@ -61,7 +61,6 @@ async function fetchMine(userId: string): Promise<{ requests: DesignRequest[]; r
 export function DesignStatusBar() {
   const { isMoburstStaff } = useAuth();
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const userId = useSessionUserId();
   const outside = OUTSIDE.test(pathname);
   const [hidden, setHidden] = useState<string[]>(() => stored<string[]>(HIDDEN_KEY, []));
@@ -93,9 +92,6 @@ export function DesignStatusBar() {
     },
   });
 
-  if (!rows.length) return null;
-  const line = designStatusLine(rows);
-
   const hide = () => {
     const next = [...hidden, ...rows.map((r) => r.id)].slice(-200);
     setHidden(next);
@@ -103,24 +99,31 @@ export function DesignStatusBar() {
   };
   const toggle = () => { setOpen(!open); store(OPEN_KEY, !open); };
 
+  // The live region is on the page before there is anything to say. An open panel hides the page from a screen
+  // reader except what is live, so a design asked for from the panel is announced, and the bar can be reached.
+  return <div data-design-status-host aria-live="polite">{rows.length > 0 && <Bar rows={rows} names={names} open={open} onToggle={toggle} onHide={hide} />}</div>;
+}
+
+function Bar({ rows, names, open, onToggle, onHide }: { rows: DesignStatusRow[]; names?: Map<string, string>; open: boolean; onToggle: () => void; onHide: () => void }) {
+  const navigate = useNavigate();
+  const line = designStatusLine(rows);
+
   return (
     <section
       data-design-status
       aria-label="Your designs"
-      // A live region is also what keeps the bar readable to a screen reader while a post panel is open.
-      aria-live="polite"
       // The page under an open panel takes no presses; the bar still does.
       style={{ pointerEvents: "auto" }}
       className="glass-elevated fixed bottom-4 right-4 z-[60] w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-[16px] print:hidden"
     >
       <div className="flex items-center gap-1 p-2 pl-3">
-        <button type="button" data-track="design-status.toggle" onClick={toggle} aria-expanded={open} aria-controls="design-status-list"
+        <button type="button" data-track="design-status.toggle" onClick={onToggle} aria-expanded={open} aria-controls="design-status-list"
           className="flex min-w-0 flex-1 items-center gap-3 rounded-[8px] py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
           <StateIcon running={line.running} ready={rows.some((r) => r.ready > 0)} />
           <span className="t-h4 min-w-0 flex-1">{line.title}</span>
           {open ? <ChevronDown className="h-4 w-4 shrink-0 text-[#b1b7c1]" aria-hidden /> : <ChevronUp className="h-4 w-4 shrink-0 text-[#b1b7c1]" aria-hidden />}
         </button>
-        <Button data-track="design-status.hide" variant="ghost" size="icon-sm" className="shrink-0" aria-label="Hide until the next design" onClick={hide}><X /></Button>
+        <Button data-track="design-status.hide" variant="ghost" size="icon-sm" className="shrink-0" aria-label="Hide until the next design" onClick={onHide}><X /></Button>
       </div>
       {open && (
         <ul id="design-status-list" className="max-h-[min(50vh,20rem)] space-y-1 overflow-y-auto border-t border-[rgba(255,255,255,0.06)] p-2">
